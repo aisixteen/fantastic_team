@@ -190,7 +190,12 @@ fn readme_names_every_cli_subcommand_and_flag() {
 #[test]
 fn readme_documents_the_e2e_tiers_and_manual_ci() {
     let text = readme();
-    for want in ["e2e/run.py", "--only-free", "--only-turns", "manual"] {
+    for want in [
+        "e2e/Cargo.toml",
+        "--only-free",
+        "BACKEND=anthropic",
+        "manual",
+    ] {
         assert!(text.contains(want), "README must name `{want}`");
     }
     // every `python3 e2e/...` path the README names exists on disk

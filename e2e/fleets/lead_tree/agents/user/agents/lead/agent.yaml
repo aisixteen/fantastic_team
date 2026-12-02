@@ -10,6 +10,8 @@ memory_store_id: memory
 model: "{{model_name}}"
 post_system_prompt: {{check_ins}}
 can:
+  # the cap of the exec line its workers hold (the exec agent is outside its tree)
+  worker_exec: {call: ['*']}
   memory: {call: [append, read, copy]}
   provider: {call: [complete, watch]}
   # the cap of a keyed provider's key read (the provider sits under it)

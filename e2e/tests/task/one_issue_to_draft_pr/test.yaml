@@ -1,4 +1,10 @@
+id: one_issue_to_draft_pr
+group: task
+title: 'One open issue to a draft pull request request, step by step'
+runner: probe.rs
+runtimes: [rust]
 costs: free
 timeout: 240
 plug: scripted
 fleet: stock team_tools team_forge team_tasks provider_{{provider_shape}}
+hard_stop_minutes: 6

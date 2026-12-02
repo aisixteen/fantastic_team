@@ -15,6 +15,8 @@ can:
   credentials: {call: [get]}
   worker_exec: {call: ['*']}
   worker_files: {call: ['*']}
+  # the system block's line the cards name (a spawner holds every line it hands out)
+  prompt_file: {call: [read, watch]}
   git: {call: ['*']}
   github: {call: [reflect, issues, issue_view, issue_edit, issue_state, comment, label, project_field_set, pr_create, pr_status, staleness, push]}
   bundles: {call: [bundles, bundle, spawn, get_count, fleet]}

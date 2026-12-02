@@ -1,0 +1,11 @@
+id: real_key_stays_in_x_api_key
+group: turns
+title: 'The free secrets test on a real model: the real key is a needle'
+runner: probe.rs
+runtimes: [rust]
+costs: turns
+timeout: 1800
+plug: anthropic
+fleet: stock team_tools team_forge team_tasks provider_{{provider_shape}}
+hard_stop_minutes: 32
+only_backend: anthropic

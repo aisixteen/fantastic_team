@@ -1,4 +1,10 @@
+id: single_lead
+group: cli
+title: 'one lead solves the fixture, started two ways'
+runner: probe.rs
+runtimes: [rust]
 costs: free
 timeout: 240
 plug: scripted
 fleet: stock cli_base lead_single provider_{{provider_shape}} cadencer
+hard_stop_minutes: 6

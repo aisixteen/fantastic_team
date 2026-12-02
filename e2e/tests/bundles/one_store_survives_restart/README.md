@@ -8,4 +8,4 @@ Asserts: the agent list holds exactly one `sqlite_store.tools` agent, `memory`, 
 
 The scripted model serves the lead only: the spawn carries no task, so the worker calls the model never.
 
-Coded for a manual run (`python3 e2e/run.py --only bundles/one_store_survives_restart`); CI does not run the e2e.
+A free test: `cargo run --manifest-path e2e/Cargo.toml -- --only-free --group bundles --id one_store_survives_restart`; CI runs it with the other free tests.

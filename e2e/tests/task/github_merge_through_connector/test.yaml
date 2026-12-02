@@ -1,4 +1,10 @@
+id: github_merge_through_connector
+group: task
+title: 'Merge through the connector, sent by a scripted lead (#273, Decision A)'
+runner: probe.rs
+runtimes: [rust]
 costs: free
 timeout: 240
 plug: scripted
 fleet: stock github_app github_git provider_{{provider_shape}}
+hard_stop_minutes: 6

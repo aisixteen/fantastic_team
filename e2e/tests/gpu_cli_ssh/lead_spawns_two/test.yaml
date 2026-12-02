@@ -1,5 +1,11 @@
+id: lead_spawns_two
+group: gpu_cli_ssh
+title: '`cli_ssh/lead_spawns_two` on a real model: the lead spawns two workers on the local bundles registry (all the backends are on the master), one of them asked by the remote for the box''s work; the box and the wiring told in plain words'
+runner: probe.rs
+runtimes: [rust]
 costs: gpu
 timeout: 3600
 plug: vllm
 fleet: stock cli_base lead_spawn_gpu_ssh bundles provider_{{provider_shape}} cadencer
-serial: true  # the one shared vLLM server (the RTX 6000): its capacity is the limit, not the cores; runs alone after the lanes
+exclusive: true  # the one shared vLLM server (the RTX 6000): its capacity is the limit, not the cores; runs alone after the lanes
+hard_stop_minutes: 62

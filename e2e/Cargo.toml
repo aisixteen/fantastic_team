@@ -1,0 +1,49 @@
+# THE TEAM'S E2E (#848 port): one crate on base's harness, `fantastic-e2e`, as a DEPENDENCY
+# (nothing copied). The lib (`fantastic_team_e2e`) holds what base has no module for (the
+# scripted Messages plug with lanes, the fake forge, the team process driven by its own CLI,
+# the fixture, the podman box); the binary (`fantastic-team-e2e`) is base's launcher over
+# this repo's tests (`init(Harness::product(...))` then `runner::entry`).
+#
+# ITS OWN WORKSPACE (as base's `e2e/`): the units of the team never compile the harness.
+# `scripts/update-fantastic.sh` moves its `fantastic-e2e` with the rest of fantastic, and
+# `crates/team/tests/fantastic_pin.rs` checks both locks name one commit.
+[workspace]
+
+[package]
+name = "fantastic-team-e2e"
+version = "0.1.0"
+edition = "2021"
+license = "AGPL-3.0-or-later"
+publish = false
+description = "AISixteen Fantastic Team — the e2e suite on base's harness: launcher, probes, the team's fixtures."
+build = "build.rs"
+# `tests/<group>/<id>/` are TEST DIRS (test.yaml + probe.rs), registered by build.rs.
+autotests = false
+autobenches = false
+autoexamples = false
+
+[lib]
+name = "fantastic_team_e2e"
+path = "src/lib.rs"
+doctest = false
+
+[[bin]]
+name = "fantastic-team-e2e"
+path = "src/main.rs"
+
+[dependencies]
+fantastic-e2e = { git = "https://github.com/aisixteen/fantastic", branch = "main" }
+tokio = { version = "1.40", features = ["rt-multi-thread", "macros", "time", "sync", "process", "net", "io-util", "signal", "fs"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+serde_yaml = "0.9"
+httparse = "1"
+regex = "1"
+sha2 = "0.10"
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[build-dependencies]
+fantastic-e2e = { git = "https://github.com/aisixteen/fantastic", branch = "main" }

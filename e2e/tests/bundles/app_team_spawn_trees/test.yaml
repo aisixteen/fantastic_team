@@ -1,3 +1,9 @@
+id: app_team_spawn_trees
+group: bundles
+title: 'the team the app makes runs lead -> sub-lead -> worker and lead -> project_lead -> worker, and each parent deletes what it spawned (#227)'
+runner: probe.rs
+runtimes: [rust]
 costs: free
 timeout: 240
 plug: scripted
+hard_stop_minutes: 6

@@ -1,5 +1,11 @@
+id: checkins_busy_stuck
+group: cli_ssh
+title: 'the ssh twin of `cli/checkins_busy_stuck`'
+runner: probe.rs
+runtimes: [rust]
 costs: free
 timeout: 420
 plug: scripted
 fleet: stock cli_base lead_spawn_ssh bundles provider_{{provider_shape}} cadencer
 duration: 70
+hard_stop_minutes: 9

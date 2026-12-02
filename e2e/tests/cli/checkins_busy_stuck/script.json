@@ -9,8 +9,7 @@
      "args": [
       "-c",
       "import pathlib; p = pathlib.Path('muler.py'); p.write_text(p.read_text().replace('a + b', 'a * b'))"
-     ],
-     "wait_s": 30
+     ]
     }
    }
   ]
@@ -32,8 +31,7 @@
       "-a",
       "-m",
       "Fix mul"
-     ],
-     "wait_s": 30
+     ]
     }
    }
   ]
@@ -52,32 +50,10 @@
  {
   "calls": [
    {
-    "target": "{{minted:1}}",
-    "type": "send",
-    "args": {
-     "text": "[lane:s1] Fix adder.py and commit; it takes a while."
-    }
-   }
-  ]
- },
- {
-  "calls": [
-   {
     "target": "bundles",
     "type": "spawn",
     "args": {
      "bundle": "sublead"
-    }
-   }
-  ]
- },
- {
-  "calls": [
-   {
-    "target": "{{minted:2}}",
-    "type": "send",
-    "args": {
-     "text": "[lane:s2] Wait for a message that never comes."
     }
    }
   ]
@@ -114,6 +90,28 @@
       "text": "[check-in agents] check your agents"
      },
      "interval_seconds": 1
+    }
+   }
+  ]
+ },
+ {
+  "calls": [
+   {
+    "target": "{{minted:1}}",
+    "type": "send",
+    "args": {
+     "text": "[lane:s1] Fix adder.py and commit; it takes a while."
+    }
+   }
+  ]
+ },
+ {
+  "calls": [
+   {
+    "target": "{{minted:2}}",
+    "type": "send",
+    "args": {
+     "text": "[lane:s2] Wait for a message that never comes."
     }
    }
   ]
@@ -186,19 +184,15 @@
  {
   "calls": [
    {
-    "name": "await"
-   }
-  ]
- },
- {
-  "calls": [
-   {
     "target": "kernel",
     "type": "delete_agent",
     "args": {
      "id": "{{minted:1}}"
     }
    }
+  ],
+  "after": [
+   "s1"
   ]
  },
  {
@@ -241,8 +235,7 @@
      "command": "python3",
      "args": [
       "test_calc.py"
-     ],
-     "wait_s": 30
+     ]
     }
    }
   ],
@@ -258,8 +251,7 @@
      "args": [
       "-c",
       "import pathlib; p = pathlib.Path('adder.py'); p.write_text(p.read_text().replace('a - b', 'a + b'))"
-     ],
-     "wait_s": 30
+     ]
     }
    }
   ],
@@ -275,8 +267,7 @@
      "command": "python3",
      "args": [
       "test_calc.py"
-     ],
-     "wait_s": 30
+     ]
     }
    }
   ],
@@ -299,8 +290,7 @@
       "-a",
       "-m",
       "Fix add"
-     ],
-     "wait_s": 30
+     ]
     }
    }
   ],
@@ -321,7 +311,7 @@
  {
   "calls": [
    {
-    "name": "await"
+    "name": "done"
    }
   ],
   "lane": "s2"

@@ -1,5 +1,11 @@
+id: precreated_tree
+group: gpu_cli
+title: 'a lead, two sub-leads, and a worker under each, all laid as record files before the first start'
+runner: probe.rs
+runtimes: [rust]
 costs: gpu
 timeout: 2400
 plug: vllm
 fleet: stock cli_base lead_tree provider_{{provider_shape}} cadencer
-serial: true  # the one shared vLLM server (the RTX 6000): its capacity is the limit, not the cores; runs alone after the lanes
+exclusive: true  # the one shared vLLM server (the RTX 6000): its capacity is the limit, not the cores; runs alone after the lanes
+hard_stop_minutes: 42

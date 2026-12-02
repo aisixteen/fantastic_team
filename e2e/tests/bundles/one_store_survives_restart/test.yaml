@@ -1,4 +1,10 @@
+id: one_store_survives_restart
+group: bundles
+title: 'One store agent: every AI agent''s memory and the task registry use it, and the task rows survive a restart'
+runner: probe.rs
+runtimes: [rust]
 costs: free
 timeout: 300
 plug: scripted
 fleet: stock team_tools team_forge team_bundles provider_{{provider_shape}}
+hard_stop_minutes: 7

@@ -1,3 +1,0 @@
-id: web
-handler_module: web.tools
-port: {{web_port}}

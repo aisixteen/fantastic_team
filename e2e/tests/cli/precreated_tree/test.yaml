@@ -1,5 +1,11 @@
+id: precreated_tree
+group: cli
+title: 'a lead, two sub-leads, and a worker under each, all laid as record files before the first start'
+runner: probe.rs
+runtimes: [rust]
 costs: free
 timeout: 240
 plug: scripted
 fleet: stock cli_base lead_tree provider_{{provider_shape}} cadencer
 duration: 11
+hard_stop_minutes: 6

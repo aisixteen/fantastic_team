@@ -1,5 +1,11 @@
+id: leads_spawn_leads
+group: gpu_cli
+title: 'a lead spawns two sub-leads, each spawns a worker, the workers solve the fixture, and each parent deletes what it spawned'
+runner: probe.rs
+runtimes: [rust]
 costs: gpu
 timeout: 2400
 plug: vllm
 fleet: stock cli_base lead_spawn bundles provider_{{provider_shape}} cadencer
-serial: true  # the one shared vLLM server (the RTX 6000): its capacity is the limit, not the cores; runs alone after the lanes
+exclusive: true  # the one shared vLLM server (the RTX 6000): its capacity is the limit, not the cores; runs alone after the lanes
+hard_stop_minutes: 42

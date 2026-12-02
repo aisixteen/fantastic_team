@@ -3,4 +3,4 @@
 *.pem
 .env
 /crates/team_app/gen/
-e2e/backends/sampling.json
+e2e/web/backends/sampling.json

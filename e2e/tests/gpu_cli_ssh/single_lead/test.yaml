@@ -1,5 +1,11 @@
+id: single_lead
+group: gpu_cli_ssh
+title: '`cli_ssh/single_lead` on a real model, started two ways (A: the lead laid as a record file; B: fantastic''s recipe, the root AI `ai`), each with a box of its own: told in plain words where the box is and what the wiring is, the lead fixes adder.py here and muler.py in its remote workspace through the bridge, pushing both'
+runner: probe.rs
+runtimes: [rust]
 costs: gpu
 timeout: 3600
 plug: vllm
 fleet: stock cli_base lead_single provider_{{provider_shape}} cadencer
-serial: true  # the one shared vLLM server (the RTX 6000): its capacity is the limit, not the cores; runs alone after the lanes
+exclusive: true  # the one shared vLLM server (the RTX 6000): its capacity is the limit, not the cores; runs alone after the lanes
+hard_stop_minutes: 62

@@ -18,4 +18,4 @@ started with. Which tool it called first and how many turns it took are not asse
 Needs `VLLM_ENDPOINT`, `FANTASTIC_AI_MODEL`, `VLLM_KV_SLOTS` (1 or 2) and `VLLM_KV_OVERFLOW`; without
 one the test is `SKIP`. `VLLM_API_KEY` is optional. See `e2e/README.md`, "The gpu tier".
 
-Run: `python3 e2e/run.py --only gpu_cli/single_lead --bin ABS_PATH`
+Run: `BACKEND=vllm cargo run --manifest-path e2e/Cargo.toml -- --group gpu_cli --id single_lead`

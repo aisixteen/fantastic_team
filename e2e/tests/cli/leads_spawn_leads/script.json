@@ -168,7 +168,11 @@
  {
   "calls": [
    {
-    "name": "done"
+    "target": "lead",
+    "type": "send",
+    "args": {
+     "text": "s1 done: its worker fixed adder.py and is deleted"
+    }
    }
   ],
   "lane": "s1"
@@ -218,7 +222,11 @@
  {
   "calls": [
    {
-    "name": "done"
+    "target": "lead",
+    "type": "send",
+    "args": {
+     "text": "s2 done: its worker fixed muler.py and is deleted"
+    }
    }
   ],
   "lane": "s2"
@@ -232,8 +240,7 @@
      "command": "python3",
      "args": [
       "test_calc.py"
-     ],
-     "wait_s": 30
+     ]
     }
    }
   ],
@@ -249,8 +256,7 @@
      "args": [
       "-c",
       "import pathlib; p = pathlib.Path('adder.py'); p.write_text(p.read_text().replace('a - b', 'a + b'))"
-     ],
-     "wait_s": 30
+     ]
     }
    }
   ],
@@ -265,8 +271,7 @@
      "command": "python3",
      "args": [
       "test_calc.py"
-     ],
-     "wait_s": 30
+     ]
     }
    }
   ],
@@ -289,8 +294,7 @@
       "-a",
       "-m",
       "Fix add"
-     ],
-     "wait_s": 30
+     ]
     }
    }
   ],
@@ -299,7 +303,11 @@
  {
   "calls": [
    {
-    "name": "done"
+    "target": "{{parent}}",
+    "type": "send",
+    "args": {
+     "text": "w1 done: adder.py is fixed and committed"
+    }
    }
   ],
   "lane": "w1"
@@ -313,8 +321,7 @@
      "command": "python3",
      "args": [
       "test_calc.py"
-     ],
-     "wait_s": 30
+     ]
     }
    }
   ],
@@ -333,8 +340,7 @@
      "args": [
       "-c",
       "import pathlib; p = pathlib.Path('muler.py'); p.write_text(p.read_text().replace('a + b', 'a * b'))"
-     ],
-     "wait_s": 30
+     ]
     }
    }
   ],
@@ -349,8 +355,7 @@
      "command": "python3",
      "args": [
       "test_calc.py"
-     ],
-     "wait_s": 30
+     ]
     }
    }
   ],
@@ -373,8 +378,7 @@
       "-a",
       "-m",
       "Fix mul"
-     ],
-     "wait_s": 30
+     ]
     }
    }
   ],
@@ -383,7 +387,11 @@
  {
   "calls": [
    {
-    "name": "done"
+    "target": "{{parent}}",
+    "type": "send",
+    "args": {
+     "text": "w2 done: muler.py is fixed and committed"
+    }
    }
   ],
   "lane": "w2"

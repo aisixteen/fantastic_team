@@ -1,5 +1,11 @@
+id: lead_spawns_two
+group: cli_ssh
+title: 'the lead spawns w1 and w2 on the local bundles registry (the master; the box holds tools only)'
+runner: probe.rs
+runtimes: [rust]
 costs: free
 timeout: 420
 plug: scripted
 fleet: stock cli_base lead_spawn_ssh bundles provider_{{provider_shape}} cadencer
 duration: 14
+hard_stop_minutes: 9

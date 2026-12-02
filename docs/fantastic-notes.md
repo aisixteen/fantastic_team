@@ -333,3 +333,7 @@ The agents the person makes later (`dispatcher`, `cadencer`) still carry their o
 - **The stock tree moved.** `web` is under `user` and holds the canvas leg (`canvas_ws`, the host's catch-all WS route), so `team_ws` mounts a literal route, `/team_ws/ws`. `github_credentials` is under the stock `credentials` (a key store stays out of the team's tree); the team seeds its own `sidebar` under `user` (the base seeds none).
 - **Spawn creates for its asker.** The bundles registry creates each child with `call_for` (the kernel judges the create and every line as the spawner's): the spawner holds every line its card names, `send` on its own tree (the source of the child's `$parent` line) and its create line one level up, on `user` (a create line gives nothing on its own target).
 - **Every call is a continuation.** The connectors, the task registry, the dispatcher and the cadencer defer their settle and finish in the step that runs with the reply (`peers::Peers::ask` takes a `Then`); the cadencer's timer and the team notice run as the cadencer (`spawn_inherit`).
+
+## Pin at `e052ba02`
+
+`Cargo.lock` pins fantastic `e052ba02` (base PR #852, #848 B7: the base e2e harness is a library a product repo runs its own suite with). The team's e2e is now `e2e/` as a Rust crate on `fantastic-e2e` (git dependency, same commit): `init(Harness::product(...))` with the team binary as `Kernel::Product`, then `runner::entry`; the probes are `e2e/tests/<group>/<id>/probe.rs`.

@@ -1,5 +1,11 @@
+id: git_credentials
+group: cli_ssh
+title: 'the remote box gets its git credentials through the kernel bridge, from the MASTER''s credential store, per operation, and stores none'
+runner: probe.rs
+runtimes: [rust]
 costs: free
 timeout: 600
 plug: scripted
 fleet: stock cli_base lead_single provider_{{provider_shape}} git_credentials
 duration: 14
+hard_stop_minutes: 12

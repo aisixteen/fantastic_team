@@ -132,7 +132,7 @@ mod tests {
         let copies = [
             LEAD,
             PROJECT_LEAD,
-            include_str!("../../../e2e/helpers/cli.py"),
+            include_str!("../../../e2e/src/cli.rs"),
             include_str!("../../../e2e/tests/cli/leads_spawn_leads/bundles/sublead/bundle.yaml"),
             include_str!(
                 "../../../e2e/tests/cli/leads_spawn_leads/bundles/remote_sublead/bundle.yaml"
@@ -140,8 +140,7 @@ mod tests {
         ];
         let rule = "Never end your run while an agent you started is still working; its report or your next check-in wakes you. To wait, end your pass with `<call name=\"done\"></call>`; never start a timer or sleep job to wait.";
         for (i, c) in copies.iter().enumerate() {
-            // cli.py splits the sentence over string literals and escapes its quotes: compare
-            // without the literals' quotes, line breaks and escapes
+            // the e2e's cli.rs escapes the quotes of its string: compare without the escapes
             let flat = c.replace("\"\n    \"", "").replace("\\\"", "\"");
             assert!(flat.contains(rule), "copy {i} lacks the check-in rule");
         }

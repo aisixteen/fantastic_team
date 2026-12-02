@@ -180,17 +180,18 @@ A worker or the whole team is exported and imported with fantastic's own bluepri
 
 Unit tests: `cargo test --workspace`. Also `cargo clippy --workspace --all-targets -- -D warnings`, `cargo fmt --check`, and the shell tests `sh tests/new_task.sh`, `sh tests/repro_scripts.sh`. None of them needs a network or a key.
 
-End to end (e2e/README.md) has three tiers:
+End to end (e2e/README.md): a Rust crate on fantastic's own e2e harness (`fantastic-e2e`, a dependency: its launcher, lanes and probe process), the team binary as the kernel under test. Three tiers:
 
 | costs | what answers | status |
 | --- | --- | --- |
-| `free` | a scripted model (`backends/scripted.py`) and a fake forge (`helpers/forge.py`) | built |
-| `turns` | a real model through the `anthropic` plug, run by hand, needs `ANTHROPIC_API_KEY` or `E2E_ANTHROPIC_KEY` | built |
-| `gpu` | a local-model plug on the GPU box | not built |
+| `free` | a scripted model (`e2e/src/scripted.rs`) and a fake forge (`e2e/src/forge.rs`) | built |
+| `turns` | a real model through the `anthropic` plug (`BACKEND=anthropic`), by hand | built |
+| `gpu` | a real model (`BACKEND=vllm`, `anthropic` or `openai`), by hand | built |
 
-- `python3 e2e/run.py --only-free`: every free test. No network, no key; it builds the binary with cargo.
-- `python3 e2e/run.py --only-turns`: the turns tests, with a real model, by hand. Without a key they are skipped. Never in CI.
-- `python3 e2e/run.py --only-gpu`: the five cli scenarios on the shared vLLM server (the `vllm` plug), by hand, one test at a time. Without `VLLM_ENDPOINT`, `FANTASTIC_AI_MODEL`, `VLLM_KV_SLOTS` (1 or 2) and `VLLM_KV_OVERFLOW` they are skipped. Never in CI. See `e2e/README.md`.
+- `cargo run --manifest-path e2e/Cargo.toml -- --only-free`: every free test. No network, no key; the launcher builds the binary with cargo.
+- `BACKEND=anthropic cargo run --manifest-path e2e/Cargo.toml -- --group turns`: the turns tests, with a real model, by hand. Never in CI.
+- `BACKEND=vllm cargo run --manifest-path e2e/Cargo.toml -- --group gpu_cli`: the five cli scenarios on a real model, by hand (the `gpu_cli_ssh` twins too). Never in CI. See `e2e/README.md`.
+- `python3 e2e/web/run.py --only-free`: the web wave's `ui` and `app` tests (Python until they move to Rust with the new web UI).
 
 CI is manual: `.github/workflows/ci.yml` runs only on `workflow_dispatch`. `gh workflow run ci.yml` runs the unit tests on Linux, macOS and Windows; `gh workflow run ci.yml -f os=linux` runs them on Linux only (`os` picks the OS set of every job, full runs included). `gh workflow run ci.yml -f e2e=true` is the full run (release builds, the reproducible-build check and the model-free e2e), for a finished milestone or a release. `-f cleanup=true` also saves the build caches at the end of each job (off by default; run it on main to refresh the caches).
 

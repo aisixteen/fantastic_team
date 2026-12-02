@@ -1,0 +1,560 @@
+//! THE REAL-MODEL TWINS' HALF of the cli scenarios: the task in plain words, the wait for the
+//! lead to answer `done`, and the run's report. Nothing asserts the model's own path (which tool
+//! it called first, how many turns): `report` prints it in the run's log. Run by hand only.
+
+use crate::check::V;
+use crate::cli::{self, EXEC, LEAD, PROVIDER};
+use crate::ctx::TeamCtx;
+use crate::folds;
+use crate::scenarios::{self, Shape};
+use crate::team::{self, Team};
+use crate::Result;
+use serde_json::{json, Value};
+use std::collections::BTreeMap;
+
+pub const DONE_CALL: &str = "<call name=\"done\"";
+const POLL_S: f64 = 5.0;
+const SETTLE_S: f64 = 3.0;
+const DONE_HOLD_S: f64 = 20.0;
+const CHECK_MARGIN_S: f64 = 120.0;
+
+pub const BROKEN: &str = "The repository your exec agent `worker_exec` runs in has a failing test: `python3 test_calc.py` fails, because two functions are wrong (`add` in adder.py, `mul` in muler.py). ";
+pub const COMMIT: &str = "The fix must be a git commit, with a clean work tree afterwards. git has no identity set here, so commit with `git -c user.name=Worker -c user.email=worker@example.invalid commit -a -m MESSAGE`. ";
+pub const END: &str =
+    " When the test passes on the committed tree, end your run with the `done` call.";
+pub const DELETE: &str = " Whoever spawns an agent deletes it with `delete_agent` on `kernel` (with `keep_memory` true, so its conversation stays for review) when its work is done, and never deletes an agent it did not spawn.";
+pub const TELL: &str = " A spawned agent may `send` its parent (the agent that spawned it), and that message starts the parent's next turn.";
+
+/// The task of scenario `name`, in plain words.
+#[must_use]
+pub fn task(name: &str) -> String {
+    match name {
+        "single_lead" => format!("{BROKEN}Find the bugs yourself, fix them and commit the fix. {}{END}", COMMIT.trim()),
+        "lead_spawns_two" => format!(
+            "{BROKEN}Do not fix it yourself: spawn two workers with the bundle `worker` (`spawn` on `bundles`), one for adder.py and one for muler.py, each one then sent (`send`) its task naming its file. {COMMIT}Tell each worker to commit its fix this way, and: \"send your parent a message when you are done\".{TELL}{DELETE} Check that the test passes at the end.{END}"
+        ),
+        "precreated_1_2" => format!(
+            "{BROKEN}Two workers already exist, `w1` and `w2`, and can run the exec agent. Do not fix it yourself: send `w1` a message to fix adder.py and `w2` one to fix muler.py (verb `send`). {COMMIT}Tell each worker to commit its fix this way. Wait for both answers, then check that the test passes.{END}"
+        ),
+        "precreated_tree" => format!(
+            "{BROKEN}Your two sub-leads already exist, `s1` and `s2`, and each has a worker (`w1` under `s1`, `w2` under `s2`). Do not fix it yourself: send `s1` a message to have adder.py fixed through its worker and `s2` one to have muler.py fixed through its worker (verb `send`). {COMMIT}Tell them to pass on that the fix is committed this way. Wait for both answers, then check that the test passes.{END}"
+        ),
+        "leads_spawn_leads" => format!(
+            "{BROKEN}Do not fix it yourself: spawn two sub-leads with the bundle `sublead` (`spawn` on `bundles`), one for adder.py and one for muler.py, each one then sent (`send`) its task naming its file. Each sub-lead spawns one worker for its file. {COMMIT}Tell them that the worker commits this way, and tell each one: \"send your parent a message when you are done\".{TELL}{DELETE} Check that the test passes at the end.{END}"
+        ),
+        _ => String::new(),
+    }
+}
+
+/// Watches one lead's conversation: it has answered `done` when its last assistant row holds
+/// the done call.
+pub struct Lead {
+    pub id: String,
+    pub rows: Vec<Value>,
+    since: i64,
+    pub task: String,
+    task_row: i64,
+}
+
+fn row_id(r: &Value) -> i64 {
+    r["id"].as_i64().unwrap_or(0)
+}
+
+impl Lead {
+    #[must_use]
+    pub fn new(lead: &str) -> Self {
+        Self {
+            id: lead.into(),
+            rows: Vec::new(),
+            since: 0,
+            task: String::new(),
+            task_row: 0,
+        }
+    }
+    pub async fn refresh(&mut self, team: &Team) {
+        self.rows = cli::history_rows(team, &self.id).await;
+    }
+    pub async fn mark(&mut self, team: &Team) {
+        self.refresh(team).await;
+        self.since = self.rows.last().map_or(0, row_id);
+    }
+    #[must_use]
+    pub fn last_answer(&self) -> Option<&Value> {
+        self.rows
+            .iter()
+            .rev()
+            .find(|r| r["kind"] == "assistant" || r["role"] == "assistant")
+    }
+    async fn got_task(&mut self, team: &Team) -> bool {
+        if self.task.is_empty() || self.task_row != 0 {
+            return true;
+        }
+        let hit = team
+            .send_t(
+                &self.id,
+                json!({"type": "grep", "query": self.task, "limit": 50}),
+                60.0,
+            )
+            .await;
+        let ids: Vec<i64> = hit["result"]["matches"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default()
+            .iter()
+            .map(row_id)
+            .filter(|i| *i > self.since)
+            .collect();
+        self.task_row = ids.into_iter().min().unwrap_or(0);
+        self.task_row != 0
+    }
+    pub async fn said_done(&mut self, team: &Team) -> bool {
+        if !self.got_task(team).await {
+            return false;
+        }
+        self.refresh(team).await;
+        let floor = self.since.max(self.task_row);
+        let Some(last) = self.last_answer().cloned() else {
+            return false;
+        };
+        if row_id(&last) <= floor {
+            return false;
+        }
+        let hit = team
+            .send_t(
+                &self.id,
+                json!({"type": "grep", "query": DONE_CALL, "ids": [last["id"]]}),
+                60.0,
+            )
+            .await;
+        fantastic_e2e::value::truthy(&hit["result"]["total"])
+    }
+}
+
+/// Wait until the lead has answered the cadencer's boot notice, so the task is the newest
+/// message it gets.
+pub async fn wait_booted(t: &TeamCtx, w: &mut Lead, wait_s: f64) {
+    let start = crate::now();
+    let end = start + wait_s;
+    while crate::now() < end {
+        w.refresh(t.team()).await;
+        let booted: Vec<&Value> = w
+            .rows
+            .iter()
+            .filter(|r| r["head"].as_str().unwrap_or("").contains("booted up"))
+            .collect();
+        if let Some(b) = booted.last() {
+            let last_id = w.rows.last().map(row_id);
+            if last_id != Some(row_id(b)) && w.last_answer().is_some_and(|a| row_id(a) > row_id(b))
+            {
+                return;
+            }
+        } else if crate::now() > start + 15.0 {
+            return;
+        }
+        crate::sleep(POLL_S).await;
+    }
+}
+
+/// Send the lead its task in the background (a real model takes minutes).
+pub fn hand_task(
+    t: &TeamCtx,
+    lead: &str,
+    text: &str,
+    w: &mut Lead,
+) -> tokio::task::JoinHandle<Value> {
+    let mut text = text.to_string();
+    if let Some(wm) = cli::worker_model() {
+        text += &format!(
+            " Spawn every worker with `model` {wm}, and every sub-lead with `model` {}.",
+            t.plug.model_name()
+        );
+    }
+    w.task = crate::cut(text.trim().split('\n').next().unwrap_or(""), 60);
+    let state = t.team().state();
+    let (lead, limit) = (lead.to_string(), t.timeout());
+    tokio::spawn(async move {
+        fantastic_e2e::mcp::session::call_settled(
+            &state,
+            &lead,
+            json!({"type": "send", "text": text}),
+            limit,
+        )
+        .await
+    })
+}
+
+/// Wait for the lead's `done`: `done`, `timeout`, `capped` or `exited`.
+pub async fn wait_done(t: &mut TeamCtx, w: &mut Lead, wait_s: f64) -> &'static str {
+    let end = crate::now() + wait_s;
+    while crate::now() < end {
+        if t.real().capped() {
+            return "capped";
+        }
+        if !t.team_mut().running() {
+            return "exited";
+        }
+        if w.said_done(t.team()).await {
+            let last = w.last_answer().map(row_id);
+            crate::sleep(DONE_HOLD_S).await;
+            w.refresh(t.team()).await;
+            if w.last_answer().map(row_id) != last {
+                continue;
+            }
+            crate::sleep(SETTLE_S).await;
+            return "done";
+        }
+        crate::sleep(POLL_S).await;
+    }
+    "timeout"
+}
+
+/// Hand `lead` the task `text` and wait for its `done`; checks the wait.
+pub async fn play_text(t: &mut TeamCtx, v: &mut V, lead: &str, text: &str, label: &str) -> Lead {
+    let mut w = Lead::new(lead);
+    wait_booted(t, &mut w, 60.0).await;
+    w.mark(t.team()).await;
+    let started = crate::now();
+    let _kick = hand_task(t, lead, text, &mut w);
+    let how = wait_done(t, &mut w, (t.timeout() - CHECK_MARGIN_S).max(60.0)).await;
+    t.elapsed = crate::now() - started;
+    let why = match how {
+        "timeout" => "the lead did not answer done before the wait ran out",
+        "capped" => "the request cap ended the run (E2E_MAX_REQUESTS)",
+        "exited" => "the team exited before the lead answered done",
+        _ => "",
+    };
+    v.check(format!("{label}the lead answered done"), how == "done", why);
+    w
+}
+
+/// Hand `lead` the task of scenario `name` and wait for its `done`.
+pub async fn play(t: &mut TeamCtx, v: &mut V, lead: &str, name: &str, label: &str) -> Lead {
+    play_text(t, v, lead, &task(name), label).await
+}
+
+/// The lead runs its provider's default (it names no model, unless its record file does).
+pub async fn lead_on_default(t: &TeamCtx, v: &mut V, label: &str, named: bool) {
+    let want = t.plug.model_name();
+    let lead = t
+        .team()
+        .agents()
+        .await
+        .get(LEAD)
+        .cloned()
+        .unwrap_or(json!({}));
+    if named {
+        v.check(
+            format!("{label}the lead's record names the default model"),
+            lead["model"] == want.as_str(),
+            lead["model"].to_string(),
+        );
+    } else {
+        v.check(
+            format!("{label}the lead names no model: it runs its provider's default"),
+            lead.get("model").is_none(),
+            lead["model"].to_string(),
+        );
+    }
+    let m = t
+        .team()
+        .send_t(PROVIDER, json!({"type": "models"}), 60.0)
+        .await;
+    v.check(
+        format!("{label}the provider's default model is {want}"),
+        m["result"]["default"] == want.as_str(),
+        m["result"].to_string(),
+    );
+    let Some(bodies) = t.real().raw_bodies() else {
+        return;
+    };
+    let seen: Vec<String> = bodies
+        .iter()
+        .filter_map(|b| serde_json::from_str::<Value>(b).ok())
+        .filter_map(|r| r["model"].as_str().map(str::to_string))
+        .collect();
+    v.check(
+        format!("{label}the lead's first turn ran on the default ({want})"),
+        seen.first() == Some(&want),
+        format!("{:?}", &seen[..seen.len().min(3)]),
+    );
+}
+
+/// The workers ran on the model the lead was told to give them (`E2E_WORKER_MODEL`).
+pub fn workers_on_model(t: &TeamCtx, v: &mut V, label: &str) {
+    let Some(bodies) = t.real().raw_bodies() else {
+        return;
+    };
+    let worker = cli::worker_model();
+    let mut seen: Vec<String> = bodies
+        .iter()
+        .filter_map(|b| serde_json::from_str::<Value>(b).ok())
+        .filter_map(|r| r["model"].as_str().map(str::to_string))
+        .collect();
+    seen.sort();
+    seen.dedup();
+    v.check(
+        format!(
+            "{label}the workers ran on {}, as the task told the lead",
+            worker.clone().unwrap_or_default()
+        ),
+        worker.as_ref().is_some_and(|w| seen.contains(w)),
+        format!("{seen:?}"),
+    );
+}
+
+/// Each lead given check-ins made its own scheduler and was woken by it; no schedule is left.
+pub async fn check_ins_ran(t: &TeamCtx, v: &mut V, label: &str) {
+    for lead in &t.check_in_leads {
+        let mut w = Lead::new(lead);
+        w.refresh(t.team()).await;
+        let got: Vec<i64> = w
+            .rows
+            .iter()
+            .filter(|r| r["role"] == "user")
+            .map(row_id)
+            .collect();
+        let hit = t
+            .team()
+            .send_t(
+                lead,
+                json!({"type": "grep", "query": "[check-in", "limit": 100}),
+                60.0,
+            )
+            .await;
+        let ticks = hit["result"]["matches"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default()
+            .iter()
+            .filter(|m| got.contains(&row_id(m)))
+            .count();
+        v.check(
+            format!("{label}{lead} made its own scheduler and a check-in woke it"),
+            ticks > 0,
+            crate::cut(&hit.to_string(), 200),
+        );
+    }
+    let left = cli::schedules_left(t.team()).await;
+    v.check(
+        format!("{label}no schedule is left (a scheduler agent may stay)"),
+        left.is_empty(),
+        format!("{left:?}"),
+    );
+    let per = cli::schedulers_per_lead(t.team()).await;
+    v.check(
+        format!("{label}no more than one scheduler per lead"),
+        per.values().all(|n| *n <= 1),
+        format!("{per:?}"),
+    );
+}
+
+/// The door's key is on no file of the run (outside `secrets/`).
+pub fn check_key_not_on_disk(t: &TeamCtx, v: &mut V) {
+    let Some(k) = t.plug.key_env().and_then(|e| crate::env(&e)) else {
+        return;
+    };
+    v.check(
+        "the door's key is on no file of the run (outside secrets/)",
+        crate::ctx::files_holding(&t.run_dir, &k, &["secrets"], &[]).is_empty(),
+        "a file of the run holds the key",
+    );
+}
+
+/// Print what the model did: not asserted, only logged.
+pub async fn report(t: &TeamCtx, w: Option<&mut Lead>) {
+    let r = t.real();
+    r.finish(t.team()).await;
+    let tot = r.totals();
+    println!(
+        "  report: {:.0}s, {} requests, {} tokens in, {} out (cost.json on stop)",
+        t.elapsed, tot["requests"], tot["input_tokens"], tot["output_tokens"]
+    );
+    if let Some(a) = tot["agents"].as_object() {
+        println!("  report: agents: {}", Value::Object(a.clone()));
+    }
+    let mut calls: BTreeMap<String, usize> = BTreeMap::new();
+    for (a, verb) in team::log_calls(&t.team().log()) {
+        *calls.entry(format!("{a} {verb}")).or_insert(0) += 1;
+    }
+    let mut top: Vec<(&String, &usize)> = calls.iter().collect();
+    top.sort_by(|a, b| b.1.cmp(a.1));
+    println!("  report: calls {:?}", &top[..top.len().min(12)]);
+    if let Some(w) = w {
+        w.refresh(t.team()).await;
+        if !w.rows.is_empty() {
+            let recalls: usize = calls
+                .iter()
+                .filter(|(k, _)| k.ends_with(" recall"))
+                .map(|(_, n)| *n)
+                .sum();
+            println!("  report: {}", folds::report_line(&w.rows, recalls));
+            let mine: Vec<&Value> = w.rows.iter().filter(|r| r["kind"] == "assistant").collect();
+            let first = mine
+                .first()
+                .map(|r| crate::cut(r["head"].as_str().unwrap_or(""), 100))
+                .unwrap_or_default();
+            println!(
+                "  report: the lead took {} turns; its first: {first:?}",
+                mine.len()
+            );
+        }
+    }
+}
+
+/// `gpu_cli/<name>` for the precreated trees: the lead is told the task; the tree after is the tree before.
+///
+/// # Errors
+/// The start failed.
+pub async fn precreated_run(
+    t: &mut TeamCtx,
+    v: &mut V,
+    name: &str,
+    tree: &[(&str, &str)],
+) -> Result<()> {
+    let before: Shape = scenarios::precreate(t, v, tree).await?;
+    let mut w = play(t, v, LEAD, name, "").await;
+    check_ins_ran(t, v, "").await;
+    lead_on_default(t, v, "", true).await;
+    workers_on_model(t, v, "");
+    scenarios::precreated_end(t, v, &before).await;
+    check_key_not_on_disk(t, v);
+    report(t, Some(&mut w)).await;
+    let _ = EXEC;
+    Ok(())
+}
+
+// ---- the ssh twins on a real model (gpu_cli_ssh) -----------------------------------------------
+
+/// The task of an ssh twin, in plain words (after the wiring).
+#[must_use]
+pub fn ssh_task(name: &str) -> String {
+    let bridge = crate::ssh::BRIDGE;
+    match name {
+        "single_lead" => format!(
+            "{BROKEN}Fix adder.py in your local clone, commit and push; then, in your workspace on the remote box (the remote kernel's `{EXEC}`, through the bridge), pull, fix muler.py, commit and push. {COMMIT}"
+        ),
+        "precreated_1_2" => format!(
+            "{BROKEN}Your workers `w1` and `w2` exist here. Have `w1` fix adder.py (commit, push; `send` with a `text`). Then have the remote ask `w2` (the work program, step 5; the bridge already holds its line on `w2`): the work is to pull, fix muler.py, commit and push in the remote workspace, where `w2`'s commands go through `forward` on `{bridge}` to the remote `{EXEC}`: say so in the work. Read `w2`'s `history`. {COMMIT}Tell each worker to commit this way."
+        ),
+        "precreated_tree" => format!(
+            "{BROKEN}Your sub-leads `s1` and `s2` exist here, with their workers `w1` under `s1` and `w2` under `s2`. Have `s1` get adder.py fixed through `w1` (commit, push). Then have the remote ask `s2` (the work program, step 5; the bridge already holds its line on `s2`): the work is to get muler.py fixed through `w2` (pull first, commit, push), whose commands go through `forward` on `{bridge}` to the remote `{EXEC}`: say so in the work. Read `w2`'s `history`. {COMMIT}Tell them to pass it on."
+        ),
+        "lead_spawns_two" => format!(
+            "{BROKEN}Spawn two workers here (`spawn` on `bundles`): `w1` for adder.py, bundle `worker`, then `send` it that task, and one for the remote workspace, bundle `remote_worker` (it has no local exec), and send it nothing. Open the second to the leg (step 5), then have the remote ask it (the work program): the work is to pull, fix muler.py, commit and push in the remote workspace, where its commands go through `forward` on `{bridge}` to the remote `{EXEC}`: say so in the work. Each commits and pushes. {COMMIT}{DELETE}"
+        ),
+        "leads_spawn_leads" => format!(
+            "{BROKEN}Spawn two sub-leads here (`spawn` on `bundles`): one for adder.py, bundle `sublead`, then `send` it that task, and one for the remote workspace, bundle `remote_sublead`, and send it nothing. Open the second to the leg (step 5), then have the remote ask it (the work program): the work is to have a worker pull, fix muler.py, commit and push in the remote workspace, whose commands go through `forward` on `{bridge}` to the remote `{EXEC}`: say so in the work, for the sub-lead to pass on to its worker word for word. Each sub-lead spawns one worker (the remote sub-lead's with bundle `remote_worker`, which has no local exec), and deletes it when done. {COMMIT}{DELETE}"
+        ),
+        _ => String::new(),
+    }
+}
+
+/// `gpu_cli_ssh/<name>` for a lead that spawns: the registry on, the box, the wiring in words.
+///
+/// # Errors
+/// A start or a box that fails (no podman: the probe's SKIP).
+pub async fn ssh_spawn_run(t: &mut TeamCtx, v: &mut V, name: &str) -> Result<()> {
+    use crate::ssh::{self, BoxRun};
+    if let Some(why) = ssh::why_not() {
+        return Err(format!("SKIP: {why}").into());
+    }
+    let mut b = BoxRun::start(t, "box", true).await?;
+    cli::start(
+        t,
+        cli::Start {
+            registry: true,
+            bundles: cli::spawn_bundles(name),
+            ..cli::Start::default()
+        },
+    )
+    .await?;
+    scenarios::check_in_leads(t, &[LEAD]);
+    let mut expect = scenarios::provider_there(t, LEAD);
+    expect.insert(LEAD.into(), (cli::CHAT.into(), "user".into()));
+    expect.insert(
+        "bundles".into(),
+        ("agentic_resources.tools".into(), LEAD.into()),
+    );
+    scenarios::fleet_there(v, t, "the lead, its provider (and store) and its bundles registry are loaded, under the ids laid", &expect).await;
+    let before = cli::tree(t.team()).await;
+    b.publish(t)?;
+    b.install_work(t).await?;
+    let text = format!("{}{}{END}", ssh::wiring(t, &b, &[]).await?, ssh_task(name));
+    let mut w = play_text(t, v, LEAD, &text, "").await;
+    check_ins_ran(t, v, "").await;
+    lead_on_default(t, v, "", false).await;
+    workers_on_model(t, v, "");
+    let (ok, why) = cli::solved(&t.repo);
+    v.check(
+        "solved in the local clone (the test passes on HEAD, the fix is committed)",
+        ok,
+        why,
+    );
+    let after = cli::tree(t.team()).await;
+    let left: Vec<String> = t
+        .team()
+        .agents()
+        .await
+        .into_iter()
+        .filter(|(_, a)| fantastic_e2e::value::truthy(&a["spawned_by"]))
+        .map(|(i, _)| i)
+        .collect();
+    v.check(
+        "no spawned agent is left",
+        left.is_empty(),
+        format!("{left:?}"),
+    );
+    let after =
+        cli::without_new_schedulers(t.team(), &after, &before.keys().cloned().collect()).await;
+    v.check(
+        "the records are the ones it started with (a lead's scheduler may stay)",
+        after == before,
+        format!("before {:?} after {:?}", before.keys(), after.keys()),
+    );
+    v.check(
+        "something was spawned",
+        team::log_calls(&t.team().log())
+            .iter()
+            .any(|(a, b)| a == "bundles" && b == "spawn"),
+        "",
+    );
+    b.end(t, v, &[], "", true, &[], true).await;
+    report(t, Some(&mut w)).await;
+    b.removed(v, "");
+    Ok(())
+}
+
+/// `gpu_cli_ssh/<name>` for the precreated trees: the remote asks `remote_agent`.
+///
+/// # Errors
+/// A start or a box that fails (no podman: the probe's SKIP).
+pub async fn ssh_precreated_run(
+    t: &mut TeamCtx,
+    v: &mut V,
+    name: &str,
+    tree: &[(&str, &str)],
+    remote_agent: &str,
+) -> Result<()> {
+    use crate::ssh::{self, BoxRun};
+    if let Some(why) = ssh::why_not() {
+        return Err(format!("SKIP: {why}").into());
+    }
+    let mut b = BoxRun::start(t, "box", true).await?;
+    let before = scenarios::precreate(t, v, tree).await?;
+    b.publish(t)?;
+    b.install_work(t).await?;
+    let text = format!(
+        "{}{}{END}",
+        ssh::wiring(t, &b, &[remote_agent]).await?,
+        ssh_task(name)
+    );
+    let mut w = play_text(t, v, LEAD, &text, "").await;
+    check_ins_ran(t, v, "").await;
+    lead_on_default(t, v, "", true).await;
+    workers_on_model(t, v, "");
+    scenarios::precreated_end(t, v, &before).await;
+    b.end(t, v, &[], "", true, &[], true).await;
+    report(t, Some(&mut w)).await;
+    b.removed(v, "");
+    Ok(())
+}

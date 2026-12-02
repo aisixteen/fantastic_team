@@ -1,4 +1,10 @@
+id: lead_verifies_on_github
+group: bundles
+title: 'the lead checks a pull request through the github connector (`pr_status`), not the local clone, and reports the task done from what GitHub says (team#289)'
+runner: probe.rs
+runtimes: [rust]
 costs: free
 timeout: 240
 plug: scripted
 fleet: stock cli_base github_app provider_{{provider_shape}}
+hard_stop_minutes: 6

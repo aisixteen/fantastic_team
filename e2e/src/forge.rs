@@ -1,0 +1,752 @@
+//! A FAKE FORGE: the GitHub API a team needs, plus git over smart HTTP, on 127.0.0.1.
+//!
+//! It stands in for api.github.com AND the git host: the installation lookup, the token mint,
+//! one open issue with a task comment, `POST /repos/acme/widgets/pulls` (recorded verbatim),
+//! merges (squash or merge into the bare repo's main), check runs, the ready-for-review mutation,
+//! and `/acme/widgets.git/...` served by `git http-backend` from a bare repo, only for the minted
+//! installation token. Base's loopback server keeps no query string and reads no chunked body,
+//! both of which git's smart HTTP needs, so the forge parses its own requests.
+//!
+//! The token is built at run time from pieces: no token-shaped literal is in source.
+
+use crate::Result;
+use serde_json::{json, Value};
+use std::collections::{BTreeMap, HashMap};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::{Arc, Mutex};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::{TcpListener, TcpStream};
+
+pub const OWNER: &str = "acme";
+pub const NAME: &str = "widgets";
+pub const REPO: &str = "acme/widgets";
+pub const MAINTAINER: &str = "maintainer-login";
+pub const ISSUE_NUMBER: u64 = 1;
+/// The head of the forge's pull request 7.
+pub const PR_SHA: &str = "abc123def456";
+pub const ISSUE_TITLE: &str = "Add a greeting file";
+pub const SPEC: &str = "Add a file greeting.txt that says hello, and check it with cat.\n";
+
+/// An installation token the fake mints, new every run.
+#[must_use]
+pub fn make_token() -> String {
+    ["gh", "s_", &fantastic_e2e::fixtures::token_hex(18)].concat()
+}
+
+/// Write a throwaway RSA private key (PEM) at `path`. False when openssl is absent or fails.
+#[must_use]
+pub fn make_app_key(path: &Path) -> bool {
+    let Some(exe) = fantastic_e2e::oslayer::which("openssl") else {
+        return false;
+    };
+    let gen = |extra: &[&str]| {
+        Command::new(&exe)
+            .arg("genrsa")
+            .args(extra)
+            .arg("-out")
+            .arg(path)
+            .arg("2048")
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success())
+    };
+    if !gen(&["-traditional"]) && !gen(&[]) {
+        return false;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
+    }
+    true
+}
+
+/// One recorded request.
+#[derive(Debug, Clone)]
+pub struct Rec {
+    pub method: String,
+    pub path: String,
+    pub query: String,
+    pub headers: HashMap<String, String>,
+    /// The body (empty for a git request: its pack is no text).
+    pub body: String,
+    pub body_len: usize,
+    /// A git request: did it carry the minted token?
+    pub authorized: Option<bool>,
+}
+
+impl Rec {
+    /// A header (lower-cased name), or "".
+    #[must_use]
+    pub fn header(&self, k: &str) -> String {
+        self.headers.get(k).cloned().unwrap_or_default()
+    }
+    /// The body as JSON (`{}` when it is not).
+    #[must_use]
+    pub fn json(&self) -> Value {
+        serde_json::from_str(&self.body).unwrap_or_else(|_| json!({}))
+    }
+}
+
+/// An opened pull request.
+#[derive(Debug, Clone)]
+pub struct Pr {
+    pub number: u64,
+    pub head: String,
+    pub base: String,
+    pub title: String,
+    pub draft: bool,
+    pub state: String,
+}
+
+#[derive(Default)]
+struct State {
+    requests: Vec<Rec>,
+    extra_issues: u64,
+    prs: BTreeMap<u64, Pr>,
+    /// check runs by head branch: (name, status, conclusion); a branch not named is green
+    checks: HashMap<String, Vec<(String, String, Option<String>)>>,
+}
+
+/// A running fake forge.
+pub struct Forge {
+    pub root: PathBuf,
+    pub token: String,
+    pub port: u16,
+    st: Arc<Mutex<State>>,
+    task: tokio::task::JoinHandle<()>,
+}
+
+impl Forge {
+    /// Serve `root` (which holds `acme/widgets.git`, made by [`make_bare`]) on a free port.
+    ///
+    /// # Errors
+    /// No port.
+    pub async fn start(root: &Path) -> Result<Self> {
+        let l = TcpListener::bind(("127.0.0.1", 0)).await?;
+        let port = l.local_addr()?.port();
+        let st: Arc<Mutex<State>> = Arc::default();
+        let token = make_token();
+        let (root2, st2, tok2) = (root.to_path_buf(), st.clone(), token.clone());
+        let task = tokio::spawn(async move {
+            while let Ok((s, _)) = l.accept().await {
+                let (root, st, tok) = (root2.clone(), st2.clone(), tok2.clone());
+                tokio::spawn(async move {
+                    let _ = serve(s, &root, &st, &tok).await;
+                });
+            }
+        });
+        Ok(Self {
+            root: root.to_path_buf(),
+            token,
+            port,
+            st,
+            task,
+        })
+    }
+
+    /// `http://127.0.0.1:<port>`.
+    #[must_use]
+    pub fn url(&self) -> String {
+        format!("http://127.0.0.1:{}", self.port)
+    }
+    /// `127.0.0.1:<port>`.
+    #[must_use]
+    pub fn host(&self) -> String {
+        format!("127.0.0.1:{}", self.port)
+    }
+    /// Stop serving.
+    pub fn stop(&self) {
+        self.task.abort();
+    }
+
+    /// Every request so far.
+    #[must_use]
+    pub fn requests(&self) -> Vec<Rec> {
+        self.st.lock().expect("forge").requests.clone()
+    }
+    /// The requests of one method and path.
+    #[must_use]
+    pub fn to(&self, method: &str, path: &str) -> Vec<Rec> {
+        self.requests()
+            .into_iter()
+            .filter(|r| r.method == method && r.path == path)
+            .collect()
+    }
+    /// `POST /repos/acme/widgets/pulls`, with their JSON bodies.
+    #[must_use]
+    pub fn pulls(&self) -> Vec<(Rec, Value)> {
+        self.to("POST", &format!("/repos/{REPO}/pulls"))
+            .into_iter()
+            .map(|r| {
+                let j = r.json();
+                (r, j)
+            })
+            .collect()
+    }
+    /// More open issues (numbers 2..) for the issue listing.
+    pub fn set_extra_issues(&self, n: u64) {
+        self.st.lock().expect("forge").extra_issues = n;
+    }
+    /// The check runs of a head branch.
+    pub fn set_checks(&self, branch: &str, runs: Vec<(&str, &str, Option<&str>)>) {
+        self.st.lock().expect("forge").checks.insert(
+            branch.to_string(),
+            runs.into_iter()
+                .map(|(a, b, c)| (a.to_string(), b.to_string(), c.map(str::to_string)))
+                .collect(),
+        );
+    }
+    /// The opened pull requests.
+    #[must_use]
+    pub fn prs(&self) -> BTreeMap<u64, Pr> {
+        self.st.lock().expect("forge").prs.clone()
+    }
+    /// The bare repo.
+    #[must_use]
+    pub fn bare(&self) -> PathBuf {
+        bare_of(&self.root)
+    }
+    /// A ref's commit, or "".
+    #[must_use]
+    pub fn rev(&self, r: &str) -> String {
+        git_out(&self.bare(), &["rev-parse", "--verify", "-q", r])
+    }
+    /// The subjects on the bare repo's main, newest first.
+    #[must_use]
+    pub fn main_log(&self) -> Vec<String> {
+        git_out(&self.bare(), &["log", "--format=%s", "main"])
+            .lines()
+            .map(str::to_string)
+            .collect()
+    }
+}
+
+impl Drop for Forge {
+    fn drop(&mut self) {
+        self.task.abort();
+    }
+}
+
+fn bare_of(root: &Path) -> PathBuf {
+    root.join(OWNER).join(format!("{NAME}.git"))
+}
+
+fn git_out(bare: &Path, args: &[&str]) -> String {
+    Command::new("git")
+        .arg("-C")
+        .arg(bare)
+        .args(args)
+        .output()
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .unwrap_or_default()
+}
+
+struct Req {
+    method: String,
+    path: String,
+    query: String,
+    headers: HashMap<String, String>,
+    body: Vec<u8>,
+}
+
+async fn read_req(s: &mut TcpStream) -> Result<Req> {
+    let mut raw: Vec<u8> = Vec::new();
+    let mut buf = vec![0u8; 65536];
+    let (n, method, target, headers) = loop {
+        let k = s.read(&mut buf).await?;
+        if k == 0 {
+            return Err("closed before the head".into());
+        }
+        raw.extend_from_slice(&buf[..k]);
+        let mut hs = [httparse::EMPTY_HEADER; 96];
+        let mut r = httparse::Request::new(&mut hs);
+        if let httparse::Status::Complete(n) = r.parse(&raw)? {
+            let headers: HashMap<String, String> = r
+                .headers
+                .iter()
+                .map(|h| {
+                    (
+                        h.name.to_ascii_lowercase(),
+                        String::from_utf8_lossy(h.value).to_string(),
+                    )
+                })
+                .collect();
+            break (
+                n,
+                r.method.unwrap_or("GET").to_string(),
+                r.path.unwrap_or("/").to_string(),
+                headers,
+            );
+        }
+    };
+    let mut rest = raw[n..].to_vec();
+    let chunked = headers
+        .get("transfer-encoding")
+        .is_some_and(|v| v.to_ascii_lowercase().contains("chunked"));
+    let body = if chunked {
+        let mut out = Vec::new();
+        loop {
+            // a size line
+            while !rest.windows(2).any(|w| w == b"\r\n") {
+                let k = s.read(&mut buf).await?;
+                if k == 0 {
+                    return Err("closed mid-chunk".into());
+                }
+                rest.extend_from_slice(&buf[..k]);
+            }
+            let at = rest.windows(2).position(|w| w == b"\r\n").unwrap_or(0);
+            let line = String::from_utf8_lossy(&rest[..at]).to_string();
+            let size = usize::from_str_radix(line.split(';').next().unwrap_or("0").trim(), 16)
+                .unwrap_or(0);
+            rest.drain(..at + 2);
+            while rest.len() < size + 2 {
+                let k = s.read(&mut buf).await?;
+                if k == 0 {
+                    return Err("closed mid-chunk".into());
+                }
+                rest.extend_from_slice(&buf[..k]);
+            }
+            if size == 0 {
+                break;
+            }
+            out.extend_from_slice(&rest[..size]);
+            rest.drain(..size + 2);
+        }
+        out
+    } else {
+        let want: usize = headers
+            .get("content-length")
+            .and_then(|v| v.trim().parse().ok())
+            .unwrap_or(0);
+        while rest.len() < want {
+            let k = s.read(&mut buf).await?;
+            if k == 0 {
+                break;
+            }
+            rest.extend_from_slice(&buf[..k]);
+        }
+        rest.truncate(want);
+        rest
+    };
+    let (path, query) = match target.split_once('?') {
+        Some((p, q)) => (p.to_string(), q.to_string()),
+        None => (target, String::new()),
+    };
+    Ok(Req {
+        method,
+        path,
+        query,
+        headers,
+        body,
+    })
+}
+
+async fn answer(
+    s: &mut TcpStream,
+    status: u16,
+    headers: &[(String, String)],
+    body: &[u8],
+) -> Result<()> {
+    let mut head = format!(
+        "HTTP/1.1 {status} {}\r\nConnection: close\r\n",
+        if status < 300 { "OK" } else { "Status" }
+    );
+    for (k, v) in headers {
+        head.push_str(&format!("{k}: {v}\r\n"));
+    }
+    head.push_str(&format!("Content-Length: {}\r\n\r\n", body.len()));
+    s.write_all(head.as_bytes()).await?;
+    s.write_all(body).await?;
+    s.flush().await?;
+    Ok(())
+}
+
+async fn serve(mut s: TcpStream, root: &Path, st: &Arc<Mutex<State>>, token: &str) -> Result<()> {
+    let r = read_req(&mut s).await?;
+    let git = r.path.starts_with(&format!("/{REPO}.git/"));
+    let mut rec = Rec {
+        method: r.method.clone(),
+        path: r.path.clone(),
+        query: r.query.clone(),
+        headers: r.headers.clone(),
+        body: if git {
+            String::new()
+        } else {
+            String::from_utf8_lossy(&r.body).to_string()
+        },
+        body_len: r.body.len(),
+        authorized: None,
+    };
+    if git {
+        let want = format!(
+            "Basic {}",
+            fantastic_e2e::value::b64_encode(format!("x-access-token:{token}").as_bytes())
+        );
+        let ok = r.headers.get("authorization").is_some_and(|a| *a == want);
+        rec.authorized = Some(ok);
+        st.lock().expect("forge").requests.push(rec);
+        if !ok {
+            return answer(
+                &mut s,
+                401,
+                &[("WWW-Authenticate".into(), "Basic realm=\"forge\"".into())],
+                b"",
+            )
+            .await;
+        }
+        let (status, headers, body) = tokio::task::block_in_place(|| http_backend(root, &r));
+        return answer(&mut s, status, &headers, &body).await;
+    }
+    st.lock().expect("forge").requests.push(rec);
+    let (status, body) = tokio::task::block_in_place(|| api(root, st, token, &r));
+    answer(
+        &mut s,
+        status,
+        &[("Content-Type".into(), "application/json".into())],
+        body.to_string().as_bytes(),
+    )
+    .await
+}
+
+fn http_backend(root: &Path, r: &Req) -> (u16, Vec<(String, String)>, Vec<u8>) {
+    let mut cmd = Command::new("git");
+    cmd.arg("http-backend").env_clear().envs([
+        ("PATH", crate::path_var()),
+        ("GIT_PROJECT_ROOT", root.display().to_string()),
+        ("GIT_HTTP_EXPORT_ALL", "1".into()),
+        ("REQUEST_METHOD", r.method.clone()),
+        ("PATH_INFO", r.path.clone()),
+        ("QUERY_STRING", r.query.clone()),
+        ("REMOTE_USER", "x-access-token".into()),
+        ("REMOTE_ADDR", "127.0.0.1".into()),
+        ("CONTENT_LENGTH", r.body.len().to_string()),
+        (
+            "CONTENT_TYPE",
+            r.headers.get("content-type").cloned().unwrap_or_default(),
+        ),
+        ("GIT_CONFIG_NOSYSTEM", "1".into()),
+        ("HOME", root.display().to_string()),
+    ]);
+    for k in ["content-encoding", "git-protocol"] {
+        if let Some(v) = r.headers.get(k) {
+            cmd.env(
+                format!("HTTP_{}", k.to_ascii_uppercase().replace('-', "_")),
+                v,
+            );
+        }
+    }
+    let out = cmd
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .and_then(|mut c| {
+            if let Some(mut i) = c.stdin.take() {
+                use std::io::Write as _;
+                let _ = i.write_all(&r.body);
+            }
+            c.wait_with_output()
+        });
+    let raw = out.map(|o| o.stdout).unwrap_or_default();
+    let (head, body) = match raw.windows(4).position(|w| w == b"\r\n\r\n") {
+        Some(at) => (raw[..at].to_vec(), raw[at + 4..].to_vec()),
+        None => match raw.windows(2).position(|w| w == b"\n\n") {
+            Some(at) => (raw[..at].to_vec(), raw[at + 2..].to_vec()),
+            None => (raw.clone(), Vec::new()),
+        },
+    };
+    let mut status = 200;
+    let mut headers = Vec::new();
+    for line in String::from_utf8_lossy(&head).lines() {
+        let (k, v) = line.split_once(':').unwrap_or((line, ""));
+        if k.eq_ignore_ascii_case("status") {
+            status = v
+                .split_whitespace()
+                .next()
+                .and_then(|x| x.parse().ok())
+                .unwrap_or(200);
+        } else if !k.is_empty() {
+            headers.push((k.to_string(), v.trim().to_string()));
+        }
+    }
+    (status, headers, body)
+}
+
+fn squash(root: &Path, pr: &Pr, method: &str) -> std::result::Result<String, String> {
+    let bare = bare_of(root);
+    let git = |args: &[&str]| -> std::result::Result<String, String> {
+        let o = Command::new("git")
+            .arg("-C")
+            .arg(&bare)
+            .args(args)
+            .envs([
+                ("GIT_AUTHOR_NAME", "Forge"),
+                ("GIT_AUTHOR_EMAIL", "forge@example.invalid"),
+                ("GIT_COMMITTER_NAME", "Forge"),
+                ("GIT_COMMITTER_EMAIL", "forge@example.invalid"),
+            ])
+            .output()
+            .map_err(|e| e.to_string())?;
+        if !o.status.success() {
+            return Err(String::from_utf8_lossy(&o.stderr).to_string());
+        }
+        Ok(String::from_utf8_lossy(&o.stdout).trim().to_string())
+    };
+    let tree = git(&["merge-tree", "--write-tree", "main", &pr.head])?
+        .lines()
+        .next()
+        .unwrap_or("")
+        .to_string();
+    let msg = format!("{} (#{})", pr.title, pr.number);
+    let mut args = vec!["commit-tree", tree.as_str(), "-p", "main"];
+    if method == "merge" {
+        args.extend(["-p", pr.head.as_str()]);
+    }
+    args.extend(["-m", msg.as_str()]);
+    let sha = git(&args)?;
+    git(&["update-ref", "refs/heads/main", &sha])?;
+    Ok(sha)
+}
+
+#[allow(clippy::too_many_lines)]
+fn api(root: &Path, st: &Arc<Mutex<State>>, token: &str, r: &Req) -> (u16, Value) {
+    let base = format!("/repos/{REPO}");
+    let (m, p) = (r.method.as_str(), r.path.as_str());
+    let body: Value = serde_json::from_slice(&r.body).unwrap_or_else(|_| json!({}));
+    let rev = |rf: &str| git_out(&bare_of(root), &["rev-parse", "--verify", "-q", rf]);
+    let labeled = json!([{"name": "team-ready"}]);
+    if m == "GET" && p == "/app" {
+        return (
+            200,
+            json!({"id": 123, "slug": "team-bot", "name": "Team Bot"}),
+        );
+    }
+    if m == "GET" && p == format!("{base}/installation") {
+        return (200, json!({"id": 42}));
+    }
+    if m == "POST" && p == "/app/installations/42/access_tokens" {
+        return (
+            201,
+            json!({"token": token, "expires_at": "2099-01-01T00:00:00Z"}),
+        );
+    }
+    if m == "GET" && p == base {
+        return (200, json!({"full_name": REPO, "default_branch": "main"}));
+    }
+    if m == "GET" && p == format!("{base}/issues") {
+        let extra = st.lock().expect("forge").extra_issues;
+        let mut issues = vec![
+            json!({"number": ISSUE_NUMBER, "title": ISSUE_TITLE, "state": "open", "labels": labeled}),
+        ];
+        for i in 1..=extra {
+            issues.push(json!({"number": ISSUE_NUMBER + i, "title": format!("{ISSUE_TITLE} {}", i + 1), "state": "open", "labels": labeled}));
+        }
+        return (200, Value::Array(issues));
+    }
+    if m == "GET" && p == format!("{base}/issues/{ISSUE_NUMBER}") {
+        return (
+            200,
+            json!({"number": ISSUE_NUMBER, "title": ISSUE_TITLE, "state": "open", "body": "Please add a greeting.", "labels": labeled}),
+        );
+    }
+    if m == "GET" && p == format!("{base}/issues/{ISSUE_NUMBER}/comments") {
+        return (
+            200,
+            json!([{"user": {"login": MAINTAINER}, "created_at": "2026-01-01T00:00:00Z", "body": SPEC}]),
+        );
+    }
+    if m == "GET" && p == format!("{base}/issues/{ISSUE_NUMBER}/events") {
+        return (
+            200,
+            json!([{"event": "labeled", "label": {"name": "team-ready"}, "actor": {"login": MAINTAINER}, "created_at": "2026-01-01T00:00:00Z"}]),
+        );
+    }
+    if m == "GET" && p == format!("{base}/pulls") {
+        return (200, json!([]));
+    }
+    let has7 = st.lock().expect("forge").prs.contains_key(&7);
+    if m == "GET" && p == format!("{base}/pulls/7") && !has7 {
+        return (
+            200,
+            json!({"number": 7, "state": "open", "draft": true, "head": {"sha": PR_SHA}}),
+        );
+    }
+    if m == "GET" && p == format!("{base}/commits/{PR_SHA}/check-runs") {
+        return (200, json!({"total_count": 0, "check_runs": []}));
+    }
+    if m == "GET" && p == format!("{base}/pulls/7/reviews") {
+        return (200, json!([]));
+    }
+    if m == "POST" && p == format!("{base}/pulls") {
+        let mut s = st.lock().expect("forge");
+        let n = 7 + s.prs.len() as u64;
+        s.prs.insert(
+            n,
+            Pr {
+                number: n,
+                head: body["head"].as_str().unwrap_or("").into(),
+                base: body["base"].as_str().unwrap_or("main").into(),
+                title: body["title"].as_str().unwrap_or("").into(),
+                draft: true,
+                state: "open".into(),
+            },
+        );
+        return (
+            201,
+            json!({"number": n, "html_url": format!("https://forge.invalid/{REPO}/pull/{n}"), "draft": true}),
+        );
+    }
+    if let Some(rest) = p.strip_prefix(&format!("{base}/pulls/")) {
+        let (num, merge) = match rest.strip_suffix("/merge") {
+            Some(n) => (n, true),
+            None => (rest, false),
+        };
+        if let Ok(n) = num.parse::<u64>() {
+            let pr = st.lock().expect("forge").prs.get(&n).cloned();
+            if let Some(pr) = pr {
+                if m == "GET" && !merge {
+                    return (
+                        200,
+                        json!({"number": pr.number, "state": pr.state, "draft": pr.draft, "node_id": format!("PR_{}", pr.number),
+                                        "base": {"ref": pr.base}, "head": {"ref": pr.head, "sha": rev(&format!("refs/heads/{}", pr.head))}}),
+                    );
+                }
+                if m == "PUT" && merge {
+                    if pr.draft {
+                        return (405, json!({"message": "Pull Request is still a draft"}));
+                    }
+                    if pr.state != "open" {
+                        return (405, json!({"message": "Pull Request is not mergeable"}));
+                    }
+                    let how = body["merge_method"]
+                        .as_str()
+                        .unwrap_or("squash")
+                        .to_string();
+                    return match squash(root, &pr, &how) {
+                        Ok(sha) => {
+                            if let Some(x) = st.lock().expect("forge").prs.get_mut(&n) {
+                                x.state = "closed".into();
+                            }
+                            (
+                                200,
+                                json!({"merged": true, "sha": sha, "message": "Pull Request successfully merged"}),
+                            )
+                        }
+                        Err(e) => (500, json!({"message": e})),
+                    };
+                }
+            }
+        }
+    }
+    if let Some(sha) = p
+        .strip_prefix(&format!("{base}/commits/"))
+        .and_then(|x| x.strip_suffix("/check-runs"))
+    {
+        if m == "GET" && !sha.is_empty() && sha.chars().all(|c| c.is_ascii_hexdigit()) {
+            let s = st.lock().expect("forge");
+            let mut runs: Vec<(String, String, Option<String>)> = Vec::new();
+            for pr in s.prs.values() {
+                if rev(&format!("refs/heads/{}", pr.head)) == sha {
+                    runs = s.checks.get(&pr.head).cloned().unwrap_or_else(|| {
+                        vec![("ci".into(), "completed".into(), Some("success".into()))]
+                    });
+                }
+            }
+            return (
+                200,
+                json!({"total_count": runs.len(), "check_runs": runs.iter().map(|(n, s, c)| json!({"name": n, "status": s, "conclusion": c})).collect::<Vec<_>>()}),
+            );
+        }
+    }
+    if m == "POST" && p == "/graphql" {
+        if body["query"]
+            .as_str()
+            .unwrap_or("")
+            .contains("markPullRequestReadyForReview")
+        {
+            let id = match &body["variables"]["id"] {
+                Value::String(s) => s.clone(),
+                Value::Null => String::new(),
+                other => other.to_string(),
+            };
+            let n = id.strip_prefix("PR_").unwrap_or(&id);
+            if let Ok(n) = n.parse::<u64>() {
+                if let Some(pr) = st.lock().expect("forge").prs.get_mut(&n) {
+                    pr.draft = false;
+                    return (
+                        200,
+                        json!({"data": {"markPullRequestReadyForReview": {"pullRequest": {"id": format!("PR_{n}")}}}}),
+                    );
+                }
+            }
+        }
+        return (200, json!({"errors": [{"message": "unknown"}]}));
+    }
+    (404, json!({"message": "Not Found"}))
+}
+
+fn run_git(args: &[&str], cwd: Option<&Path>, env: &[(&str, &str)]) -> Result<()> {
+    let mut c = Command::new("git");
+    c.args(args)
+        .envs(env.iter().copied())
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_TERMINAL_PROMPT", "0");
+    if let Some(d) = cwd {
+        c.current_dir(d);
+    }
+    let o = c.output()?;
+    if !o.status.success() {
+        return Err(format!(
+            "git {}: {}",
+            args.join(" "),
+            String::from_utf8_lossy(&o.stderr)
+        )
+        .into());
+    }
+    Ok(())
+}
+
+/// `<root>/acme/widgets.git`: a bare repo that accepts pushes over HTTP.
+///
+/// # Errors
+/// git fails.
+pub fn make_bare(root: &Path) -> Result<PathBuf> {
+    let bare = bare_of(root);
+    std::fs::create_dir_all(bare.parent().unwrap_or(root))?;
+    let b = bare.display().to_string();
+    run_git(&["init", "-q", "--bare", "-b", "main", &b], None, &[])?;
+    run_git(&["-C", &b, "config", "http.receivepack", "true"], None, &[])?;
+    Ok(bare)
+}
+
+/// A clone of `bare` with one commit on main, pushed back (plain file path).
+///
+/// # Errors
+/// git fails.
+pub fn seed_clone(bare: &Path, clone: &Path) -> Result<()> {
+    let env = [
+        ("GIT_AUTHOR_NAME", "Seed"),
+        ("GIT_AUTHOR_EMAIL", "seed@example.invalid"),
+        ("GIT_COMMITTER_NAME", "Seed"),
+        ("GIT_COMMITTER_EMAIL", "seed@example.invalid"),
+    ];
+    run_git(
+        &[
+            "clone",
+            "-q",
+            &bare.display().to_string(),
+            &clone.display().to_string(),
+        ],
+        None,
+        &env,
+    )?;
+    run_git(&["checkout", "-q", "-B", "main"], Some(clone), &env)?;
+    std::fs::write(clone.join("README.md"), "# widgets\n")?;
+    run_git(&["add", "-A"], Some(clone), &env)?;
+    run_git(&["commit", "-q", "-m", "seed"], Some(clone), &env)?;
+    run_git(&["push", "-q", "origin", "main"], Some(clone), &env)?;
+    Ok(())
+}
