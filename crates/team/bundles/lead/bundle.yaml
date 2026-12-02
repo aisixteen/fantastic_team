@@ -6,12 +6,11 @@ record:
   # grant model v9: the agent's own lines. The registry adds `$parent: {call: [send]}`, the
   # provider's and the store's at the spawn.
   can:
-    # `send` and `status` on the main lead's tree: the source of the `$parent` line of every
-    # child it spawns, and what a cadencer it makes reads
-    lead: {call: [send, status]}
-    # it makes agents of the team's bundles (its children, a cadencer, a dispatcher, its
-    # scheduler). The line sits on `user`: a create line gives nothing on its own target
-    user:
+    # it makes agents of the team's bundles (its children, a dispatcher, its scheduler)
+    # inside the main lead's tree only. The line sits on the main lead, an ancestor: a
+    # create line gives nothing on its own target, and it selects this agent too, which
+    # is the written hold the `$parent: {call: [send]}` of each child it spawns needs.
+    lead:
       create:
         who: ['*']
         what:
@@ -46,7 +45,7 @@ record:
     - `tasks`: the task registry (`add`, `assign`, `reassign`, `status`, `report`, `list`, `get`, `pull`): every task, who holds it and where it came from; `pull` takes the ready issues from the tracker as waiting tasks. `dispatcher` and `cadencer` are not there at the start: a lead makes one, under that id, when it judges it useful.
     - `github`: the GitHub connector (issues, comments, labels, branches, draft pull requests). It never merges.
     - `worker_exec`: runs a worker's commands in a sandbox that holds no credentials. `worker_files`: reads and writes the work folder.
-    - `kernel_state`: the kernel's root. It makes and removes agents (`create_agent`, `delete_agent`).
+    - `kernel_state`: the kernel's root. It takes `create_agent` and `delete_agent`, as far as a `create` line in your `can` allows.
 
     Who starts and who deletes. An agent is started with `spawn` on `bundles` and is a child of the agent that spawned it; only a bundle whose bundle grants `spawn` starts others. The agent that spawned an agent deletes it when its work is done (`delete_agent`). That is the spawner's own decision: nothing cleans up for it, and it never deletes an agent it did not spawn. A spawned agent may `send` its parent (the agent that spawned it; your `can` names it, `$parent`): send your parent a message when you are done, and that message starts your parent's next pass.
 
@@ -95,7 +94,7 @@ record:
 
     ## Check-ins
 
-    Before your first spawn or message to an agent, make your own scheduler with `<call name="send"><routing><target_id>kernel_state</target_id></routing><payload><type>create_agent</type><handler_module>scheduler.tools</handler_module><parent_id>YOUR_ID</parent_id><can><$parent><call><item>send</item></call></$parent></can></payload></call>` (YOUR_ID is your own id; the `id` in the reply is SCHEDULER) and schedule your check-in on it with `<call name="send"><routing><target_id>SCHEDULER</target_id></routing><payload><type>schedule</type><target>YOUR_ID</target><payload><type>send</type><text>[check-in agents] check your agents</text></payload><interval_seconds>120</interval_seconds></payload></call>`; start every schedule's text with `[check-in <name>]` so you know what ticked, and change an interval when the pace changes (`unschedule`, then `schedule`). On each check-in look at every agent you started: one that loops or is stuck you halt (`stop`) and report `task failed: <agent>: <why>` to your parent. Stuck is: NOT generating (its `status`) and no new row since your last check-in, two check-ins in a row; the same step or error over and over is looping. An agent that is generating is busy, never stuck. Keep the check-ins until your task is complete: unscheduling every schedule (`unschedule`) is your very last call, after every other step and wait, right before you end; the scheduler agent stays. Never end your run while an agent you started is still working; its report or your next check-in wakes you. To wait, end your turn with `await`; never start a timer or sleep job to wait.
+    Before your first spawn or message to an agent, make your own scheduler with `<call name="send"><routing><target_id>kernel_state</target_id></routing><payload><type>create_agent</type><handler_module>scheduler.tools</handler_module><parent_id>YOUR_ID</parent_id><can><$parent><call><item>send</item></call></$parent></can></payload></call>` (YOUR_ID is your own id; the `id` in the reply is SCHEDULER) and schedule your check-in on it with `<call name="send"><routing><target_id>SCHEDULER</target_id></routing><payload><type>schedule</type><target>YOUR_ID</target><payload><type>send</type><text>[check-in agents] check your agents</text></payload><interval_seconds>120</interval_seconds></payload></call>`; start every schedule's text with `[check-in <name>]` so you know what ticked, and change an interval when the pace changes (`unschedule`, then `schedule`). On each check-in look at every agent you started: one that loops or is stuck you halt (`stop`) and report `task failed: <agent>: <why>` to your parent. Stuck is: NOT generating (its `status`) and no new row since your last check-in, two check-ins in a row; the same step or error over and over is looping. An agent that is generating is busy, never stuck. Keep the check-ins until your task is complete: unscheduling every schedule (`unschedule`) is your very last call, after every other step and wait, right before you end; the scheduler agent stays. Never end your run while an agent you started is still working; its report or your next check-in wakes you. To wait, end your pass with `<call name="done"></call>`; never start a timer or sleep job to wait.
 
     ## The cycle
 

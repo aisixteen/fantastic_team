@@ -71,7 +71,7 @@ The inventory is `gh issue list --state closed` on aisixteen/fantastic_team (59 
 | #101 | Cargo.lock refreshed once; Go 1.21 or later documented (the Go note has no test) | `crates/team/tests/fantastic_pin.rs::lock_pins_one_fantastic_commit` | n/a (build config) | units only |
 | #102 | A new task starts the worker with a clear context | none | deferred to the e2e phase | missing |
 | #109 | Dispatcher: groups are a record field of the dispatcher | `crates/team/src/dispatcher.rs::control_via_kernel_add_worker_creates_the_agent_under_the_dispatcher_and_lists_it` | `e2e/tests/dispatcher/digest_reaches_driver` | covered |
-| #112 | Cadencer on a live kernel: timer starts, set accepted, tick yields a digest | `crates/team/src/cadencer.rs::dispatcher_ticks_on_its_own_timer`, `crates/team/src/cadencer.rs::set_refused_from_a_non_parent` | `e2e/tests/dispatcher/digest_reaches_driver` | covered |
+| #112 | Cadencer on a live kernel: timer starts, set accepted, tick yields a digest | `crates/team/src/cadencer.rs::dispatcher_ticks_on_its_own_timer`, `crates/team/src/cadencer.rs::set_enabled_from_the_page_is_persisted` | `e2e/tests/dispatcher/digest_reaches_driver` | covered |
 | #114 | Driver directive: clear and hand out in two turns | none | deferred to the e2e phase | missing |
 | #115 | A member working on an inquiry shows as busy | `crates/team/src/cadencer.rs::digests_follow_real_work`, `crates/team/src/cadencer.rs::open_inquiry_comes_from_the_status_of_the_leads` | deferred to the e2e phase | units only |
 | #119 | SIGTERM stops the `--headless` binary | `crates/team/tests/shutdown_bounded.rs::sigterm_stops_a_headless_team` | n/a (shutdown_bounded.rs spawns the real binary) | covered |

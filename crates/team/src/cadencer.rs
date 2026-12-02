@@ -833,21 +833,6 @@ fn restart_timer(shared: &Arc<Mutex<Inner>>, inner: &mut Inner) {
     inner.next_beat_s = Some(now + inner.settings.cadence_s);
 }
 
-/// Only the parent, `maintainer`, `user`, the CLI leg (`mcp`) or the team page's leg may steer the cadencer. A send with no origin is an
-/// operator send, which is trusted.
-fn allowed(inner: &Inner, origin: Option<&str>) -> bool {
-    match origin {
-        None => true,
-        Some(s) => {
-            s == "maintainer"
-                || s == "user"
-                || s == "mcp"
-                || s == crate::page::WS_ID
-                || inner.parent.as_deref() == Some(s)
-        }
-    }
-}
-
 fn dispatch(shared: &Arc<Mutex<Inner>>, call: verbs::Call) -> Value {
     let mut inner = shared.lock().expect("cadencer state");
     match call {
@@ -867,14 +852,7 @@ fn dispatch(shared: &Arc<Mutex<Inner>>, call: verbs::Call) -> Value {
             })
         }
         verbs::Call::Set(a) => {
-            let seen = fantastic_kernel::current_origin().map(|a| a.as_str().to_string());
-            if !allowed(&inner, seen.as_deref()) {
-                return json!({"error": format!(
-                    "team_cadencer: set refused: sender {}, parent {}",
-                    seen.as_deref().unwrap_or("operator"),
-                    inner.parent.as_deref().unwrap_or("none")
-                )});
-            }
+            // who may `set` is the kernel's gate alone (grant model v9: the caller's lines)
             apply_set(&mut inner.settings, &a);
             let want = (inner.settings.enabled, inner.settings.cadence_s);
             if inner.timer_cfg != Some(want) {
@@ -1373,20 +1351,6 @@ mod tests {
         dispatch(&b, &json!({"type": "set", "cadence": 10}));
         run_for(30).await;
         assert_eq!(status(&b)["ticks"].as_u64().unwrap(), before + 3);
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn set_refused_from_a_non_parent() {
-        let b = shared();
-        dispatch(&b, &json!({"type": "configure", "parent": "lead"}));
-        dispatch(&b, &json!({"type": "set", "cadence": 60}));
-        {
-            let g = b.lock().unwrap();
-            assert!(!allowed(&g, Some("stranger")));
-            assert!(allowed(&g, Some("lead")));
-            assert!(allowed(&g, None));
-        }
-        assert_eq!(status(&b)["settings"]["cadence"], 60);
     }
 
     #[test]
@@ -1916,19 +1880,6 @@ mod tests {
             st["load"]["digest_bytes_per_hour"], st["digest_bytes_per_hour"],
             "{st}"
         );
-    }
-
-    #[test]
-    fn allowed_lets_the_parent_and_the_fixed_senders_in() {
-        let g = Inner {
-            parent: Some("boss".into()),
-            ..Inner::default()
-        };
-        assert!(!allowed(&g, Some("stranger")));
-        for who in ["maintainer", "user", "mcp", "boss", crate::page::WS_ID] {
-            assert!(allowed(&g, Some(who)), "{who}");
-        }
-        assert!(allowed(&g, None));
     }
 
     #[tokio::test(start_paused = true)]

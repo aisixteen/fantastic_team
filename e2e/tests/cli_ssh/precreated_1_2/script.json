@@ -144,14 +144,15 @@
      "host": "127.0.0.1",
      "port": "{{tunnel_port}}",
      "peer_id": "remote_ws",
-     "can_call": {
-      "$self": "*",
-      "w2": [
-       "send",
-       "watch",
-       "status",
-       "stop"
-      ]
+     "can": {
+      "w2": {
+       "call": [
+        "send",
+        "watch",
+        "status",
+        "stop"
+       ]
+      }
      }
     }
    }
@@ -166,13 +167,12 @@
      "id": "lead_checkins",
      "parent_id": "lead",
      "handler_module": "scheduler.tools",
-     "can_call": {
-      "$parent": [
-       "send"
-      ]
-     },
-     "callable_by": {
-      "$parent": "*"
+     "can": {
+      "$parent": {
+       "call": [
+        "send"
+       ]
+      }
      }
     }
    }

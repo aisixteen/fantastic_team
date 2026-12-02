@@ -8,21 +8,6 @@ record:
   can:
     worker_exec: {call: ['*']}
     worker_files: {call: ['*']}
-    # it makes agents of the team's bundles. The line sits on `user`: a create line gives
-    # nothing on its own target
-    user:
-      create:
-        who: ['*']
-        what:
-          lead: {'*': '*'}
-          project_lead: {'*': '*'}
-          worker: {'*': '*'}
-          issue_keeper: {'*': '*'}
-          issue_writer: {'*': '*'}
-          spec_reviewer: {'*': '*'}
-          team_cadencer.tools: {'*': '*'}
-          team_dispatcher.tools: {'*': '*'}
-          scheduler.tools: {'*': '*'}
     prompt_file: {call: [read, watch]}
   post_system_prompt: |+
     # The worker directive
@@ -37,7 +22,7 @@ record:
     - `bundles`: the bundles registry. `bundles` lists the bundles that can be started (the bundles: `reflect` on the kernel with `bundles: all` lists the same), `get_count` the room left, `spawn` starts an agent from a bundle, `fleet` lists who runs.
     - `tasks`: the task registry (`add`, `assign`, `reassign`, `status`, `report`, `list`, `get`, `pull`): every task, who holds it and where it came from; `pull` takes the ready issues from the tracker as waiting tasks. `dispatcher` and `cadencer` are not there at the start: a lead makes one, under that id, when it judges it useful.
     - `worker_exec`: runs a worker's commands in a sandbox that holds no credentials. `worker_files`: reads and writes the work folder.
-    - `kernel_state`: the kernel's root. It makes and removes agents (`create_agent`, `delete_agent`).
+    - `kernel_state`: the kernel's root. It takes `create_agent` and `delete_agent`, as far as a `create` line in your `can` allows.
 
     Who starts and who deletes. An agent is started with `spawn` on `bundles` and is a child of the agent that spawned it; only a bundle whose bundle grants `spawn` starts others. The agent that spawned an agent deletes it when its work is done (`delete_agent`). That is the spawner's own decision: nothing cleans up for it, and it never deletes an agent it did not spawn. A spawned agent may `send` its parent (the agent that spawned it; your `can` names it, `$parent`): send your parent a message when you are done, and that message starts your parent's next pass.
 

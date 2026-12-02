@@ -3,7 +3,7 @@ handler_module: team_cadencer.tools
 group_settings: {}
 bundles: bundles
 can:
-  lead: {call: [send]}
+  lead: {call: [send, status]}
   bundles: {call: [fleet, get_count]}
   tasks: {call: [list]}
   kernel_state: {call: [reflect]}

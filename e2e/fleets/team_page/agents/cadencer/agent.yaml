@@ -2,4 +2,4 @@ id: cadencer
 handler_module: team_cadencer.tools
 group_settings: {}
 can:
-  lead: {call: [send]}
+  lead: {call: [send, status]}

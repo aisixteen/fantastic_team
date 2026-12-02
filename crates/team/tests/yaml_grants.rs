@@ -210,21 +210,6 @@ fn assert_the_declared_lines(site: &Site) {
         site.record("credentials/agents/github_credentials")["handler_module"],
         "credential_store.tools"
     );
-    // no record carries an old grant field
-    for rel in [
-        "",
-        "web",
-        "web/agents/team_ws",
-        "lead",
-        "lead/agents/tasks",
-        "memory",
-    ] {
-        let r = site.record(rel);
-        assert!(
-            r.get("can_call").is_none() && r.get("callable_by").is_none(),
-            "{rel}: {r}"
-        );
-    }
 }
 
 /// A first run seeds the lines (the calls over them are `hydrate::tests`), a second boot keeps

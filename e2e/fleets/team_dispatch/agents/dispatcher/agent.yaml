@@ -5,6 +5,14 @@ groups:
 team: lead
 bundles: bundles
 can:
-  kernel_state: {create: {what: '*', who: ['*']}}
+  # its workers, made and removed under itself only
+  dispatcher:
+    create:
+      who: ['*']
+      what:
+        ai_chat.tools: {'*': '*'}
+  # the store line each worker it makes gets
+  memory: {call: [append, read]}
   bundles: {call: [fleet, get_count]}
   tasks: {call: [list]}
+  kernel_state: {call: [reflect]}

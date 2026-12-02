@@ -4,5 +4,12 @@ groups:
   fantastic: [w1, w2]
 team: lead
 can:
-  kernel_state: {create: {what: '*', who: ['*']}}
+  # its workers, made and removed under itself only
+  dispatcher:
+    create:
+      who: ['*']
+      what:
+        ai_chat.tools: {'*': '*'}
+  # the store line each worker it makes gets
+  memory: {call: [append, read]}
   cadencer: {call: [status]}

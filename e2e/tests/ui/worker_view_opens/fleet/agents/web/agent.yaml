@@ -1,0 +1,8 @@
+id: web
+handler_module: web.tools
+port: {{web_port}}
+# the cap of this test's page leg: every line its `team_ws` holds (this file replaces
+# the team_ui layer's `web`)
+can:
+  w1: {call: [history, send, stop, status, watch]}
+  w2: {call: [history, send, stop, status, watch]}

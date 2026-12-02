@@ -222,7 +222,7 @@ CHECK_INS = (
     "Check-ins: before your first spawn or message to an agent, make your own scheduler with "
     "`<call name=\"send\"><routing><target_id>kernel_state</target_id></routing>"
     "<payload><type>create_agent</type><handler_module>scheduler.tools</handler_module><parent_id>YOUR_ID</parent_id>"
-    "<can_call><$parent><item>send</item></$parent></can_call><callable_by><$parent>*</$parent></callable_by>"
+    "<can><$parent><call><item>send</item></call></$parent></can>"
     "</payload></call>` (YOUR_ID is your own id; the `id` in the reply is SCHEDULER) and schedule your check-in on it with "
     "`<call name=\"send\"><routing><target_id>SCHEDULER</target_id></routing>"
     "<payload><type>schedule</type><target>YOUR_ID</target>"
@@ -236,8 +236,8 @@ CHECK_INS = (
     "agent that is generating is busy, never stuck. Keep the check-ins until your task is complete: "
     "unscheduling every schedule (`unschedule`) is your very last call, after every other step and "
     "wait, right before you end; the scheduler agent stays. Never end your run while an agent you "
-    "started is still working; its report or your next check-in wakes you. To wait, end your turn "
-    "with `await`; never start a timer or sleep job to wait.")
+    "started is still working; its report or your next check-in wakes you. To wait, end your pass "
+    "with `<call name=\"done\"></call>`; never start a timer or sleep job to wait.")
 
 
 def check_ins_on(ctx) -> bool:

@@ -15,9 +15,5 @@ can:
   kernel_state: {call: [reflect]}
   files: {call: [list, watch_path, unwatch_path, open_view]}
   worker_exec: {call: [reflect]}
+  # the lead's tree: every chat under it (ops, k_rollout, k_scale, mkt, m_ads)
   lead: {call: [watch, reflect, history, rows, status, send, stop, context_clear, unembed]}
-  ops: {call: [watch, reflect, history, rows, status, send, stop, context_clear, unembed]}
-  k_rollout: {call: [watch, reflect, history, rows, status, send, stop, context_clear, unembed]}
-  k_scale: {call: [watch, reflect, history, rows, status, send, stop, context_clear, unembed]}
-  mkt: {call: [watch, reflect, history, rows, status, send, stop, context_clear, unembed]}
-  m_ads: {call: [watch, reflect, history, rows, status, send, stop, context_clear, unembed]}

@@ -1,4 +1,4 @@
 id: bundles
 handler_module: agentic_resources.tools
 can:
-  memory: {call: ['*']}
+  memory: {call: [append, read]}

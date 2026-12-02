@@ -112,11 +112,12 @@
      "host": "127.0.0.1",
      "port": "{{tunnel_port}}",
      "peer_id": "remote_ws",
-     "can_call": {
-      "$self": "*",
-      "git_credentials": [
-       "get"
-      ]
+     "can": {
+      "git_credentials": {
+       "call": [
+        "get"
+       ]
+      }
      }
     }
    }
@@ -353,10 +354,8 @@
     "target": "kernel",
     "type": "update_agent",
     "args": {
-     "id": "git_credentials",
-     "callable_by": {
-      "$self": "*"
-     }
+     "id": "remote",
+     "can": {}
     }
    }
   ]
@@ -388,11 +387,13 @@
     "target": "kernel",
     "type": "update_agent",
     "args": {
-     "id": "git_credentials",
-     "callable_by": {
-      "remote": [
-       "get"
-      ]
+     "id": "remote",
+     "can": {
+      "git_credentials": {
+       "call": [
+        "get"
+       ]
+      }
      }
     }
    }

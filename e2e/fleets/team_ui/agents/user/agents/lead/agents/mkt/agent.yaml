@@ -11,5 +11,6 @@ model: "{{model_name}}"
 memory_store_id: memory
 can:
   provider: {call: [complete, watch]}
-  memory: {call: ['*']}
-  m_ads: {call: [send]}
+  memory: {call: [append, read]}
+  # the cap of m_ads's inquiry
+  user: {call: [inquiry]}

@@ -10,4 +10,4 @@ model: scripted-model
 memory_store_id: w1_memory
 can:
   provider: {call: [complete, watch]}
-  w1_memory: {call: ['*']}
+  w1_memory: {call: [append, read]}

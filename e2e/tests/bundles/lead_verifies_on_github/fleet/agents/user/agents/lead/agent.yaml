@@ -8,6 +8,6 @@ temperature: {{temperature}}
 stop: {{stop}}
 memory_store_id: memory
 can:
-  memory: {call: ['*']}
+  memory: {call: [append, read, copy]}
   provider: {call: [complete, watch]}
   github: {call: [pr_status, issue_view]}

@@ -11,6 +11,6 @@ model: "{{model_name}}"
 memory_store_id: memory
 can:
   provider: {call: [complete, watch]}
-  memory: {call: ['*']}
-  k_rollout: {call: [send]}
-  k_scale: {call: [send]}
+  memory: {call: [append, read]}
+  # the cap of k_rollout's inquiry
+  user: {call: [inquiry]}

@@ -138,10 +138,11 @@ mod tests {
                 "../../../e2e/tests/cli/leads_spawn_leads/bundles/remote_sublead/bundle.yaml"
             ),
         ];
-        let rule = "Never end your run while an agent you started is still working; its report or your next check-in wakes you. To wait, end your turn with `await`; never start a timer or sleep job to wait.";
+        let rule = "Never end your run while an agent you started is still working; its report or your next check-in wakes you. To wait, end your pass with `<call name=\"done\"></call>`; never start a timer or sleep job to wait.";
         for (i, c) in copies.iter().enumerate() {
-            // cli.py splits the sentence over string literals: compare without quotes and line breaks
-            let flat = c.replace("\"\n    \"", "");
+            // cli.py splits the sentence over string literals and escapes its quotes: compare
+            // without the literals' quotes, line breaks and escapes
+            let flat = c.replace("\"\n    \"", "").replace("\\\"", "\"");
             assert!(flat.contains(rule), "copy {i} lacks the check-in rule");
         }
         assert_eq!(check_in_tail(LEAD), check_in_tail(PROJECT_LEAD));
@@ -273,8 +274,9 @@ mod tests {
         ] {
             assert!(l.directive.contains(s), "lead card lacks {s}");
         }
+        // the worker never awaits; both end a pass with `done`
+        assert!(w.directive.contains("Never use `await`"));
         for t in [&w.directive, &l.directive] {
-            assert!(t.contains("await"));
             assert!(t.contains("<call name=\"done\"></call>"));
         }
         let text = k.directive.to_lowercase();
@@ -365,7 +367,7 @@ mod tests {
             ])
         );
         assert!(
-            c.grants["user"]["create"]["what"]
+            c.grants["lead"]["create"]["what"]
                 .get("project_lead")
                 .is_some(),
             "it makes agents of the team's bundles"

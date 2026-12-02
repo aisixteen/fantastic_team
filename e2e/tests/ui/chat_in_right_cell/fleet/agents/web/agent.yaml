@@ -1,0 +1,11 @@
+id: web
+handler_module: web.tools
+port: {{web_port}}
+# the cap of this test's page leg: every line its `team_ws` holds (this file replaces
+# the team_ui layer's `web`)
+can:
+  user: {call: [inquiries, answer_inquiry]}
+  sidebar: {call: [reflect, watch]}
+  kernel_state: {call: [reflect]}
+  w1: {call: [watch, reflect, history, rows, status, send, stop, context_clear, unembed]}
+  files: {call: [list, watch_path, unwatch_path, open_view]}

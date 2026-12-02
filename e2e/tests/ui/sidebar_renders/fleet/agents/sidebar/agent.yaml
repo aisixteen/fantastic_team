@@ -1,2 +1,5 @@
 id: sidebar
 handler_module: sidebar.tools
+can:
+  # its own one call: the files agent's reflect (the project's name)
+  files: {call: [reflect]}

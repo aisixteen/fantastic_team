@@ -303,13 +303,12 @@
      "id": "lead_checkins",
      "parent_id": "lead",
      "handler_module": "scheduler.tools",
-     "can_call": {
-      "$parent": [
-       "send"
-      ]
-     },
-     "callable_by": {
-      "$parent": "*"
+     "can": {
+      "$parent": {
+       "call": [
+        "send"
+       ]
+      }
      }
     }
    }

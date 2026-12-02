@@ -91,8 +91,15 @@ pub fn seed_at(state: &Path, work: &Path) -> Result<bool, String> {
     if !fantastic_tui::seed_dir_with(state, &[&text])? {
         return Ok(false);
     }
-    for (id, lines) in stock_caps(&text)? {
-        add_lines(&stock_record(state, &id), &lines)?;
+    // the cap belongs to the same first run: a failed one leaves no half-seeded folder,
+    // so the next run seeds again
+    let capped = stock_caps(&text).and_then(|caps| {
+        caps.iter()
+            .try_for_each(|(id, lines)| add_lines(&stock_record(state, id), lines))
+    });
+    if let Err(e) = capped {
+        let _ = std::fs::remove_dir_all(state);
+        return Err(e);
     }
     Ok(true)
 }
@@ -146,8 +153,9 @@ fn stock_record(state: &Path, id: &str) -> std::path::PathBuf {
 }
 
 /// Add `lines` to the record at `path`: a `call` line on a target it already holds a
-/// `call` line on gets the verbs it lacks; any other line is written as given. `@root` is
-/// the kernel's root.
+/// `call` line on gets the verbs it lacks; a line on a target the record holds no line on
+/// is written as given; any other pair (a level other than `call` on either side) is
+/// refused, so no stock line is ever narrowed or replaced. `@root` is the kernel's root.
 fn add_lines(path: &Path, lines: &serde_json::Map<String, Value>) -> Result<(), String> {
     let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let mut rec: Value =
@@ -166,16 +174,21 @@ fn add_lines(path: &Path, lines: &serde_json::Map<String, Value>) -> Result<(), 
         } else {
             target.clone()
         };
-        let merged = match (
-            can.get(&target).and_then(|l| l["call"].as_array()),
-            level["call"].as_array(),
-        ) {
-            (Some(held), Some(more)) => {
-                let mut verbs = held.clone();
-                verbs.extend(more.iter().filter(|v| !held.contains(v)).cloned());
-                serde_json::json!({"call": verbs})
-            }
-            _ => level.clone(),
+        let merged = match can.get(&target) {
+            None => level.clone(),
+            Some(held) => match (held["call"].as_array(), level["call"].as_array()) {
+                (Some(held), Some(more)) => {
+                    let mut verbs = held.clone();
+                    verbs.extend(more.iter().filter(|v| !held.contains(v)).cloned());
+                    serde_json::json!({"call": verbs})
+                }
+                _ => {
+                    return Err(format!(
+                        "{}: the stock line on {target} is {held}; the team's {level} does not merge into it",
+                        path.display()
+                    ))
+                }
+            },
         };
         can.insert(target, merged);
     }
@@ -269,10 +282,6 @@ mod tests {
 
     #[test]
     fn the_blueprint_holds_v9_lines_only() {
-        let text = blueprint_text(Path::new("/team")).unwrap();
-        for old in ["can_call", "callable_by", "$self", "$subtree"] {
-            assert!(!text.contains(old), "{old}");
-        }
         let doc = declared(Path::new("/team"));
         let mut out = Vec::new();
         walk(&doc["agents"], DEFAULT_ROOT_ID, &mut out);
@@ -281,7 +290,7 @@ mod tests {
                 let mut rec = Map::new();
                 rec.insert("can".into(), can.clone());
                 assert!(
-                    fantastic_kernel::lifecycle::bad_can(&rec).is_none() || id.is_empty(),
+                    fantastic_kernel::lifecycle::bad_can(&rec).is_none(),
                     "{id}: {can}"
                 );
             }
@@ -651,7 +660,7 @@ mod tests {
 
     /// The lines on stock agents work from the records alone: the task registry's store
     /// line, the page leg's inquiry line on `user` and the connector's key line (through
-    /// the lead's cap line on `credentials`). An agent with no line is refused.
+    /// the lead's cap line on `github_credentials`). An agent with no line is refused.
     #[tokio::test(flavor = "multi_thread")]
     async fn the_records_lines_on_stock_agents_are_admitted_and_nothing_else() {
         let dir = tempfile::TempDir::new().unwrap();

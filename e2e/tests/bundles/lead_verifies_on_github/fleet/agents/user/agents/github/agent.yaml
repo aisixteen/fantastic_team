@@ -8,4 +8,4 @@ repos: [acme/widgets]
 api_url: "{{forge_url}}"
 directive: Read pull requests and issues only.
 can:
-  credentials: {call: ['*']}
+  credentials: {call: [get]}

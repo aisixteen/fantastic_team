@@ -1,6 +1,3 @@
 id: web
 handler_module: web.tools
 port: {{web_port}}
-can:
-  team_ws: {call: [get_routes]}
-  team_page: {call: [read_stream]}

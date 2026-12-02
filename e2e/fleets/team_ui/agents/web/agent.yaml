@@ -1,6 +1,16 @@
 id: web
 handler_module: web.tools
 port: {{web_port}}
+# the cap of its page leg: every line `team_ws` holds
 can:
-  team_ws: {call: [get_routes]}
-  team_page: {call: [read_stream]}
+  cadencer: {call: [reflect, watch, status, set]}
+  tasks: {call: [reflect, watch, list, get]}
+  github: {call: [reflect, watch, pr_status]}
+  bundles: {call: [reflect, watch, bundles, bundle, fleet, get_count]}
+  user: {call: [inquiries, answer_inquiry]}
+  sidebar: {call: [reflect, watch]}
+  kernel_state: {call: [reflect]}
+  files: {call: [list, watch_path, unwatch_path, open_view]}
+  worker_exec: {call: [reflect]}
+  # the lead's tree: every chat under it (ops, k_rollout, k_scale, mkt, m_ads)
+  lead: {call: [watch, reflect, history, rows, status, send, stop, context_clear, unembed]}

@@ -3,10 +3,10 @@
 base: ai_chat.tools
 sentence: Fixes the file its task names in the remote workspace, through the bridge; commits and pushes there.
 record:
-  can_call:
-    $self: '*'
-    remote:
-    - forward
+  # grant model v9: the registry adds `$parent: {call: [send]}`, the provider's and the
+  # store's at the spawn
+  can:
+    remote: {call: [forward]}
   post_system_prompt: |
     You are a worker on the remote box. You have no local exec: every command goes through `forward` on
     `remote` (target `user`, payload a `forward` to the remote `worker_exec`). Fix the file your task names,

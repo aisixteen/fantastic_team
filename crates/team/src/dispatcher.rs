@@ -238,13 +238,11 @@ async fn add_worker(
         .await;
     }
     let root = fantastic_kernel::bootstrap::DEFAULT_ROOT_ID;
-    let mut rec = serde_json::Map::new();
+    // the tier's fields first: where and what is made are the dispatcher's alone
+    let mut rec = tier.clone();
     rec.insert("type".into(), json!("create_agent"));
     rec.insert("parent_id".into(), json!(at.me));
     rec.insert("id".into(), json!(id));
-    for (k, v) in &tier {
-        rec.insert(k.clone(), v.clone());
-    }
     rec.insert(
         "can".into(),
         json!({(store.as_str()): {"call": STORE_VERBS}}),
@@ -289,6 +287,15 @@ async fn add_worker(
 /// rows stay in the team's one store agent.
 async fn remove_worker(at: Membership, worker: String, reply: Value, done: Then<Value>) {
     let action = "remove_worker";
+    // only one of its own group members
+    if !at.groups.values().any(|ws| ws.contains(&worker)) {
+        return done(refused(
+            &worker,
+            action,
+            format!("team_dispatcher: '{worker}' is not in any of its groups"),
+        ))
+        .await;
+    }
     let root = fantastic_kernel::bootstrap::DEFAULT_ROOT_ID;
     let peers = Arc::clone(&at.peers);
     peers

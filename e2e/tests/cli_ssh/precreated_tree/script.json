@@ -112,14 +112,15 @@
      "host": "127.0.0.1",
      "port": "{{tunnel_port}}",
      "peer_id": "remote_ws",
-     "can_call": {
-      "$self": "*",
-      "s2": [
-       "send",
-       "watch",
-       "status",
-       "stop"
-      ]
+     "can": {
+      "s2": {
+       "call": [
+        "send",
+        "watch",
+        "status",
+        "stop"
+       ]
+      }
      }
     }
    }
@@ -134,13 +135,12 @@
      "id": "lead_checkins",
      "parent_id": "lead",
      "handler_module": "scheduler.tools",
-     "can_call": {
-      "$parent": [
-       "send"
-      ]
-     },
-     "callable_by": {
-      "$parent": "*"
+     "can": {
+      "$parent": {
+       "call": [
+        "send"
+       ]
+      }
      }
     }
    }
@@ -328,13 +328,12 @@
      "id": "s1_checkins",
      "parent_id": "s1",
      "handler_module": "scheduler.tools",
-     "can_call": {
-      "$parent": [
-       "send"
-      ]
-     },
-     "callable_by": {
-      "$parent": "*"
+     "can": {
+      "$parent": {
+       "call": [
+        "send"
+       ]
+      }
      }
     }
    }
@@ -403,13 +402,12 @@
      "id": "s2_checkins",
      "parent_id": "s2",
      "handler_module": "scheduler.tools",
-     "can_call": {
-      "$parent": [
-       "send"
-      ]
-     },
-     "callable_by": {
-      "$parent": "*"
+     "can": {
+      "$parent": {
+       "call": [
+        "send"
+       ]
+      }
      }
     }
    }

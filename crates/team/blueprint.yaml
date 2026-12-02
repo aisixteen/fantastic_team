@@ -60,13 +60,16 @@ agents:
     memory_store_id: memory
     file_bridge_id: files
     can:
-      # its own tree, by a line: the source of the `$parent` send every child it spawns
-      # gets (a line is handed out only from a written line), and the status a cadencer
-      # it makes reads
+      # its own tree, by a line: the `send` and `status` a cadencer it makes gets on the
+      # lead's tree (a line on a literal id is handed out only from a tree-wide written line)
       lead: {call: [send, status]}
       # it makes agents of the team's bundles: its children (spawn), a cadencer, a
-      # dispatcher or its scheduler. The line sits on `user`, one level up, because a create line gives
-      # nothing on its own target and the lead holds `send` on itself
+      # dispatcher or its scheduler (its directive makes the last three). The line sits on
+      # the lead's PARENT, `user`, not on the lead: a create line gives nothing on its own
+      # target (base `authz/solver.rs`, `create_policies`), a target holds one level, and
+      # the `$parent: {call: [send]}` every spawned child gets is handed out only from a
+      # written hold on the lead itself (base `authz/glue.rs`). It selects only these
+      # bundles: it creates, calls and deletes no stock agent.
       user:
         create:
           who: ['*']
@@ -82,8 +85,9 @@ agents:
             scheduler.tools: {'*': '*'}
       # a chat's store verbs: its rows, and `copy` of them to a fork it makes
       memory: {call: [append, read, copy]}
-      # the cap chain for the connector's key read (`github_credentials` sits under it)
-      credentials: {call: [get]}
+      # the cap of the connector's key read (`github` sits under the lead): on the one
+      # store the connector reads, never the stock `credentials` tree
+      github_credentials: {call: [get]}
       files: {call: [read, read_stream, watch_path, unwatch_path, watch]}
       # the project's system block, as every chat reads it
       prompt_file: {call: [read, watch]}

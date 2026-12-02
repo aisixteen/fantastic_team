@@ -3,5 +3,5 @@ handler_module: task_registry.tools
 task_store_id: memory
 task_tracker_id: github
 can:
-  memory: {call: ['*']}
+  memory: {call: [append, read]}
   github: {call: [reflect, issues]}
