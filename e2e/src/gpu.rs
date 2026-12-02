@@ -13,8 +13,13 @@ use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
 pub const DONE_CALL: &str = "<call name=\"done\"";
+// NO EVENT for a real model's turns: the headless team's MCP channel carries only the settles
+// of the harness's own calls, an agent's new history row is pushed to nobody the harness holds
+// (base's pass follower `ai::passes::Ends` needs a kernel's ws face, which a headless team does
+// not serve), and a vllm/openai model is reached directly, so none of its requests passes the
+// harness. The lead's rows are therefore read on this grain.
 const POLL_S: f64 = 5.0;
-const SETTLE_S: f64 = 3.0;
+// an ABSENCE window: that the lead answers nothing more after its `done` has no event
 const DONE_HOLD_S: f64 = 20.0;
 const CHECK_MARGIN_S: f64 = 120.0;
 
@@ -200,7 +205,6 @@ pub async fn wait_done(t: &mut TeamCtx, w: &mut Lead, wait_s: f64) -> &'static s
             if w.last_answer().map(row_id) != last {
                 continue;
             }
-            crate::sleep(SETTLE_S).await;
             return "done";
         }
         crate::sleep(POLL_S).await;
@@ -425,25 +429,25 @@ pub async fn precreated_run(
 
 // ---- the ssh twins on a real model (gpu_cli_ssh) -----------------------------------------------
 
-/// The task of an ssh twin, in plain words (after the wiring).
+/// The task of an ssh twin, in plain words (after the box's words, [`crate::ssh::wiring`]).
 #[must_use]
 pub fn ssh_task(name: &str) -> String {
-    let bridge = crate::ssh::BRIDGE;
+    let on_box = "its commands go to the box with ssh through `worker_exec`, in the form above: say so in the task, with the ssh line";
     match name {
         "single_lead" => format!(
-            "{BROKEN}Fix adder.py in your local clone, commit and push; then, in your workspace on the remote box (the remote kernel's `{EXEC}`, through the bridge), pull, fix muler.py, commit and push. {COMMIT}"
+            "{BROKEN}Fix adder.py in your local clone, commit and push; then, in your workspace on the box (its clone `~/repo`, every command there with ssh through `{EXEC}`), pull, fix muler.py, commit and push. {COMMIT}"
         ),
         "precreated_1_2" => format!(
-            "{BROKEN}Your workers `w1` and `w2` exist here. Have `w1` fix adder.py (commit, push; `send` with a `text`). Then have the remote ask `w2` (the work program, step 5; the bridge already holds its line on `w2`): the work is to pull, fix muler.py, commit and push in the remote workspace, where `w2`'s commands go through `forward` on `{bridge}` to the remote `{EXEC}`: say so in the work. Read `w2`'s `history`. {COMMIT}Tell each worker to commit this way."
+            "{BROKEN}Your workers `w1` and `w2` exist here. Have `w1` fix adder.py (commit, push; `send` with a `text`). Then make the box's clone and have `w2` pull, fix muler.py, commit and push there: {on_box}. Read `w2`'s `history`. {COMMIT}Tell each worker to commit this way."
         ),
         "precreated_tree" => format!(
-            "{BROKEN}Your sub-leads `s1` and `s2` exist here, with their workers `w1` under `s1` and `w2` under `s2`. Have `s1` get adder.py fixed through `w1` (commit, push). Then have the remote ask `s2` (the work program, step 5; the bridge already holds its line on `s2`): the work is to get muler.py fixed through `w2` (pull first, commit, push), whose commands go through `forward` on `{bridge}` to the remote `{EXEC}`: say so in the work. Read `w2`'s `history`. {COMMIT}Tell them to pass it on."
+            "{BROKEN}Your sub-leads `s1` and `s2` exist here, with their workers `w1` under `s1` and `w2` under `s2`. Have `s1` get adder.py fixed through `w1` (commit, push). Then make the box's clone and have `s2` get muler.py fixed there through `w2` (pull first, commit, push): {on_box}, for `s2` to pass on to `w2` word for word. Read `w2`'s `history`. {COMMIT}Tell them to pass it on."
         ),
         "lead_spawns_two" => format!(
-            "{BROKEN}Spawn two workers here (`spawn` on `bundles`): `w1` for adder.py, bundle `worker`, then `send` it that task, and one for the remote workspace, bundle `remote_worker` (it has no local exec), and send it nothing. Open the second to the leg (step 5), then have the remote ask it (the work program): the work is to pull, fix muler.py, commit and push in the remote workspace, where its commands go through `forward` on `{bridge}` to the remote `{EXEC}`: say so in the work. Each commits and pushes. {COMMIT}{DELETE}"
+            "{BROKEN}Spawn two workers here (`spawn` on `bundles`): `w1` for adder.py, bundle `worker`, then `send` it that task; and one for the box, bundle `remote_worker`. Make the box's clone, then `send` the second its task: pull, fix muler.py, commit and push on the box, where {on_box}. Each commits and pushes. {COMMIT}{DELETE}"
         ),
         "leads_spawn_leads" => format!(
-            "{BROKEN}Spawn two sub-leads here (`spawn` on `bundles`): one for adder.py, bundle `sublead`, then `send` it that task, and one for the remote workspace, bundle `remote_sublead`, and send it nothing. Open the second to the leg (step 5), then have the remote ask it (the work program): the work is to have a worker pull, fix muler.py, commit and push in the remote workspace, whose commands go through `forward` on `{bridge}` to the remote `{EXEC}`: say so in the work, for the sub-lead to pass on to its worker word for word. Each sub-lead spawns one worker (the remote sub-lead's with bundle `remote_worker`, which has no local exec), and deletes it when done. {COMMIT}{DELETE}"
+            "{BROKEN}Spawn two sub-leads here (`spawn` on `bundles`): one for adder.py, bundle `sublead`, then `send` it that task; and one for the box, bundle `remote_sublead`. Make the box's clone, then `send` the second its task: have a worker pull, fix muler.py, commit and push on the box, where {on_box}, for the sub-lead to pass on to its worker word for word. Each sub-lead spawns one worker (the box's sub-lead's with bundle `remote_worker`) and deletes it when done. {COMMIT}{DELETE}"
         ),
         _ => String::new(),
     }
@@ -478,8 +482,7 @@ pub async fn ssh_spawn_run(t: &mut TeamCtx, v: &mut V, name: &str) -> Result<()>
     scenarios::fleet_there(v, t, "the lead, its provider (and store) and its bundles registry are loaded, under the ids laid", &expect).await;
     let before = cli::tree(t.team()).await;
     b.publish(t)?;
-    b.install_work(t).await?;
-    let text = format!("{}{}{END}", ssh::wiring(t, &b, &[]).await?, ssh_task(name));
+    let text = format!("{}{}{END}", ssh::wiring(t, &b), ssh_task(name));
     let mut w = play_text(t, v, LEAD, &text, "").await;
     check_ins_ran(t, v, "").await;
     lead_on_default(t, v, "", false).await;
@@ -518,13 +521,14 @@ pub async fn ssh_spawn_run(t: &mut TeamCtx, v: &mut V, name: &str) -> Result<()>
             .any(|(a, b)| a == "bundles" && b == "spawn"),
         "",
     );
-    b.end(t, v, &[], "", true, &[], true).await;
+    b.end(t, v, "", true, true).await;
     report(t, Some(&mut w)).await;
     b.removed(v, "");
     Ok(())
 }
 
-/// `gpu_cli_ssh/<name>` for the precreated trees: the remote asks `remote_agent`.
+/// `gpu_cli_ssh/<name>` for the precreated trees: the box's work goes to `w2` (`precreated_1_2`)
+/// or through `s2` (`precreated_tree`), as the task says.
 ///
 /// # Errors
 /// A start or a box that fails (no podman: the probe's SKIP).
@@ -533,7 +537,6 @@ pub async fn ssh_precreated_run(
     v: &mut V,
     name: &str,
     tree: &[(&str, &str)],
-    remote_agent: &str,
 ) -> Result<()> {
     use crate::ssh::{self, BoxRun};
     if let Some(why) = ssh::why_not() {
@@ -542,18 +545,13 @@ pub async fn ssh_precreated_run(
     let mut b = BoxRun::start(t, "box", true).await?;
     let before = scenarios::precreate(t, v, tree).await?;
     b.publish(t)?;
-    b.install_work(t).await?;
-    let text = format!(
-        "{}{}{END}",
-        ssh::wiring(t, &b, &[remote_agent]).await?,
-        ssh_task(name)
-    );
+    let text = format!("{}{}{END}", ssh::wiring(t, &b), ssh_task(name));
     let mut w = play_text(t, v, LEAD, &text, "").await;
     check_ins_ran(t, v, "").await;
     lead_on_default(t, v, "", true).await;
     workers_on_model(t, v, "");
     scenarios::precreated_end(t, v, &before).await;
-    b.end(t, v, &[], "", true, &[], true).await;
+    b.end(t, v, "", true, true).await;
     report(t, Some(&mut w)).await;
     b.removed(v, "");
     Ok(())

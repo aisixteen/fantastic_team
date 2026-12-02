@@ -1,6 +1,6 @@
 id: single_lead
 group: gpu_cli_ssh
-title: '`cli_ssh/single_lead` on a real model, started two ways (A: the lead laid as a record file; B: fantastic''s recipe, the root AI `ai`), each with a box of its own: told in plain words where the box is and what the wiring is, the lead fixes adder.py here and muler.py in its remote workspace through the bridge, pushing both'
+title: '`cli_ssh/single_lead` on a real model, started two ways (A: the lead laid as a record file; B: fantastic''s recipe, the root AI `ai`), each with a box of its own: told in plain words where the box is and what the wiring is, the lead fixes adder.py here and muler.py on the box with ssh through its exec, pushing both'
 runner: probe.rs
 runtimes: [rust]
 costs: gpu

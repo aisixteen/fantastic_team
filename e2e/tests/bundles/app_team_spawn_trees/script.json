@@ -120,7 +120,11 @@
  {
   "calls": [
    {
-    "name": "done"
+    "target": "{{parent}}",
+    "type": "send",
+    "args": {
+     "text": "s1 done: its worker ran and is deleted"
+    }
    }
   ],
   "lane": "s1"
@@ -167,7 +171,11 @@
  {
   "calls": [
    {
-    "name": "done"
+    "target": "{{parent}}",
+    "type": "send",
+    "args": {
+     "text": "p1 done: its worker ran and is deleted"
+    }
    }
   ],
   "lane": "p1"
@@ -175,7 +183,11 @@
  {
   "calls": [
    {
-    "name": "done"
+    "target": "{{parent}}",
+    "type": "send",
+    "args": {
+     "text": "w1 done"
+    }
    }
   ],
   "lane": "w1"
@@ -183,7 +195,11 @@
  {
   "calls": [
    {
-    "name": "done"
+    "target": "{{parent}}",
+    "type": "send",
+    "args": {
+     "text": "w2 done"
+    }
    }
   ],
   "lane": "w2"

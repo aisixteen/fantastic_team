@@ -32,14 +32,16 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     let end = fantastic_team_e2e::now() + WAIT_S;
     let mut ok = false;
     while fantastic_team_e2e::now() < end {
-        if !pushed(&bare).is_empty() {
+        // the push is the forge's event (its `git-receive-pack` answered); a plug error or the
+        // team's exit sends the forge nothing, so they are read on a 30 s grain (failure exits)
+        let left = (end - fantastic_team_e2e::now()).min(30.0);
+        if t.forge.until(|_| !pushed(&bare).is_empty(), left).await {
             ok = true;
             break;
         }
         if t.plug.errored() || !t.team_mut().running() {
             break;
         }
-        fantastic_team_e2e::sleep(5.0).await;
     }
     let r = t.real().clone();
     v.check("the model pushed a work branch before the wait ran out", ok, format!("replies {}, errored {}", r.served(), r.errored()));

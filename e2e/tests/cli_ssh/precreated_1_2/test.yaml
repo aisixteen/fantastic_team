@@ -1,11 +1,11 @@
 id: precreated_1_2
 group: cli_ssh
-title: 'the lead, w1 and w2 on the local kernel (the master; made before the task, and `w3`, kept for the call in flight below); the box holds tools only'
+title: 'the lead, w1 and w2 here (made before the task); w2 works on the clean box with ssh through its host exec'
 runner: probe.rs
 runtimes: [rust]
 costs: free
-timeout: 900
+timeout: 420
 plug: scripted
 fleet: stock cli_base lead_one_two provider_{{provider_shape}} cadencer
 duration: 17
-hard_stop_minutes: 17
+hard_stop_minutes: 9

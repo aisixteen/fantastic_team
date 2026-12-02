@@ -30,11 +30,8 @@ fn n(v: &Value) -> f64 {
 async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     let (lead, _before) = scenarios::single_by_hand(t, v, "create_agent_run").await?;
     let r = t.team().send(&lead, json!({"type": "send", "text": TASK})).await;
-    let end = fantastic_team_e2e::now() + 120.0;
-    while fantastic_team_e2e::now() < end && t.model().served() < TURNS {
-        fantastic_team_e2e::sleep(0.3).await;
-    }
-    fantastic_team_e2e::sleep(2.0).await;
+    // the plug's events, then the last reply settled (its usage is counted before the lead acts on it)
+    cli::wait_served(t, 120.0, Some(TURNS)).await;
     let served = t.model().served();
     v.check("the lead played the script", r["status"] == "completed" && served >= TURNS, format!("served {served}"));
     let u = usage(t).await;

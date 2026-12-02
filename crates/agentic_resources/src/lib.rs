@@ -490,11 +490,17 @@ fn provider_of(fields: &Map<String, Value>) -> Option<String> {
 
 /// The child's whole `can`: the card's lines (the asker holds each one), plus what the
 /// registry hands out itself —
-/// its line on its parent (`send`), on its provider and on the store it keeps its
-/// conversation in (a card's own line on one of them wins).
+/// its line on its parent (`send`), and the tier's lines (`tier_lines`).
 fn child_can(mut can: Map<String, Value>, tier: &Map<String, Value>) -> Map<String, Value> {
     can.entry("$parent")
         .or_insert_with(|| json!({"call": CHILD_VERBS}));
+    tier_lines(can, tier)
+}
+
+/// The lines a chat made from `tier` needs to run: on its provider (`complete`, `watch`)
+/// and on the store it keeps its conversation in (`append`, `read`); a line `can` holds
+/// on one of them already wins.
+pub fn tier_lines(mut can: Map<String, Value>, tier: &Map<String, Value>) -> Map<String, Value> {
     if let Some(p) = provider_of(tier) {
         can.entry(p)
             .or_insert_with(|| json!({"call": PROVIDER_VERBS}));

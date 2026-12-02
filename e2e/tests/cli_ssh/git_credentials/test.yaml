@@ -1,6 +1,6 @@
 id: git_credentials
 group: cli_ssh
-title: 'the remote box gets its git credentials through the kernel bridge, from the MASTER''s credential store, per operation, and stores none'
+title: 'the box never holds the git server''s token: the git connector here reads it from this host''s store per operation; the box''s commit comes back over ssh'
 runner: probe.rs
 runtimes: [rust]
 costs: free

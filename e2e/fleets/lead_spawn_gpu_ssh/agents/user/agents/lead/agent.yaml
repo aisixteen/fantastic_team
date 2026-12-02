@@ -15,7 +15,7 @@ can:
   credentials: {call: [get]}
   # the written hold of the `$parent: {call: [send]}` each agent it makes gets
   lead: {call: [send]}
-  # what it makes (its scheduler, the ssh twins' bridge, the cards' agents), on its parent:
+  # what it makes (its scheduler, the cards' agents), on its parent:
   # a create line gives nothing on its own target
   user:
     create:
@@ -26,8 +26,6 @@ can:
         sublead: {'*': '*'}
         remote_sublead: {'*': '*'}
         scheduler.tools: {'*': '*'}
-        ws_bridge.tools: {'*': '*'}
   worker_exec: {call: ['*']}
   bundles: {call: [bundles, bundle, spawn, get_count, fleet]}
   kernel_state: {call: [docs]}
-  remote: {call: [forward]}

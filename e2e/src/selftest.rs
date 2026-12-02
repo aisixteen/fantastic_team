@@ -1,11 +1,10 @@
 //! THE HARNESS'S OWN UNITS (the old `run.py --selftest`, the parts that are pure): the ssh
-//! twins' scripts give the box no backend and leave no placeholder unbound, the bridge's lines,
-//! the stream check and its mutations, the remote kernel's start line, fleets laid as layers,
-//! and the kernel log's call lines. `cargo test --manifest-path e2e/Cargo.toml` runs them.
+//! twins' scripts put nothing of the team on the box and leave no placeholder unbound, the box's
+//! ssh config, fleets laid as layers, and the kernel log's call lines.
+//! `cargo test --manifest-path e2e/Cargo.toml` runs them.
 
-use crate::ssh::{self, BACKEND_VERBS, BRIDGE};
 use crate::team;
-use serde_json::{json, Value};
+use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
@@ -45,20 +44,19 @@ fn calls(turns: &[Value]) -> impl Iterator<Item = &Value> {
 }
 
 #[test]
-fn no_script_puts_a_backend_on_the_box() {
+fn no_script_puts_the_team_on_the_box() {
     let scripts = ssh_scripts();
     assert!(scripts.len() >= 7, "the cli_ssh twins: {}", scripts.len());
     let mut bad = Vec::new();
     for (name, turns) in &scripts {
         for c in calls(turns) {
-            // what reaches the box: a call through the bridge, or an ssh the exec agent runs
-            let to_box = c["target"] == BRIDGE
-                || (c["target"] == crate::cli::EXEC && c["args"]["command"] == "ssh");
-            if !to_box {
+            // what reaches the box: an ssh the exec agent runs
+            if !(c["target"] == crate::cli::EXEC && c["args"]["command"] == "ssh") {
                 continue;
             }
             let text = c["args"].to_string();
-            if text.contains("backend")
+            if text.contains("fantastic")
+                || text.contains("backend")
                 || text.contains("\"endpoint\"")
                 || text.contains("endpoint:")
             {
@@ -68,23 +66,17 @@ fn no_script_puts_a_backend_on_the_box() {
     }
     assert!(
         bad.is_empty(),
-        "a script makes an AI agent or names a model endpoint on the box: {bad:?}"
+        "a script runs the team or names a model endpoint on the box: {bad:?}"
     );
 }
 
 #[test]
 fn every_ssh_placeholder_is_one_the_box_binds() {
-    let bound: BTreeSet<&str> = [
-        "ssh_port",
-        "ssh_key",
-        "tunnel_port",
-        "master_guid",
-        "remote_git_url",
-        "forge_port",
-    ]
-    .into_iter()
-    .chain(crate::folds::ROW_NAMES)
-    .collect();
+    // `parent` is filled at play (the agent that handed the lane its task), the others by the bind
+    let bound: BTreeSet<&str> = ["ssh_config", "remote_git_url", "run_dir", "parent"]
+        .into_iter()
+        .chain(crate::folds::ROW_NAMES)
+        .collect();
     let r = regex::Regex::new(r"\{\{(\w+)\}\}").expect("a valid pattern");
     let mut left = Vec::new();
     for (name, turns) in ssh_scripts() {
@@ -99,90 +91,23 @@ fn every_ssh_placeholder_is_one_the_box_binds() {
 }
 
 #[test]
-fn the_bridge_holds_backend_verbs_only_on_the_backends_named() {
-    let r = ssh::bridge_record(&["w2"], 4100);
-    assert_eq!(r["can"], json!({"w2": {"call": BACKEND_VERBS}}));
-    assert_eq!(r["peer_id"], ssh::LEG);
-    assert!(ssh::bridge_record(&[], 4100).get("can").is_none());
-}
-
-#[test]
-fn the_remote_kernel_starts_in_the_tunnel_session() {
+fn the_box_is_reached_by_its_config_only() {
+    let cfg = crate::remote::ssh_config(4100, Path::new("/k/id_remote"));
+    for line in [
+        "Host box",
+        "HostName 127.0.0.1",
+        "Port 4100",
+        "User team",
+        "IdentityFile /k/id_remote",
+        "IdentitiesOnly yes",
+        "BatchMode yes",
+    ] {
+        assert!(cfg.contains(line), "{line:?} in {cfg}");
+    }
     assert_eq!(
-        ssh::kernel_start_command(),
-        "mkdir -p w && cd w && echo $$ > team.pid && exec fantastic_team --headless >> team.log 2>&1"
+        crate::remote::ssh_argv(Path::new("/r/ssh_config"), Some("true")),
+        ["ssh", "-F", "/r/ssh_config", "box", "true"]
     );
-}
-
-#[test]
-fn streamed_refuses_each_mutation() {
-    let row = |ty: Value, phase: Option<&str>, client: &str| {
-        let mut r = json!({"type": ty, "client_id": client});
-        if let Some(p) = phase {
-            r["phase"] = json!(p);
-        }
-        r
-    };
-    let good = vec![
-        row(json!("status"), Some("thinking"), "w2"),
-        row(json!("status"), Some("streaming"), "w2"),
-        row(json!("part_start"), None, "w2"),
-        row(json!("part_delta"), None, "w2"),
-        row(json!("part_end"), None, "w2"),
-        row(json!("status"), Some("done"), "w2"),
-    ];
-    let (ok, why) = ssh::streamed(&good, "w2");
-    assert!(
-        ok,
-        "status and part_* before done is a stream that crossed: {why}"
-    );
-    let other: Vec<Value> = good
-        .iter()
-        .map(|r| {
-            let mut r = r.clone();
-            r["client_id"] = json!("other");
-            r
-        })
-        .collect();
-    let mutations: BTreeMap<&str, Vec<Value>> = [
-        ("unwatched (nothing arrived)", vec![]),
-        (
-            "a refused watch (an error event)",
-            vec![json!({"type": null, "error": "unauthorized", "reason": "unauthorized"})],
-        ),
-        (
-            "parts only after done",
-            vec![
-                row(json!("status"), Some("thinking"), "w2"),
-                row(json!("status"), Some("done"), "w2"),
-                row(json!("part_start"), None, "w2"),
-            ],
-        ),
-        (
-            "no part at all",
-            vec![
-                row(json!("status"), Some("thinking"), "w2"),
-                row(json!("status"), Some("done"), "w2"),
-            ],
-        ),
-        (
-            "no status before the parts",
-            vec![
-                row(json!("part_start"), None, "w2"),
-                row(json!("status"), Some("done"), "w2"),
-            ],
-        ),
-        ("another client's stream", other),
-        ("never done", good[..good.len() - 1].to_vec()),
-    ]
-    .into_iter()
-    .collect();
-    let leaked: Vec<&&str> = mutations
-        .iter()
-        .filter(|(_, rows)| ssh::streamed(rows, "w2").0)
-        .map(|(k, _)| k)
-        .collect();
-    assert!(leaked.is_empty(), "streamed let through: {leaked:?}");
 }
 
 fn put(root: &Path, rel: &str, text: &str) {
@@ -272,22 +197,22 @@ fn every_fleet_layer_a_test_names_exists() {
 
 #[test]
 fn the_log_reads_as_calls_in_order() {
-    let log = "[7] kernel_state call reflect\n[8] kernel_state settle\n[51] remote_ws call inbound_call\n[52] worker_exec call run\n";
+    let log = "[7] kernel_state call reflect\n[8] kernel_state settle\n[51] worker_git call fetch\n[52] worker_exec call run\n";
     let seen = team::log_calls(log);
     assert_eq!(
         seen,
         vec![
             ("kernel_state".to_string(), "reflect".to_string()),
-            ("remote_ws".to_string(), "inbound_call".to_string()),
+            ("worker_git".to_string(), "fetch".to_string()),
             ("worker_exec".to_string(), "run".to_string()),
         ]
     );
     assert!(team::in_order(
         &seen,
-        &[("remote_ws", "inbound_call"), ("worker_exec", "run")]
+        &[("worker_git", "fetch"), ("worker_exec", "run")]
     ));
     assert!(!team::in_order(
         &seen,
-        &[("worker_exec", "run"), ("remote_ws", "inbound_call")]
+        &[("worker_exec", "run"), ("worker_git", "fetch")]
     ));
 }

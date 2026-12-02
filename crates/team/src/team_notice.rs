@@ -44,17 +44,20 @@ fn is_ai(kernel: &Kernel, id: &str) -> bool {
 
 /// The leads whose team changed in `batch`. `parents` remembers each AI member's lead,
 /// so a removal (its event names no parent) still finds it. A non-AI agent (a tool)
-/// changes no team.
+/// changes no team. `is_ai` says whether an agent is an AI, or `None` when it is gone
+/// already: an agent added and removed before it was read may have been a member, so it is
+/// counted (its lead is told its team as it is now; a tool that came and went that fast
+/// costs one notice more, a member that did is never missed).
 pub(crate) fn leads_of(
     batch: Vec<Change>,
     parents: &mut BTreeMap<String, String>,
-    is_ai: impl Fn(&str) -> bool,
+    is_ai: impl Fn(&str) -> Option<bool>,
 ) -> BTreeSet<String> {
     let mut leads = BTreeSet::new();
     for c in batch {
         match c {
             Change::Added { id, parent } => {
-                if is_ai(&id) {
+                if is_ai(&id) != Some(false) {
                     parents.insert(id, parent.clone());
                     leads.insert(parent);
                 }
@@ -67,6 +70,13 @@ pub(crate) fn leads_of(
         }
     }
     leads
+}
+
+/// Whether `id` is an AI agent, or `None` when it is gone.
+fn ai_now(kernel: &Kernel, id: &str) -> Option<bool> {
+    kernel
+        .resolve_target(id)
+        .map(|a| is_chat(kernel, a.handler_module.as_deref()))
 }
 
 /// A member of a team: its id, its parent and its bundle (its `handler_module`).
@@ -201,18 +211,22 @@ pub fn start(kernel: &Arc<Kernel>) -> JoinHandle<()> {
                 notify(&k, &lead, "booted up").await;
             }
         }
+        // EACH CHANGE IS READ THE MOMENT IT ARRIVES: whether the agent is an AI (and so
+        // whose team it changes) is looked up then, while it still exists. Only the notice
+        // waits (the debounce), so an agent added and removed inside one window (a worker
+        // spawned, done and deleted within it) still changes its lead's team.
         while let Some(first) = rx.recv().await {
-            tokio::time::sleep(DEBOUNCE).await;
-            let mut batch = vec![first];
-            while let Ok(c) = rx.try_recv() {
-                batch.push(c);
+            let Some(k) = weak.upgrade() else { return };
+            let mut leads = leads_of(vec![first], &mut parents, |id| ai_now(&k, id));
+            drop(k);
+            let window = tokio::time::Instant::now() + DEBOUNCE;
+            while let Ok(Some(c)) = tokio::time::timeout_at(window, rx.recv()).await {
+                let Some(k) = weak.upgrade() else { return };
+                leads.extend(leads_of(vec![c], &mut parents, |id| ai_now(&k, id)));
             }
             let Some(k) = weak.upgrade() else { return };
             // a team is an AI lead and its subtree: a change under a non-AI agent (the user) tells nobody
-            for lead in leads_of(batch, &mut parents, |id| is_ai(&k, id))
-                .into_iter()
-                .filter(|l| is_ai(&k, l))
-            {
+            for lead in leads.into_iter().filter(|l| is_ai(&k, l)) {
                 notify(&k, &lead, "changed").await;
             }
         }
@@ -228,7 +242,7 @@ mod tests {
     #[test]
     fn leads_of_takes_ai_adds_and_known_removes_only() {
         let mut parents = BTreeMap::new();
-        let ai = |id: &str| id.starts_with("ai");
+        let ai = |id: &str| Some(id.starts_with("ai"));
         let leads = leads_of(
             vec![
                 Change::Added {
@@ -264,6 +278,20 @@ mod tests {
         );
         assert_eq!(leads, BTreeSet::from(["L".to_string()]));
         assert!(!parents.contains_key("ai1"));
+        // an agent gone before it was read (added and removed inside one window) is counted
+        let leads = leads_of(
+            vec![
+                Change::Added {
+                    id: "y".into(),
+                    parent: "P".into(),
+                },
+                Change::Removed { id: "y".into() },
+            ],
+            &mut parents,
+            |_: &str| None,
+        );
+        assert_eq!(leads, BTreeSet::from(["P".to_string()]));
+        assert!(!parents.contains_key("y"));
     }
 
     #[test]
@@ -360,17 +388,68 @@ mod tests {
             .await;
         // the notice grants the cadencer `send` on every member it tells, then sends
         let told = |id: &str| told(&k, id);
-        for _ in 0..60 {
-            if told("b") {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(100)).await;
-        }
+        until_rows(&k, || told("b")).await;
         // (M's team is told at boot; that a change tells only the changed team is `plan`'s test)
         assert!(
             told("L") && told("a") && told("b") && told("c"),
             "L's team, the new member included, is told"
         );
+        k.stop().await;
+    }
+
+    /// Wait until `cond` holds, re-checked on each row the kernel appends (its row tail is the
+    /// event); the 6 s bound is a failure guard only. The tail starts before the first check,
+    /// so a row landing between the two is replayed, not missed.
+    async fn until_rows(k: &Arc<Kernel>, cond: impl Fn() -> bool) {
+        let after = k.rows.ids().last().copied().unwrap_or(0);
+        let mut tail = k.rows.subscribe(after);
+        let _ = tokio::time::timeout(Duration::from_secs(6), async {
+            while !cond() {
+                if tail.recv().await.is_none() {
+                    break;
+                }
+            }
+        })
+        .await;
+    }
+
+    /// Whether agent `id` was sent a notice that its team changed.
+    fn told_changed(k: &Arc<Kernel>, id: &str) -> bool {
+        fantastic_kernel::test_support::rows_about(k, &AgentId::from(id))
+            .iter()
+            .any(|r| {
+                serde_json::to_string(r)
+                    .unwrap_or_default()
+                    .contains(&format!("[team] The team of `{id}` changed"))
+            })
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_ai_added_and_removed_inside_one_window_still_tells_its_lead() {
+        let (_dir, k) = tree().await;
+        let mk = json!({"type": "create_agent", "id": crate::tree::CADENCER_ID, "parent_id": DEFAULT_ROOT_ID,
+            "handler_module": "ram_store.tools",
+            "can": {"L": {"call": ["send"]}, "M": {"call": ["send"]}}});
+        fantastic_kernel::test_support::send_settled(&k, vec![Item::new(DEFAULT_ROOT_ID, mk)])
+            .await;
+        let _tap = fantastic_kernel::test_support::as_agent(crate::tree::CADENCER_ID, async {
+            Some(start(&k))
+        })
+        .await;
+        // a worker spawned, done and deleted well inside one debounce window
+        let mk = json!({"type": "create_agent", "id": "y", "parent_id": "M", "handler_module": "ai_chat.tools"});
+        fantastic_kernel::test_support::send_settled(&k, vec![Item::new(DEFAULT_ROOT_ID, mk)])
+            .await;
+        let rm = json!({"type": "delete_agent", "id": "y"});
+        fantastic_kernel::test_support::send_settled(&k, vec![Item::new(DEFAULT_ROOT_ID, rm)])
+            .await;
+        // the notice comes on the tap's own clock (the debounce): wait on the rows it lands
+        until_rows(&k, || told_changed(&k, "M")).await;
+        assert!(
+            told_changed(&k, "M"),
+            "M's team changed (y came and went) and M is told"
+        );
+        assert!(!told_changed(&k, "L"), "L's team did not change");
         k.stop().await;
     }
 
@@ -388,12 +467,7 @@ mod tests {
         })
         .await;
         let told = |id: &str| told(&k, id);
-        for _ in 0..60 {
-            if told("L") && told("M") {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(100)).await;
-        }
+        until_rows(&k, || told("L") && told("M")).await;
         assert!(
             ["L", "a", "c", "M", "x"].iter().all(|i| told(i)),
             "both AI-led teams are told at boot"

@@ -621,37 +621,37 @@ pub fn reports_reached(t: &TeamCtx, v: &mut V, texts: &[&str], lane: &str) {
     );
 }
 
-/// Wait until the scripted model has played `upto` turns (default: every turn); then let the
-/// last reply settle.
+/// Wait until the scripted model has played `upto` turns (default: every turn), on the plug's
+/// events (`wait_s` is a failure guard); then let the last reply settle.
 pub async fn wait_served(t: &TeamCtx, wait_s: f64, upto: Option<usize>) -> bool {
     let m = t.model();
     let want = upto.unwrap_or_else(|| m.turn_count());
-    let end = crate::now() + wait_s;
-    while crate::now() < end && m.served() < want {
-        crate::sleep(0.3).await;
-    }
+    m.until(|m| m.served() >= want, wait_s).await;
     settle(t, 0.8, 2.0).await;
     m.served() >= want
 }
 
-/// The last turn's reply is routed after the last request: wait until the model took no new
-/// request and the team's log grew no more for `quiet` seconds (at most `cap`).
+/// The last turn's reply is routed after the last request. First the plug's event that every
+/// reply is sent (none in flight); then the team acts on it, and no event says the team is
+/// done acting: the end of activity is the absence of one, so a `quiet` window (at most `cap`
+/// seconds) in which the plug took no request (its events end the window at once) and the
+/// team's log grew no more.
 pub async fn settle(t: &TeamCtx, quiet: f64, cap: f64) {
-    let mark = |t: &TeamCtx| {
-        (
-            t.model().raw_bodies().len(),
-            t.team.as_ref().map_or(0, |x| x.log().len()),
-        )
-    };
+    let m = t.model();
     let end = crate::now() + cap;
-    let mut seen = mark(t);
-    let mut since = crate::now();
-    while crate::now() < end.min(since + quiet) {
-        crate::sleep(0.1).await;
-        let now = mark(t);
-        if now != seen {
-            seen = now;
-            since = crate::now();
+    m.until(|m| m.in_flight() == 0, cap).await;
+    let log = |t: &TeamCtx| t.team.as_ref().map_or(0, |x| x.log().len());
+    loop {
+        let left = end - crate::now();
+        if left <= 0.0 {
+            return;
+        }
+        let (asked, grown) = (m.raw_bodies().len(), log(t));
+        let moved = m
+            .until(|m| m.raw_bodies().len() != asked, quiet.min(left))
+            .await;
+        if !moved && log(t) == grown {
+            return;
         }
     }
 }
@@ -704,45 +704,40 @@ pub async fn hand_over(
     wait_served(t, wait_s, upto).await
 }
 
-/// Poll the scripted model's request bodies for `needle` (with `notices`, the notices it
-/// answered outside its script too); the body.
+/// The first of the scripted model's request bodies that holds `needle` (with `notices`, the
+/// notices it answered outside its script too), on the plug's events (`timeout` is a failure
+/// guard).
 pub async fn wait_model_body(
     m: &Scripted,
     needle: &str,
     timeout: f64,
     notices: bool,
 ) -> Option<String> {
-    let end = crate::now() + timeout;
-    loop {
+    let find = |m: &Scripted| {
         let mut all = m.raw_bodies();
         if notices {
             all.extend(m.notice_bodies());
         }
-        if let Some(b) = all.into_iter().find(|b| b.contains(needle)) {
-            return Some(b);
-        }
-        if crate::now() >= end {
-            return None;
-        }
-        crate::sleep(0.3).await;
-    }
+        all.into_iter().find(|b| b.contains(needle))
+    };
+    m.until(|m| find(m).is_some(), timeout).await;
+    find(m)
 }
 
 /// Wait until the scripted model's served count has not moved for `quiet` seconds (or `limit`
-/// passes); the count.
+/// passes); the count. A new request ends a window at once (the plug's event); that none
+/// comes has no event of its own, hence the window.
 pub async fn wait_model_quiet(m: &Scripted, quiet: f64, limit: f64) -> usize {
     let end = crate::now() + limit;
-    let mut last = m.served();
-    let mut since = crate::now();
-    while crate::now() < end {
-        let s = m.served();
-        if s != last {
-            last = s;
-            since = crate::now();
-        } else if crate::now() - since >= quiet {
+    loop {
+        let left = end - crate::now();
+        if left <= 0.0 {
             break;
         }
-        crate::sleep(0.05).await;
+        let s = m.served();
+        if !m.until(|m| m.served() != s, quiet.min(left)).await {
+            break;
+        }
     }
     m.served()
 }

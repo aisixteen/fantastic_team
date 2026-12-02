@@ -3,32 +3,14 @@
   "calls": [
    {
     "target": "worker_exec",
-    "type": "start",
+    "type": "run",
     "args": {
      "command": "ssh",
      "args": [
-      "-p",
-      "{{ssh_port}}",
-      "-i",
-      "{{ssh_key}}",
-      "-o",
-      "IdentitiesOnly=yes",
-      "-o",
-      "BatchMode=yes",
-      "-o",
-      "StrictHostKeyChecking=no",
-      "-o",
-      "UserKnownHostsFile=/dev/null",
-      "-o",
-      "LogLevel=ERROR",
-      "-o",
-      "ConnectTimeout=10",
-      "-o",
-      "ExitOnForwardFailure=yes",
-      "-L",
-      "{{tunnel_port}}:127.0.0.1:{{tunnel_port}}",
-      "team@127.0.0.1",
-      "mkdir -p w && cd w && echo $$ > team.pid && exec fantastic_team --headless >> team.log 2>&1"
+      "-F",
+      "{{ssh_config}}",
+      "box",
+      "git init -q -b main repo && git -C repo remote add origin {{remote_git_url}}"
      ]
     }
    }
@@ -40,57 +22,10 @@
     "target": "worker_exec",
     "type": "run",
     "args": {
-     "command": "ssh",
+     "command": "mkdir",
      "args": [
       "-p",
-      "{{ssh_port}}",
-      "-i",
-      "{{ssh_key}}",
-      "-o",
-      "IdentitiesOnly=yes",
-      "-o",
-      "BatchMode=yes",
-      "-o",
-      "StrictHostKeyChecking=no",
-      "-o",
-      "UserKnownHostsFile=/dev/null",
-      "-o",
-      "LogLevel=ERROR",
-      "-o",
-      "ConnectTimeout=10",
-      "team@127.0.0.1",
-      "for i in $(seq 150); do [ -f w/.fantastic/cli/mcp.yaml ] && break; sleep 0.2; done && cd w && [ -f .fantastic/cli/mcp.yaml ] && mkdir -p repo && fantastic_team send '{\"target\":\"kernel\",\"payload\":{\"type\":\"create_agent\",\"id\":\"web\",\"parent_id\":\"user\",\"handler_module\":\"web.tools\",\"port\":{{tunnel_port}},\"can\":{\"kernel_state\":{\"call\":[\"*\"]},\"user\":{\"create\":{\"who\":[\"*\"],\"what\":\"*\"}}}}}' > /dev/null && sleep 0.5 && fantastic_team send '{\"target\":\"kernel\",\"payload\":{\"type\":\"create_agent\",\"id\":\"remote_ws\",\"parent_id\":\"web\",\"handler_module\":\"web_ws.tools\",\"ingress_rule\":\"allow_all_ingress\",\"can\":{\"kernel_state\":{\"call\":[\"*\"]},\"user\":{\"create\":{\"who\":[\"*\"],\"what\":\"*\"}}}}}' > /dev/null && sleep 0.5 && fantastic_team send '{\"target\":\"kernel\",\"payload\":{\"id\":\"worker_exec\",\"parent_id\":\"user\",\"handler_module\":\"exec_bridge.tools\",\"cwd\":\"/home/team/w/repo\",\"allowed\":[\".*\"],\"inherit_env\":[\"PATH\",\"LANG\",\"HOME\"],\"env\":{\"GIT_CONFIG_NOSYSTEM\":\"1\",\"GIT_TERMINAL_PROMPT\":\"0\",\"PYTHONDONTWRITEBYTECODE\":\"1\"},\"type\":\"create_agent\"}}' > /dev/null && sleep 0.5 && fantastic_team send '{\"target\":\"web\",\"payload\":{\"type\":\"boot\"}}' > /dev/null && sleep 0.5"
-     ]
-    }
-   }
-  ]
- },
- {
-  "calls": [
-   {
-    "target": "worker_exec",
-    "type": "run",
-    "args": {
-     "command": "ssh",
-     "args": [
-      "-p",
-      "{{ssh_port}}",
-      "-i",
-      "{{ssh_key}}",
-      "-o",
-      "IdentitiesOnly=yes",
-      "-o",
-      "BatchMode=yes",
-      "-o",
-      "StrictHostKeyChecking=no",
-      "-o",
-      "UserKnownHostsFile=/dev/null",
-      "-o",
-      "LogLevel=ERROR",
-      "-o",
-      "ConnectTimeout=10",
-      "team@127.0.0.1",
-      "cd w && mkdir -p wt && { nohup python3 -c 'import base64; exec(base64.b64decode(\"CmltcG9ydCBzb2NrZXQsIHN5cywgdGhyZWFkaW5nCgpkZWYgcGlwZShhLCBiKToKICAgIHRyeToKICAgICAgICB3aGlsZSBUcnVlOgogICAgICAgICAgICBkID0gYS5yZWN2KDY1NTM2KQogICAgICAgICAgICBpZiBub3QgZDoKICAgICAgICAgICAgICAgIGJyZWFrCiAgICAgICAgICAgIGIuc2VuZGFsbChkKQogICAgZXhjZXB0IE9TRXJyb3I6CiAgICAgICAgcGFzcwogICAgZmluYWxseToKICAgICAgICBmb3IgcyBpbiAoYSwgYik6CiAgICAgICAgICAgIHRyeToKICAgICAgICAgICAgICAgIHMuc2h1dGRvd24oc29ja2V0LlNIVVRfUkRXUikKICAgICAgICAgICAgZXhjZXB0IE9TRXJyb3I6CiAgICAgICAgICAgICAgICBwYXNzCgpscG9ydCwgaG9zdCwgcG9ydCA9IGludChzeXMuYXJndlsxXSksIHN5cy5hcmd2WzJdLCBpbnQoc3lzLmFyZ3ZbM10pCnNydiA9IHNvY2tldC5zb2NrZXQoKQpzcnYuc2V0c29ja29wdChzb2NrZXQuU09MX1NPQ0tFVCwgc29ja2V0LlNPX1JFVVNFQUREUiwgMSkKc3J2LmJpbmQoKCIxMjcuMC4wLjEiLCBscG9ydCkpCnNydi5saXN0ZW4oMTYpCndoaWxlIFRydWU6CiAgICBjLCBfID0gc3J2LmFjY2VwdCgpCiAgICB1ID0gc29ja2V0LmNyZWF0ZV9jb25uZWN0aW9uKChob3N0LCBwb3J0KSkKICAgIHRocmVhZGluZy5UaHJlYWQodGFyZ2V0PXBpcGUsIGFyZ3M9KGMsIHUpLCBkYWVtb249VHJ1ZSkuc3RhcnQoKQogICAgdGhyZWFkaW5nLlRocmVhZCh0YXJnZXQ9cGlwZSwgYXJncz0odSwgYyksIGRhZW1vbj1UcnVlKS5zdGFydCgpCg==\"))' {{forge_port}} host.containers.internal {{forge_port}} > relay.log 2>&1 < /dev/null & echo $! > relay.pid; } && git init -q -b main repo && git -C repo remote add origin {{remote_git_url}}"
+      "{{run_dir}}/wt"
      ]
     }
    }
@@ -102,14 +37,19 @@
     "target": "kernel",
     "type": "create_agent",
     "args": {
-     "id": "remote",
+     "id": "git",
      "parent_id": "user",
-     "handler_module": "ws_bridge.tools",
-     "ingress_rule": "allow_all_ingress",
-     "transport": "ws",
-     "host": "127.0.0.1",
-     "port": "{{tunnel_port}}",
-     "peer_id": "remote_ws",
+     "handler_module": "team_git.tools",
+     "repo_dir": "{{run_dir}}/repo",
+     "workspace_root": "{{run_dir}}/wt",
+     "remote": "origin",
+     "default_branch": "main",
+     "credentials": {
+      "store": "git_credentials",
+      "ref": "git/forge"
+     },
+     "author_name": "Remote Worker",
+     "author_email": "remote@example.invalid",
      "can": {
       "git_credentials": {
        "call": [
@@ -117,6 +57,56 @@
        ]
       }
      }
+    }
+   }
+  ]
+ },
+ {
+  "calls": [
+   {
+    "name": "done"
+   }
+  ]
+ },
+ {
+  "calls": [
+   {
+    "target": "git",
+    "type": "fetch",
+    "args": {}
+   }
+  ]
+ },
+ {
+  "calls": [
+   {
+    "target": "git",
+    "type": "worktree_add",
+    "args": {
+     "path": "{{run_dir}}/wt/muler",
+     "branch": "work/muler",
+     "base": "origin/main"
+    }
+   }
+  ]
+ },
+ {
+  "calls": [
+   {
+    "target": "worker_exec",
+    "type": "run",
+    "args": {
+     "command": "git",
+     "args": [
+      "-C",
+      "{{run_dir}}/wt/muler",
+      "-c",
+      "core.sshCommand=ssh -F {{ssh_config}}",
+      "push",
+      "-q",
+      "box:repo",
+      "work/muler"
+     ]
     }
    }
   ]
@@ -129,24 +119,10 @@
     "args": {
      "command": "ssh",
      "args": [
-      "-p",
-      "{{ssh_port}}",
-      "-i",
-      "{{ssh_key}}",
-      "-o",
-      "IdentitiesOnly=yes",
-      "-o",
-      "BatchMode=yes",
-      "-o",
-      "StrictHostKeyChecking=no",
-      "-o",
-      "UserKnownHostsFile=/dev/null",
-      "-o",
-      "LogLevel=ERROR",
-      "-o",
-      "ConnectTimeout=10",
-      "team@127.0.0.1",
-      "cd w && fantastic_team send '{\"target\":\"kernel\",\"payload\":{\"type\":\"create_agent\",\"id\":\"git\",\"parent_id\":\"user\",\"handler_module\":\"team_git.tools\",\"repo_dir\":\"/home/team/w/repo\",\"workspace_root\":\"/home/team/w/wt\",\"remote\":\"origin\",\"default_branch\":\"main\",\"credentials\":{\"store\":\"{{master_guid}}|git_credentials\",\"ref\":\"git/forge\"},\"author_name\":\"Remote Worker\",\"author_email\":\"remote@example.invalid\"}}'"
+      "-F",
+      "{{ssh_config}}",
+      "box",
+      "cd repo && git checkout -q work/muler"
      ]
     }
    }
@@ -155,20 +131,16 @@
  {
   "calls": [
    {
-    "name": "done"
-   }
-  ]
- },
- {
-  "calls": [
-   {
-    "target": "remote",
-    "type": "forward",
+    "target": "worker_exec",
+    "type": "run",
     "args": {
-     "target": "git",
-     "payload": {
-      "type": "fetch"
-     }
+     "command": "ssh",
+     "args": [
+      "-F",
+      "{{ssh_config}}",
+      "box",
+      "cd repo && python3 -c \"import pathlib; p = pathlib.Path('muler.py'); p.write_text(p.read_text().replace('a + b', 'a * b'))\""
+     ]
     }
    }
   ]
@@ -176,16 +148,16 @@
  {
   "calls": [
    {
-    "target": "remote",
-    "type": "forward",
+    "target": "worker_exec",
+    "type": "run",
     "args": {
-     "target": "git",
-     "payload": {
-      "type": "worktree_add",
-      "path": "/home/team/w/wt/muler",
-      "branch": "work/muler",
-      "base": "origin/main"
-     }
+     "command": "ssh",
+     "args": [
+      "-F",
+      "{{ssh_config}}",
+      "box",
+      "cd repo && git -c user.name='Remote Worker' -c user.email=remote@example.invalid commit -q -a -m 'Fix mul'"
+     ]
     }
    }
   ]
@@ -193,18 +165,21 @@
  {
   "calls": [
    {
-    "target": "remote",
-    "type": "forward",
+    "target": "worker_exec",
+    "type": "run",
     "args": {
-     "target": "worker_exec",
-     "payload": {
-      "type": "run",
-      "command": "python3",
-      "args": [
-       "-c",
-       "import pathlib; p = pathlib.Path('/home/team/w/wt/muler/muler.py'); p.write_text(p.read_text().replace('a + b', 'a * b'))"
-      ]
-     }
+     "command": "git",
+     "args": [
+      "-C",
+      "{{run_dir}}/wt/muler",
+      "-c",
+      "core.sshCommand=ssh -F {{ssh_config}}",
+      "pull",
+      "-q",
+      "--ff-only",
+      "box:repo",
+      "work/muler"
+     ]
     }
    }
   ]
@@ -212,45 +187,20 @@
  {
   "calls": [
    {
-    "target": "remote",
-    "type": "forward",
-    "args": {
-     "target": "git",
-     "payload": {
-      "type": "commit",
-      "path": "/home/team/w/wt/muler",
-      "message": "Fix mul"
-     }
-    }
+    "target": "git",
+    "type": "fetch",
+    "args": {}
    }
   ]
  },
  {
   "calls": [
    {
-    "target": "remote",
-    "type": "forward",
+    "target": "git",
+    "type": "push",
     "args": {
-     "target": "git",
-     "payload": {
-      "type": "fetch"
-     }
-    }
-   }
-  ]
- },
- {
-  "calls": [
-   {
-    "target": "remote",
-    "type": "forward",
-    "args": {
-     "target": "git",
-     "payload": {
-      "type": "push",
-      "path": "/home/team/w/wt/muler",
-      "branch": "work/muler"
-     }
+     "path": "{{run_dir}}/wt/muler",
+     "branch": "work/muler"
     }
    }
   ]
@@ -265,39 +215,15 @@
  {
   "calls": [
    {
-    "target": "remote",
-    "type": "forward",
+    "target": "worker_exec",
+    "type": "run",
     "args": {
-     "target": "worker_exec",
-     "payload": {
-      "type": "run",
-      "command": "git",
-      "args": [
-       "branch",
-       "work/revoked",
-       "origin/main"
-      ]
-     }
-    }
-   }
-  ]
- },
- {
-  "calls": [
-   {
-    "target": "remote",
-    "type": "forward",
-    "args": {
-     "target": "worker_exec",
-     "payload": {
-      "type": "run",
-      "command": "git",
-      "args": [
-       "branch",
-       "work/closed",
-       "origin/main"
-      ]
-     }
+     "command": "git",
+     "args": [
+      "branch",
+      "work/revoked",
+      "origin/main"
+     ]
     }
    }
   ]
@@ -308,8 +234,14 @@
     "target": "kernel",
     "type": "update_agent",
     "args": {
-     "id": "remote",
-     "can": {}
+     "id": "git",
+     "can": {
+      "lead": {
+       "call": [
+        "send"
+       ]
+      }
+     }
     }
    }
   ]
@@ -317,15 +249,11 @@
  {
   "calls": [
    {
-    "target": "remote",
-    "type": "forward",
+    "target": "git",
+    "type": "push",
     "args": {
-     "target": "git",
-     "payload": {
-      "type": "push",
-      "path": "/home/team/w/wt/muler",
-      "branch": "work/revoked"
-     }
+     "path": "{{run_dir}}/wt/muler",
+     "branch": "work/revoked"
     }
    }
   ]
@@ -336,7 +264,7 @@
     "target": "kernel",
     "type": "update_agent",
     "args": {
-     "id": "remote",
+     "id": "git",
      "can": {
       "git_credentials": {
        "call": [
@@ -351,15 +279,28 @@
  {
   "calls": [
    {
-    "target": "remote",
-    "type": "forward",
+    "target": "git",
+    "type": "push",
     "args": {
-     "target": "git",
-     "payload": {
-      "type": "push",
-      "path": "/home/team/w/wt/muler",
-      "branch": "work/revoked"
-     }
+     "path": "{{run_dir}}/wt/muler",
+     "branch": "work/revoked"
+    }
+   }
+  ]
+ },
+ {
+  "calls": [
+   {
+    "target": "worker_exec",
+    "type": "run",
+    "args": {
+     "command": "ssh",
+     "args": [
+      "-F",
+      "{{ssh_config}}",
+      "box",
+      "cd repo && GIT_TERMINAL_PROMPT=0 git push origin work/muler:work/closed"
+     ]
     }
    }
   ]
@@ -370,77 +311,8 @@
     "target": "kernel",
     "type": "delete_agent",
     "args": {
-     "id": "remote"
+     "id": "git"
     }
-   }
-  ]
- },
- {
-  "calls": [
-   {
-    "target": "worker_exec",
-    "type": "run",
-    "args": {
-     "command": "ssh",
-     "args": [
-      "-p",
-      "{{ssh_port}}",
-      "-i",
-      "{{ssh_key}}",
-      "-o",
-      "IdentitiesOnly=yes",
-      "-o",
-      "BatchMode=yes",
-      "-o",
-      "StrictHostKeyChecking=no",
-      "-o",
-      "UserKnownHostsFile=/dev/null",
-      "-o",
-      "LogLevel=ERROR",
-      "-o",
-      "ConnectTimeout=10",
-      "team@127.0.0.1",
-      "cd w && fantastic_team send '{\"target\":\"git\",\"payload\":{\"type\":\"push\",\"path\":\"/home/team/w/wt/muler\",\"branch\":\"work/closed\"}}'"
-     ]
-    }
-   }
-  ]
- },
- {
-  "calls": [
-   {
-    "target": "worker_exec",
-    "type": "run",
-    "args": {
-     "command": "ssh",
-     "args": [
-      "-p",
-      "{{ssh_port}}",
-      "-i",
-      "{{ssh_key}}",
-      "-o",
-      "IdentitiesOnly=yes",
-      "-o",
-      "BatchMode=yes",
-      "-o",
-      "StrictHostKeyChecking=no",
-      "-o",
-      "UserKnownHostsFile=/dev/null",
-      "-o",
-      "LogLevel=ERROR",
-      "-o",
-      "ConnectTimeout=10",
-      "team@127.0.0.1",
-      "cd w && p=$(cat team.pid) && kill -TERM $p && for i in $(seq 150); do kill -0 $p 2>/dev/null || exit 0; sleep 0.2; done; exit 1"
-     ]
-    }
-   }
-  ]
- },
- {
-  "calls": [
-   {
-    "name": "done"
    }
   ]
  },

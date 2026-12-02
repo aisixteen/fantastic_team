@@ -295,6 +295,9 @@ impl RealPlug {
         let me = self.clone();
         let task = tokio::spawn(async move {
             loop {
+                // NO EVENT: the agents' `usage` is kept by the provider agent and pushed to
+                // nobody (a vllm/openai model is reached directly, past the harness), so the
+                // count is read on a 5 s grain; the cap it guards is a failure bound
                 crate::sleep(5.0).await;
                 let total = me.read_usage(&state).await;
                 if me.name != "anthropic" {

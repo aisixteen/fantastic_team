@@ -23,7 +23,7 @@ The launcher builds the team binary (and the app shell beside it) once per run
 ## What is the team's own (`src/`)
 
 - `scripted.rs`: the scripted Messages plug with LANES (a script per agent, `after` holds,
-  `{{minted:N}}`, `{{parent}}`, `grant_leg`), on base's loopback transport. A team notice, a
+  `{{minted:N}}`, `{{parent}}`), on base's loopback transport. A team notice, a
   context rebuild and a finished lane's late wake are answered `done` outside the script; a lead's
   own check-in tick wakes its lane when the lane's next turn is ready (grant model v9, everything
   async: a `send`'s ack gives the sender no pass, a report or a check-in does).
@@ -35,8 +35,15 @@ The launcher builds the team binary (and the app shell beside it) once per run
   is its own `reflect` over its file on disk; the list of agents is the root's id index.
 - `cli.rs`, `scenarios.rs`, `folds.rs`: the fixture repo, the five cli scenarios defined once (the
   scripted and the real-model twins share them), the three atomic folds.
-- `remote.rs`, `ssh.rs`: the podman box reached over ssh (on Linux the launcher's own build of the
-  binary goes in), the ssh twins' wiring and checks. Without podman an ssh twin is a SKIP.
+- `remote.rs`, `ssh.rs`: the box of the ssh twins, a CLEAN Podman container reached over ssh
+  (sshd, git and python3, the fixture's toolchain; no fantastic, no team, no agent, no key; its
+  image is built once, its tag a hash of its own files). Every agent and model call runs on the
+  host; a worker whose workspace is the box runs each command there with `ssh -F <config> box
+  '<command>'` through its host exec agent and brings the result back (the output in the reply,
+  its commits pushed to the test's git server from the box). The shared checks: both sides'
+  commits on the git server, the fixture solved there, no exec job left on the host, nothing left
+  running on the box, no fantastic and no model key on the box. Without podman an ssh twin is a
+  SKIP.
 - `real.rs`, `gpu.rs`: the real-model plugs (base's `vllm` and `anthropic` records; the team's
   `openai` one; a recording relay for `anthropic`, a request cap) and the real-model twins' waits
   and report.

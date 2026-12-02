@@ -1,6 +1,6 @@
 id: leads_spawn_leads
 group: gpu_cli_ssh
-title: '`cli_ssh/leads_spawn_leads` on a real model: the lead spawns two sub-leads on the local bundles registry (all the backends are on the master), one of them asked by the remote for the box''s work; the box and the wiring told in plain words'
+title: '`cli_ssh/leads_spawn_leads` on a real model: the lead spawns two sub-leads here on the bundles registry, one of whose workers works on a clean box with ssh through its host exec; the box told in plain words'
 runner: probe.rs
 runtimes: [rust]
 costs: gpu

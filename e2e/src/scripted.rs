@@ -18,9 +18,6 @@
 //! order. `"after": ["w1"]` holds the answer until those lanes have been served every turn.
 //! A script with no `lane` anywhere is one ordered script.
 //!
-//! GRANTS BEFORE A TURN. `"grant_leg": ["{{minted:2}}"]`: before the plug answers, the test's
-//! operator opens those agents to the bridge leg ([`Scripted::set_leg_grant`]).
-//!
 //! SPAWNED IDS. `{{id:N}}` is the Nth `<id>…</id>` of the request's body; `{{minted:N}}` the Nth
 //! distinct minted id (`<handler>_<6+ hex>`); `{{parent}}` the agent that handed the lane its task
 //! (the first `[from <id> · msg …]` head): a spawned worker reports to a minted parent. `{{name}}` placeholders are filled from the
@@ -38,8 +35,6 @@ use fantastic_e2e::mocks::httpd::{Conn, Handled, Request, Server};
 use regex::Regex;
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeSet, HashMap};
-use std::future::Future;
-use std::pin::Pin;
 use std::sync::{Arc, Mutex, OnceLock};
 
 /// The model the plug serves (what the lead's `model` field takes).
@@ -56,10 +51,6 @@ pub const ROUTING: [&str; 8] = [
     "retries",
     "id",
 ];
-
-/// The leg grant a turn asks for: the operator's step, async.
-pub type LegGrant =
-    Arc<dyn Fn(Vec<String>) -> Pin<Box<dyn Future<Output = ()> + Send>> + Send + Sync>;
 
 fn re(p: &'static str, cell: &'static OnceLock<Regex>) -> &'static Regex {
     cell.get_or_init(|| Regex::new(p).expect("a valid pattern"))
@@ -514,7 +505,6 @@ struct State {
     variables: Map<String, Value>,
     turns: Vec<String>,
     thinking: Vec<Option<String>>,
-    grants: Vec<Vec<String>>,
     delays: Vec<f64>,
     laned: bool,
     lanes: Vec<String>,
@@ -526,6 +516,8 @@ struct State {
     raw_bodies: Vec<String>,
     keys: Vec<Option<String>>,
     served: usize,
+    /// Requests the plug took and has not answered yet (script turns and notices alike).
+    in_flight: usize,
     notice_turns: usize,
     notice_bodies: Vec<String>,
     outside: Vec<(String, String)>,
@@ -548,19 +540,6 @@ impl State {
         self.thinking = filled
             .iter()
             .map(|t| t["thinking"].as_str().map(str::to_string))
-            .collect();
-        self.grants = filled
-            .iter()
-            .map(|t| {
-                t["grant_leg"]
-                    .as_array()
-                    .map(|a| {
-                        a.iter()
-                            .filter_map(|x| x.as_str().map(str::to_string))
-                            .collect()
-                    })
-                    .unwrap_or_default()
-            })
             .collect();
         Ok(())
     }
@@ -602,7 +581,15 @@ impl State {
             .map(|c| c[1].to_string());
         let mut lane: Option<String> = None;
         for m in msgs.iter().filter(|m| m["role"] == "user") {
-            let own = own_blocks(m);
+            // the kernel's "N message(s) arrived while you were working" note names no lane:
+            // an agent whose history opens with notices and that note (a laid agent woken by
+            // its boot notices) is laned by its first own message after it
+            let own: Vec<String> = own_blocks(m)
+                .into_iter()
+                .filter(|b| {
+                    !(b.starts_with('[') && b.contains("message(s) arrived while you were working"))
+                })
+                .collect();
             if !own.is_empty() {
                 lane = re(r"\[lane:(\w+)\]", &LANE)
                     .captures(&own.join("\n\n"))
@@ -630,7 +617,9 @@ impl State {
 /// A running scripted plug.
 pub struct Scripted {
     st: Mutex<State>,
-    leg_grant: Mutex<Option<LegGrant>>,
+    /// THE PLUG'S EVENTS: woken at every request it records and every reply it sends; what a
+    /// wait on the plug ([`Scripted::until`]) re-reads its condition on.
+    changed: tokio::sync::Notify,
     server: Mutex<Option<Server>>,
     port: u16,
 }
@@ -684,7 +673,7 @@ impl Scripted {
         let port = server.port;
         let me = Arc::new(Self {
             st: Mutex::new(st),
-            leg_grant: Mutex::new(None),
+            changed: tokio::sync::Notify::new(),
             server: Mutex::new(Some(server)),
             port,
         });
@@ -732,11 +721,6 @@ impl Scripted {
         }
     }
 
-    /// The operator's step a `grant_leg` turn runs.
-    pub fn set_leg_grant(&self, f: LegGrant) {
-        *self.leg_grant.lock().expect("leg grant") = Some(f);
-    }
-
     /// Fill the placeholders left open at load; turns not served yet are rendered again.
     /// A name still open after it is an error, but for the names in `keep`.
     ///
@@ -751,7 +735,8 @@ impl Scripted {
         let mut left: BTreeSet<String> = BTreeSet::new();
         for t in &st.turns {
             for c in placeholder().captures_iter(t) {
-                if !keep.contains(&&c[1]) {
+                // `{{parent}}` is filled at play, like `{{id:N}}` and `{{minted:N}}`
+                if !keep.contains(&&c[1]) && &c[1] != "parent" {
                     left.insert(c[1].to_string());
                 }
             }
@@ -850,6 +835,35 @@ impl Scripted {
     pub fn cursor(&self) -> HashMap<String, usize> {
         self.st().cursor.clone()
     }
+    /// Requests taken and not answered yet.
+    #[must_use]
+    pub fn in_flight(&self) -> usize {
+        self.st().in_flight
+    }
+
+    /// Wait until `cond` holds of the plug. It is read now and again at each of the plug's
+    /// events (a request recorded, a reply sent), never on a clock; `ceiling` seconds is a
+    /// failure guard only. Whether it holds.
+    pub async fn until(&self, cond: impl Fn(&Self) -> bool, ceiling: f64) -> bool {
+        let deadline =
+            tokio::time::Instant::now() + std::time::Duration::from_secs_f64(ceiling.max(0.0));
+        loop {
+            let next = self.changed.notified();
+            tokio::pin!(next);
+            next.as_mut().enable();
+            if cond(self) {
+                return true;
+            }
+            if tokio::time::timeout_at(deadline, next).await.is_err() {
+                return cond(self);
+            }
+        }
+    }
+
+    /// Mark an event of the plug: every [`Scripted::until`] re-reads its condition.
+    fn event(&self) {
+        self.changed.notify_waiters();
+    }
 
     /// Serve one request body: record it, pick the turn of its lane, wait for the lanes the
     /// turn is `after`, and return (text, thinking), or `None` past the script's end.
@@ -902,7 +916,9 @@ impl Scripted {
                 }
             }
         };
-        let (after, delay, grants, text, thinking) = {
+        // a lane this turn completes may release a turn `after` it
+        self.event();
+        let (after, delay, text, thinking) = {
             let st = self.st();
             if i >= st.turns.len() {
                 return None;
@@ -910,24 +926,15 @@ impl Scripted {
             (
                 st.after[i].clone(),
                 st.delays[i],
-                st.grants[i].clone(),
                 st.turns[i].clone(),
                 st.thinking[i].clone(),
             )
         };
         self.hold(&after, 600.0).await;
         let text = resolve_ids(&text, raw);
-        if !grants.is_empty() {
-            let f = self.leg_grant.lock().expect("leg grant").clone();
-            let ids: Vec<String> = grants.iter().map(|g| resolve_ids(g, raw)).collect();
-            match f {
-                Some(f) => f(ids).await,
-                None => println!(
-                    "scripted model: a turn grants the leg {ids:?} and the test set no leg_grant"
-                ),
-            }
-        }
         if delay > 0.0 {
+            // the turn's own `delay`: the model's latency IS what such a turn plays (a slow
+            // turn in flight, a busy worker); no event stands for it
             crate::sleep(delay).await;
         }
         Some((text, thinking))
@@ -955,11 +962,10 @@ impl Scripted {
         }
     }
 
+    /// Wait until every lane of `lanes` is served whole (the plug's own event).
     async fn hold(&self, lanes: &[String], limit: f64) {
-        let end = crate::now() + limit;
-        while crate::now() < end && !lanes.iter().all(|l| self.st().lane_done(l)) {
-            crate::sleep(0.1).await;
-        }
+        self.until(|me| lanes.iter().all(|l| me.st().lane_done(l)), limit)
+            .await;
     }
 
     async fn handle(self: Arc<Self>, req: Request, mut conn: Conn) {
@@ -982,7 +988,17 @@ impl Scripted {
         }
         let raw = String::from_utf8_lossy(&req.body).to_string();
         let key = req.header("x-api-key").map(str::to_string);
-        match self.play(&raw, key).await {
+        self.st().in_flight += 1;
+        let played = self.play(&raw, key).await;
+        self.event();
+        self.answer(played, conn).await;
+        self.st().in_flight -= 1;
+        self.event();
+    }
+
+    /// Send the reply of one played request.
+    async fn answer(&self, played: Option<(String, Option<String>)>, mut conn: Conn) {
+        match played {
             None => {
                 let _ = conn
                     .json(500, &json!({"type": "error", "error": {"type": "api_error", "message": "scripted model: script exhausted"}}), &[])

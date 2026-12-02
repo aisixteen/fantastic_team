@@ -35,6 +35,8 @@ impl Proc {
     fn log(&self) -> String {
         fantastic_e2e::oslayer::read_lossy(&self.log)
     }
+    /// No event: the line is in the process's log file; a short try, its exit ends the wait at
+    /// once, `timeout` a failure guard.
     async fn wait_line(&mut self, needle: &str, timeout: f64) -> Option<String> {
         let end = fantastic_team_e2e::now() + timeout;
         loop {
@@ -49,6 +51,8 @@ impl Proc {
     }
 }
 
+/// No event: the port is another process's; a short try until it answers 200, `timeout` a
+/// failure guard.
 async fn wait_http(port: u16, path: &str, timeout: f64) -> bool {
     let end = fantastic_team_e2e::now() + timeout;
     while fantastic_team_e2e::now() < end {
@@ -61,26 +65,58 @@ async fn wait_http(port: u16, path: &str, timeout: f64) -> bool {
 }
 
 /// Run the binary's `webui` once in `folder`, so the team's first run seeds the team's agents
-/// from the blueprint; the person's key mode is made as the set-up page does it; stop the run.
-async fn seed(t: &TeamCtx, folder: &Path, probe: &Team, v: &mut V) -> Result<()> {
+/// from the blueprint; stop the run; make the CLI channel the test's operator; the person's key
+/// mode is made as the set-up page does it, in a second run that stops too.
+async fn seed(t: &TeamCtx, folder: &Path, probe: &mut Team, v: &mut V) -> Result<()> {
     let port = fantastic_e2e::host::free_port()?;
     let argv = vec![t.binary.display().to_string(), "webui".into(), "--port".into(), port.to_string()];
     let mut proc = Proc::spawn(&argv, &probe.env, folder, t.run_dir.join("seed.log"))?;
     let up = wait_http(port, "/team_page/file/index.html", 30.0).await;
     v.check("a first run seeds the directory", up, tail(&proc.log(), 600));
+    // no event: the channel file is the team process's; a short try, 30 s a failure guard
     let end = fantastic_team_e2e::now() + 30.0;
     while fantastic_team_e2e::now() < end && !folder.join(team::ENDPOINT).exists() {
         fantastic_team_e2e::sleep(0.3).await;
     }
     v.check("the first run writes its MCP channel", folder.join(team::ENDPOINT).exists(), tail(&proc.log(), 600));
-    team::create(probe, json!({"id": "person_setup", "parent_id": "user", "handler_module": "setup.tools"})).await?;
-    let r = probe.send("person_setup", json!({"type": "set_key_mode", "mode": "plain"})).await;
-    v.check("the person chose the plain key mode", r["result"]["mode"] == "plain", r.to_string());
-    probe.send("kernel", json!({"type": "delete_agent", "id": "person_setup"})).await;
     proc.p.term();
     let stopped = proc.p.wait(30.0).await.is_some();
     v.check("the seeding run stops", stopped, tail(&proc.log(), 600));
     proc.p.stop().await;
+    operator_lines(folder)?;
+    probe.start_headless().await?;
+    // the set-up agent's own line: its `set_key_mode` writes the credential store's record
+    // (`update_agent` of `credentials`, sent as this agent from inside its handler)
+    team::create(probe, json!({"id": "person_setup", "parent_id": "user", "handler_module": "setup.tools",
+                               "can": {"credentials": {"update": ["backend", "file", "refs"]}}})).await?;
+    let r = probe.send("person_setup", json!({"type": "set_key_mode", "mode": "plain"})).await;
+    v.check("the person chose the plain key mode", r["result"]["mode"] == "plain", r.to_string());
+    probe.send("kernel", json!({"type": "delete_agent", "id": "person_setup"})).await;
+    v.check("the set-up run stops", probe.stop().await.is_some(), tail(&probe.log(), 600));
+    Ok(())
+}
+
+/// THE TEST'S OPERATOR on a product-seeded folder, as on every fleet: the CLI channel `mcp`
+/// (what `fantastic_team send` speaks on) and its cap `web` get the stock fleet's operator
+/// lines, written to their records while no kernel runs (grant model v9: the channel is an
+/// agent gated by its lines; the product seeds it with base's lines only). A fleet line
+/// replaces the record's line on the same target: a target holds one level.
+fn operator_lines(folder: &Path) -> Result<()> {
+    let fleet = fantastic_team_e2e::e2e_dir().join("fleets").join("stock");
+    for rel in ["agents/user/agents/web/agent.yaml", "agents/user/agents/web/agents/mcp/agent.yaml"] {
+        let lines: Value = serde_yaml::from_str(&std::fs::read_to_string(fleet.join(rel))?)?;
+        let path = folder.join(".fantastic").join(rel);
+        let mut rec: Value = serde_yaml::from_str(&std::fs::read_to_string(&path)?)?;
+        let can = rec
+            .as_object_mut()
+            .ok_or_else(|| format!("{}: not a record", path.display()))?
+            .entry("can")
+            .or_insert_with(|| json!({}));
+        for (target, level) in lines["can"].as_object().into_iter().flatten() {
+            can[target.as_str()] = level.clone();
+        }
+        std::fs::write(&path, serde_yaml::to_string(&rec)?)?;
+    }
     Ok(())
 }
 
@@ -98,8 +134,8 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     std::fs::create_dir_all(&folder)?;
     t.work = folder.clone();
     let env = vec![("E2E_MODEL_KEY".to_string(), keys.model_key.clone()), ("FANTASTIC_AGENTIC_RESOURCES".to_string(), "1".to_string())];
-    let probe = Team::new(&t.binary, &folder, &env);
-    seed(t, &folder, &probe, v).await?;
+    let mut probe = Team::new(&t.binary, &folder, &env);
+    seed(t, &folder, &mut probe, v).await?;
     let port = fantastic_e2e::host::free_port()?;
     let argv = vec![app.display().to_string(), "--binary".into(), t.binary.display().to_string(), "--port".into(), port.to_string(), "--dir".into(), folder.display().to_string()];
     let mut proc = Proc::spawn(&argv, &probe.env, &t.run_dir, t.run_dir.join("app.log"))?;
@@ -107,6 +143,7 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
         let line = proc.wait_line("web UI at", 90.0).await;
         v.check("the app starts and prints the web UI URL", line.is_some(), tail(&proc.log(), 600));
         let want: BTreeSet<String> = ["lead", "bundles", "worker_exec"].iter().map(|s| (*s).to_string()).collect();
+        // no event the probe can hold: the app makes the team in its own process; a short try
         let end = fantastic_team_e2e::now() + 30.0;
         let mut made = false;
         while fantastic_team_e2e::now() < end {
@@ -151,7 +188,10 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     };
     if drive {
         t.team = Some(probe);
-        cli::add_provider(t, "lead").await?;
+        // the person's provider beside the lead, under `user`: its key read (`credentials get`)
+        // is capped by its ancestors, and the lead holds no line on the stock `credentials`
+        // tree (blueprint); the lead's line on the provider is the one it hands its spawns
+        cli::add_provider(t, "user").await?;
         let probe = t.team.take().expect("the probe's team");
         let before = cli::tree(&probe).await;
         let base = probe.result("bundles", json!({"type": "get_count"})).await;
@@ -168,7 +208,6 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
             ["main", "s1", "p1", "w1", "w2"].iter().all(|l| lanes.contains(*l)),
             format!("{lanes:?}"),
         );
-        fantastic_team_e2e::sleep(1.0).await;
         let after = cli::tree(&probe).await;
         let left: Vec<String> = probe.agents().await.into_keys().filter(|i| !before.contains_key(i)).collect();
         v.check("no spawned agent is left", left.is_empty(), format!("{left:?}"));

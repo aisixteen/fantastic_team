@@ -23,8 +23,13 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     let mut w = gpu::Lead::new(LEAD);
     let _kick = gpu::hand_task(t, LEAD, "Run the checks, then do the task acme/widgets#1: its instructions are issue 1 of acme/widgets, read it through github", &mut w);
     let end = fantastic_team_e2e::now() + WAIT_S;
-    while fantastic_team_e2e::now() < end && pushed(&bare).is_empty() && !t.plug.errored() && t.team_mut().running() {
-        fantastic_team_e2e::sleep(5.0).await;
+    // the push is the forge's event (its `git-receive-pack` answered); a plug error or the
+    // team's exit sends the forge nothing, so they are read on a 30 s grain (failure exits)
+    while fantastic_team_e2e::now() < end && !t.plug.errored() && t.team_mut().running() {
+        let left = (end - fantastic_team_e2e::now()).min(30.0);
+        if t.forge.until(|_| !pushed(&bare).is_empty(), left).await {
+            break;
+        }
     }
     let r = t.real().clone();
     v.check("the model answered at least once, none errored", r.served() >= 1 && !r.errored(), format!("replies {}, errored {}", r.served(), r.errored()));

@@ -116,6 +116,8 @@ pub struct Forge {
     pub token: String,
     pub port: u16,
     st: Arc<Mutex<State>>,
+    /// Woken when a request has been answered (a push's refs are on the bare repo by then).
+    changed: Arc<tokio::sync::Notify>,
     task: tokio::task::JoinHandle<()>,
 }
 
@@ -129,12 +131,19 @@ impl Forge {
         let port = l.local_addr()?.port();
         let st: Arc<Mutex<State>> = Arc::default();
         let token = make_token();
-        let (root2, st2, tok2) = (root.to_path_buf(), st.clone(), token.clone());
+        let changed = Arc::new(tokio::sync::Notify::new());
+        let (root2, st2, tok2, ch2) = (
+            root.to_path_buf(),
+            st.clone(),
+            token.clone(),
+            changed.clone(),
+        );
         let task = tokio::spawn(async move {
             while let Ok((s, _)) = l.accept().await {
-                let (root, st, tok) = (root2.clone(), st2.clone(), tok2.clone());
+                let (root, st, tok, ch) = (root2.clone(), st2.clone(), tok2.clone(), ch2.clone());
                 tokio::spawn(async move {
                     let _ = serve(s, &root, &st, &tok).await;
+                    ch.notify_waiters();
                 });
             }
         });
@@ -143,6 +152,7 @@ impl Forge {
             token,
             port,
             st,
+            changed,
             task,
         })
     }
@@ -160,6 +170,25 @@ impl Forge {
     /// Stop serving.
     pub fn stop(&self) {
         self.task.abort();
+    }
+
+    /// Wait until `cond` holds of the forge. It is read now and again each time the forge has
+    /// answered a request (a push lands through `git-receive-pack`, so its refs are on the bare
+    /// repo then), never on a clock; `ceiling` seconds is a failure guard only. Whether it holds.
+    pub async fn until(&self, cond: impl Fn(&Self) -> bool, ceiling: f64) -> bool {
+        let deadline =
+            tokio::time::Instant::now() + std::time::Duration::from_secs_f64(ceiling.max(0.0));
+        loop {
+            let next = self.changed.notified();
+            tokio::pin!(next);
+            next.as_mut().enable();
+            if cond(self) {
+                return true;
+            }
+            if tokio::time::timeout_at(deadline, next).await.is_err() {
+                return cond(self);
+            }
+        }
     }
 
     /// Every request so far.

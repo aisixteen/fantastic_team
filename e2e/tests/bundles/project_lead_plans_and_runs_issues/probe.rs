@@ -23,10 +23,7 @@ async fn workers(team: &Team) -> Vec<Value> {
 }
 
 async fn settle(t: &TeamCtx, served: usize, limit: f64) -> usize {
-    let end = fantastic_team_e2e::now() + limit;
-    while fantastic_team_e2e::now() < end && t.model().served() < served {
-        fantastic_team_e2e::sleep(0.2).await;
-    }
+    t.model().until(|m| m.served() >= served, limit).await;
     cli::wait_model_quiet(t.model(), 2.5, 20.0).await
 }
 
@@ -74,11 +71,13 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
         }
         let wid = fresh[0].clone();
         handled.push(wid.clone());
+        // no event: the team's log is its process's file; a short try until the worker's send shows
         let end = fantastic_team_e2e::now() + 20.0;
         while fantastic_team_e2e::now() < end && !t.team().log().contains(&format!("{wid} call send")) {
             fantastic_team_e2e::sleep(0.3).await;
         }
-        fantastic_team_e2e::sleep(1.0).await;
+        // "asked nothing" is the absence of a request: the plug's quiet window (a request ends it at once)
+        cli::wait_model_quiet(t.model(), 1.0, 1.0).await;
         let started = before + if n == 1 { 4 } else { 2 };
         v.check(format!("worker {n} asked the model nothing before it was admitted"), t.model().served() == started, t.model().served().to_string());
         let gated = t.team().agents().await;

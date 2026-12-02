@@ -223,6 +223,8 @@ impl Team {
             .kill_on_drop(true)
             .spawn()?;
         self.child = Some(child);
+        // no event: the channel file is the team process's (base's `mcp::wait_for` reads it
+        // the same way); a short try, its exit ends the wait at once, 60 s a failure guard
         let end = crate::now() + 60.0;
         while crate::now() < end {
             if let Some(st) = self
@@ -266,6 +268,7 @@ impl Team {
     /// # Errors
     /// No guid on the root record in 30 s.
     pub async fn guid(&self) -> Result<String> {
+        // no event: the root record is the team process's file; a short try until it holds one
         let end = crate::now() + 30.0;
         loop {
             let g = std::fs::read_to_string(self.state().join("agent.yaml"))

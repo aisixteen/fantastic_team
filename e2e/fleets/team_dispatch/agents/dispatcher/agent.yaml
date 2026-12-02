@@ -11,8 +11,9 @@ can:
       who: ['*']
       what:
         ai_chat.tools: {'*': '*'}
-  # the store line each worker it makes gets
+  # the lines each worker it makes gets: its tier's store and provider
   memory: {call: [append, read]}
+  provider: {call: [complete, watch]}
   bundles: {call: [fleet, get_count]}
   tasks: {call: [list]}
   kernel_state: {call: [reflect]}

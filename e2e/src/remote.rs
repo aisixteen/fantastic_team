@@ -1,52 +1,46 @@
-//! THE SSH REMOTE of the cli_ssh twins (#242): a local Podman container, reached over ssh.
+//! THE BOX of the cli_ssh twins (#242; the owner's decision of 2026-12-02): a local Podman
+//! container reached over ssh, CLEAN and TEAMLESS.
 //!
-//! The container is Linux with `sshd`, `git`, `python3` (the box's own work program and relay
-//! are scenario content, run IN the box) and the Linux `fantastic_team`. Nothing here is a team
-//! or fantastic verb: it is the box a person would ssh into.
+//! The container is Linux with `sshd` and what the task needs: `git` and `python3` (the
+//! fixture's toolchain). No fantastic, no team, no agent, no model and no key: every agent runs
+//! on the host, and a worker runs its commands on the box with `ssh` from its own host exec.
+//! Nothing here is a team or fantastic verb: it is the box a person would ssh into.
 //!
-//! - THE IMAGE (`image`): on Linux the launcher's own build of the team binary goes in (its
-//!   glibc needs are older than the box's); elsewhere a builder image (the toolchain of
-//!   `rust-toolchain.toml`) compiles it with the source mounted read-only and the cargo target
-//!   under `build_dir()`. The runtime tag is a hash of the binary (Linux) or of the source, so a
-//!   second run of the same tree builds nothing.
+//! - THE IMAGE (`image`): debian with those packages, its tag a hash of the image's own files, so
+//!   a second run builds nothing.
 //! - START (`Remote::start`): a throwaway ed25519 key per run in the run folder, the container's
-//!   sshd on a mapped 127.0.0.1 port, a login `team` that takes only that key.
+//!   sshd on a mapped 127.0.0.1 port, a login `team` that takes only that key, and an ssh config
+//!   naming the box `box` (`ssh -F <config> box '<command>'`, the one form the agents are told).
 //! - GATEWAY (`gateway_url`): a service of the test on the host's 127.0.0.1 (the fake forge) is
 //!   reached from the container through Podman's host gateway, `host.containers.internal`; under
 //!   local rootless Podman with pasta the container gets `--map-host-loopback` and the name is
 //!   pinned to it (`network_args`).
-//! - TEARDOWN (`Remote::stop`): the tunnels closed, the container removed, pass or fail.
+//! - TEARDOWN (`Remote::stop`): the container removed, pass or fail.
 //! - No Podman, or no running machine: `why_not` says why (the probe's SKIP).
 
 use crate::Result;
 use sha2::{Digest, Sha256};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Output, Stdio};
+use std::process::{Command, Output, Stdio};
 
-pub const IMAGE: &str = "localhost/fantastic-team-ssh";
-pub const BUILDER: &str = "localhost/fantastic-team-ssh-builder";
+pub const IMAGE: &str = "localhost/fantastic-team-box";
 pub const USER: &str = "team";
+/// The box's name in the run's ssh config.
+pub const HOST: &str = "box";
 pub const GATEWAY: &str = "host.containers.internal";
 pub const SSH_PORT: &str = "22/tcp";
 pub const LOGIN: &str = "127.0.0.1";
 /// In the container, the host's 127.0.0.1 under local rootless pasta.
 pub const HOST_LOOPBACK: &str = "169.254.1.3";
 
-const BUILDER_FILE: &str = "FROM docker.io/library/rust:{toolchain}-slim-trixie
-RUN apt-get update && apt-get install -y --no-install-recommends pkg-config libdbus-1-dev git golang-go \\
-    zip unzip ca-certificates && rm -rf /var/lib/apt/lists/*
-ENV RUSTUP_TOOLCHAIN={toolchain}
-";
-
 const IMAGE_FILE: &str = "FROM docker.io/library/debian:trixie
 RUN apt-get update && apt-get install -y --no-install-recommends openssh-server git python3 \\
-    libdbus-1-3 ca-certificates && rm -rf /var/lib/apt/lists/* \\
+    ca-certificates && rm -rf /var/lib/apt/lists/* \\
     && useradd -m -s /bin/bash team && mkdir -p /run/sshd && ssh-keygen -A
 COPY sshd_config /etc/ssh/sshd_config.d/remote.conf
 COPY entrypoint.sh /entrypoint.sh
-COPY fantastic_team /usr/local/bin/fantastic_team
-RUN chmod 755 /entrypoint.sh /usr/local/bin/fantastic_team
+RUN chmod 755 /entrypoint.sh
 EXPOSE 22
 ENTRYPOINT [\"/entrypoint.sh\"]
 ";
@@ -56,7 +50,7 @@ KbdInteractiveAuthentication no
 PermitRootLogin no
 PubkeyAuthentication yes
 AllowUsers team
-AllowTcpForwarding local
+AllowTcpForwarding no
 X11Forwarding no
 PermitUserEnvironment no
 ";
@@ -127,21 +121,25 @@ pub fn run_bounded(cmd: &mut Command, input: Option<&str>, timeout: u64) -> Resu
     if let (Some(text), Some(mut i)) = (input, child.stdin.take()) {
         let _ = i.write_all(text.as_bytes());
     }
-    let end = std::time::Instant::now() + std::time::Duration::from_secs(timeout);
-    loop {
-        if child.try_wait()?.is_some() {
-            return Ok(child.wait_with_output()?);
+    // its exit is the event: a thread waits on it (and drains its output), this one takes the
+    // outcome the moment it comes; `timeout` is a failure guard
+    let pid = child.id();
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(child.wait_with_output());
+    });
+    match rx.recv_timeout(std::time::Duration::from_secs(timeout)) {
+        Ok(out) => Ok(out?),
+        Err(_) => {
+            fantastic_e2e::oslayer::kill_one(pid);
+            // reap it if its pipes close; a grandchild may hold them open, so this is bounded
+            let _ = rx.recv_timeout(std::time::Duration::from_secs(5));
+            Err(format!("{cmd:?} ran past its {timeout}s bound").into())
         }
-        if std::time::Instant::now() > end {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err(format!("{cmd:?} ran past its {timeout}s bound").into());
-        }
-        std::thread::sleep(std::time::Duration::from_millis(50));
     }
 }
 
-/// Why the remote cannot run here, or `None`.
+/// Why the box cannot run here, or `None`.
 #[must_use]
 pub fn why_not() -> Option<String> {
     if podman().is_none() {
@@ -201,161 +199,37 @@ fn have_image(r: &str) -> bool {
     pm(&["image", "exists", r], false, 60).is_ok_and(|o| o.status.success())
 }
 
-/// The channel `rust-toolchain.toml` names.
-///
-/// # Errors
-/// No channel there.
-pub fn toolchain(root: &Path) -> Result<String> {
-    let text = std::fs::read_to_string(root.join("rust-toolchain.toml"))?;
-    text.lines()
-        .find_map(|l| {
-            l.split_once('=')
-                .filter(|(k, _)| k.trim() == "channel")
-                .map(|(_, v)| v.trim().trim_matches('"').to_string())
-        })
-        .ok_or_else(|| "rust-toolchain.toml names no channel".into())
-}
-
 fn hex(d: &[u8]) -> String {
     d.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// A hash of the source the binary is built from (every file outside `e2e/`, `target/`, `.git/`).
+/// The box's image tag: a hash of its own files.
 #[must_use]
-pub fn source_tag(root: &Path) -> String {
+pub fn image_tag() -> String {
     let mut h = Sha256::new();
-    for p in fantastic_e2e::oslayer::walk(root) {
-        let rel = p
-            .strip_prefix(root)
-            .unwrap_or(&p)
-            .to_string_lossy()
-            .replace('\\', "/");
-        if rel.starts_with("e2e")
-            || rel.starts_with("target")
-            || rel.starts_with(".git")
-            || !p.is_file()
-        {
-            continue;
-        }
-        h.update(rel.as_bytes());
+    for f in [IMAGE_FILE, SSHD_CONFIG, ENTRYPOINT] {
+        h.update(f.as_bytes());
         h.update([0]);
-        if let Ok(b) = std::fs::read(&p) {
-            h.update(Sha256::digest(&b));
-        }
     }
     hex(&h.finalize())[..16].to_string()
 }
 
-/// Where the Linux cargo target lives for the builder: `E2E_PODMAN_BUILD_DIR`, else
-/// `<target>/podman-linux`.
-#[must_use]
-pub fn build_dir() -> PathBuf {
-    crate::env("E2E_PODMAN_BUILD_DIR")
-        .map_or_else(|| crate::target_dir().join("podman-linux"), PathBuf::from)
-}
-
-fn builder_tag(tool: &str) -> String {
-    format!(
-        "{tool}-{}",
-        &hex(&Sha256::digest(
-            BUILDER_FILE.replace("{toolchain}", tool).as_bytes()
-        ))[..8]
-    )
-}
-
-/// The runtime image of this tree, built when its tag is missing. Returns its ref.
+/// The box's image, built when its tag is missing. Returns its ref.
 ///
 /// # Errors
 /// A build that fails.
-pub fn image(team_bin: &Path) -> Result<String> {
-    let linux = cfg!(target_os = "linux");
-    let tag = if linux {
-        hex(&Sha256::digest(std::fs::read(team_bin)?))[..16].to_string()
-    } else {
-        source_tag(&crate::repo())
-    };
-    let r = format!("{IMAGE}:{tag}");
+pub fn image() -> Result<String> {
+    let r = format!("{IMAGE}:{}", image_tag());
     if have_image(&r) {
-        println!("  remote: image {r} is cached");
+        println!("  box: image {r} is cached");
         return Ok(r);
     }
     let started = crate::now();
-    std::fs::create_dir_all(build_dir())?;
     let ctx = fantastic_e2e::oslayer::mkdtemp("team-e2e-image-")?;
-    let binary = if linux {
-        team_bin.to_path_buf()
-    } else {
-        let tool = toolchain(&crate::repo())?;
-        let builder = format!("{BUILDER}:{}", builder_tag(&tool));
-        if !have_image(&builder) {
-            println!("  remote: building the builder image {builder}");
-            std::fs::write(
-                ctx.join("Containerfile"),
-                BUILDER_FILE.replace("{toolchain}", &tool),
-            )?;
-            pm(
-                &[
-                    "build",
-                    "-t",
-                    &builder,
-                    "-f",
-                    &ctx.join("Containerfile").display().to_string(),
-                    &ctx.display().to_string(),
-                ],
-                true,
-                1800,
-            )?;
-        }
-        println!("  remote: compiling the Linux fantastic_team (cargo, in the builder)");
-        let (src, build) = (
-            format!("{}:/src:ro", crate::repo().display()),
-            format!("{}:/build", build_dir().display()),
-        );
-        pm(
-            &[
-                "run",
-                "--rm",
-                "-v",
-                &src,
-                "-v",
-                &build,
-                "-e",
-                "CARGO_HOME=/build/cargo-home",
-                "-e",
-                "CARGO_TARGET_DIR=/build/target",
-                "-e",
-                "GOPATH=/build/go",
-                "-e",
-                "GOCACHE=/build/go-cache",
-                "-e",
-                "CARGO_PROFILE_DEV_DEBUG=0",
-                "-w",
-                "/src",
-                &builder,
-                "cargo",
-                "build",
-                "--locked",
-                "-p",
-                "fantastic-team",
-                "--bin",
-                "fantastic_team",
-            ],
-            true,
-            5400,
-        )?;
-        build_dir()
-            .join("target")
-            .join("debug")
-            .join("fantastic_team")
-    };
-    if !binary.is_file() {
-        return Err(format!("no Linux binary at {}", binary.display()).into());
-    }
-    std::fs::copy(&binary, ctx.join("fantastic_team"))?;
     std::fs::write(ctx.join("Containerfile"), IMAGE_FILE)?;
     std::fs::write(ctx.join("sshd_config"), SSHD_CONFIG)?;
     std::fs::write(ctx.join("entrypoint.sh"), ENTRYPOINT)?;
-    pm(
+    let built = pm(
         &[
             "build",
             "-t",
@@ -366,9 +240,10 @@ pub fn image(team_bin: &Path) -> Result<String> {
         ],
         true,
         1800,
-    )?;
+    );
     let _ = std::fs::remove_dir_all(&ctx);
-    println!("  remote: built {r} in {:.0}s", crate::now() - started);
+    built?;
+    println!("  box: built {r} in {:.0}s", crate::now() - started);
     Ok(r)
 }
 
@@ -406,64 +281,28 @@ pub fn gateway_url(url: &str) -> String {
     u
 }
 
-/// The options of every ssh to the box: the run's key only, no prompt, no host-key file.
+/// The run's ssh config: the box as `HOST`, the run's key only, no prompt, no host-key file.
 #[must_use]
-pub fn ssh_options(port: &str, key: &str) -> Vec<String> {
-    [
-        "-p",
-        port,
-        "-i",
-        key,
-        "-o",
-        "IdentitiesOnly=yes",
-        "-o",
-        "BatchMode=yes",
-        "-o",
-        "StrictHostKeyChecking=no",
-        "-o",
-        "UserKnownHostsFile=/dev/null",
-        "-o",
-        "LogLevel=ERROR",
-        "-o",
-        "ConnectTimeout=10",
-    ]
-    .iter()
-    .map(|s| (*s).to_string())
-    .collect()
+pub fn ssh_config(port: u16, key: &Path) -> String {
+    format!(
+        "Host {HOST}\n\tHostName {LOGIN}\n\tPort {port}\n\tUser {USER}\n\tIdentityFile {}\n\tIdentitiesOnly yes\n\tBatchMode yes\n\tStrictHostKeyChecking no\n\tUserKnownHostsFile /dev/null\n\tLogLevel ERROR\n\tConnectTimeout 10\n",
+        key.display()
+    )
 }
 
-/// `ssh … [-L local:127.0.0.1:remote] team@127.0.0.1 [COMMAND]`; with a forward and no command, `-N`.
+/// `ssh -F <config> box [COMMAND]`: the one form of every ssh to the box.
 #[must_use]
-pub fn ssh_argv(
-    port: &str,
-    key: &str,
-    command: Option<&str>,
-    forward: Option<(&str, &str)>,
-) -> Vec<String> {
-    let mut a = vec!["ssh".to_string()];
-    a.extend(ssh_options(port, key));
-    if let Some((l, r)) = forward {
-        a.extend([
-            "-o".into(),
-            "ExitOnForwardFailure=yes".into(),
-            "-L".into(),
-            format!("{l}:127.0.0.1:{r}"),
-        ]);
-        if command.is_none() {
-            a.push("-N".into());
-        }
-    }
-    a.push(format!("{USER}@{LOGIN}"));
+pub fn ssh_argv(config: &Path, command: Option<&str>) -> Vec<String> {
+    let mut a = vec![
+        "ssh".to_string(),
+        "-F".to_string(),
+        config.display().to_string(),
+        HOST.to_string(),
+    ];
     if let Some(c) = command {
         a.push(c.to_string());
     }
     a
-}
-
-/// The shell line that SIGTERMs the kernel whose pid is in `dir/pid` and waits, `wait_s` at most.
-#[must_use]
-pub fn stop_line(dir: &str, pid: &str, wait_s: u64) -> String {
-    format!("cd {dir} && p=$(cat {pid}) && kill -TERM $p && for i in $(seq {}); do kill -0 $p 2>/dev/null || exit 0; sleep 0.2; done; exit 1", wait_s * 5)
 }
 
 /// One container for one run; [`Remote::stop`] removes it.
@@ -472,7 +311,8 @@ pub struct Remote {
     pub name: String,
     pub key: PathBuf,
     pub port: u16,
-    tunnels: Vec<Child>,
+    /// The run's ssh config (`ssh -F <config> box`).
+    pub config: PathBuf,
     started: bool,
 }
 
@@ -489,9 +329,9 @@ impl Remote {
         let mut me = Self {
             run_dir: run_dir.to_path_buf(),
             name: format!("e2e-remote-{}", fantastic_e2e::fixtures::token_hex(4)),
+            config: run_dir.join("remote-key").join("ssh_config"),
             key,
             port: 0,
-            tunnels: Vec::new(),
             started: true,
         };
         let exe = podman().ok_or("no podman on this machine")?;
@@ -530,10 +370,12 @@ impl Remote {
             .next()
             .and_then(|p| p.trim().parse().ok())
             .ok_or_else(|| format!("{} maps no port for {SSH_PORT}", me.name))?;
+        std::fs::write(&me.config, ssh_config(me.port, &me.key))?;
+        // no event: the container's sshd is another process; a short try until it answers
         let end = crate::now() + wait_s;
         while crate::now() < end {
             if me.ssh("true", None, 20).is_ok_and(|o| o.status.success()) {
-                println!("  remote: {} answers ssh on {LOGIN}:{}", me.name, me.port);
+                println!("  box: {} answers ssh on {LOGIN}:{}", me.name, me.port);
                 return Ok(me);
             }
             std::thread::sleep(std::time::Duration::from_millis(500));
@@ -547,16 +389,10 @@ impl Remote {
         .into())
     }
 
-    /// The argv of a raw ssh to the box.
+    /// The argv of an ssh to the box.
     #[must_use]
-    pub fn argv(&self, command: Option<&str>, forward: Option<(u16, u16)>) -> Vec<String> {
-        let f = forward.map(|(l, r)| (l.to_string(), r.to_string()));
-        ssh_argv(
-            &self.port.to_string(),
-            &self.key.display().to_string(),
-            command,
-            f.as_ref().map(|(l, r)| (l.as_str(), r.as_str())),
-        )
+    pub fn argv(&self, command: Option<&str>) -> Vec<String> {
+        ssh_argv(&self.config, command)
     }
 
     /// One command in the box (stdin from `input`).
@@ -564,25 +400,8 @@ impl Remote {
     /// # Errors
     /// ssh could not run, or ran past its bound.
     pub fn ssh(&self, command: &str, input: Option<&str>, timeout: u64) -> Result<Output> {
-        let a = self.argv(Some(command), None);
+        let a = self.argv(Some(command));
         run_bounded(Command::new(&a[0]).args(&a[1..]), input, timeout)
-    }
-
-    /// [`Remote::ssh`], failing on a non-zero exit; its stdout.
-    ///
-    /// # Errors
-    /// The command failed.
-    pub fn ssh_ok(&self, command: &str, timeout: u64) -> Result<String> {
-        let o = self.ssh(command, None, timeout)?;
-        if !o.status.success() {
-            return Err(format!(
-                "ssh {command:?} failed ({}): {}",
-                o.status,
-                crate::tail(&String::from_utf8_lossy(&o.stderr), 800)
-            )
-            .into());
-        }
-        Ok(String::from_utf8_lossy(&o.stdout).to_string())
     }
 
     /// stdout of a command whose exit does not matter.
@@ -591,33 +410,6 @@ impl Remote {
         self.ssh(command, None, 120)
             .map(|o| String::from_utf8_lossy(&o.stdout).to_string())
             .unwrap_or_default()
-    }
-
-    /// `ssh -N -L local:127.0.0.1:remote`, kept until `stop`; returns once the local end listens.
-    ///
-    /// # Errors
-    /// The tunnel exited or never listened.
-    pub fn tunnel(&mut self, local: u16, remote: u16) -> Result<()> {
-        let a = self.argv(None, Some((local, remote)));
-        let mut p = Command::new(&a[0])
-            .args(&a[1..])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::piped())
-            .spawn()?;
-        let end = crate::now() + 20.0;
-        while crate::now() < end {
-            if p.try_wait()?.is_some() {
-                return Err("the tunnel exited".into());
-            }
-            if std::net::TcpStream::connect(("127.0.0.1", local)).is_ok() {
-                self.tunnels.push(p);
-                return Ok(());
-            }
-            std::thread::sleep(std::time::Duration::from_millis(200));
-        }
-        let _ = p.kill();
-        Err(format!("the tunnel's local end {local} did not listen in 20s").into())
     }
 
     /// The container's own output.
@@ -640,12 +432,8 @@ impl Remote {
         pm(&["container", "exists", &self.name], false, 60).is_ok_and(|o| o.status.success())
     }
 
-    /// Close the tunnels, remove the container (pass or fail). Safe to call twice.
+    /// Remove the container (pass or fail). Safe to call twice.
     pub fn stop(&mut self) {
-        for mut p in self.tunnels.drain(..) {
-            let _ = p.kill();
-            let _ = p.wait();
-        }
         if self.started {
             let _ = pm(&["rm", "-f", "-t", "5", &self.name], false, 120);
             self.started = false;

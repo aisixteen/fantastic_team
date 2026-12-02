@@ -1,11 +1,11 @@
 # cli_ssh/single_lead
 
-The ssh twin of `cli/single_lead` (#242, #252): one task split across the local kernel (the master) and a remote one in a Podman box, wired the weak way.
+The ssh twin of `cli/single_lead` (#242): one task split across this host and a clean box reached over ssh (sshd, git, python3; no fantastic, no agent, no key).
 
-One lead (the only backend, on the master), its workspace split: locally it fixes adder.py, commits and pushes; through the bridge it drives the remote kernel's exec agent in the box's clone (pull, fix muler.py, test, commit, push). Played twice, as `cli/single_lead`: A (the lead laid as a record file) and B (fantastic's recipe, the root AI `ai`), each with a box of its own. No remote agent asks a backend here (the lead is the only one), so there is no stream to check.
+One lead, on this host like every agent, its workspace split: here it fixes adder.py, commits and pushes; on the box, every command with `ssh -F <config> box '<command>'` through its own exec agent, it clones, pulls, fixes muler.py, tests, commits and pushes from there. Part A (the lead laid as a record file); B (fantastic's recipe, the root AI `ai`) waits for fantastic#518.
 
-Checks: The local checks of `cli/single_lead` for each part; the remote runs' replies came back through the bridge with exit 0; the box holds no backend.
+Checks: the local checks of `cli/single_lead`; the box clone's last commit is the lead's fix, made there.
 
-The wiring, the shared checks (`Box.end`) and what the twin needs (Podman, else `SKIP`; builds the Linux binary once per source tree) are the twins' in `e2e/README.md` ("The weak wiring", "The twins"). The scripted plug's `script.json` is written by `python3 -m helpers.ssh_twins --write` in `e2e/`; the fake forge, no network.
+The box and the shared checks (`BoxRun::end` in `e2e/src/ssh.rs`: both sides' commits on the git server, the fixture solved there, no exec job left here, nothing left running on the box, no fantastic and no model key on the box, the container removed) are in `e2e/README.md`. Needs Podman with a running machine (else `SKIP`). Free: the scripted plug (`script.json`), the fake forge, no network.
 
-Folds (team #323): as in `cli/single_lead`, locally, after the remote work: a thought and a large reply (message 1, up to a `done`), the two recalled by id (message 2, then the close). Checks: `helpers/folds.py` on the request bodies.
+Folds (team #323): as in `cli/single_lead`, after the box's work: a thought and a large reply (message 1, up to a `done`), the two recalled by id (message 2, then the close).

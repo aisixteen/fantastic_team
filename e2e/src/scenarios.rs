@@ -176,13 +176,55 @@ pub async fn spawn_two_start(t: &mut TeamCtx, v: &mut V) -> Result<Shape> {
     Ok(before)
 }
 
-/// The lead's `spawn` calls on the registry, from the team's log.
+/// The agents the registry spawned, in order: the id of each `bundles spawn` reply a spawner
+/// read in its next model request (the plug's recorded bodies, every lane's). The team's
+/// `--headless` trace prints only the rows its tail catches, so it can miss a spawn. A real
+/// plug that records no bodies (a local server) leaves the trace's `bundles spawn` lines.
 #[must_use]
-pub fn spawns_of(t: &TeamCtx) -> Vec<(String, String)> {
-    team::log_calls(&t.team().log())
-        .into_iter()
-        .filter(|(a, b)| a == "bundles" && b == "spawn")
-        .collect()
+pub fn spawns_of(t: &TeamCtx) -> Vec<String> {
+    let bodies = match &t.plug {
+        crate::ctx::Plug::Scripted(s) => Some(s.raw_bodies()),
+        crate::ctx::Plug::Real(r) => r.raw_bodies(),
+    };
+    let Some(bodies) = bodies else {
+        return team::log_calls(&t.team().log())
+            .into_iter()
+            .filter(|(a, b)| a == "bundles" && b == "spawn")
+            .map(|(a, b)| format!("{a} {b}"))
+            .collect();
+    };
+    spawned_ids(&bodies)
+}
+
+/// The ids of the `bundles spawn` replies in request bodies, each once, in order.
+#[must_use]
+pub fn spawned_ids(bodies: &[String]) -> Vec<String> {
+    fn texts(v: &Value, out: &mut Vec<String>) {
+        match v {
+            Value::String(s) => out.push(s.clone()),
+            Value::Array(a) => a.iter().for_each(|x| texts(x, out)),
+            Value::Object(o) => o.values().for_each(|x| texts(x, out)),
+            _ => {}
+        }
+    }
+    let reply = Regex::new(r"\[reply to [^\]]*· bundles spawn\b[^\]]*\]\s*<id>(\w+)</id>")
+        .expect("a valid pattern");
+    let mut ids: Vec<String> = Vec::new();
+    for b in bodies {
+        let mut all = Vec::new();
+        texts(
+            &serde_json::from_str::<Value>(b).unwrap_or(Value::Null),
+            &mut all,
+        );
+        for s in &all {
+            for c in reply.captures_iter(s) {
+                if !ids.iter().any(|i| i == &c[1]) {
+                    ids.push(c[1].to_string());
+                }
+            }
+        }
+    }
+    ids
 }
 
 /// The outcome of lead_spawns_two.
@@ -209,6 +251,11 @@ pub async fn spawn_two_end(t: &TeamCtx, v: &mut V, before: &Shape) {
         count["running"] == 0,
         count.to_string(),
     );
+    // the cadencer's word comes on its own clock, after the team changed: it wakes the lead, a
+    // request the plug answers as a notice (the plug's event); 10 s is a failure guard
+    if let crate::ctx::Plug::Scripted(m) = &t.plug {
+        cli::wait_model_body(m, "[team] The team of `lead` changed", 10.0, true).await;
+    }
     let rows = cli::history_rows(t.team(), LEAD).await;
     let told = rows
         .iter()
@@ -484,4 +531,37 @@ pub async fn busy_stuck_end(t: &TeamCtx, v: &mut V, before: &Shape, report: &str
         count["running"] == 0,
         count.to_string(),
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::spawned_ids;
+    use serde_json::json;
+
+    #[test]
+    fn spawned_ids_reads_each_spawn_reply_once_from_every_lane() {
+        let reply = |n: u32, id: &str| {
+            format!(
+                "[reply to {n} · bundles spawn · ↑{}]\n<id>{id}</id>\n<bundle>w</bundle>",
+                n - 1
+            )
+        };
+        let body = |texts: &[String]| {
+            json!({"messages": texts.iter().map(|t| json!({"role": "user",
+                "content": [{"type": "text", "text": t}]})).collect::<Vec<_>>()})
+            .to_string()
+        };
+        let bodies = vec![
+            body(&[reply(4, "sublead_4edc1f")]),
+            body(&[reply(4, "sublead_4edc1f"), reply(9, "sublead_23dd70")]),
+            body(&[
+                reply(7, "worker_02a483"),
+                "[reply to 8 · tasks list · ↑7]\n<id>t1</id>".into(),
+            ]),
+        ];
+        assert_eq!(
+            spawned_ids(&bodies),
+            ["sublead_4edc1f", "sublead_23dd70", "worker_02a483"]
+        );
+    }
 }

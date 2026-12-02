@@ -31,9 +31,20 @@ async fn tree_ids(team: &Team) -> Vec<String> {
     out
 }
 
-/// The members of group g, as the dispatcher's own record holds them.
-async fn group_g(team: &Team) -> Vec<Value> {
-    team.agents().await.get("dispatcher").map(|d| d["groups"]["g"].as_array().cloned().unwrap_or_default()).unwrap_or_default()
+/// The members of group g, as the dispatcher's own record holds them, once they are `want`
+/// (or as they are after 10 s). The record reaches its file after the reply that wrote it
+/// (the kernel persists through its store): no event the probe can hold says when, so a
+/// short try on the file; 10 s is a failure guard.
+async fn group_g(team: &Team, want: &[&str]) -> Vec<Value> {
+    let want: Vec<Value> = want.iter().map(|w| json!(w)).collect();
+    let end = fantastic_team_e2e::now() + 10.0;
+    loop {
+        let g = team.agents().await.get("dispatcher").map(|d| d["groups"]["g"].as_array().cloned().unwrap_or_default()).unwrap_or_default();
+        if g == want || fantastic_team_e2e::now() >= end {
+            return g;
+        }
+        fantastic_team_e2e::sleep(0.1).await;
+    }
 }
 
 async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
@@ -43,7 +54,7 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     v.check("add_worker returns the new id and no error", added["id"] == "w2" && added.get("error").is_none(), added.to_string());
     let ti = tree_ids(team).await;
     v.check("the tree lists w2", ti.contains(&"w2".to_string()), format!("{ti:?}"));
-    let g = group_g(team).await;
+    let g = group_g(team, &["w1", "w2"]).await;
     v.check("the dispatcher's record lists w2 in group g beside w1", g == vec![json!("w1"), json!("w2")], format!("{g:?}"));
     let l = live(team).await;
     v.check(
@@ -72,7 +83,7 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     );
     let ti = tree_ids(team).await;
     v.check("the tree no longer lists w2", !ti.contains(&"w2".to_string()), format!("{ti:?}"));
-    let g = group_g(team).await;
+    let g = group_g(team, &["w1"]).await;
     v.check("group g no longer lists w2", g == vec![json!("w1")], format!("{g:?}"));
     t.team_mut().stop().await;
     Ok(())

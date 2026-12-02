@@ -12,7 +12,7 @@
 //! * [`cli`] — the fixture repo and the cli scenarios' shared steps;
 //! * [`scenarios`] — the five cli scenarios, defined once (scripted and real-model twins);
 //! * [`folds`] — the three atomic folds of the coding scenarios;
-//! * [`remote`] / [`ssh`] — the podman box reached over ssh, and the ssh twins' wiring;
+//! * [`remote`] / [`ssh`] — the clean podman box reached over ssh, and the ssh twins' checks;
 //! * [`real`] / [`gpu`] — the real-model plugs and the real-model twins' waits and report.
 
 // The lib is where the environment is read (the run folder, the plugs' variables); the

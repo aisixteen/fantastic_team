@@ -19,9 +19,6 @@ const MAN: &str = "The control of a worker or group: start, pause, stop, hand a 
 pub mod record;
 pub mod verbs;
 
-/// What a worker calls on the store its tier names (its conversation's rows).
-const STORE_VERBS: [&str; 2] = ["append", "read"];
-
 /// The plan's `fleet` {running} from a registry's `get_count` reply: none when the
 /// reply is an error or lacks a count.
 pub fn fleet_of(count: &Value) -> Option<Value> {
@@ -188,8 +185,8 @@ struct Membership {
 
 /// `add_worker {node: group, id, template}`: create the worker UNDER THE DISPATCHER (so it
 /// controls it by position) from the tier `template` of the bundles registry's record
-/// (`tiers`, in the dispatcher's `bundles` field), with a line on the store that tier names
-/// for its memory, and list it. No memory agent is made.
+/// (`tiers`, in the dispatcher's `bundles` field), with its lines on the store and the provider
+/// that tier names, and list it. No memory agent is made.
 async fn add_worker(
     at: Membership,
     group: String,
@@ -243,9 +240,13 @@ async fn add_worker(
     rec.insert("type".into(), json!("create_agent"));
     rec.insert("parent_id".into(), json!(at.me));
     rec.insert("id".into(), json!(id));
+    // the lines a chat of the tier runs on: its provider and its store
     rec.insert(
         "can".into(),
-        json!({(store.as_str()): {"call": STORE_VERBS}}),
+        Value::Object(team_agentic_resources::tier_lines(
+            serde_json::Map::new(),
+            &tier,
+        )),
     );
     let peers = Arc::clone(&at.peers);
     peers
@@ -726,15 +727,19 @@ mod tests {
     }
 
     /// A kernel with a dispatcher (`bundles` naming the registry; a create line on itself and
-    /// a line on the stock store, the lines it hands its workers), a bundles registry whose
-    /// `tiers` field holds the tier `t`, and one group `g` with `w1`.
+    /// lines on the stock store and the tier's provider `prov`, the lines it hands its
+    /// workers), a bundles registry whose `tiers` field holds the tier `t`, and one group `g`
+    /// with `w1`.
     async fn kernel_with_groups(dir: &std::path::Path) -> Booted {
         let kernel = boot_at(dir, Seed::Stock, &[], None).await;
         for item in [
+            json!({"type": "create_agent", "parent_id": DEFAULT_ROOT_ID, "id": "prov",
+                "handler_module": "ai_chat.tools"}),
             json!({"type": "create_agent", "parent_id": DEFAULT_ROOT_ID, "id": "dispatcher",
                 "handler_module": HANDLER_MODULE, "bundles": "bundles", "groups": {"g": ["w1"]},
                 "can": {"dispatcher": {"create": {"who": ["*"], "what": "*"}},
-                        "memory": {"call": STORE_VERBS}}}),
+                        "memory": {"call": ["append", "read"]},
+                        "prov": {"call": ["complete", "watch"]}}}),
             json!({"type": "create_agent", "parent_id": DEFAULT_ROOT_ID, "id": "bundles",
                 "handler_module": "agentic_resources.tools",
                 "tiers": {"t": {"handler_module": "ai_chat.tools", "model": "m",
@@ -786,8 +791,9 @@ mod tests {
         assert_eq!(w["memory_store_id"], json!("memory"));
         assert_eq!(
             w["can"],
-            json!({"memory": {"call": STORE_VERBS}}),
-            "its line on the store, nothing else"
+            json!({"memory": {"call": ["append", "read"]},
+                   "prov": {"call": ["complete", "watch"]}}),
+            "its lines on the tier's store and provider, nothing else"
         );
         // the dispatcher steers its own child by position
         let stop = op(

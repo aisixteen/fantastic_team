@@ -337,3 +337,13 @@ The agents the person makes later (`dispatcher`, `cadencer`) still carry their o
 ## Pin at `e052ba02`
 
 `Cargo.lock` pins fantastic `e052ba02` (base PR #852, #848 B7: the base e2e harness is a library a product repo runs its own suite with). The team's e2e is now `e2e/` as a Rust crate on `fantastic-e2e` (git dependency, same commit): `init(Harness::product(...))` with the team binary as `Kernel::Product`, then `runner::entry`; the probes are `e2e/tests/<group>/<id>/probe.rs`.
+
+## Pin at `b68cd0ea`
+
+`Cargo.lock` and `e2e/Cargo.lock` pin fantastic `b68cd0ea` (base PR #853, #850: the base e2e harness waits on events; a fixed sleep only where no event exists). The team builds and tests on it with no code change. The team's e2e waits follow the same rule.
+
+The ssh twins (`cli_ssh`, `gpu_cli_ssh`) no longer put a kernel on the box (the owner's decision of 2026-12-02): the box is a clean container (sshd, git, python3), every agent runs on the host, and a worker runs its commands on the box with `ssh -F <config> box '<command>'` through its own host exec. The remote kernel, its `web`/`web_ws` surface, the `ws_bridge` agent, the tunnel and the box's work program are gone from the e2e; the notes above about the bridge are history.
+
+## Pin at `5b60b326`
+
+`Cargo.lock` and `e2e/Cargo.lock` pin fantastic `5b60b326` (base PR #855). The team builds and tests on it with no code change. The base canvas build no longer vendors esbuild in the tree: a host without Go copies the sha-pinned `linux-x64/esbuild` into the checkout, and `pack.sh` verifies its sha256.
