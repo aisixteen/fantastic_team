@@ -8,11 +8,5 @@ repos: [acme/widgets]
 api_url: "{{forge_url}}"
 git: git
 directive: Push a work branch and open a draft pull request.
-can_call:
-  "$self": "*"
-  credentials: "*"
-callable_by:
-  "$self": "*"
-  "$parent": "*"
-  tasks: [reflect, issues]
-  team_ws: [reflect, watch, pr_status]
+can:
+  credentials: {call: [get]}

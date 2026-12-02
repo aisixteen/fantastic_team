@@ -1,4 +1,10 @@
+id: hand_task_add_worker
+group: dispatcher
+title: 'The dispatcher adds a worker to a group, hands it a task, and removes it again'
+runner: probe.rs
+runtimes: [rust]
 costs: free
 timeout: 120
 plug: scripted
 fleet: stock team_tools team_forge team_tasks team_dispatch provider_{{provider_shape}}
+hard_stop_minutes: 4

@@ -10,14 +10,15 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 use crate::app::LOCAL_ONLY;
 use crate::tests::{
     basic_of, decode, forge, fx, fx_fields, mock_app, pat, requests_to, setup, test_key, Fx,
-    APP_ID, REF, STORE,
+    APP_ID, REF,
 };
 
 /// A fixture whose github agent reads its credential from an env-backed store.
 async fn fx_env(env: Value) -> Fx {
     let f = fx(json!({})).await;
-    let made =
-        f.k.send(vec![Item::new(
+    let made = fantastic_kernel::test_support::send_settled(
+        &f.k,
+        vec![Item::new(
             "kernel",
             json!({
                 "type": "create_agent",
@@ -26,26 +27,28 @@ async fn fx_env(env: Value) -> Fx {
                 "handler_module": fantastic_credential_store::HANDLER_MODULE,
                 "backend": "env",
                 "refs": {REF: {"host": f.gh.uri(), "env": env}},
-                "callable_by": {"$self": "*", "github": "*"},
             }),
-        )])
-        .await
-        .remove(0)
-        .result;
+        )],
+    )
+    .await
+    .remove(0)
+    .result;
     assert_eq!(made["id"], "envcreds", "{made}");
-    let upd =
-        f.k.send(vec![Item::new(
+    let upd = fantastic_kernel::test_support::send_settled(
+        &f.k,
+        vec![Item::new(
             "kernel",
             json!({
                 "type": "update_agent", "id": "github",
                 "app": {"credentials": {"store": "envcreds", "ref": REF}},
-                "can_call": {STORE: "*", "envcreds": "*"},
             }),
-        )])
-        .await
-        .remove(0)
-        .result;
+        )],
+    )
+    .await
+    .remove(0)
+    .result;
     assert!(upd.get("error").is_none(), "{upd}");
+    fantastic_kernel::test_support::grant(&f.k, "github", "envcreds", json!({"call": ["get"]}));
     f
 }
 

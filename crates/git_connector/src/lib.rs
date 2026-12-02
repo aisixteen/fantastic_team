@@ -54,6 +54,7 @@ pub(crate) const URL_CREDS: &str = "team_git: the remote URL carries a user or p
 pub struct GitConnectorBundle;
 
 /// The config of the agent, read from its meta at every call.
+#[derive(Clone)]
 pub struct Cfg {
     /// Absolute path of the local clone every worktree is made from.
     pub repo_dir: PathBuf,
@@ -129,11 +130,9 @@ pub fn default_workspace_root(id: &str) -> PathBuf {
 /// The config of the git agent `id`, read from its record the way `handle` reads it.
 pub fn cfg_of(kernel: &Kernel, id: &AgentId) -> Result<Cfg, Value> {
     let entry = kernel
-        .agents
-        .get(id)
+        .resolve_target(id.as_str())
         .ok_or_else(|| json!({"error": format!("team_git: no agent `{id}`")}))?;
-    let meta = entry.meta.read().expect("meta").clone();
-    Ok(GitConnectorBundle::cfg(id.as_str(), &meta))
+    Ok(GitConnectorBundle::cfg(id.as_str(), &entry.record().meta))
 }
 
 /// A refusal reply: `error` text plus the arg that caused it.
@@ -233,6 +232,33 @@ impl Handler for GitConnectorBundle {
             verbs::Call::Fetch(_) => Some("fetch"),
             _ => None,
         };
+        // push and fetch read the key: a call (#795). The verb defers its settle and
+        // the read's step settles it.
+        let deferred = matches!(call, verbs::Call::Push(_) | verbs::Call::Fetch(_));
+        let d = if deferred {
+            match kernel.defer() {
+                Ok(d) => Some(d),
+                Err(refused) => return Ok(Some(refused)),
+            }
+        } else {
+            None
+        };
+        let settle = {
+            let k = Arc::clone(kernel);
+            let id = agent_id.clone();
+            move |out: Value| async move {
+                if let Some(change) = change.filter(|_| out.get("error").is_none()) {
+                    k.emit(&id, json!({"type": REPO_CHANGED, "change": change}))
+                        .await;
+                }
+                if let Some(d) = d {
+                    k.settle_deferred(
+                        d.pid(),
+                        fantastic_kernel::Outcome::of_reply(Some(d.pid()), out),
+                    );
+                }
+            }
+        };
         let out: Value = match call {
             verbs::Call::Reflect(_) => json!({
                 "id": agent_id.to_string(),
@@ -252,12 +278,14 @@ impl Handler for GitConnectorBundle {
             verbs::Call::Commit(a) => match git::commit(&cfg, &a).await {
                 Ok(v) | Err(v) => v,
             },
-            verbs::Call::Push(a) => match git::push(&cfg, &a, agent_id, kernel).await {
-                Ok(v) | Err(v) => v,
-            },
-            verbs::Call::Fetch(_) => match git::fetch(&cfg, agent_id, kernel).await {
-                Ok(v) | Err(v) => v,
-            },
+            verbs::Call::Push(a) => {
+                git::push(cfg, a, agent_id, kernel, settle).await;
+                return Ok(None);
+            }
+            verbs::Call::Fetch(_) => {
+                git::fetch(cfg, agent_id, kernel, settle).await;
+                return Ok(None);
+            }
             verbs::Call::DiffStat(a) => match git::diff_stat(&cfg, &a).await {
                 Ok(v) | Err(v) => v,
             },

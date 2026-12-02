@@ -53,13 +53,12 @@ sidebar reloads after each control. Subagents have no buttons.
 - `hand_task {node: worker, task}` sends the worker `task <task>`; an empty task is
   refused.
 - `add_worker {node: group, id, template}` makes the worker (its memory in the store the tier names)
-  from the tier `template` of the bundles registry's record (`tiers`) and lists the worker in the group, in the dispatcher's `groups`. The new worker gets its chat grant at the next start.
+  from the tier `template` of the bundles registry's record (`tiers`), under the dispatcher (which steers its own child), and lists the worker in the group, in the dispatcher's `groups`.
 - `remove_worker {node: worker}` deletes the worker and its memory store and drops
   it from its group.
 
-The dispatcher may call the root's `create_agent`, `update_agent` and
-`delete_agent` for this (`tree::grant_agent_verbs` names it in the root's
-`callable_by` at each start).
+The dispatcher's record holds a create line on itself for this (grant model v9: the
+lines are records, nothing is granted at a start).
 
 The load numbers (#127) reach the sidebar in its reply. A group with no AI
 driver shows its raw counts under its title (`busy N · idle N · stalled N`); a
@@ -72,7 +71,7 @@ also shows the cost per hour: ` · digests N B/h`. Above the footer a
 workers; stalled worker rows are marked.
 
 The page talks to the dispatcher through fantastic's html connector
-(`fantastic.send('dispatcher', …)`), with the `sidebar`, `open` and `control` verbs. The sidebar's Team section lists the task registry, the github connector and the dispatcher (`services`); opening the registry mounts its own html view, opening another shows a text-only view of it in the right pane, refreshed every five seconds. The github view never shows a token or a key, and the TUI shows these agents in its generic panel.
+(`fantastic.send('dispatcher', …)`), with its `control` verb. The sidebar's Team section lists the task registry, the github connector and the dispatcher (`services`); opening the registry mounts its own html view, opening another shows a text-only view of it in the right pane, refreshed every five seconds. The github view never shows a token or a key, and the TUI shows these agents in its generic panel.
 Served on a port, the page gets the same two calls from a small
 shim over the team's `web_ws` leg (`team_ws`). Without
 that connection it says so on one line instead of failing.
@@ -82,8 +81,8 @@ cell uses: `history`, `send {text, client_id}`, `stop`, and `watch` for the
 part events (`part_start`, `part_delta`, `part_end`, `part_abort`) and `done`
 of this page's client. Only text parts are drawn. The page's principal is the
 `web_ws` leg `team_ws`; it may use those five verbs on each worker of a group and
-on their subagents: `tree::grant_chat_to` writes both ends (the leg's `can_call`,
-the agent's `callable_by`), and no `*` is granted.
+on their subagents: its own record holds one line on the lead's tree (every chat the
+lead spawns is in it), and no `*` is granted.
 
 ## Build locally
 

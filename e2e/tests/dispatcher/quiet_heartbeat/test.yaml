@@ -1,4 +1,10 @@
+id: quiet_heartbeat
+group: dispatcher
+title: 'Quiet mode: a lead with an idle member and work queued gets a short heartbeat every third quiet beat'
+runner: probe.rs
+runtimes: [rust]
 costs: free
 timeout: 180
 plug: scripted
 fleet: stock team_tools team_forge team_bundles provider_{{provider_shape}}
+hard_stop_minutes: 5

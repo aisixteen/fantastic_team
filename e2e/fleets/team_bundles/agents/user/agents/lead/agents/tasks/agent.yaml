@@ -2,13 +2,6 @@ id: tasks
 handler_module: task_registry.tools
 task_store_id: memory
 task_tracker_id: github
-can_call:
-  "$self": "*"
-  memory: "*"
-  github: [reflect, issues]
-callable_by:
-  "$self": "*"
-  "$parent": "*"
-  dispatcher: [list]
-  cadencer: [list]
-  team_ws: [reflect, watch, list, get]
+can:
+  memory: {call: [append, read]}
+  github: {call: [reflect, issues]}

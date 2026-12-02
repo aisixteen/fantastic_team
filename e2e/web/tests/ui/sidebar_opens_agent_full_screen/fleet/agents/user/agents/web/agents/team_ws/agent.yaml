@@ -1,0 +1,10 @@
+id: team_ws
+handler_module: web_ws.tools
+ingress_rule: allow_all_ingress
+can:
+  sidebar: {call: [reflect, watch]}
+  kernel_state: {call: [reflect]}
+  w1: {call: [history, send, stop, status, watch]}
+  w2: {call: [history, send, stop, status, watch]}
+  sub_a: {call: [history, send, stop, status, watch]}
+  sub_b: {call: [history, send, stop, status, watch]}

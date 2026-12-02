@@ -1,0 +1,6 @@
+id: team_ws
+handler_module: web_ws.tools
+ingress_rule: allow_all_ingress
+can:
+  w1: {call: [history, send, stop, status, watch]}
+  w2: {call: [history, send, stop, status, watch]}

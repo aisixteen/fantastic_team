@@ -1,7 +1,6 @@
 id: cadencer
 handler_module: team_cadencer.tools
-can_call:
-  "$self": "*"
-callable_by:
-  "$self": "*"
-  "$parent": "*"
+can:
+  # it tells the lead's team its structure (a send to each AI agent of the lead's tree) and
+  # reads their status (grant model v9: the caller holds the line)
+  lead: {call: [send, status]}

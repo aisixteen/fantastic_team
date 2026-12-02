@@ -31,7 +31,7 @@ use serde_json::{json, Value};
 use tokio::task::JoinHandle;
 
 use crate::cadence_feed::{self, CostMeter};
-use crate::peers::{KernelPeers, Peers};
+use crate::peers::{then, Fut, KernelPeers, Peers, Then};
 
 /// The handler module name this bundle registers under.
 pub const HANDLER_MODULE: &str = "team_cadencer.tools";
@@ -639,28 +639,74 @@ fn beat(inner: &mut Inner) -> Vec<Digest> {
 /// The spawned tree (bundles mode) as nodes, with its load: the registries' reads
 /// through the public verbs ([`crate::plan::tree_rows`]), and the `status` of
 /// each lead, whose `inquiry_from` says an inquiry is open on it. `None` when the
-/// project_lead's branch could not be read, so the last tree stays.
-async fn read_bundles(
-    peers: &dyn Peers,
-    bundles: &str,
+/// project_lead's branch could not be read, so the last tree stays. Steps (every read is a
+/// call, fantastic#795): `next` gets it.
+fn read_bundles(
+    peers: Arc<dyn Peers>,
+    bundles: String,
     stall_after_s: u64,
-) -> Option<(Vec<Node>, Value)> {
+    next: Then<Option<(Vec<Node>, Value)>>,
+) -> Fut {
     let now = fantastic_ai_core::helpers::now_secs() as u64;
-    let (rows, load) = crate::plan::tree_rows(peers, bundles, now, stall_after_s).await;
-    if rows.is_empty() {
-        return None;
-    }
-    let mut nodes: Vec<Node> = rows.iter().filter_map(node_from).collect();
-    let fleet = peers.ask(bundles, json!({"type": "fleet"})).await;
-    for lead in crate::tree::digest_leads(&fleet) {
-        if let Some(n) = nodes.iter_mut().find(|n| n.id == lead) {
-            let st = peers.ask(&lead, json!({"type": "status"})).await;
-            n.open_inquiry = st["inquiry_from"]
-                .as_array()
-                .is_some_and(|askers| !askers.is_empty());
-        }
-    }
-    Some((nodes, load))
+    let p = Arc::clone(&peers);
+    crate::plan::tree_rows(
+        peers,
+        &bundles.clone(),
+        now,
+        stall_after_s,
+        then(move |(rows, load): (Vec<Value>, Value)| async move {
+            if rows.is_empty() {
+                return next(None).await;
+            }
+            let nodes: Vec<Node> = rows.iter().filter_map(node_from).collect();
+            let p2 = Arc::clone(&p);
+            p.ask(
+                &bundles,
+                json!({"type": "fleet"}),
+                then(move |fleet: Value| async move {
+                    let leads: std::collections::VecDeque<String> =
+                        crate::tree::digest_leads(&fleet)
+                            .into_iter()
+                            .filter(|l| nodes.iter().any(|n| &n.id == l))
+                            .collect();
+                    mark_inquiries(p2, leads, nodes, load, next).await;
+                }),
+            )
+            .await;
+        }),
+    )
+}
+
+/// Ask each lead in `leads` for its `status`, one after the other, and mark its node when
+/// an inquiry is open on it; then hand the nodes on.
+fn mark_inquiries(
+    peers: Arc<dyn Peers>,
+    mut leads: std::collections::VecDeque<String>,
+    mut nodes: Vec<Node>,
+    load: Value,
+    next: Then<Option<(Vec<Node>, Value)>>,
+) -> Fut {
+    Box::pin(async move {
+        let Some(lead) = leads.pop_front() else {
+            return next(Some((nodes, load))).await;
+        };
+        let p = Arc::clone(&peers);
+        let to = lead.clone();
+        peers
+            .ask(
+                &to,
+                json!({"type": "status"}),
+                then(move |st: Value| async move {
+                    if let Some(n) = nodes.iter_mut().find(|n| n.id == lead) {
+                        n.open_inquiry = st["inquiry_from"]
+                            .as_array()
+                            .is_some_and(|askers| !askers.is_empty());
+                    }
+                    mark_inquiries(p, leads, nodes, load, next).await;
+                }),
+            )
+            .await;
+    })
 }
 
 /// The [`TICKED`] event of the beat just made.
@@ -680,63 +726,85 @@ async fn publish(shared: &Arc<Mutex<Inner>>, ev: Value) {
     }
 }
 
-/// Send each digest to its target. A failed send is counted, never fatal.
-/// The lock is not held across the await.
-async fn deliver(shared: &Arc<Mutex<Inner>>, peers: Option<Arc<dyn Peers>>, digests: Vec<Digest>) {
-    for d in digests {
-        let text = d.lines.join("\n");
-        let failed = match &peers {
-            None => true,
-            Some(p) => p
-                .ask(&d.to, json!({"type": "send", "text": text}))
-                .await
-                .get("error")
-                .is_some(),
+/// Send each digest to its target, one after the other; then `next`. A failed send is
+/// counted, never fatal. The lock is not held across a call.
+fn deliver(
+    shared: Arc<Mutex<Inner>>,
+    peers: Option<Arc<dyn Peers>>,
+    mut digests: std::collections::VecDeque<Digest>,
+    next: Then<()>,
+) -> Fut {
+    Box::pin(async move {
+        let Some(d) = digests.pop_front() else {
+            return next(()).await;
         };
-        let mut g = shared.lock().expect("cadencer state");
-        if failed {
-            g.delivery_errors += 1;
-        } else {
-            let now = g.clock();
-            g.meter.record_digest(now, text.len() as u64);
-        }
-    }
+        let text = d.lines.join("\n");
+        let Some(p) = peers.clone() else {
+            shared.lock().expect("cadencer state").delivery_errors += 1;
+            return deliver(shared, peers, digests, next).await;
+        };
+        p.ask(
+            &d.to,
+            json!({"type": "send", "text": text.clone()}),
+            then(move |r: Value| async move {
+                {
+                    let mut g = shared.lock().expect("cadencer state");
+                    if r.get("error").is_some() {
+                        g.delivery_errors += 1;
+                    } else {
+                        let now = g.clock();
+                        g.meter.record_digest(now, text.len() as u64);
+                    }
+                }
+                deliver(shared, peers, digests, next).await;
+            }),
+        )
+        .await;
+    })
 }
 
-/// One timer beat: refresh the tree from the spawned agents, build the digests and send them.
-/// In bundles mode the cadencer is first let `send` to the leads the registry lists now,
-/// so a project_lead spawned after the start gets its digest too.
-async fn beat_once(shared: &Arc<Mutex<Inner>>) {
-    let (peers, bundles, kernel, stall_after_s) = {
-        let g = shared.lock().expect("cadencer state");
-        (
-            g.peers.clone(),
-            g.bundles.clone(),
-            g.kernel.clone(),
-            g.settings.stall_after_s,
-        )
-    };
-    if let Some(p) = peers.as_ref() {
-        if let (Some(k), Some(r)) = (kernel.as_ref(), bundles.as_deref()) {
-            crate::tree::grant_fleet_digest_targets(k, r).await;
-        }
-        if let Some(r) = bundles.as_deref() {
-            if let Some((tree, load)) = read_bundles(p.as_ref(), r, stall_after_s).await {
-                let mut g = shared.lock().expect("cadencer state");
-                g.tree = tree;
-                g.load = load;
+/// One timer beat: refresh the tree from the spawned agents, build the digests and send
+/// them, then publish [`TICKED`]. Steps; `next` runs at the end.
+fn beat_once(shared: Arc<Mutex<Inner>>, next: Then<()>) -> Fut {
+    Box::pin(async move {
+        let (peers, bundles, stall_after_s) = {
+            let g = shared.lock().expect("cadencer state");
+            (g.peers.clone(), g.bundles.clone(), g.settings.stall_after_s)
+        };
+        let rest = {
+            let shared = Arc::clone(&shared);
+            move |read: Option<(Vec<Node>, Value)>| -> Fut {
+                Box::pin(async move {
+                    let (digests, peers) = {
+                        let mut g = shared.lock().expect("cadencer state");
+                        if let Some((tree, load)) = read {
+                            g.tree = tree;
+                            g.load = load;
+                        }
+                        let digests = beat(&mut g);
+                        (digests, g.peers.clone())
+                    };
+                    let sent = digests.len();
+                    let sh = Arc::clone(&shared);
+                    deliver(
+                        shared,
+                        peers,
+                        digests.into(),
+                        then(move |()| async move {
+                            let ev = ticked(&sh.lock().expect("cadencer state"), sent);
+                            publish(&sh, ev).await;
+                            next(()).await;
+                        }),
+                    )
+                    .await;
+                })
             }
+        };
+        match (peers, bundles) {
+            (Some(p), Some(r)) => read_bundles(p, r, stall_after_s, Box::new(rest)).await,
+            _ => rest(None).await,
         }
-    }
-    let (digests, peers) = {
-        let mut g = shared.lock().expect("cadencer state");
-        let digests = beat(&mut g);
-        (digests, g.peers.clone())
-    };
-    let sent = digests.len();
-    deliver(shared, peers, digests).await;
-    let ev = ticked(&shared.lock().expect("cadencer state"), sent);
-    publish(shared, ev).await;
+    })
 }
 
 /// Stop the old timer and, when enabled with a cadence, start a new one.
@@ -751,30 +819,18 @@ fn restart_timer(shared: &Arc<Mutex<Inner>>, inner: &mut Inner) {
     }
     let period = Duration::from_secs(inner.settings.cadence_s);
     let shared = Arc::clone(shared);
-    inner.timer = Some(tokio::spawn(async move {
+    // the timer is the cadencer's own: its calls are the cadencer's (the identity of the
+    // handler that started it, carried by `spawn_inherit`). Each beat launches its calls
+    // and goes on in their steps; the timer waits for nothing but the next tick.
+    inner.timer = Some(fantastic_kernel::spawn_inherit(async move {
         let mut every = tokio::time::interval_at(tokio::time::Instant::now() + period, period);
         loop {
             every.tick().await;
-            beat_once(&shared).await;
+            beat_once(Arc::clone(&shared), then(|()| async {})).await;
         }
     }));
     let now = inner.clock();
     inner.next_beat_s = Some(now + inner.settings.cadence_s);
-}
-
-/// Only the parent, `maintainer`, `user`, the CLI leg (`mcp`) or the team page's leg may steer the cadencer. A send with no origin is an
-/// operator send, which is trusted.
-fn allowed(inner: &Inner, origin: Option<&str>) -> bool {
-    match origin {
-        None => true,
-        Some(s) => {
-            s == "maintainer"
-                || s == "user"
-                || s == "mcp"
-                || s == crate::page::WS_ID
-                || inner.parent.as_deref() == Some(s)
-        }
-    }
 }
 
 fn dispatch(shared: &Arc<Mutex<Inner>>, call: verbs::Call) -> Value {
@@ -796,14 +852,7 @@ fn dispatch(shared: &Arc<Mutex<Inner>>, call: verbs::Call) -> Value {
             })
         }
         verbs::Call::Set(a) => {
-            let seen = fantastic_kernel::current_origin().map(|a| a.as_str().to_string());
-            if !allowed(&inner, seen.as_deref()) {
-                return json!({"error": format!(
-                    "team_cadencer: set refused: sender {}, parent {}",
-                    seen.as_deref().unwrap_or("operator"),
-                    inner.parent.as_deref().unwrap_or("none")
-                )});
-            }
+            // who may `set` is the kernel's gate alone (grant model v9: the caller's lines)
             apply_set(&mut inner.settings, &a);
             let want = (inner.settings.enabled, inner.settings.cadence_s);
             if inner.timer_cfg != Some(want) {
@@ -847,7 +896,7 @@ impl CadencerBundle {
     fn restore(&self, agent_id: &AgentId, kernel: &Arc<Kernel>) -> Value {
         let meta = kernel
             .resolve_target(agent_id.as_str())
-            .map(|a| a.meta.read().expect("meta lock poisoned").clone())
+            .map(|a| a.record().meta)
             .unwrap_or_default();
         json!({"loaded": boot_from_meta(&self.inner, &meta)})
     }
@@ -902,7 +951,6 @@ impl Handler for CadencerBundle {
         }
         match call {
             verbs::Call::Boot(_) => {
-                crate::declared_views::grant_views(kernel);
                 {
                     let mut g = self.inner.lock().expect("cadencer state");
                     if g.notice.as_ref().is_none_or(|h| h.is_finished()) {
@@ -930,7 +978,7 @@ impl Handler for CadencerBundle {
                         let g = self.inner.lock().expect("cadencer state");
                         (record_patch(&g), settings_json(&g.settings))
                     };
-                    let _ = kernel.update(agent_id, patch);
+                    kernel.write_own(agent_id, patch, |_| async {}).await;
                     kernel
                         .emit(
                             agent_id,
@@ -1137,22 +1185,33 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let kernel =
             crate::test_boot::boot_at(dir.path(), crate::test_boot::Seed::Stock, &[], None).await;
-        let made = kernel
-            .send(vec![Item::new(
+        let made = fantastic_kernel::test_support::send_settled(
+            &kernel,
+            vec![Item::new(
                 DEFAULT_ROOT_ID,
                 json!({"type": "create_agent", "parent_id": DEFAULT_ROOT_ID, "id": "cad",
                        "handler_module": HANDLER_MODULE}),
-            )])
-            .await
-            .remove(0)
-            .result;
+            )],
+        )
+        .await
+        .remove(0)
+        .result;
         assert!(made.get("error").is_none(), "{made}");
         let w = AgentId::from("_t_view");
         let mut rx = kernel.ensure_inbox(&w);
-        assert!(kernel.watch(&AgentId::from("cad"), w).await.is_none());
+        assert!(
+            fantastic_kernel::send::as_operator(kernel.watch(&AgentId::from("cad"), w))
+                .await
+                .is_none()
+        );
         let ask = |p: Value| {
             let k = kernel.kernel();
-            async move { k.send(vec![Item::new("cad", p)]).await.remove(0).result }
+            async move {
+                fantastic_kernel::test_support::send_settled(&k, vec![Item::new("cad", p)])
+                    .await
+                    .remove(0)
+                    .result
+            }
         };
         let set = ask(json!({"type": "set", "quiet": true})).await;
         assert!(set.get("error").is_none(), "{set}");
@@ -1205,7 +1264,7 @@ mod tests {
         let tree = group_nodes(&[("w1", "busy", "", 0), ("w2", "idle", "", 0)]);
         let digests = build(&tree, &prev, &Settings::default());
         let (sent, peers) = fake(false);
-        deliver(&shared(), Some(peers), digests).await;
+        crate::peers::run(|n| deliver(shared(), Some(peers), digests.into(), n)).await;
         let got = sent.lock().unwrap().clone();
         assert_eq!(got.len(), 1);
         assert_eq!(got[0].0, "d1");
@@ -1294,20 +1353,6 @@ mod tests {
         assert_eq!(status(&b)["ticks"].as_u64().unwrap(), before + 3);
     }
 
-    #[tokio::test(start_paused = true)]
-    async fn set_refused_from_a_non_parent() {
-        let b = shared();
-        dispatch(&b, &json!({"type": "configure", "parent": "lead"}));
-        dispatch(&b, &json!({"type": "set", "cadence": 60}));
-        {
-            let g = b.lock().unwrap();
-            assert!(!allowed(&g, Some("stranger")));
-            assert!(allowed(&g, Some("lead")));
-            assert!(allowed(&g, None));
-        }
-        assert_eq!(status(&b)["settings"]["cadence"], 60);
-    }
-
     #[test]
     fn stalled_worker_flagged_once_then_while_still_stalled() {
         let b = shared();
@@ -1359,15 +1404,20 @@ mod tests {
         fail: bool,
     }
 
-    #[async_trait::async_trait]
-    impl Peers for FakePeers {
-        async fn ask(&self, to: &str, p: Value) -> Value {
+    impl FakePeers {
+        fn answer(&self, to: &str, p: Value) -> Value {
             if self.fail {
                 return json!({"error": "down"});
             }
             let text = p["text"].as_str().unwrap_or("").to_string();
             self.sent.lock().unwrap().push((to.to_string(), text));
             json!({"ok": true})
+        }
+    }
+
+    impl Peers for FakePeers {
+        fn ask(&self, to: &str, p: Value, next: Then<Value>) -> Fut {
+            next(self.answer(to, p))
         }
     }
 
@@ -1390,7 +1440,7 @@ mod tests {
             n("w1", Some("g1"), true, "busy", 0),
         ];
         let digests = build(&tree, &[], &Settings::default());
-        deliver(&shared(), Some(peers), digests).await;
+        crate::peers::run(|n| deliver(shared(), Some(peers), digests.into(), n)).await;
         let got = sent.lock().unwrap().clone();
         assert_eq!(got.len(), 1);
         assert_eq!(got[0].0, "g1");
@@ -1405,7 +1455,7 @@ mod tests {
             n("w1", Some("g1"), true, "busy", 0),
         ];
         let digests = build(&tree, &tree, &Settings::default());
-        deliver(&shared(), Some(peers), digests).await;
+        crate::peers::run(|n| deliver(shared(), Some(peers), digests.into(), n)).await;
         assert!(sent.lock().unwrap().is_empty());
     }
 
@@ -1417,7 +1467,7 @@ mod tests {
             to: "g1".into(),
             lines: vec!["w1: busy".into()],
         }];
-        deliver(&b, Some(peers), digests).await;
+        crate::peers::run(|n| deliver(Arc::clone(&b), Some(peers), digests.into(), n)).await;
         assert_eq!(status(&b)["delivery_errors"], 1);
         let next = dispatch(&b, &tick_with(0, "x"));
         assert!(next["sent"].is_number());
@@ -1442,7 +1492,7 @@ mod tests {
             .iter()
             .map(|d| d.lines.join("\n").len() as u64)
             .sum();
-        deliver(&b, Some(peers), digests).await;
+        crate::peers::run(|n| deliver(Arc::clone(&b), Some(peers), digests.into(), n)).await;
         assert_eq!(status(&b)["digest_bytes_per_hour"].as_u64().unwrap(), want);
     }
 
@@ -1525,9 +1575,8 @@ mod tests {
         answered: Mutex<Vec<String>>,
     }
 
-    #[async_trait::async_trait]
-    impl Peers for ScriptedDriver {
-        async fn ask(&self, to: &str, p: Value) -> Value {
+    impl ScriptedDriver {
+        fn answer(&self, to: &str, p: Value) -> Value {
             match p["type"].as_str().unwrap_or("") {
                 "send" if to == "d1" => {
                     self.seen
@@ -1539,6 +1588,12 @@ mod tests {
                 }
                 _ => json!({"error": "unexpected"}),
             }
+        }
+    }
+
+    impl Peers for ScriptedDriver {
+        fn ask(&self, to: &str, p: Value, next: Then<Value>) -> Fut {
+            next(self.answer(to, p))
         }
     }
 
@@ -1567,7 +1622,7 @@ mod tests {
             g.load = load;
             beat(&mut g)
         };
-        deliver(&b, Some(peers), digests).await;
+        crate::peers::run(|n| deliver(Arc::clone(&b), Some(peers), digests.into(), n)).await;
         (driver, b)
     }
 
@@ -1827,19 +1882,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn allowed_lets_the_parent_and_the_fixed_senders_in() {
-        let g = Inner {
-            parent: Some("boss".into()),
-            ..Inner::default()
-        };
-        assert!(!allowed(&g, Some("stranger")));
-        for who in ["maintainer", "user", "mcp", "boss", crate::page::WS_ID] {
-            assert!(allowed(&g, Some(who)), "{who}");
-        }
-        assert!(allowed(&g, None));
-    }
-
     #[tokio::test(start_paused = true)]
     async fn set_enabled_from_the_page_is_persisted() {
         let b = shared();
@@ -1918,9 +1960,8 @@ mod tests {
         }
     }
 
-    #[async_trait::async_trait]
-    impl Peers for BundlesPeers {
-        async fn ask(&self, to: &str, p: Value) -> Value {
+    impl BundlesPeers {
+        fn answer(&self, to: &str, p: Value) -> Value {
             let t = p["type"].as_str().unwrap_or("").to_string();
             self.asked.lock().unwrap().push((to.to_string(), t.clone()));
             match (to, t.as_str()) {
@@ -1952,6 +1993,12 @@ mod tests {
         }
     }
 
+    impl Peers for BundlesPeers {
+        fn ask(&self, to: &str, p: Value, next: Then<Value>) -> Fut {
+            next(self.answer(to, p))
+        }
+    }
+
     fn bundles_inner(peers: Arc<BundlesPeers>) -> Arc<Mutex<Inner>> {
         let b = shared();
         {
@@ -1973,7 +2020,7 @@ mod tests {
             json!({"tasks": [running("t1", "w1", 5.0), running("t2", "w2", 5.0)]}),
         );
         let b = bundles_inner(peers.clone());
-        beat_once(&b).await;
+        crate::peers::run(|n| beat_once(Arc::clone(&b), n)).await;
         let pl = peers.sent_to("pl").join("\n");
         assert!(
             pl.contains("sub:") && pl.contains("w2:") && pl.contains("w3:"),
@@ -1995,7 +2042,8 @@ mod tests {
             .lock()
             .unwrap()
             .insert("sub".into(), json!({"inquiry_from": ["operator"]}));
-        let (nodes, _) = read_bundles(peers.as_ref(), "bundles", 300)
+        let p: Arc<dyn Peers> = peers.clone();
+        let (nodes, _) = crate::peers::run(|n| read_bundles(p, "bundles".into(), 300, n))
             .await
             .expect("the tree");
         let open = |id: &str| nodes.iter().find(|n| n.id == id).unwrap().open_inquiry;
@@ -2020,7 +2068,8 @@ mod tests {
             st.insert("pl".into(), json!({"error": "not granted"}));
             st.insert("sub".into(), json!({}));
         }
-        let (nodes, _) = read_bundles(peers.as_ref(), "bundles", 300)
+        let p: Arc<dyn Peers> = peers.clone();
+        let (nodes, _) = crate::peers::run(|n| read_bundles(p, "bundles".into(), 300, n))
             .await
             .expect("the tree");
         for id in ["pl", "sub"] {
@@ -2034,7 +2083,7 @@ mod tests {
             json!({"tasks": [running("t1", "w1", 1000.0), running("t2", "w2", 5.0)]}),
         );
         let b = bundles_inner(peers.clone());
-        beat_once(&b).await;
+        crate::peers::run(|n| beat_once(Arc::clone(&b), n)).await;
         let sub = peers.sent_to("sub").join("\n");
         assert!(sub.contains("w1:") && sub.contains("STALLED"), "{sub}");
         let pl = peers.sent_to("pl").join("\n");
@@ -2057,11 +2106,11 @@ mod tests {
             json!({"tasks": [running("t1", "w1", 5.0), running("t2", "w2", 5.0), waiting]}),
         );
         let b = bundles_inner(peers.clone());
-        beat_once(&b).await;
+        crate::peers::run(|n| beat_once(Arc::clone(&b), n)).await;
         let first = peers.sent_to("pl");
         assert!(first.iter().all(|t| !t.contains("heartbeat")), "{first:?}");
         for _ in 0..HEARTBEAT_EVERY {
-            beat_once(&b).await;
+            crate::peers::run(|n| beat_once(Arc::clone(&b), n)).await;
         }
         let all = peers.sent_to("pl").join("\n");
         assert!(all.contains("heartbeat: 2 idle, 1 queued"), "{all}");

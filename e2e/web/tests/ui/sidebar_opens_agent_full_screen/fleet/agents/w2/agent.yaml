@@ -1,0 +1,16 @@
+id: w2
+handler_module: ai_chat.tools
+provider_id: provider
+max_tokens: {{max_tokens}}
+no_repeat_ngram_size: {{no_repeat_ngram_size}}
+repetition_penalty: {{repetition_penalty}}
+temperature: {{temperature}}
+stop: {{stop}}
+model: scripted-model
+memory_store_id: w2_memory
+can:
+  provider: {call: [complete, watch]}
+  w2_memory: {call: [append, read]}
+  # the cap of its children's stores (outside its tree)
+  sub_a_memory: {call: [append, read]}
+  sub_b_memory: {call: [append, read]}

@@ -1,0 +1,14 @@
+# THE OPERATOR: the `mcp` leg, the kernel's MCP channel (`.fantastic/cli/mcp.yaml`) that
+# `fantastic_team send` and the harness speak on. It is the test's operator BY ITS LINES: the
+# root's verbs, every agent under `user` (create includes update and call), the agents a fleet
+# lays at the root.
+id: mcp
+handler_module: web_mcp.tools
+can:
+  kernel_state: {call: ['*']}
+  dispatcher: {call: ['*']}
+  cadencer: {call: ['*']}
+  user: {create: {who: ['*'], what: '*'}}
+  # making a chat in the lead's tree (the project lead a dispatcher test starts): a create line on
+  # the lead (the user line covers what is strictly under user, not creating under the lead)
+  lead: {create: {who: ['*'], what: '*'}}

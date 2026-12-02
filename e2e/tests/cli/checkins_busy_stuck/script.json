@@ -9,8 +9,7 @@
      "args": [
       "-c",
       "import pathlib; p = pathlib.Path('muler.py'); p.write_text(p.read_text().replace('a + b', 'a * b'))"
-     ],
-     "wait_s": 30
+     ]
     }
    }
   ]
@@ -32,8 +31,7 @@
       "-a",
       "-m",
       "Fix mul"
-     ],
-     "wait_s": 30
+     ]
     }
    }
   ]
@@ -45,6 +43,53 @@
     "type": "spawn",
     "args": {
      "bundle": "sublead"
+    }
+   }
+  ]
+ },
+ {
+  "calls": [
+   {
+    "target": "bundles",
+    "type": "spawn",
+    "args": {
+     "bundle": "sublead"
+    }
+   }
+  ]
+ },
+ {
+  "calls": [
+   {
+    "target": "kernel",
+    "type": "create_agent",
+    "args": {
+     "id": "lead_checkins",
+     "parent_id": "lead",
+     "handler_module": "scheduler.tools",
+     "can": {
+      "$parent": {
+       "call": [
+        "send"
+       ]
+      }
+     }
+    }
+   }
+  ]
+ },
+ {
+  "calls": [
+   {
+    "target": "lead_checkins",
+    "type": "schedule",
+    "args": {
+     "target": "lead",
+     "payload": {
+      "type": "send",
+      "text": "[check-in agents] check your agents"
+     },
+     "interval_seconds": 1
     }
    }
   ]
@@ -63,58 +108,10 @@
  {
   "calls": [
    {
-    "target": "bundles",
-    "type": "spawn",
-    "args": {
-     "bundle": "sublead"
-    }
-   }
-  ]
- },
- {
-  "calls": [
-   {
     "target": "{{minted:2}}",
     "type": "send",
     "args": {
      "text": "[lane:s2] Wait for a message that never comes."
-    }
-   }
-  ]
- },
- {
-  "calls": [
-   {
-    "target": "kernel",
-    "type": "create_agent",
-    "args": {
-     "id": "lead_checkins",
-     "parent_id": "lead",
-     "handler_module": "scheduler.tools",
-     "can_call": {
-      "$parent": [
-       "send"
-      ]
-     },
-     "callable_by": {
-      "$parent": "*"
-     }
-    }
-   }
-  ]
- },
- {
-  "calls": [
-   {
-    "target": "lead_checkins",
-    "type": "schedule",
-    "args": {
-     "target": "lead",
-     "payload": {
-      "type": "send",
-      "text": "[check-in agents] check your agents"
-     },
-     "interval_seconds": 1
     }
    }
   ]
@@ -187,19 +184,15 @@
  {
   "calls": [
    {
-    "name": "await"
-   }
-  ]
- },
- {
-  "calls": [
-   {
     "target": "kernel",
     "type": "delete_agent",
     "args": {
      "id": "{{minted:1}}"
     }
    }
+  ],
+  "after": [
+   "s1"
   ]
  },
  {
@@ -242,8 +235,7 @@
      "command": "python3",
      "args": [
       "test_calc.py"
-     ],
-     "wait_s": 30
+     ]
     }
    }
   ],
@@ -259,8 +251,7 @@
      "args": [
       "-c",
       "import pathlib; p = pathlib.Path('adder.py'); p.write_text(p.read_text().replace('a - b', 'a + b'))"
-     ],
-     "wait_s": 30
+     ]
     }
    }
   ],
@@ -276,8 +267,7 @@
      "command": "python3",
      "args": [
       "test_calc.py"
-     ],
-     "wait_s": 30
+     ]
     }
    }
   ],
@@ -300,8 +290,7 @@
       "-a",
       "-m",
       "Fix add"
-     ],
-     "wait_s": 30
+     ]
     }
    }
   ],
@@ -322,7 +311,7 @@
  {
   "calls": [
    {
-    "name": "await"
+    "name": "done"
    }
   ],
   "lane": "s2"

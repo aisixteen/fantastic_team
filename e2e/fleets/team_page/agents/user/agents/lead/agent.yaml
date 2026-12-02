@@ -8,15 +8,10 @@ temperature: {{temperature}}
 stop: {{stop}}
 model: "{{model_name}}"
 memory_store_id: memory
-can_call:
-  "$self": "*"
-  provider: [complete, watch]
-  "$subtree": "*"
-  memory: "*"
-  credentials: "*"
-  worker_exec: "*"
-  worker_files: "*"
-callable_by:
-  "$self": "*"
-  "$parent": "*"
-  cadencer: [send]
+can:
+  provider: {call: [complete, watch]}
+  memory: {call: [append, read, copy]}
+  # the cap of the connector's key read (the connector is not in its tree here, the store is)
+  credentials: {call: [get]}
+  worker_exec: {call: ['*']}
+  worker_files: {call: ['*']}

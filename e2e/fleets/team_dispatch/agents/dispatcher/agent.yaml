@@ -4,12 +4,16 @@ groups:
   g: [w1]
 team: lead
 bundles: bundles
-can_call:
-  "$self": "*"
-  worker_view: "*"
-  kernel_state: [create_agent, update_agent, delete_agent, reflect]
-  bundles: [fleet, get_count]
-  tasks: [list]
-callable_by:
-  "$self": "*"
-  "$parent": "*"
+can:
+  # its workers, made and removed under itself only
+  dispatcher:
+    create:
+      who: ['*']
+      what:
+        ai_chat.tools: {'*': '*'}
+  # the lines each worker it makes gets: its tier's store and provider
+  memory: {call: [append, read]}
+  provider: {call: [complete, watch]}
+  bundles: {call: [fleet, get_count]}
+  tasks: {call: [list]}
+  kernel_state: {call: [reflect]}

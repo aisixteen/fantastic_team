@@ -1,0 +1,74 @@
+//! One store agent: every AI agent's memory and the task registry use it, and the task rows
+//! survive a restart. (Grant model v9: a caller holds the line, the store keeps no list of
+//! callers, so "the store admits X" reads X's own `memory` line.)
+
+use fantastic_team_e2e::prelude::*;
+use fantastic_team_e2e::team::Team;
+use std::collections::BTreeMap;
+
+fantastic_team_e2e::probe!("one_store_survives_restart", body);
+
+async fn task_rows(team: &Team) -> Value {
+    team.result("tasks", json!({"type": "list"})).await
+}
+
+fn holds_memory(a: &Value) -> bool {
+    a["can"]["memory"]["call"].as_array().is_some_and(|v| !v.is_empty())
+}
+
+async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
+    cli::boot(t, Boot { cards: true, ..Boot::default() }).await?;
+    let lead = t.lead.clone();
+    let live = t.team().agents().await;
+    let stores: Vec<&String> = live.iter().filter(|(_, a)| a["handler_module"] == "sqlite_store.tools").map(|(i, _)| i).collect();
+    v.check("the agent list holds exactly one sqlite_store, named memory", stores == vec!["memory"], format!("{stores:?}"));
+    let extra: Vec<&String> = live.keys().filter(|i| i.ends_with("_memory") && *i != "kernel_memory").collect();
+    v.check("no per-agent *_memory agent exists", extra.is_empty(), format!("{extra:?}"));
+    v.check("the store's record puts its file at @state/memory.db", live["memory"]["path"] == "@state/memory.db", live["memory"]["path"].to_string());
+    v.check("the lead's memory_store_id names it", live[&lead]["memory_store_id"] == "memory", live[&lead]["memory_store_id"].to_string());
+    v.check(
+        "the lead's chat completes through the fleet's provider, which keeps its own state apart",
+        live[&lead]["provider_id"] == "provider" && live.get("provider").is_some_and(|p| p["memory_store_id"] == "provider_store"),
+        format!("{} {}", live[&lead]["provider_id"], live.get("provider").map_or(Value::Null, |p| p["memory_store_id"].clone())),
+    );
+    v.check("tasks' task_store_id names it", live["tasks"]["task_store_id"] == "memory", live["tasks"]["task_store_id"].to_string());
+    let played = cli::hand_over(t, "Start a worker and record an issue.", 120.0, None, None).await;
+    let m = t.model().clone();
+    v.check("the scripted model played every turn, none past the end", played && m.consumed(), format!("served {} of {}", m.served(), m.turn_count()));
+    let live = t.team().agents().await;
+    let chats: BTreeMap<&String, &Value> = live.iter().filter(|(_, a)| fantastic_e2e::value::truthy(&a["provider_id"])).collect();
+    v.check(
+        "every AI chat (the lead and the spawned worker) names the one store",
+        chats.contains_key(&lead) && chats.len() >= 2 && chats.values().all(|a| a["memory_store_id"] == "memory"),
+        format!("{:?}", chats.iter().map(|(i, a)| (i.to_string(), a["memory_store_id"].clone())).collect::<Vec<_>>()),
+    );
+    let workers: Vec<&Value> = live.values().filter(|a| a["handler_module"] == "worker").collect();
+    v.check("one worker was spawned and it names the one store", workers.len() == 1 && workers[0]["memory_store_id"] == "memory", format!("{workers:?}"));
+    if let Some(w) = workers.first() {
+        v.check("the worker holds its line on the store", holds_memory(w), w["can"].to_string());
+    }
+    v.check("the lead and tasks hold their lines on the store", holds_memory(&live[&lead]) && holds_memory(&live["tasks"]), format!("{} {}", live[&lead]["can"], live["tasks"]["can"]));
+    v.check("the spawn made no *_memory agent", !live.keys().any(|i| i.ends_with("_memory") && i != "kernel_memory"), "");
+    let db = t.run_dir.join(".fantastic").join("memory.db");
+    v.check(".fantastic/memory.db exists in the team directory", db.is_file(), db.display().to_string());
+    // grant model v9: an agent never writes its own lines; the operator's `user` line already
+    // covers the lead's tree, `tasks` included
+    let mcp = live.get("mcp").cloned().unwrap_or(json!({}));
+    let line = &mcp["can"]["user"];
+    let has = |v: &Value, x: &str| v.as_array().is_some_and(|l| l.iter().any(|i| i == x));
+    v.check(
+        "the operator may call `list` on tasks (its line on `user`, `list` or `*`, or a create line on every agent under it)",
+        has(&line["call"], "list") || has(&line["call"], "*") || has(&line["create"]["who"], "*"),
+        mcp["can"].to_string(),
+    );
+    let t1 = task_rows(t.team()).await;
+    v.check("tasks lists the recorded issue", t1.to_string().contains("acme/widgets#1"), t1.to_string());
+    t.team_mut().stop().await;
+    t.team_mut().start_headless().await?;
+    let t2 = task_rows(t.team()).await;
+    v.check("after a restart tasks lists the same rows", t2 == t1, format!("{t1} vs {t2}"));
+    let stores: Vec<String> = t.team().agents().await.into_iter().filter(|(_, a)| a["handler_module"] == "sqlite_store.tools").map(|(i, _)| i).collect();
+    v.check("the one store is still the only sqlite_store", stores == vec!["memory".to_string()], "");
+    t.team_mut().stop().await;
+    Ok(())
+}

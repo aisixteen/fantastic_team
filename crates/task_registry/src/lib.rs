@@ -15,8 +15,8 @@
 //!
 //! STORAGE IS ABSTRACT. The registry keeps its tables in the store agent named by its
 //! record's `task_store_id`, through the store interface the agent memory uses
-//! (`append {rows}`, `read {kinds, match, order, limit, after}`): the creator wires
-//! `can_call` to the store and the store's `callable_by` to the registry. Each write
+//! (`append {rows}`, `read {kinds, match, order, limit, after}`): the creator gives the
+//! registry a `can` line on the store (`call: [append, read]`). Each write
 //! appends one snapshot row `{kind:"task", task_id, content:<entry>}`; every read takes
 //! the latest row per `task_id`. Nothing is held in memory (a restart rebuilds from the
 //! store) and nothing falls back to RAM: a store that refuses or is unreachable is
@@ -24,7 +24,7 @@
 //! bundle's.
 //!
 //! WRITERS are branch leads. The authority is the kernel call gate: only a lead holds
-//! the write verbs in its `can_call` on the registry. A worker only `send`s its
+//! the write verbs in its `can` line on the registry. A worker only `send`s its
 //! lead a message (agentic_resources' spawn opens that edge) and the lead writes here. The one rule inside the bundle
 //! is that a `report`'s `from` is the caller or one of its descendants.
 //!
@@ -122,11 +122,11 @@ pub struct TaskRegistryBundle {
 // ── helpers ─────────────────────────────────────────────────────────
 
 fn meta_of(a: &Agent) -> Map<String, Value> {
-    a.meta.read().expect("meta poisoned").clone()
+    a.record().meta
 }
 
 fn agent_of(kernel: &Kernel, id: &AgentId) -> Option<Arc<Agent>> {
-    kernel.agents.get(id).map(|e| Arc::clone(&e))
+    kernel.resolve_target(id.as_str())
 }
 
 /// The three recorded facts of a write verb: (versions, source_version, fork_from).
@@ -195,93 +195,176 @@ fn tracker_id(meta: &Map<String, Value>) -> Option<String> {
     agent_field(meta, "task_tracker_id")
 }
 
-/// ONE gated send to any peer, as the registry: the reply as the peer gave it (a refusal
-/// is a value with `error`; a failed dispatch is one too, with the status as its text).
-async fn peer_call(kernel: &Arc<Kernel>, to: &str, payload: Value) -> Value {
-    let out = kernel
-        .send(vec![Item::new(AgentId::from(to), payload)])
-        .await
-        .remove(0);
-    if out.status.as_str() != "completed" && out.result.get("error").is_none() {
-        return json!({"error": out.status.as_str()});
-    }
-    out.result
+/// A boxed step future: what a continuation runs.
+type Fut = std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>>;
+
+/// What a step does with its answer: runs once, when the step ends (#795: every call is a
+/// continuation; nothing awaits a settle).
+type Then<T> = Box<dyn FnOnce(T) -> Fut + Send>;
+
+/// A [`Then`] from an async closure.
+fn then<T, F, R>(f: F) -> Then<T>
+where
+    F: FnOnce(T) -> R + Send + 'static,
+    R: std::future::Future<Output = ()> + Send + 'static,
+{
+    Box::new(move |v| Box::pin(f(v)))
 }
 
-/// ONE gated send to the store, as the registry. A refusal or a failed dispatch is
+/// ONE gated call to any peer, as the registry: `next` gets the reply as the peer gave it
+/// (a refusal is a value with `error`; a failed dispatch is one too, with the status as
+/// its text).
+async fn peer_call(kernel: &Arc<Kernel>, to: &str, payload: Value, next: Then<Value>) {
+    kernel
+        .call_then(
+            Item::new(AgentId::from(to), payload),
+            move |out| async move {
+                if out.status.as_str() != "completed" && out.result.get("error").is_none() {
+                    return next(json!({"error": out.status.as_str()})).await;
+                }
+                next(out.result).await;
+            },
+        )
+        .await;
+}
+
+/// ONE gated call to the store, as the registry. A refusal or a failed dispatch is
 /// `store_refused`, with the store's own error and reason.
-async fn store_call(kernel: &Arc<Kernel>, store: &str, payload: Value) -> Result<Value, Value> {
-    let out = kernel
-        .send(vec![Item::new(AgentId::from(store), payload)])
-        .await
-        .remove(0);
-    let res = out.result;
-    let error = res
-        .get("error")
-        .filter(|e| !e.is_null() && *e != &json!(false) && *e != &json!(""));
-    if error.is_some() || out.status.as_str() != "completed" {
-        let text = match error {
-            Some(Value::String(s)) => s.clone(),
-            Some(v) => v.to_string(),
-            None => out.status.as_str().to_string(),
-        };
-        let mut r = refusal::refusal(
-            refusal::STORE_REFUSED,
-            format!("store {} refused: {text}", py_repr(store)),
-        );
-        refusal::with(&mut r, "store_error", json!(text));
-        refusal::with(
-            &mut r,
-            "store_reason",
-            res.get("reason").cloned().unwrap_or(Value::Null),
-        );
-        return Err(r);
-    }
-    Ok(res)
-}
-
-/// Every task, latest snapshot per `task_id`, read page by page.
-async fn load(
+async fn store_call(
     kernel: &Arc<Kernel>,
     store: &str,
-    only: Option<&str>,
-) -> Result<BTreeMap<String, Value>, Value> {
-    let mut tasks = BTreeMap::new();
-    let mut after = Value::Null;
-    loop {
+    payload: Value,
+    next: Then<Result<Value, Value>>,
+) {
+    let name = store.to_string();
+    kernel
+        .call_then(
+            Item::new(AgentId::from(store), payload),
+            move |out| async move {
+                let res = out.result;
+                let error = res
+                    .get("error")
+                    .filter(|e| !e.is_null() && *e != &json!(false) && *e != &json!(""));
+                if error.is_some() || out.status.as_str() != "completed" {
+                    let text = match error {
+                        Some(Value::String(s)) => s.clone(),
+                        Some(v) => v.to_string(),
+                        None => out.status.as_str().to_string(),
+                    };
+                    let mut r = refusal::refusal(
+                        refusal::STORE_REFUSED,
+                        format!("store {} refused: {text}", py_repr(&name)),
+                    );
+                    refusal::with(&mut r, "store_error", json!(text));
+                    refusal::with(
+                        &mut r,
+                        "store_reason",
+                        res.get("reason").cloned().unwrap_or(Value::Null),
+                    );
+                    return next(Err(r)).await;
+                }
+                next(Ok(res)).await;
+            },
+        )
+        .await;
+}
+
+/// The tasks a load hands on: every task, latest snapshot per `task_id`.
+type Tasks = BTreeMap<String, Value>;
+
+/// Every task (or only `only`), latest snapshot per `task_id`, read page by page.
+fn load(
+    kernel: Arc<Kernel>,
+    store: String,
+    only: Option<String>,
+    next: Then<Result<Tasks, Value>>,
+) -> Fut {
+    load_from(kernel, store, only, Value::Null, Tasks::new(), next)
+}
+
+fn load_from(
+    kernel: Arc<Kernel>,
+    store: String,
+    only: Option<String>,
+    after: Value,
+    mut tasks: Tasks,
+    next: Then<Result<Tasks, Value>>,
+) -> Fut {
+    Box::pin(async move {
         let mut q = json!({"type": "read", "kinds": ["task"], "order": "asc", "limit": PAGE});
-        if let Some(t) = only {
+        if let Some(t) = &only {
             q["match"] = json!({"task_id": t});
         }
         if !after.is_null() {
-            q["after"] = after.clone();
+            q["after"] = after;
         }
-        let res = store_call(kernel, store, q).await?;
-        for row in res
-            .get("rows")
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-        {
-            if let (Some(id), Some(content)) = (
-                row.get("task_id").and_then(Value::as_str),
-                row.get("content").filter(|c| c.is_object()),
-            ) {
-                tasks.insert(id.to_string(), content.clone());
-            }
-        }
-        match res.get("next") {
-            Some(n) if !n.is_null() => after = n.clone(),
-            _ => return Ok(tasks),
-        }
-    }
+        let k = Arc::clone(&kernel);
+        let st = store.clone();
+        store_call(
+            &kernel,
+            &store,
+            q,
+            then(move |r: Result<Value, Value>| async move {
+                let res = match r {
+                    Ok(res) => res,
+                    Err(e) => return next(Err(e)).await,
+                };
+                for row in res
+                    .get("rows")
+                    .and_then(Value::as_array)
+                    .into_iter()
+                    .flatten()
+                {
+                    if let (Some(id), Some(content)) = (
+                        row.get("task_id").and_then(Value::as_str),
+                        row.get("content").filter(|c| c.is_object()),
+                    ) {
+                        tasks.insert(id.to_string(), content.clone());
+                    }
+                }
+                match res.get("next") {
+                    Some(n) if !n.is_null() => load_from(k, st, only, n.clone(), tasks, next).await,
+                    _ => next(Ok(tasks)).await,
+                }
+            }),
+        )
+        .await;
+    })
 }
 
-/// Append the new snapshot of a task.
-async fn save(kernel: &Arc<Kernel>, store: &str, entry: &Value) -> Result<(), Value> {
-    let row = json!({"kind": "task", "task_id": entry["id"], "content": entry});
-    store_call(kernel, store, json!({"type": "append", "rows": [row]})).await?;
-    Ok(())
+/// The one task `id`, or the verb's `not_found` refusal.
+fn load_one(
+    kernel: Arc<Kernel>,
+    store: String,
+    verb: &'static str,
+    id: String,
+    next: Then<Result<Value, Value>>,
+) -> Fut {
+    let only = Some(id.clone());
+    load(
+        kernel,
+        store,
+        only,
+        then(move |r: Result<Tasks, Value>| async move {
+            next(r.and_then(|mut t| t.remove(&id).ok_or_else(|| not_found_task(verb, &id)))).await;
+        }),
+    )
+}
+
+/// Append the new snapshot of a task; `next` gets the entry back.
+fn save(kernel: Arc<Kernel>, store: String, entry: Value, next: Then<Result<Value, Value>>) -> Fut {
+    Box::pin(async move {
+        let row = json!({"kind": "task", "task_id": entry["id"], "content": entry});
+        store_call(
+            &kernel,
+            &store,
+            json!({"type": "append", "rows": [row]}),
+            then(move |r: Result<Value, Value>| async move {
+                next(r.map(|_| entry)).await;
+            }),
+        )
+        .await;
+    })
 }
 
 /// One history step; it carries the entry's recorded facts only when it has any.
@@ -372,13 +455,28 @@ impl Handler for TaskRegistryBundle {
                 "set task_store_id on the record",
             )));
         };
-        let reply = match call {
-            verbs::Call::Reflect(_) => Value::Null,
-            verbs::Call::List(a) => flat(list_inner(kernel, &store, a).await),
-            verbs::Call::Get(a) => flat(get_inner(kernel, &store, &a.id).await),
+        // every verb below reads or writes the store: a call (#795). The verb defers its
+        // settle and the flow's last step settles it.
+        let d = match kernel.defer() {
+            Ok(d) => d,
+            Err(refused) => return Ok(Some(refused)),
+        };
+        let k = Arc::clone(kernel);
+        let settle = move |reply: Value| async move {
+            k.settle_deferred(
+                d.pid(),
+                fantastic_kernel::Outcome::of_reply(Some(d.pid()), reply),
+            );
+        };
+        let k = Arc::clone(kernel);
+        match call {
+            verbs::Call::Reflect(_) => settle(Value::Null).await,
+            verbs::Call::List(a) => list(k, store, a, then(move |r| settle(flat(r)))).await,
+            verbs::Call::Get(a) => get(k, store, a.id, then(move |r| settle(flat(r)))).await,
             write => {
-                let lock = self.lock_of(agent_id);
-                let _held = lock.lock().await;
+                // one write at a time per registry: the read-modify-append of two leads
+                // cannot race. The guard lives until the flow's last step.
+                let held = self.lock_of(agent_id).lock_owned().await;
                 let caller = current_origin();
                 let verb = match &write {
                     verbs::Call::Add(_) => "add",
@@ -389,35 +487,44 @@ impl Handler for TaskRegistryBundle {
                     verbs::Call::Pull(_) => "pull",
                     _ => "",
                 };
-                let reply = match write {
-                    verbs::Call::Add(a) => flat(add_inner(kernel, &store, &caller, a).await),
+                let me = agent_id.clone();
+                let em = Arc::clone(&k);
+                let done = then(move |r: Result<Value, Value>| async move {
+                    let reply = flat(r);
+                    if let Some(ev) = changed_event(verb, &reply) {
+                        em.emit(&me, ev).await;
+                    }
+                    drop(held);
+                    settle(reply).await;
+                });
+                match write {
+                    verbs::Call::Add(a) => add(k, store, caller, a, done).await,
                     verbs::Call::Assign(a) => {
                         let f = facts_of(a.versions, a.source_version, a.fork_from);
-                        flat(assign_inner(kernel, &store, &caller, &a.id, a.holder, f, false).await)
+                        assign(k, store, caller, a.id, a.holder, f, false, done).await;
                     }
                     verbs::Call::Reassign(a) => {
                         let f = facts_of(a.versions, a.source_version, a.fork_from);
-                        flat(assign_inner(kernel, &store, &caller, &a.id, a.holder, f, true).await)
+                        assign(k, store, caller, a.id, a.holder, f, true, done).await;
                     }
-                    verbs::Call::Status(a) => flat(status_inner(kernel, &store, a).await),
-                    verbs::Call::Report(a) => flat(report_inner(kernel, &store, &caller, a).await),
+                    verbs::Call::Status(a) => status(k, store, a, done).await,
+                    verbs::Call::Report(a) => report(k, store, caller, a, done).await,
                     verbs::Call::Pull(_) => match tracker {
-                        Some(t) => flat(pull_inner(kernel, &store, &t).await),
-                        None => refusal::refusal_hint(
-                            refusal::DISABLED,
-                            "pull is disabled: the record has no task_tracker_id".to_string(),
-                            "set task_tracker_id on the record",
-                        ),
+                        Some(t) => pull(k, store, t, done).await,
+                        None => {
+                            done(Ok(refusal::refusal_hint(
+                                refusal::DISABLED,
+                                "pull is disabled: the record has no task_tracker_id".to_string(),
+                                "set task_tracker_id on the record",
+                            )))
+                            .await;
+                        }
                     },
-                    _ => Value::Null,
-                };
-                if let Some(ev) = changed_event(verb, &reply) {
-                    kernel.emit(agent_id, ev).await;
+                    _ => done(Ok(Value::Null)).await,
                 }
-                reply
             }
-        };
-        Ok(Some(reply))
+        }
+        Ok(None)
     }
 }
 
@@ -428,45 +535,75 @@ fn flat(r: Result<Value, Value>) -> Value {
     r.unwrap_or_else(|e| e)
 }
 
-async fn add_inner(
-    kernel: &Arc<Kernel>,
-    store: &str,
-    caller: &Option<AgentId>,
+fn add(
+    kernel: Arc<Kernel>,
+    store: String,
+    caller: Option<AgentId>,
     a: verbs::Add,
-) -> Result<Value, Value> {
-    let (id, source) = (a.id.as_str(), a.source.as_str());
-    let parent = a.parent.as_deref();
-    let update_to = a.update_to.as_deref().unwrap_or(source);
-    let status = a.status.as_str();
-    let facts = facts_of(a.versions, a.source_version, a.fork_from);
-    let holder = match &a.holder {
-        None => Value::Null,
-        Some(h) => holder_arg(kernel, "add", h)?,
-    };
-    let tasks = load(kernel, store, None).await?;
-    if tasks.contains_key(id) {
-        return Err(refusal::refusal(
-            refusal::EXISTS,
-            format!("add: task {} already exists", py_repr(id)),
-        ));
-    }
-    if let Some(p) = parent {
-        if !tasks.contains_key(p) {
-            return Err(not_found_task("add", p));
-        }
-    }
-    let mut entry = json!({
-        "id": id, "parent": parent, "source": source, "update_to": update_to,
-        "holder": holder, "history": [], "status": status, "report": null,
-        "versions": [], "source_version": null, "fork_from": null, "usage": null,
-    });
-    set_facts(&mut entry, facts);
-    if !holder.is_null() {
-        let item = history_item(&Value::Null, &holder, caller, &entry);
-        entry["history"] = json!([item]);
-    }
-    save(kernel, store, &entry).await?;
-    Ok(entry)
+    done: Then<Result<Value, Value>>,
+) -> Fut {
+    Box::pin(async move {
+        let source = a.source.clone();
+        let update_to = a.update_to.clone().unwrap_or_else(|| source.clone());
+        let facts = facts_of(a.versions, a.source_version, a.fork_from);
+        let holder = match &a.holder {
+            None => Value::Null,
+            Some(h) => match holder_arg(&kernel, "add", h) {
+                Ok(v) => v,
+                Err(e) => return done(Err(e)).await,
+            },
+        };
+        let (id, parent, status) = (a.id, a.parent, a.status.as_str());
+        let k = Arc::clone(&kernel);
+        let st = store.clone();
+        load(
+            kernel,
+            store,
+            None,
+            then(move |r: Result<Tasks, Value>| async move {
+                let tasks = match r {
+                    Ok(t) => t,
+                    Err(e) => return done(Err(e)).await,
+                };
+                if tasks.contains_key(&id) {
+                    return done(Err(refusal::refusal(
+                        refusal::EXISTS,
+                        format!("add: task {} already exists", py_repr(&id)),
+                    )))
+                    .await;
+                }
+                if let Some(p) = &parent {
+                    if !tasks.contains_key(p) {
+                        return done(Err(not_found_task("add", p))).await;
+                    }
+                }
+                let mut entry = json!({
+                    "id": id, "parent": parent, "source": source, "update_to": update_to,
+                    "holder": holder, "history": [], "status": status, "report": null,
+                    "versions": [], "source_version": null, "fork_from": null, "usage": null,
+                });
+                set_facts(&mut entry, facts);
+                if !holder.is_null() {
+                    let item = history_item(&Value::Null, &holder, &caller, &entry);
+                    entry["history"] = json!([item]);
+                }
+                save(k, st, entry, done).await;
+            }),
+        )
+        .await;
+    })
+}
+
+/// What one `pull` pass carries from step to step.
+struct Pull {
+    kernel: Arc<Kernel>,
+    store: String,
+    tracker: String,
+    repos: std::collections::VecDeque<String>,
+    issues: std::collections::VecDeque<String>,
+    tasks: Tasks,
+    created: Vec<String>,
+    skipped: Vec<(String, String)>,
 }
 
 /// One pass over the tracker: the repos its `reflect` lists, each one's open issues
@@ -474,43 +611,71 @@ async fn add_inner(
 /// task yet (id `owner/name#N`, source and update_to `gh:owner/name#N`). A repo whose
 /// listing fails is skipped with the tracker's error as the reason; an issue that is a
 /// task already is skipped `already a task`.
-async fn pull_inner(kernel: &Arc<Kernel>, store: &str, tracker: &str) -> Result<Value, Value> {
-    let refl = peer_call(kernel, tracker, json!({"type": "reflect"})).await;
-    if let Some(e) = refl.get("error") {
-        return Err(refusal::refusal(
-            refusal::NOT_FOUND,
-            format!("pull: tracker {} did not reflect: {e}", py_repr(tracker)),
-        ));
-    }
-    let repos: Vec<String> = refl
-        .get("repos")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(|r| r.as_str().map(str::to_string))
-        .collect();
-    let mut tasks = load(kernel, store, None).await?;
-    let mut created: Vec<String> = Vec::new();
-    let mut skipped: Vec<(String, String)> = Vec::new();
-    for repo in repos {
-        let listed = peer_call(
-            kernel,
-            tracker,
-            json!({"type": "issues", "repo": repo, "state": "open"}),
+fn pull(
+    kernel: Arc<Kernel>,
+    store: String,
+    tracker: String,
+    done: Then<Result<Value, Value>>,
+) -> Fut {
+    Box::pin(async move {
+        let k = Arc::clone(&kernel);
+        let tr = tracker.clone();
+        peer_call(
+            &kernel,
+            &tracker,
+            json!({"type": "reflect"}),
+            then(move |refl: Value| async move {
+                if let Some(e) = refl.get("error") {
+                    return done(Err(refusal::refusal(
+                        refusal::NOT_FOUND,
+                        format!("pull: tracker {} did not reflect: {e}", py_repr(&tr)),
+                    )))
+                    .await;
+                }
+                let repos = refl
+                    .get("repos")
+                    .and_then(Value::as_array)
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|r| r.as_str().map(str::to_string))
+                    .collect();
+                let (k2, st) = (Arc::clone(&k), store.clone());
+                load(
+                    k,
+                    store,
+                    None,
+                    then(move |r: Result<Tasks, Value>| async move {
+                        let tasks = match r {
+                            Ok(t) => t,
+                            Err(e) => return done(Err(e)).await,
+                        };
+                        let p = Pull {
+                            kernel: k2,
+                            store: st,
+                            tracker: tr,
+                            repos,
+                            issues: std::collections::VecDeque::new(),
+                            tasks,
+                            created: Vec::new(),
+                            skipped: Vec::new(),
+                        };
+                        pull_step(p, done).await;
+                    }),
+                )
+                .await;
+            }),
         )
         .await;
-        let Some(issues) = listed.get("issues").and_then(Value::as_array) else {
-            skipped.push((repo.clone(), format!("issues: {listed}")));
-            continue;
-        };
-        for issue in issues {
-            let Some(number) = issue.get("number").and_then(Value::as_u64) else {
-                continue;
-            };
-            let id = format!("{repo}#{number}");
-            if tasks.contains_key(&id) {
-                skipped.push((id, "already a task".to_string()));
-                continue;
+    })
+}
+
+/// The next issue to save, else the next repo to list, else the pass's answer.
+fn pull_step(mut p: Pull, done: Then<Result<Value, Value>>) -> Fut {
+    Box::pin(async move {
+        if let Some(id) = p.issues.pop_front() {
+            if p.tasks.contains_key(&id) {
+                p.skipped.push((id, "already a task".to_string()));
+                return pull_step(p, done).await;
             }
             let source = format!("gh:{id}");
             let entry = json!({
@@ -518,133 +683,240 @@ async fn pull_inner(kernel: &Arc<Kernel>, store: &str, tracker: &str) -> Result<
                 "holder": null, "history": [], "status": State::Waiting.as_str(), "report": null,
                 "versions": [], "source_version": null, "fork_from": null, "usage": null,
             });
-            save(kernel, store, &entry).await?;
-            tasks.insert(id.clone(), entry);
-            created.push(id);
+            let (k, st) = (Arc::clone(&p.kernel), p.store.clone());
+            return save(
+                k,
+                st,
+                entry,
+                then(move |r: Result<Value, Value>| async move {
+                    match r {
+                        Ok(entry) => {
+                            p.tasks.insert(id.clone(), entry);
+                            p.created.push(id);
+                            pull_step(p, done).await;
+                        }
+                        Err(e) => done(Err(e)).await,
+                    }
+                }),
+            )
+            .await;
         }
-    }
-    Ok(json!({"created": created, "skipped": skipped}))
+        let Some(repo) = p.repos.pop_front() else {
+            return done(Ok(json!({"created": p.created, "skipped": p.skipped}))).await;
+        };
+        let k = Arc::clone(&p.kernel);
+        let tracker = p.tracker.clone();
+        peer_call(
+            &k,
+            &tracker,
+            json!({"type": "issues", "repo": repo, "state": "open"}),
+            then(move |listed: Value| async move {
+                match listed.get("issues").and_then(Value::as_array) {
+                    None => p.skipped.push((repo.clone(), format!("issues: {listed}"))),
+                    Some(issues) => p.issues.extend(
+                        issues
+                            .iter()
+                            .filter_map(|i| i.get("number").and_then(Value::as_u64))
+                            .map(|n| format!("{repo}#{n}")),
+                    ),
+                }
+                pull_step(p, done).await;
+            }),
+        )
+        .await;
+    })
 }
 
-async fn assign_inner(
-    kernel: &Arc<Kernel>,
-    store: &str,
-    caller: &Option<AgentId>,
-    id: &str,
+#[allow(clippy::too_many_arguments)]
+fn assign(
+    kernel: Arc<Kernel>,
+    store: String,
+    caller: Option<AgentId>,
+    id: String,
     holder: Holder,
     facts: Facts,
     re: bool,
-) -> Result<Value, Value> {
-    let verb = if re { "reassign" } else { "assign" };
-    let to = holder_arg(kernel, verb, &holder)?;
-    let mut entry = load(kernel, store, Some(id))
-        .await?
-        .remove(id)
-        .ok_or_else(|| not_found_task(verb, id))?;
-    let from = entry["holder"].clone();
-    match (re, from.is_null()) {
-        (false, false) => {
-            return Err(refusal::refusal(
-                refusal::ALREADY_HELD,
-                format!(
-                    "assign: task {} is held by {from}; use reassign",
-                    py_repr(id)
-                ),
-            ))
-        }
-        (true, true) => {
-            return Err(refusal::refusal(
-                refusal::NOT_HELD,
-                format!("reassign: task {} has no holder; use assign", py_repr(id)),
-            ))
-        }
-        _ => {}
-    }
-    set_facts(&mut entry, facts);
-    let item = history_item(&from, &to, caller, &entry);
-    entry["history"]
-        .as_array_mut()
-        .expect("history is a list")
-        .push(item);
-    entry["holder"] = to;
-    save(kernel, store, &entry).await?;
-    Ok(entry)
+    done: Then<Result<Value, Value>>,
+) -> Fut {
+    Box::pin(async move {
+        let verb = if re { "reassign" } else { "assign" };
+        let to = match holder_arg(&kernel, verb, &holder) {
+            Ok(v) => v,
+            Err(e) => return done(Err(e)).await,
+        };
+        let (k, st) = (Arc::clone(&kernel), store.clone());
+        load_one(
+            kernel,
+            store,
+            verb,
+            id.clone(),
+            then(move |r: Result<Value, Value>| async move {
+                let mut entry = match r {
+                    Ok(e) => e,
+                    Err(e) => return done(Err(e)).await,
+                };
+                let from = entry["holder"].clone();
+                match (re, from.is_null()) {
+                    (false, false) => {
+                        return done(Err(refusal::refusal(
+                            refusal::ALREADY_HELD,
+                            format!(
+                                "assign: task {} is held by {from}; use reassign",
+                                py_repr(&id)
+                            ),
+                        )))
+                        .await
+                    }
+                    (true, true) => {
+                        return done(Err(refusal::refusal(
+                            refusal::NOT_HELD,
+                            format!("reassign: task {} has no holder; use assign", py_repr(&id)),
+                        )))
+                        .await
+                    }
+                    _ => {}
+                }
+                set_facts(&mut entry, facts);
+                let item = history_item(&from, &to, &caller, &entry);
+                entry["history"]
+                    .as_array_mut()
+                    .expect("history is a list")
+                    .push(item);
+                entry["holder"] = to;
+                save(k, st, entry, done).await;
+            }),
+        )
+        .await;
+    })
 }
 
-async fn status_inner(kernel: &Arc<Kernel>, store: &str, a: verbs::Status) -> Result<Value, Value> {
-    let id = a.id.as_str();
-    let status = a.status.map(State::as_str);
-    let facts = facts_of(a.versions, a.source_version, a.fork_from);
-    // at least one of the state and the three facts
-    if status.is_none() && facts.0.is_none() && facts.1.is_none() && facts.2.is_none() {
-        return Err(missing("status", "status"));
-    }
-    let mut entry = load(kernel, store, Some(id))
-        .await?
-        .remove(id)
-        .ok_or_else(|| not_found_task("status", id))?;
-    if let Some(s) = status {
-        entry["status"] = json!(s);
-    }
-    set_facts(&mut entry, facts);
-    save(kernel, store, &entry).await?;
-    Ok(entry)
+fn status(
+    kernel: Arc<Kernel>,
+    store: String,
+    a: verbs::Status,
+    done: Then<Result<Value, Value>>,
+) -> Fut {
+    Box::pin(async move {
+        let status = a.status.map(State::as_str);
+        let facts = facts_of(a.versions, a.source_version, a.fork_from);
+        // at least one of the state and the three facts
+        if status.is_none() && facts.0.is_none() && facts.1.is_none() && facts.2.is_none() {
+            return done(Err(missing("status", "status"))).await;
+        }
+        let (k, st) = (Arc::clone(&kernel), store.clone());
+        load_one(
+            kernel,
+            store,
+            "status",
+            a.id,
+            then(move |r: Result<Value, Value>| async move {
+                let mut entry = match r {
+                    Ok(e) => e,
+                    Err(e) => return done(Err(e)).await,
+                };
+                if let Some(s) = status {
+                    entry["status"] = json!(s);
+                }
+                set_facts(&mut entry, facts);
+                save(k, st, entry, done).await;
+            }),
+        )
+        .await;
+    })
 }
 
-async fn report_inner(
-    kernel: &Arc<Kernel>,
-    store: &str,
-    caller: &Option<AgentId>,
+/// Is `who` strictly below `anc` in the tree?
+fn is_below(kernel: &Kernel, who: &AgentId, anc: &AgentId) -> bool {
+    let mut at = agent_of(kernel, who).and_then(|a| a.parent_id.clone());
+    while let Some(p) = at {
+        if &p == anc {
+            return true;
+        }
+        at = agent_of(kernel, &p).and_then(|a| a.parent_id.clone());
+    }
+    false
+}
+
+fn report(
+    kernel: Arc<Kernel>,
+    store: String,
+    caller: Option<AgentId>,
     a: verbs::Report,
-) -> Result<Value, Value> {
-    let id = a.id.as_str();
-    let state = a.state.map(State::as_str);
-    let result = a.result.unwrap_or(Value::Null);
-    let usage = a.usage.as_ref().map(usage_value);
-    let from = match a.from.as_deref() {
-        Some(f) => Some(AgentId::from(f)),
-        None => caller.clone(),
-    };
-    // the reporter is the caller or below it; the operator may report for anyone
-    if let Some(who) = from.as_ref() {
-        if agent_of(kernel, who).is_none() {
-            return Err(refusal::refusal(
-                refusal::NOT_FOUND,
-                format!("report: {} is not an agent", py_repr(who.as_str())),
-            ));
-        }
-        if let Some(c) = caller.as_ref() {
-            if who != c
-                && !kernel
-                    .ancestor_ids(agent_of(kernel, who).as_deref())
-                    .contains(c.as_str())
-            {
-                return Err(refusal::refusal(
-                    refusal::NOT_IN_SUBTREE,
-                    format!(
-                        "report: {} is not {c} or one of its descendants",
-                        py_repr(who.as_str())
-                    ),
-                ));
+    done: Then<Result<Value, Value>>,
+) -> Fut {
+    Box::pin(async move {
+        let state = a.state.map(State::as_str);
+        let result = a.result.unwrap_or(Value::Null);
+        let usage = a.usage.as_ref().map(usage_value);
+        let from = match a.from.as_deref() {
+            Some(f) => Some(AgentId::from(f)),
+            None => caller.clone(),
+        };
+        // the reporter is the caller or below it; the operator may report for anyone
+        if let Some(who) = from.as_ref() {
+            if agent_of(&kernel, who).is_none() {
+                return done(Err(refusal::refusal(
+                    refusal::NOT_FOUND,
+                    format!("report: {} is not an agent", py_repr(who.as_str())),
+                )))
+                .await;
+            }
+            if let Some(c) = caller.as_ref() {
+                if who != c && !is_below(&kernel, who, c) {
+                    return done(Err(refusal::refusal(
+                        refusal::NOT_IN_SUBTREE,
+                        format!(
+                            "report: {} is not {c} or one of its descendants",
+                            py_repr(who.as_str())
+                        ),
+                    )))
+                    .await;
+                }
             }
         }
-    }
-    let mut entry = load(kernel, store, Some(id))
-        .await?
-        .remove(id)
-        .ok_or_else(|| not_found_task("report", id))?;
-    entry["report"] = json!({
-        "from": from.as_ref().map(AgentId::as_str), "state": state,
-        "result": result, "at": fantastic_ai_core::helpers::now_secs(), "usage": usage,
-    });
-    if usage.is_some() {
-        entry["usage"] = entry["report"]["usage"].clone();
-    }
-    save(kernel, store, &entry).await?;
-    Ok(entry)
+        let (k, st) = (Arc::clone(&kernel), store.clone());
+        load_one(
+            kernel,
+            store,
+            "report",
+            a.id,
+            then(move |r: Result<Value, Value>| async move {
+                let mut entry = match r {
+                    Ok(e) => e,
+                    Err(e) => return done(Err(e)).await,
+                };
+                entry["report"] = json!({
+                    "from": from.as_ref().map(AgentId::as_str), "state": state,
+                    "result": result, "at": fantastic_ai_core::helpers::now_secs(), "usage": usage,
+                });
+                if usage.is_some() {
+                    entry["usage"] = entry["report"]["usage"].clone();
+                }
+                save(k, st, entry, done).await;
+            }),
+        )
+        .await;
+    })
 }
 
-async fn list_inner(kernel: &Arc<Kernel>, store: &str, a: verbs::List) -> Result<Value, Value> {
+fn list(
+    kernel: Arc<Kernel>,
+    store: String,
+    a: verbs::List,
+    done: Then<Result<Value, Value>>,
+) -> Fut {
+    load(
+        kernel,
+        store,
+        None,
+        then(move |r: Result<Tasks, Value>| async move {
+            done(r.and_then(|tasks| list_of(tasks, &a))).await;
+        }),
+    )
+}
+
+/// The `list` answer over the loaded tasks.
+fn list_of(tasks: Tasks, a: &verbs::List) -> Result<Value, Value> {
     let parent = a.parent.as_deref();
     let status = a.status.map(State::as_str);
     let holder = a.holder.as_ref().map(|h| json!(h));
@@ -653,7 +925,6 @@ async fn list_inner(kernel: &Arc<Kernel>, store: &str, a: verbs::List) -> Result
         .ids
         .as_ref()
         .map(|v| v.iter().map(String::as_str).collect());
-    let tasks = load(kernel, store, None).await?;
     if let Some(ids) = &ids {
         if let Some(unknown) = ids.iter().find(|i| !tasks.contains_key(**i)) {
             return Err(not_found_task("list", unknown));
@@ -680,19 +951,28 @@ async fn list_inner(kernel: &Arc<Kernel>, store: &str, a: verbs::List) -> Result
     Ok(json!({"tasks": out, "usage": sum}))
 }
 
-async fn get_inner(kernel: &Arc<Kernel>, store: &str, id: &str) -> Result<Value, Value> {
-    let tasks = load(kernel, store, None).await?;
-    let mut entry = tasks
-        .get(id)
-        .cloned()
-        .ok_or_else(|| not_found_task("get", id))?;
-    let children: Vec<&str> = tasks
-        .values()
-        .filter(|t| t["parent"] == json!(id))
-        .filter_map(|t| t["id"].as_str())
-        .collect();
-    entry["children"] = json!(children);
-    Ok(entry)
+fn get(kernel: Arc<Kernel>, store: String, id: String, done: Then<Result<Value, Value>>) -> Fut {
+    load(
+        kernel,
+        store,
+        None,
+        then(move |r: Result<Tasks, Value>| async move {
+            done(r.and_then(|tasks| {
+                let mut entry = tasks
+                    .get(&id)
+                    .cloned()
+                    .ok_or_else(|| not_found_task("get", &id))?;
+                let children: Vec<&str> = tasks
+                    .values()
+                    .filter(|t| t["parent"] == json!(id))
+                    .filter_map(|t| t["id"].as_str())
+                    .collect();
+                entry["children"] = json!(children);
+                Ok(entry)
+            }))
+            .await;
+        }),
+    )
 }
 
 #[cfg(test)]

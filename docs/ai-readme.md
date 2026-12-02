@@ -7,7 +7,7 @@ You are reading the text of the `fantastic_team` binary, the team's start-up. Us
 - Build: `cargo build --workspace`. The binary is `fantastic_team`.
 - Check: `fantastic_team readme` prints fantastic's readme followed by this file (the command line is fantastic's).
 - Tests: `cargo test --workspace`.
-- e2e: `python3 e2e/run.py --only-free` runs the binary on a scripted model and a fake forge (no network, no key). See `e2e/README.md`.
+- e2e: `cargo run --manifest-path e2e/Cargo.toml -- --only-free` runs the binary on a scripted model and a fake forge (no network, no key). See `e2e/README.md`.
 
 ## 2. Start the team
 
@@ -27,13 +27,13 @@ The right pane fills the height beside the tree: the chat's transcript scrolls i
 
 ## 3. Records
 
-The agents are record files under `.fantastic/agents/` that the kernel loads at start. Every setting is a field of an agent record, set with `create_agent` / `update_agent` through `fantastic_team send`, with a `create_agent` payload sent to the root (`kernel_state`) under an id you choose. A grant is written on both ends: the new agent's `can_call` and the other agent's `callable_by` (`update_agent` replaces a whole map, so restate the keys it has). The app makes its own team the same way (`crates/team/src/new_team.rs`): `lead`, and under it `github`, `bundles`, `tasks` (the task registry: its tables in `memory`, its tracker `github`), `worker_exec` and `worker_files`. The `dispatcher` and the `cadencer` are not there at the start: the lead makes them under those ids when it judges them useful (#292). The bundle cards grant tools by id, so keep the ids.
+The agents are record files under `.fantastic/agents/` that the kernel loads at start. Every setting is a field of an agent record, set with `create_agent` / `update_agent` through `fantastic_team send`, with a `create_agent` payload sent to the root (`kernel_state`) under an id you choose. A grant is ONE line in the caller's own record, its `can` (grant model v9): `{target: {call: [verbs]}}`, `{update: [fields]}` or `{create: {who, what}}`; a line on an agent reaches its whole tree, an agent calls its own tree with no line, and an ancestor whose tree does not hold the target must hold the line too (`update_agent` replaces the whole `can`, so restate the lines it has; you hand out only the lines you hold). The app makes its own team the same way (`crates/team/src/new_team.rs`): `lead`, and under it `github`, `bundles`, `tasks` (the task registry: its tables in `memory`, its tracker `github`), `worker_exec` and `worker_files`. The `dispatcher` and the `cadencer` are not there at the start: the lead makes them under those ids when it judges them useful (#292). The bundle cards hold lines on tools by id, so keep the ids.
 
-- Templates are the `tiers` field of the `agentic_resources` (bundles registry) record, plus each AI record's own fields: `handler_module`, `model`, `endpoint`, `credentials` (a store and a ref), prices, `can_call`, `callable_by`.
+- Templates are the `tiers` field of the `agentic_resources` (bundles registry) record, plus each AI record's own fields: `handler_module`, `model`, `endpoint`, `credentials` (a store and a ref), prices, `can`.
 - The first agent is an ordinary AI record. Its directive is its `system_prompt_file` (read through its `file_bridge_id`), or a message sent with `send`. The caller defines the agents: nothing is created behind the records.
 - Connectors, the task registry, the memory store and the credential store are agent records with their own fields (`team_git.tools` with `repo_dir`, `workspace_root`, `remote`, `default_branch` and a `directive`; `team_github.tools`; `task_registry.tools` with `task_store_id` and `task_tracker_id`; `sqlite_store.tools`; `credential_store.tools`).
 - `groups` is a field of the dispatcher (name → worker ids); the cadencer's `group_settings` its `cadence`, `stall_after`, `quiet` and `enabled`.
-- The bundles: meta bundles, `.fantastic/bundles/<name>/bundle.yaml` (`base`, `sentence`, `record: {post_system_prompt, can_call}`; no model), written at the first run and listed by `reflect` with `bundles: all`. The bundles registry writes no field on what it spawns and holds no limit; `spawn {bundle, model?}` runs the child on its spawner's backend with the model the spawner names; it sends the child nothing (the spawner then `send`s it its work).
+- The bundles: meta bundles, `.fantastic/bundles/<name>/bundle.yaml` (`base`, `sentence`, `record: {post_system_prompt, can}`; no model), written at the first run and listed by `reflect` with `bundles: all`. The bundles registry creates each child for its spawner (the spawner must hold the bundle's lines) and holds no limit; `spawn {bundle, model?}` runs the child on its spawner's backend with the model the spawner names; it sends the child nothing (the spawner then `send`s it its work).
 
 Keys are never written in a record. Name the credential ref, set the environment variables the credential store reads in your shell, and tell the user which names to set.
 

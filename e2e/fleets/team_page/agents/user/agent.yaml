@@ -1,12 +1,5 @@
 id: user
 handler_module: user.tools
-can_call:
-  memory: "*"
-  store: "*"
-  exec: "*"
-  files: "*"
-  kernel_state: "*"
-callable_by:
-  exec: "*"
-  files: "*"
-  team_ws: [inquiries, answer_inquiry]
+can:
+  # the cap of its agents' root reflect (the root is outside its tree); its children by position
+  kernel_state: {call: [reflect]}

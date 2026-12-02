@@ -5,8 +5,7 @@
     "target": "worker_exec",
     "type": "run",
     "args": {
-     "command": "env",
-     "wait_s": 30
+     "command": "env"
     }
    }
   ]
@@ -58,8 +57,7 @@
      "command": "cat",
      "args": [
       "wt/greeting/greeting.txt"
-     ],
-     "wait_s": 30
+     ]
     }
    }
   ]

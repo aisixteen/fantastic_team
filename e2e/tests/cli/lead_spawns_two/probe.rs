@@ -1,0 +1,35 @@
+//! lead_spawns_two: the lead spawns two workers through the bundles registry, they solve the
+//! fixture (one file each), the lead deletes them. Lanes keep the one scripted plug in order: w1
+//! works, then w2 (`after`), then the lead's own held turn. The steps and the outcome checks are
+//! `scenarios`' (the gpu twin uses them too); the lanes are this test's own.
+
+use fantastic_team_e2e::prelude::*;
+use regex::Regex;
+
+const TASK: &str = "Fix the failing test: have two workers do it, then delete them.";
+
+fantastic_team_e2e::probe!("lead_spawns_two", body);
+
+async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
+    let before = scenarios::spawn_two_start(t, v).await?;
+    t.team().send(LEAD, json!({"type": "send", "text": TASK})).await;
+    cli::wait_served(t, 120.0, None).await;
+    let m = t.model().clone();
+    v.check("the scripted model played every turn, none past the end", m.consumed(), format!("served {} of {}", m.served(), m.turn_count()));
+    let spawns = scenarios::spawns_of(t);
+    v.check("the lead spawned 2 workers", spawns.len() == 2, format!("{spawns:?}"));
+    scenarios::spawn_two_end(t, v, &before).await;
+    let lanes = m.request_lanes();
+    v.check("each worker asked the model (a lane of its own)", ["w1", "w2"].iter().all(|l| lanes.iter().any(|x| x == l)), format!("{lanes:?}"));
+    let last = m.raw_bodies().last().cloned().unwrap_or_default();
+    let spawned: Vec<String> = Regex::new(r"<id>(\w+_[0-9a-f]{6,})</id>")?.captures_iter(&last).map(|c| c[1].to_string()).take(2).collect();
+    let mut uniq = spawned.clone();
+    uniq.sort();
+    uniq.dedup();
+    v.check("the lead saw two minted worker ids", uniq.len() == 2, format!("{spawned:?}"));
+    let tree = cli::tree(t.team()).await;
+    v.check("the deleted workers are gone", !spawned.iter().any(|s| tree.contains_key(s)), format!("{spawned:?}"));
+    cli::reports_reached(t, v, &["w1 done: adder.py is fixed and committed", "w2 done: muler.py is fixed and committed"], "main");
+    cli::check_ins_played(t, v, &["main"]).await;
+    Ok(())
+}

@@ -1,5 +1,11 @@
+id: precreated_1_2
+group: gpu_cli_ssh
+title: '`cli_ssh/precreated_1_2` on a real model: the lead, w1 and w2 here; w2 works on a clean box with ssh through its host exec; the lead is told the box in plain words'
+runner: probe.rs
+runtimes: [rust]
 costs: gpu
 timeout: 3600
 plug: vllm
 fleet: stock cli_base lead_one_two provider_{{provider_shape}} cadencer
-serial: true  # the one shared vLLM server (the RTX 6000): its capacity is the limit, not the cores; runs alone after the lanes
+exclusive: true  # the one shared vLLM server (the RTX 6000): its capacity is the limit, not the cores; runs alone after the lanes
+hard_stop_minutes: 62

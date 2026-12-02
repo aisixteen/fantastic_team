@@ -1,4 +1,10 @@
+id: usage_report
+group: cli
+title: 'after a scripted run, the usage report is read from the team on demand'
+runner: probe.rs
+runtimes: [rust]
 costs: free
 timeout: 240
 plug: scripted
 fleet: stock cli_base lead_single provider_{{provider_shape}} cadencer
+hard_stop_minutes: 6

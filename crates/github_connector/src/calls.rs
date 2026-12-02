@@ -72,7 +72,7 @@ fn verb_of(call: &Call) -> &'static str {
 async fn route(call: Call, id: &AgentId, kernel: &Arc<Kernel>, cfg: &Cfg) -> Value {
     match call {
         Call::Reflect(_) => {
-            let auth = app::auth_state(kernel, cfg).await;
+            let auth = app::auth_state(cfg);
             json!({
                 "id": id.to_string(),
                 "sentence": MAN,
@@ -92,7 +92,7 @@ async fn route(call: Call, id: &AgentId, kernel: &Arc<Kernel>, cfg: &Cfg) -> Val
             Value::Null
         }
         Call::Directive(_) => json!({"directive": cfg.directive}),
-        Call::Whoami(_) => whoami(id, kernel, cfg).await,
+        Call::Whoami(_) => whoami(cfg).await,
         Call::Push(a) => push::push(id, kernel, cfg, &a).await,
         Call::PrCreate(a) => pr_create(id, kernel, cfg, &a).await,
         Call::Merge(a) => merge(id, kernel, cfg, &a).await,
@@ -250,8 +250,8 @@ fn base_refusal(branch: &str) -> Value {
     )
 }
 
-async fn whoami(_id: &AgentId, kernel: &Arc<Kernel>, cfg: &Cfg) -> Value {
-    let cred = match app::read_cred(kernel, cfg).await {
+async fn whoami(cfg: &Cfg) -> Value {
+    let cred = match app::read_cred(cfg) {
         Ok(c) => c,
         Err(e) => return e.reply(),
     };

@@ -11,8 +11,3 @@ env:
   GIT_CONFIG_NOSYSTEM: "1"
   GIT_TERMINAL_PROMPT: "0"
   GCM_INTERACTIVE: never
-can_call:
-  "$self": "*"
-callable_by:
-  "$self": "*"
-  team_ws: [reflect]

@@ -1,13 +1,10 @@
 //! Spawnable bundles are META BUNDLES (fantastic's `bundles/<name>/bundle.yaml` with a
 //! `base` and no program): one whose `record` carries a `post_system_prompt` (its
-//! directive) and a `can_call` (what it may call). The registry reads them from the
+//! directive) and a `can` (its lines, grant model v9). The registry reads them from the
 //! kernel's bundles on every call; there is no card file and no folder of its own.
 
 use fantastic_kernel::Kernel;
 use serde_json::{Map, Value};
-
-/// A grant key that stands for the registry's own id (a bundle may also name it).
-pub const REGISTRY_TOKEN: &str = "$registry";
 
 /// One spawnable bundle: a meta bundle that is an AI agent's directive.
 #[derive(Debug, Clone, PartialEq)]
@@ -16,11 +13,9 @@ pub struct Card {
     pub name: String,
     /// One line: what the bundle is for (the bundle's `sentence`).
     pub purpose: String,
-    /// What the child may call (the bundle's `record.can_call`, `$self` aside).
+    /// The child's lines (the bundle's `record.can`, as written: a bundle's default record
+    /// is a record, so every target is a real id).
     pub grants: Map<String, Value>,
-    /// Who may call the child (the bundle's `record.callable_by`), beside its spawner and
-    /// the registry: a lead's `$subtree: [send]` lets the scheduler it makes wake it.
-    pub callable_by: Map<String, Value>,
     /// The directive (the bundle's `record.post_system_prompt`).
     pub directive: String,
 }
@@ -52,19 +47,12 @@ pub fn of(kernel: &Kernel) -> Vec<Card> {
             }
             let fields = kernel.bundles.defaults(&name);
             let directive = fields.get("post_system_prompt")?.as_str()?.to_string();
-            let mut grants = fields
-                .get("can_call")
-                .and_then(Value::as_object)
-                .cloned()
-                .unwrap_or_default();
-            grants.remove("$self");
-            let callable_by = fields
-                .get("callable_by")
+            let grants = fields
+                .get("can")
                 .and_then(Value::as_object)
                 .cloned()
                 .unwrap_or_default();
             Some(Card {
-                callable_by,
                 purpose: r
                     .get("sentence")
                     .and_then(Value::as_str)

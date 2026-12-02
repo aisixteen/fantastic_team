@@ -1,0 +1,8 @@
+id: team_ws
+handler_module: web_ws.tools
+ingress_rule: allow_all_ingress
+can:
+  user: {call: [inquiries, answer_inquiry]}
+  sidebar: {call: [reflect, watch]}
+  kernel_state: {call: [reflect]}
+  files: {call: [list, watch_path, unwatch_path, open_view]}

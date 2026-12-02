@@ -1,0 +1,126 @@
+//! The coder project_lead: reads, proposes, waits for "yes", grows the tree, two PRs, nothing
+//! cleaned up. (Muted: #616.) Grant model v9: the lead's admit step gives the admitted agent its
+//! own line on each tool (the tool keeps no list of callers).
+
+use fantastic_team_e2e::prelude::*;
+use fantastic_team_e2e::team::Team;
+
+const TITLES: [&str; 4] = ["Add a greeting file", "Add a greeting file 2", "Add a greeting file 3", "Add a greeting file 4"];
+
+fantastic_team_e2e::probe!("project_lead_plans_and_runs_issues", body);
+
+/// The lead's admit step, as the operator: `who` holds every verb on each tool.
+async fn admit(team: &Team, who: &str, tools: &[&str]) -> Result<()> {
+    let mut l = Map::new();
+    for tool in tools {
+        l.insert((*tool).to_string(), json!({"call": ["*"]}));
+    }
+    team::merge_can(team, who, l).await.map(|_| ()).map_err(|e| format!("cannot admit {who} on {tools:?}: {e}").into())
+}
+
+async fn workers(team: &Team) -> Vec<Value> {
+    team.result("bundles", json!({"type": "fleet"})).await["bundles"]["worker"].as_array().cloned().unwrap_or_default()
+}
+
+async fn settle(t: &TeamCtx, served: usize, limit: f64) -> usize {
+    t.model().until(|m| m.served() >= served, limit).await;
+    cli::wait_model_quiet(t.model(), 2.5, 20.0).await
+}
+
+fn holds(a: &Value, tool: &str) -> bool {
+    a["can"][tool]["call"].as_array().is_some_and(|v| !v.is_empty())
+}
+
+async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
+    t.forge.set_extra_issues(3);
+    cli::boot(t, Boot { cards: true, ..Boot::default() }).await?;
+    let w = t.work.join(".fantastic").join("bundles").join("worker").join("bundle.yaml");
+    let text = std::fs::read_to_string(&w)?;
+    std::fs::write(&w, text.replacen("    worker_files: {call: ['*']}\n", "    worker_files: {call: ['*']}\n    github: {call: [issue_view, pr_create, pr_status]}\n", 1))?;
+    t.team().send("kernel", json!({"type": "reload_bundle", "name": "worker"})).await;
+    let made = cli::spawn_project_lead(t).await?;
+    let pl = made["id"].as_str().unwrap_or("").to_string();
+    v.check("the registry spawned the project_lead", !pl.is_empty() && made["model"] == "scripted-model", made.to_string());
+    if pl.is_empty() {
+        return Ok(());
+    }
+    let mut b = Map::new();
+    b.insert("pl".into(), json!(pl));
+    t.model().bind(&[], b)?;
+    admit(t.team(), &pl, &["github", "tasks"]).await?;
+    t.team().send(&pl, json!({"type": "send", "text": "do your best choice"})).await;
+    settle(t, 2, 60.0).await;
+    v.check("it asked the model twice (read, then propose)", t.model().served() == 2, t.model().served().to_string());
+    let seen = log_calls(&t.team().log());
+    for (a, verb) in [("github", "issues"), ("bundles", "get_count")] {
+        v.check(format!("it called {a} {verb}"), seen.iter().any(|(x, y)| x == a && y == verb), format!("{:?}", &seen[seen.len().saturating_sub(20)..]));
+    }
+    let proposal = t.model().turns()[1].clone();
+    v.check("the proposal names the four issues", (0..4).all(|i| proposal.contains(&format!("#{} {}", i + 1, TITLES[i]))), cut(&proposal, 200));
+    let count = t.team().result("bundles", json!({"type": "get_count"})).await;
+    v.check("before yes no worker exists", workers(t.team()).await.is_empty() && count["running"] == 1, count.to_string());
+    let mut handled: Vec<String> = Vec::new();
+    for n in [1usize, 2] {
+        let before = if n == 1 { 0 } else { 7 };
+        t.team().send(&pl, json!({"type": "send", "text": if n == 1 { "yes" } else { "continue" }})).await;
+        settle(t, before + if n == 1 { 4 } else { 2 }, 60.0).await;
+        let fresh: Vec<String> = workers(t.team()).await.iter().filter_map(|x| x["id"].as_str().map(str::to_string)).filter(|i| !handled.contains(i)).collect();
+        v.check(format!("worker {n} was started"), fresh.len() == 1, format!("{fresh:?}"));
+        if fresh.len() != 1 {
+            break;
+        }
+        let wid = fresh[0].clone();
+        handled.push(wid.clone());
+        // no event: the team's log is its process's file; a short try until the worker's send shows
+        let end = fantastic_team_e2e::now() + 20.0;
+        while fantastic_team_e2e::now() < end && !t.team().log().contains(&format!("{wid} call send")) {
+            fantastic_team_e2e::sleep(0.3).await;
+        }
+        // "asked nothing" is the absence of a request: the plug's quiet window (a request ends it at once)
+        cli::wait_model_quiet(t.model(), 1.0, 1.0).await;
+        let started = before + if n == 1 { 4 } else { 2 };
+        v.check(format!("worker {n} asked the model nothing before it was admitted"), t.model().served() == started, t.model().served().to_string());
+        let gated = t.team().agents().await;
+        v.check(format!("worker {n} holds no line on the connector before the lead admits it"), !holds(&gated[&wid], "github"), gated[&wid]["can"].to_string());
+        admit(t.team(), &wid, &["github"]).await?;
+        let opened = t.team().agents().await;
+        v.check(format!("worker {n} holds its line on the connector after the admit"), holds(&opened[&wid], "github"), opened[&wid]["can"].to_string());
+        let task = format!("Your id is the id in your own reflect. Your task is acme/widgets#{n}. Work on issue {n}.");
+        t.team().send(&wid, json!({"type": "send", "text": task})).await;
+        settle(t, started + 3, 60.0).await;
+        let bodies = t.model().raw_bodies();
+        let woke = bodies.get(started + 1).cloned().unwrap_or_default();
+        v.check(
+            format!("worker {n}'s send to its parent started the project_lead's turn"),
+            woke.contains(&format!("Issue {n} is done: PR opened for issue {n}.")) && TITLES.iter().all(|x| woke.contains(x)),
+            tail(&woke, 300),
+        );
+        let mine: Vec<Value> = t.forge.pulls().into_iter().map(|(_, j)| j).filter(|j| j["head"] == format!("team/issue-{n}").as_str()).collect();
+        v.check(
+            format!("worker {n}'s own pr_create opened its draft PR, the title its payload's"),
+            mine.len() == 1 && mine[0]["draft"] == true && mine[0]["title"] == TITLES[n - 1],
+            format!("{mine:?}"),
+        );
+    }
+    t.team().send(&pl, json!({"type": "send", "text": "continue"})).await;
+    let total = t.model().turn_count();
+    settle(t, total, 60.0).await;
+    let m = t.model().clone();
+    v.check("the scripted model played every turn, none past the end", m.consumed(), format!("served {} of {total}", m.served()));
+    let bodies = m.raw_bodies();
+    v.check("the proposal stayed in the project_lead's next request", bodies.len() > 2 && TITLES.iter().all(|x| bodies[2].contains(x)), "");
+    let pulls = t.forge.pulls();
+    let mut heads: Vec<String> = pulls.iter().map(|(_, j)| j["head"].as_str().unwrap_or("").to_string()).collect();
+    heads.sort();
+    v.check("the forge recorded two draft PRs, one per worker", heads == ["team/issue-1", "team/issue-2"] && pulls.iter().all(|(_, j)| j["draft"] == true), format!("{heads:?}"));
+    let ws = workers(t.team()).await;
+    v.check("fleet lists both workers", ws.len() == 2 && ws.iter().all(|x| x["id"].is_string()), format!("{ws:?}"));
+    let have = t.team().agents().await;
+    v.check("the project_lead and both workers are still in the tree", have.contains_key(&pl) && ws.iter().all(|x| have.contains_key(x["id"].as_str().unwrap_or(""))), "");
+    v.check("nothing was deleted", !t.team().log().contains("delete_agent"), "");
+    let lt = m.turns().last().cloned().unwrap_or_default();
+    v.check("the last answer ticks the plan in place", lt.contains("[x] #1") && lt.contains("[x] #2"), "");
+    println!("  note: the dispatcher chat entry, the plan view and the approval gate are LATER (UI); skipped");
+    t.team_mut().stop().await;
+    Ok(())
+}

@@ -40,30 +40,30 @@ The `fantastic_team` binary creates no coding agent of its own: no lead or worke
 
 ### Bundles
 
-A bundle is a META BUNDLE, fantastic's `bundles/<name>/bundle.yaml` with a `base` and no program: its directive (`record.post_system_prompt`) and its grants (`record.can_call`), over an AI backend, and no model. The coder bundles are compiled into the binary (`crates/team/bundles/`: `worker`, `lead`, `issue_keeper`, `issue_writer`, `spec_reviewer`, `project_lead`) and written under `.fantastic/bundles/` at the first run; the kernel loads them before the tree, `reflect` (`bundles: all`) lists them, and a bundle you add is a folder you drop there. The main `lead` is an instance of the `lead` bundle (`handler_module: lead` in the blueprint). The bundles registry is `agentic_resources` (this repo's `crates/agentic_resources`, moved from fantastic in #245); it reads the bundles from the kernel's bundles and writes no field of its own on the agents it spawns. A bundle:
+A bundle is a META BUNDLE, fantastic's `bundles/<name>/bundle.yaml` with a `base` and no program: its directive (`record.post_system_prompt`) and its lines (`record.can`, grant model v9), over an AI backend, and no model. The coder bundles are compiled into the binary (`crates/team/bundles/`: `worker`, `lead`, `issue_keeper`, `issue_writer`, `spec_reviewer`, `project_lead`) and written under `.fantastic/bundles/` at the first run; the kernel loads them before the tree, `reflect` (`bundles: all`) lists them, and a bundle you add is a folder you drop there. The main `lead` is an instance of the `lead` bundle (`handler_module: lead` in the blueprint). The bundles registry is `agentic_resources` (this repo's `crates/agentic_resources`, moved from fantastic in #245); it reads the bundles from the kernel's bundles and writes no field of its own on the agents it spawns. A bundle:
 
 ```yaml
 # .fantastic/bundles/worker/bundle.yaml
 base: anthropic_backend.tools
 sentence: Carries out the task its lead hands it and hands it back with one message.
 record:
-  can_call: {$self: '*', worker_exec: '*', worker_files: '*'}
+  can: {worker_exec: {call: ['*']}, worker_files: {call: ['*']}}
   post_system_prompt: |
     # The worker directive
     ...
 ```
 
-The lead starts every worker and sub-lead with `spawn {bundle, model}` on the registry (it creates the agent and sends nothing; the lead then gives it its work with a plain `send`), after it asks `bundles`; it does not use `create_agent` for them. The child runs on its spawner's backend (its handler and provider fields) with the `model` the spawn names (the spawner's own when it names none): the spawner picks the model from its own job prompt. `backend: {handler_module, …}` in `spawn` puts the child on another backend. The bundles name the agents they grant by id (the `project_lead` bundle grants `github`), so make those agents under exactly those ids, as the blueprint does. The bundles registry's own view shows the count (`get_count`).
+The lead starts every worker and sub-lead with `spawn {bundle, model}` on the registry (it creates the agent and sends nothing; the lead then gives it its work with a plain `send`), after it asks `bundles`; it does not use `create_agent` for them. The child runs on its spawner's backend (its handler and provider fields) with the `model` the spawn names (the spawner's own when it names none): the spawner picks the model from its own job prompt. `backend: {handler_module, …}` in `spawn` puts the child on another backend. The bundles name the agents their lines are on by id (the `project_lead` bundle holds a line on `github`), so make those agents under exactly those ids, as the blueprint does. The registry creates each child FOR ITS SPAWNER: the spawner must hold every line the bundle names (the main lead's record holds them all), and the child gets `$parent: {call: [send]}` and lines on its provider and its memory store from what the spawner holds. The bundles registry's own view shows the count (`get_count`).
 
 The task registry is the agent `tasks` (`task_registry`, this repo's `crates/task_registry`, moved from fantastic in #245; first aisixteen/fantastic#429), the team's one tasks agent: a record with `task_store_id` (its tables) and `task_tracker_id` (the agent that is the tracker: the `github` connector). It is seeded with the team (#351). `pull` reads the tracker's open issues (every one, on the repos the connector's record lists) and adds each one that is not a task yet as a waiting task (`owner/name#N`, source `gh:owner/name#N`); the lead and the `project_lead` use its verbs (`pull`, `add`, `assign`, `reassign`, `status`, `report`, `list`, `get`) and write a result back to the issue through the connector. Its own html view (the Board page of the design mock) is what the team page mounts for it. The `project_lead` also records, with each task, the `versions` it was done against (`{repo, branch, commit}` per repo), the issue's `source_version` and the mark it was forked from (`fork_from`), and passes a child's `usage` up with `report`. The GitHub connector's `staleness` verb gives the facts for reusing a mark (the commits and files since the recorded commit, whether the issue changed) and the lead decides (#194). The `project_lead` records each issue it hands out (source `gh:owner/repo#N`), its holder (an agent or a subtree root) and every reassignment, and pushes updates to the source itself through the GitHub connector; nothing syncs automatically.
 
-The memory of every AI agent (the lead, the agents it spawns, workers added from the dispatcher) and the rows of `tasks` live in ONE store agent: the home's `memory`, a `sqlite_store` with one file, `.fantastic/memory.db`, so the history and the task rows survive a restart. The records name it (`memory_store_id`, `task_store_id`); the kernel's own bookkeeping (`kernel_memory`) stays a RAM store. A worker added from the dispatcher (`add_worker {template}`, the template being one of the backend records under the registry record's `tiers`, a field only the dispatcher reads) is granted on the store when it is made; removing it leaves its rows.
+The memory of every AI agent (the lead, the agents it spawns, workers added from the dispatcher) and the rows of `tasks` live in ONE store agent: the home's `memory`, a `sqlite_store` with one file, `.fantastic/memory.db`, so the history and the task rows survive a restart. The records name it (`memory_store_id`, `task_store_id`); the kernel's own bookkeeping (`kernel_memory`) stays a RAM store. A worker added from the dispatcher (`add_worker {template}`, the template being one of the backend records under the registry record's `tiers`, a field only the dispatcher reads) is made under the dispatcher with a line on the store; removing it leaves its rows.
 
-The `project_lead` waits for its children with the kernel's `await_set`; the lead holds `await_set`, `await_cancel`, `create_agent` and `delete_agent` on the root (its record's `can_call`), and a spawn opens them to the child its bundle grants them to.
+A child tells its parent with a message when it is done; the parent ends its pass and the message starts the next one. The lead's record holds a create line on `user` for the team's bundles (a create line gives nothing on its own target, and the lead holds `send` on its own tree, the source of its children's `$parent` line); the `lead`, `project_lead` and `worker` bundles hold the same line.
 
-In bundles mode the team page has two columns: an Agents list (the lead first, labelled Lead, then its tree indented by depth) beside the pane of the opened agent. The lead's pane shows the plan (the task registry's rows) above its chat and redraws it in place; any other agent shows its chat alone. Approval is the user's chat reply to the lead: its bundle says when it asks (a large plan, GitHub writes) and honours "show me the plan first". Not done yet (#185, #198, later): the e2e. A spawned agent that reads a key must still be named on the credential store (it is not a bundle grant).
+In bundles mode the team page has two columns: an Agents list (the lead first, labelled Lead, then its tree indented by depth) beside the pane of the opened agent. The lead's pane shows the plan (the task registry's rows) above its chat and redraws it in place; any other agent shows its chat alone. Approval is the user's chat reply to the lead: its bundle says when it asks (a large plan, GitHub writes) and honours "show me the plan first". Not done yet (#185, #198, later): the e2e. A spawned agent that reads a key needs a line on the credential store.
 
-The team page's left column is fantastic's sidebar agent's html view (the agent tree, each chat's state, what waits for you, the files). Opening an agent asks its own `reflect`; only when the page's leg may not read it, the dispatcher's `open` grants the leg what drawing it takes (an agent's html view: its `reflect` and the view's calls; a worker's chat: the chat verbs; a file's view agent: `reflect`, `read`, `watch`) and the page reflects again.
+The team page's left column is fantastic's sidebar agent's html view (the agent tree, each chat's state, what waits for you, the files). Opening an agent asks its own `reflect`. The page's leg (`team_ws`) holds its lines in its own record: on each agent whose html view the page mounts, its `reflect` and the view's calls; on the lead's tree (every chat the lead spawns) the chat view's calls; on `files` the reads of a file's view agent. Nothing is granted at run time.
 
 Two sets of fields are optional. `groups` (a field of the dispatcher's record) names the worker groups the dispatcher shows, each with its members, and the cadencer's `group_settings` its timing:
 
@@ -180,17 +180,18 @@ A worker or the whole team is exported and imported with fantastic's own bluepri
 
 Unit tests: `cargo test --workspace`. Also `cargo clippy --workspace --all-targets -- -D warnings`, `cargo fmt --check`, and the shell tests `sh tests/new_task.sh`, `sh tests/repro_scripts.sh`. None of them needs a network or a key.
 
-End to end (e2e/README.md) has three tiers:
+End to end (e2e/README.md): a Rust crate on fantastic's own e2e harness (`fantastic-e2e`, a dependency: its launcher, lanes and probe process), the team binary as the kernel under test. Three tiers:
 
 | costs | what answers | status |
 | --- | --- | --- |
-| `free` | a scripted model (`backends/scripted.py`) and a fake forge (`helpers/forge.py`) | built |
-| `turns` | a real model through the `anthropic` plug, run by hand, needs `ANTHROPIC_API_KEY` or `E2E_ANTHROPIC_KEY` | built |
-| `gpu` | a local-model plug on the GPU box | not built |
+| `free` | a scripted model (`e2e/src/scripted.rs`) and a fake forge (`e2e/src/forge.rs`) | built |
+| `turns` | a real model through the `anthropic` plug (`BACKEND=anthropic`), by hand | built |
+| `gpu` | a real model (`BACKEND=vllm`, `anthropic` or `openai`), by hand | built |
 
-- `python3 e2e/run.py --only-free`: every free test. No network, no key; it builds the binary with cargo.
-- `python3 e2e/run.py --only-turns`: the turns tests, with a real model, by hand. Without a key they are skipped. Never in CI.
-- `python3 e2e/run.py --only-gpu`: the five cli scenarios on the shared vLLM server (the `vllm` plug), by hand, one test at a time. Without `VLLM_ENDPOINT`, `FANTASTIC_AI_MODEL`, `VLLM_KV_SLOTS` (1 or 2) and `VLLM_KV_OVERFLOW` they are skipped. Never in CI. See `e2e/README.md`.
+- `cargo run --manifest-path e2e/Cargo.toml -- --only-free`: every free test. No network, no key; the launcher builds the binary with cargo.
+- `BACKEND=anthropic cargo run --manifest-path e2e/Cargo.toml -- --group turns`: the turns tests, with a real model, by hand. Never in CI.
+- `BACKEND=vllm cargo run --manifest-path e2e/Cargo.toml -- --group gpu_cli`: the five cli scenarios on a real model, by hand (the `gpu_cli_ssh` twins too). Never in CI. See `e2e/README.md`.
+- `python3 e2e/web/run.py --only-free`: the web wave's `ui` and `app` tests (Python until they move to Rust with the new web UI).
 
 CI is manual: `.github/workflows/ci.yml` runs only on `workflow_dispatch`. `gh workflow run ci.yml` runs the unit tests on Linux, macOS and Windows; `gh workflow run ci.yml -f os=linux` runs them on Linux only (`os` picks the OS set of every job, full runs included). `gh workflow run ci.yml -f e2e=true` is the full run (release builds, the reproducible-build check and the model-free e2e), for a finished milestone or a release. `-f cleanup=true` also saves the build caches at the end of each job (off by default; run it on main to refresh the caches).
 

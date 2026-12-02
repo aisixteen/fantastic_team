@@ -119,11 +119,13 @@ fn new_kernel() -> Kernel {
 }
 
 async fn send(kernel: &Arc<Kernel>, target: &str, payload: Value) -> Value {
-    kernel
-        .send(vec![Item::new(AgentId::from(target), payload)])
-        .await
-        .remove(0)
-        .result
+    fantastic_kernel::test_support::send_settled(
+        kernel,
+        vec![Item::new(AgentId::from(target), payload)],
+    )
+    .await
+    .remove(0)
+    .result
 }
 
 async fn create(kernel: &Arc<Kernel>, payload: Value) -> Value {
@@ -155,23 +157,21 @@ async fn rig(tmp: &TempDir) -> Rig {
         tmp.path().join(".fantastic"),
         false,
     );
-    kernel.register(Arc::clone(&root));
+    fantastic_kernel::test_support::register(&kernel, Arc::clone(&root));
     kernel.set_root(Arc::clone(&root));
     let store = fantastic_ram_store::test_support::ensure_memory(&kernel)
         .await
         .as_str()
         .to_string();
     let reg = "tr".to_string();
-    let grant = json!({reg.clone(): WRITE_VERBS});
     create(
         &kernel,
-        json!({"handler_module": "caller.tools", "id": "lead", "can_call": grant.clone()}),
+        json!({"handler_module": "caller.tools", "id": "lead"}),
     )
     .await;
     create(
         &kernel,
-        json!({"handler_module": "caller.tools", "id": "sublead", "parent_id": "lead",
-               "can_call": grant}),
+        json!({"handler_module": "caller.tools", "id": "sublead", "parent_id": "lead"}),
     )
     .await;
     create(
@@ -191,26 +191,17 @@ impl Rig {
             &self.kernel,
             json!({"handler_module": HANDLER_MODULE, "id": id,
                    "task_store_id": self.store,
-                   "can_call": {self.store.clone(): "*"},
-                   "callable_by": {"lead": "*", "sublead": "*"}}),
+                   "can": {self.store.clone(): {"call": ["append", "read"]}}}),
         )
         .await;
-        let reg = id.to_string();
-        self.kernel
-            .edit_callable_by(&AgentId::from(self.store.as_str()), move |m| {
-                m.insert(reg, json!("*"));
-                true
-            })
-            .unwrap();
         // the leads may call every registry made here
         for who in ["lead", "sublead"] {
-            let reg = id.to_string();
-            self.kernel
-                .edit_can_call(&AgentId::from(who), move |m| {
-                    m.insert(reg, json!(WRITE_VERBS));
-                    true
-                })
-                .unwrap();
+            fantastic_kernel::test_support::grant(
+                &self.kernel,
+                who,
+                id,
+                json!({"call": WRITE_VERBS}),
+            );
         }
     }
 
@@ -318,15 +309,10 @@ async fn source_is_opaque_and_nothing_is_pushed() {
     // a spy the registry could call if it wanted to: it is wired both ends
     create(
         &r.kernel,
-        json!({"handler_module": "spy.tools", "id": "spy", "callable_by": {"tr": "*"}}),
+        json!({"handler_module": "spy.tools", "id": "spy"}),
     )
     .await;
-    r.kernel
-        .edit_can_call(&AgentId::from("tr"), |m| {
-            m.insert("spy".to_string(), json!("*"));
-            true
-        })
-        .unwrap();
+    fantastic_kernel::test_support::grant(&r.kernel, "tr", "spy", json!({"call": ["*"]}));
     for (i, src) in ["gh:o/r#12", "jira:KEY-5", "9f3 !? random \u{1F600}"]
         .iter()
         .enumerate()
@@ -747,30 +733,29 @@ async fn store_refusal_passes_through() {
     let tmp = TempDir::new().unwrap();
     let r = rig(&tmp).await;
     r.add("lead", "t1", json!({})).await;
-    r.kernel
-        .edit_callable_by(&AgentId::from(r.store.as_str()), |m| {
-            m.remove("tr").is_some()
-        })
-        .unwrap();
+    assert!(fantastic_kernel::test_support::revoke(
+        &r.kernel, "tr", &r.store
+    ));
     let out = r.add("lead", "t2", json!({})).await;
     assert_eq!(out["reason"], "store_refused", "{out}");
     assert!(
         out["store_error"].as_str().is_some_and(|e| !e.is_empty()),
         "carries the store's own error: {out}"
     );
-    assert_eq!(out["store_reason"], "unauthorized", "{out}");
+    // v9: a caller with no line on the store is a stranger to it
+    assert_eq!(out["store_reason"], "unknown_agent", "{out}");
     let read = r.call("lead", json!({"type": "list"})).await;
     assert_eq!(
         read["reason"], "store_refused",
         "reads pass it through too: {read}"
     );
     // reopen the store: nothing was created by the refused add
-    r.kernel
-        .edit_callable_by(&AgentId::from(r.store.as_str()), |m| {
-            m.insert("tr".to_string(), json!("*"));
-            true
-        })
-        .unwrap();
+    fantastic_kernel::test_support::grant(
+        &r.kernel,
+        "tr",
+        &r.store,
+        json!({"call": ["append", "read"]}),
+    );
     let list = r.call("lead", json!({"type": "list"})).await;
     assert_eq!(list["tasks"].as_array().unwrap().len(), 1, "{list}");
 }
@@ -1350,11 +1335,11 @@ fn changes(rx: &mut fantastic_kernel::inbox::InboxReceiver) -> Vec<Value> {
 async fn watcher(r: &Rig, id: &str) -> fantastic_kernel::inbox::InboxReceiver {
     let w = AgentId::from(id);
     let rx = r.kernel.ensure_inbox(&w);
-    assert!(r
-        .kernel
-        .watch(&AgentId::from(r.reg.as_str()), w)
-        .await
-        .is_none());
+    assert!(
+        fantastic_kernel::send::as_operator(r.kernel.watch(&AgentId::from(r.reg.as_str()), w))
+            .await
+            .is_none()
+    );
     rx
 }
 
@@ -1517,9 +1502,8 @@ impl Handler for TrackerBundle {
             .unwrap()
             .push((agent_id.as_str().to_string(), by, verb.clone()));
         let meta = kernel
-            .agents
-            .get(agent_id)
-            .map(|a| a.meta.read().unwrap().clone())
+            .resolve_target(agent_id.as_str())
+            .map(|a| a.record().meta)
             .unwrap_or_default();
         Ok(Some(match verb.as_str() {
             "reflect" => {
@@ -1546,17 +1530,15 @@ impl Rig {
     async fn make_tracker(&self, id: &str, repos: Value, issues: Value) {
         create(
             &self.kernel,
-            json!({"handler_module": "tracker.tools", "id": id, "repos": repos, "issues": issues,
-                   "callable_by": {self.reg.clone(): ["reflect", "issues"]}}),
+            json!({"handler_module": "tracker.tools", "id": id, "repos": repos, "issues": issues}),
         )
         .await;
-        let tracker = id.to_string();
-        self.kernel
-            .edit_can_call(&AgentId::from(self.reg.as_str()), move |m| {
-                m.insert(tracker, json!(["reflect", "issues"]));
-                true
-            })
-            .unwrap();
+        fantastic_kernel::test_support::grant(
+            &self.kernel,
+            &self.reg,
+            id,
+            json!({"call": ["reflect", "issues"]}),
+        );
         let r = send(
             &self.kernel,
             "kernel_state",

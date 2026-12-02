@@ -1,0 +1,11 @@
+# THE CAP OF THE TEAM'S LINES on fantastic's stock `user` record (grant model v9): a line on a
+# target outside an ancestor's tree passes only when that ancestor allows it too. The root is
+# outside `user`'s tree, so `user` holds the root's `reflect` that the page leg and the lead
+# hold. The seed writer takes no line on a parent entry, so the team's first run adds these to
+# the stock record it just wrote (`crate::hydrate::seed_at`), each verb merged into the line
+# the record already holds on that target. Never at a later run. (The stock `web`, the page
+# leg's parent, gets every line the leg `team_ws` holds, from the blueprint itself.)
+#
+# `@root` names the kernel's root.
+user:
+  '@root': {call: [reflect]}

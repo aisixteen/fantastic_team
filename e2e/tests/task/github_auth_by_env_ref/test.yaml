@@ -1,5 +1,11 @@
+id: github_auth_by_env_ref
+group: task
+title: 'GitHub auth by configuration (#303): a push and a PR in personal mode, local only with no credential'
+runner: probe.rs
+runtimes: [rust]
 costs: free
 timeout: 240
 plug: scripted
 fleet_personal: stock github_git github_personal
 fleet_local: stock github_git github_personal
+hard_stop_minutes: 6

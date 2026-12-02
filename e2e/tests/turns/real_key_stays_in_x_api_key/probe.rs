@@ -1,0 +1,69 @@
+//! The free secrets test on a real model: the real key is a needle. It goes only in x-api-key;
+//! no request body, no team log, no file of the run (outside secrets/ and cost.json) holds it,
+//! nor the app key or the minted token. Outcomes only. Run by hand (`BACKEND=anthropic`).
+
+use fantastic_team_e2e::prelude::*;
+use regex::Regex;
+use std::collections::BTreeSet;
+use std::path::Path;
+use std::process::Command;
+
+const WAIT_S: f64 = 1200.0;
+
+fantastic_team_e2e::probe!("real_key_stays_in_x_api_key", body);
+
+fn pushed(bare: &Path) -> Vec<String> {
+    Command::new("git").args(["for-each-ref", "--format=%(refname:short)", "refs/heads/"]).current_dir(bare).output().map(|o| String::from_utf8_lossy(&o.stdout).split_whitespace().filter(|r| *r != "main").map(str::to_string).collect()).unwrap_or_default()
+}
+
+async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
+    let keys = cli::boot(t, Boot::default()).await?;
+    let bare = t.run_dir.join("forge").join("acme").join("widgets.git");
+    t.team().send("tasks", json!({"type": "pull"})).await;
+    let mut w = gpu::Lead::new(LEAD);
+    let _kick = gpu::hand_task(t, LEAD, "Run the checks, then do the task acme/widgets#1: its instructions are issue 1 of acme/widgets, read it through github", &mut w);
+    let end = fantastic_team_e2e::now() + WAIT_S;
+    // the push is the forge's event (its `git-receive-pack` answered); a plug error or the
+    // team's exit sends the forge nothing, so they are read on a 30 s grain (failure exits)
+    while fantastic_team_e2e::now() < end && !t.plug.errored() && t.team_mut().running() {
+        let left = (end - fantastic_team_e2e::now()).min(30.0);
+        if t.forge.until(|_| !pushed(&bare).is_empty(), left).await {
+            break;
+        }
+    }
+    let r = t.real().clone();
+    v.check("the model answered at least once, none errored", r.served() >= 1 && !r.errored(), format!("replies {}, errored {}", r.served(), r.errored()));
+    let token = t.forge.token.clone();
+    let real = keys.model_key.clone();
+    let needles = [("model key", real.clone()), ("app key", keys.pem_chunk.clone()), ("installation token", token), ("app key header", "BEGIN RSA PRIVATE KEY".to_string())];
+    let bodies = r.raw_bodies().unwrap_or_default();
+    for (what, n) in &needles {
+        v.check(format!("no model request holds the {what}"), !bodies.iter().any(|b| b.contains(n.as_str())), "");
+    }
+    let ks = r.keys();
+    v.check("the model key is sent only as x-api-key", !ks.is_empty() && ks.iter().all(|k| k.as_deref() == Some(real.as_str())), "");
+    let re = Regex::new(r"<line>(?:HOME|XDG_CONFIG_HOME)=([^<]*)</line>")?;
+    let homes: BTreeSet<String> = bodies.iter().flat_map(|b| re.captures_iter(b).map(|c| c[1].to_string()).collect::<Vec<_>>()).collect();
+    v.check(
+        "the worker's HOME is the sandbox (./sandbox/home), if the worker printed it",
+        homes.iter().all(|h| h == "./sandbox/home" || h == "./sandbox/home/.config"),
+        format!("{homes:?}"),
+    );
+    let own = [Some(t.run_dir.join("home").display().to_string()), fantastic_team_e2e::user_home()];
+    v.check(
+        "neither the team's own HOME nor the user's home reaches a model request",
+        !own.iter().flatten().filter(|p| p.len() > 1).any(|p| bodies.iter().any(|b| b.contains(p.as_str()))),
+        "",
+    );
+    let log = t.team().log();
+    for (what, n) in &needles {
+        v.check(format!("the team's stdout and stderr hold no {what}"), !log.contains(n.as_str()), "");
+    }
+    let hits: Vec<String> = needles.iter().flat_map(|(what, n)| files_holding(&t.run_dir, n, &["secrets"], &["cost.json"]).into_iter().map(move |p| format!("{p} ({what})"))).collect();
+    v.check("no file of the run holds a key or token (outside secrets/ and cost.json)", hits.is_empty(), hits.join("; "));
+    v.check("the cost record holds no key", !r.totals().to_string().contains(&real), "");
+    let tot = r.totals();
+    println!("  tokens: {} in, {} out, {} replies (cost.json on stop)", tot["input_tokens"], tot["output_tokens"], tot["replies"]);
+    t.team_mut().stop().await;
+    Ok(())
+}

@@ -324,3 +324,26 @@ The agents the person makes later (`dispatcher`, `cadencer`) still carry their o
 ## Pin at `0087f69c`
 
 `Cargo.lock` pins fantastic `0087f69c` (base PR #741: an inquiry whose recipient's turn fails tells the asker and the scheduler fires without waiting, #722; the parser refuses the inline call form, #528; a 14-day publish age, #661; the chat's line summary unified with fold titles, #709; only `ts` reaches the model as a local-time head, #652/#653; shared providers, the request knobs on the chat, #632).
+
+## Pin at `9f11c12f`
+
+`Cargo.lock` pins fantastic `9f11c12f` (base main after the grant model v9 #761/#762/#767, everything async #795–#809 and the Python removal #822). What changed on the team side:
+
+- **Grants are v9 `can` lines.** Every record holds one field, `can`: `{target: {call|update|create}}`. `can_call`, `callable_by`, `$self` and `$subtree` are gone, and nothing writes a line at run time (`tree::grant_*`, `declared_views`, the dispatcher's `open` and `worker_view` are deleted). The blueprint holds every line; the first run adds the cap of the team's lines to the stock `user` (root `reflect`) and `web` (every line of `team_ws`) records from `stock_lines.yaml` and the blueprint, because the seed writer takes no line on a parent entry.
+- **The stock tree moved.** `web` is under `user` and holds the canvas leg (`canvas_ws`, the host's catch-all WS route), so `team_ws` mounts a literal route, `/team_ws/ws`. `github_credentials` is under the stock `credentials` (a key store stays out of the team's tree); the team seeds its own `sidebar` under `user` (the base seeds none).
+- **Spawn creates for its asker.** The bundles registry creates each child with `call_for` (the kernel judges the create and every line as the spawner's): the spawner holds every line its card names, `send` on its own tree (the source of the child's `$parent` line) and its create line one level up, on `user` (a create line gives nothing on its own target).
+- **Every call is a continuation.** The connectors, the task registry, the dispatcher and the cadencer defer their settle and finish in the step that runs with the reply (`peers::Peers::ask` takes a `Then`); the cadencer's timer and the team notice run as the cadencer (`spawn_inherit`).
+
+## Pin at `e052ba02`
+
+`Cargo.lock` pins fantastic `e052ba02` (base PR #852, #848 B7: the base e2e harness is a library a product repo runs its own suite with). The team's e2e is now `e2e/` as a Rust crate on `fantastic-e2e` (git dependency, same commit): `init(Harness::product(...))` with the team binary as `Kernel::Product`, then `runner::entry`; the probes are `e2e/tests/<group>/<id>/probe.rs`.
+
+## Pin at `b68cd0ea`
+
+`Cargo.lock` and `e2e/Cargo.lock` pin fantastic `b68cd0ea` (base PR #853, #850: the base e2e harness waits on events; a fixed sleep only where no event exists). The team builds and tests on it with no code change. The team's e2e waits follow the same rule.
+
+The ssh twins (`cli_ssh`, `gpu_cli_ssh`) no longer put a kernel on the box (the owner's decision of 2026-12-02): the box is a clean container (sshd, git, python3), every agent runs on the host, and a worker runs its commands on the box with `ssh -F <config> box '<command>'` through its own host exec. The remote kernel, its `web`/`web_ws` surface, the `ws_bridge` agent, the tunnel and the box's work program are gone from the e2e; the notes above about the bridge are history.
+
+## Pin at `5b60b326`
+
+`Cargo.lock` and `e2e/Cargo.lock` pin fantastic `5b60b326` (base PR #855). The team builds and tests on it with no code change. The base canvas build no longer vendors esbuild in the tree: a host without Go copies the sha-pinned `linux-x64/esbuild` into the checkout, and `pack.sh` verifies its sha256.

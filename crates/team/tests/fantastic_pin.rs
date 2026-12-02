@@ -13,7 +13,12 @@ fn repo_root() -> PathBuf {
 
 /// Every distinct commit sha named by a fantastic git source in Cargo.lock.
 fn locked_fantastic_shas() -> BTreeSet<String> {
-    let lock = std::fs::read_to_string(repo_root().join("Cargo.lock")).expect("read Cargo.lock");
+    shas_in("Cargo.lock")
+}
+
+/// Every distinct commit sha named by a fantastic git source in the lock file `rel`.
+fn shas_in(rel: &str) -> BTreeSet<String> {
+    let lock = std::fs::read_to_string(repo_root().join(rel)).expect("read the lock");
     lock.lines()
         .filter_map(|line| line.strip_prefix(SOURCE_PREFIX))
         .filter_map(|rest| rest.strip_suffix('"'))
@@ -30,6 +35,17 @@ fn lock_pins_one_fantastic_commit() {
         1,
         "Cargo.lock must pin exactly one fantastic commit, found {shas:?}; \
          run scripts/update-fantastic.sh to move every fantastic crate together"
+    );
+}
+
+#[test]
+fn the_e2e_lock_pins_the_same_fantastic_commit() {
+    // the e2e crate is its own workspace (it runs on fantastic's harness, `fantastic-e2e`): its
+    // lock moves with the team's (scripts/update-fantastic.sh), one fantastic commit for both
+    assert_eq!(
+        shas_in("e2e/Cargo.lock"),
+        locked_fantastic_shas(),
+        "e2e/Cargo.lock must pin the fantastic commit Cargo.lock pins"
     );
 }
 

@@ -93,6 +93,10 @@ pub(crate) struct Cfg {
     pub directive: String,
     /// Seconds one request may take.
     pub timeout_s: u64,
+    /// The store's answer to this call's one credential read (#795: the read is a call,
+    /// made before the verb runs; `None` = no store named). Read at every call, never
+    /// cached past it.
+    pub cred: Option<fantastic_kernel::Outcome>,
 }
 
 /// True for `owner/name` where both parts are plain names.
@@ -151,6 +155,7 @@ impl GithubConnectorBundle {
                 .get(meta, "timeout_s")
                 .and_then(|v| v.as_u64())
                 .unwrap_or_default(),
+            cred: None,
         }
     }
 }
@@ -241,8 +246,36 @@ impl Handler for GithubConnectorBundle {
         call: Self::Call,
         kernel: &Arc<Kernel>,
     ) -> Result<Reply, BundleError> {
-        let cfg = Self::cfg(&agent_meta(agent_id, kernel));
-        let out = calls::dispatch(call, agent_id, kernel, &cfg).await;
-        Ok(Some(out))
+        let mut cfg = Self::cfg(&agent_meta(agent_id, kernel));
+        // boot is kernel bookkeeping (no settle to defer) and directive reads no key
+        let keyless = matches!(call, verbs::Call::Boot(_) | verbs::Call::Directive(_));
+        if keyless || cfg.app_cred.0.is_empty() {
+            let out = calls::dispatch(call, agent_id, kernel, &cfg).await;
+            return Ok(Some(out));
+        }
+        // The credential read is a call (#795): the verb defers its settle, reads, and
+        // runs with the store's answer.
+        let d = match kernel.defer() {
+            Ok(d) => d,
+            Err(refused) => return Ok(Some(refused)),
+        };
+        let (store, r) = cfg.app_cred.clone();
+        let get = fantastic_kernel::Item::new(
+            store.as_str(),
+            serde_json::json!({"type": "get", "ref": r, "host": cfg.api_url}),
+        );
+        let k = Arc::clone(kernel);
+        let id = agent_id.clone();
+        kernel
+            .call_then(get, move |got| async move {
+                cfg.cred = Some(got);
+                let out = calls::dispatch(call, &id, &k, &cfg).await;
+                k.settle_deferred(
+                    d.pid(),
+                    fantastic_kernel::Outcome::of_reply(Some(d.pid()), out),
+                );
+            })
+            .await;
+        Ok(None)
     }
 }

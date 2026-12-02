@@ -3,13 +3,15 @@ handler_module: team_dispatcher.tools
 groups: {}
 team: lead
 bundles: bundles
-can_call:
-  "$self": "*"
-  worker_view: "*"
-  kernel_state: [create_agent, update_agent, delete_agent, reflect]
-  bundles: [fleet, get_count]
-  tasks: [list]
-callable_by:
-  "$self": "*"
-  "$parent": "*"
-  team_ws: [open]
+can:
+  # its workers, made and removed under itself only
+  dispatcher:
+    create:
+      who: ['*']
+      what:
+        ai_chat.tools: {'*': '*'}
+  # the store line each worker it makes gets
+  memory: {call: [append, read]}
+  bundles: {call: [fleet, get_count]}
+  tasks: {call: [list]}
+  kernel_state: {call: [reflect]}

@@ -353,18 +353,40 @@ jobs:
       fail-fast: false
       matrix:
         os: ${{ fromJSON(inputs.os == 'linux' && '["ubuntu-latest"]' || inputs.os == 'macos' && '["macos-latest"]' || inputs.os == 'windows' && '["windows-latest"]' || '["ubuntu-latest","macos-latest","windows-latest"]') }}
+    env:
+      RUSTC_WRAPPER: sccache
     steps:
       - uses: actions/checkout@v4
+      # the toolchain is the pin in rust-toolchain.toml; rustup installs it (#137)
+      - name: toolchain (rust-toolchain.toml)
+        run: |
+          pin=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
+          echo "pinned: $pin"
+          rustup show
+      - uses: mozilla-actions/sccache-action@v0.0.9
+      - uses: actions/setup-go@v6
+        with:
+          go-version: "1.23.4"
+      # the Rust e2e (on fantastic's harness): the launcher builds the team binary once and runs
+      # every free test, no model and no key; the ssh twins SKIP without podman
+      # the harness's own units (the old `run.py --selftest`): scripts, lines, stream check, fleets
+      - name: e2e harness units
+        if: runner.os != 'Windows'
+        run: cargo test --manifest-path e2e/Cargo.toml --locked
+      - name: scripted e2e tests
+        if: runner.os != 'Windows'
+        run: cargo run --manifest-path e2e/Cargo.toml --locked -- --only-free --lanes 999
       - uses: actions/download-artifact@v4
         with:
           name: fantastic_team-${{ matrix.os }}
           path: bin
-      - name: browser for the ui layout test
+      - name: browser for the web wave's ui tests
         if: runner.os != 'Windows'
         run: |
           python3 -m pip install --user playwright==1.55.0
-      - name: scripted e2e tests
+      # the web wave's ui/app tests, Python until they move to Rust with the new web UI
+      - name: web wave e2e tests
         if: runner.os != 'Windows'
         run: |
           chmod +x bin/fantastic_team
-          python3 e2e/run.py --only-free --bin bin/fantastic_team
+          python3 e2e/web/run.py --only-free --bin bin/fantastic_team

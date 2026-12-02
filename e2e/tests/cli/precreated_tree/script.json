@@ -8,13 +8,12 @@
      "id": "lead_checkins",
      "parent_id": "lead",
      "handler_module": "scheduler.tools",
-     "can_call": {
-      "$parent": [
-       "send"
-      ]
-     },
-     "callable_by": {
-      "$parent": "*"
+     "can": {
+      "$parent": {
+       "call": [
+        "send"
+       ]
+      }
      }
     }
    }
@@ -92,13 +91,12 @@
      "id": "s1_checkins",
      "parent_id": "s1",
      "handler_module": "scheduler.tools",
-     "can_call": {
-      "$parent": [
-       "send"
-      ]
-     },
-     "callable_by": {
-      "$parent": "*"
+     "can": {
+      "$parent": {
+       "call": [
+        "send"
+       ]
+      }
      }
     }
    }
@@ -167,13 +165,12 @@
      "id": "s2_checkins",
      "parent_id": "s2",
      "handler_module": "scheduler.tools",
-     "can_call": {
-      "$parent": [
-       "send"
-      ]
-     },
-     "callable_by": {
-      "$parent": "*"
+     "can": {
+      "$parent": {
+       "call": [
+        "send"
+       ]
+      }
      }
     }
    }
@@ -245,8 +242,7 @@
      "command": "python3",
      "args": [
       "test_calc.py"
-     ],
-     "wait_s": 30
+     ]
     }
    }
   ],
@@ -262,8 +258,7 @@
      "args": [
       "-c",
       "import pathlib; p = pathlib.Path('adder.py'); p.write_text(p.read_text().replace('a - b', 'a + b'))"
-     ],
-     "wait_s": 30
+     ]
     }
    }
   ],
@@ -278,8 +273,7 @@
      "command": "python3",
      "args": [
       "test_calc.py"
-     ],
-     "wait_s": 30
+     ]
     }
    }
   ],
@@ -302,8 +296,7 @@
       "-a",
       "-m",
       "Fix add"
-     ],
-     "wait_s": 30
+     ]
     }
    }
   ],
@@ -326,8 +319,7 @@
      "command": "python3",
      "args": [
       "test_calc.py"
-     ],
-     "wait_s": 30
+     ]
     }
    }
   ],
@@ -346,8 +338,7 @@
      "args": [
       "-c",
       "import pathlib; p = pathlib.Path('muler.py'); p.write_text(p.read_text().replace('a + b', 'a * b'))"
-     ],
-     "wait_s": 30
+     ]
     }
    }
   ],
@@ -362,8 +353,7 @@
      "command": "python3",
      "args": [
       "test_calc.py"
-     ],
-     "wait_s": 30
+     ]
     }
    }
   ],
@@ -386,8 +376,7 @@
       "-a",
       "-m",
       "Fix mul"
-     ],
-     "wait_s": 30
+     ]
     }
    }
   ],

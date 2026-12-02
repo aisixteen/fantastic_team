@@ -7,11 +7,27 @@ repetition_penalty: {{repetition_penalty}}
 temperature: {{temperature}}
 stop: {{stop}}
 memory_store_id: memory
-can_call:
-  "$self": "*"
-  memory: "*"
-  provider: [complete, watch]
-  worker_exec: "*"
-callable_by:
-  "$self": "*"
-  "$parent": "*"
+can:
+  memory: {call: [append, read, copy]}
+  provider: {call: [complete, watch]}
+  # the cap of a keyed provider's key read (the provider sits under it)
+  credentials: {call: [get]}
+  # the written hold of the `$parent: {call: [send]}` each agent it makes gets
+  lead: {call: [send]}
+  # what it makes (its scheduler, the cards' agents), on its parent:
+  # a create line gives nothing on its own target
+  user:
+    create:
+      who: ['*']
+      what:
+        worker: {'*': '*'}
+        remote_worker: {'*': '*'}
+        sublead: {'*': '*'}
+        remote_sublead: {'*': '*'}
+        scheduler.tools: {'*': '*'}
+        team_git.tools: {'*': '*'}
+  worker_exec: {call: ['*']}
+  # the git credentials twin: the store's line it hands to the git connector it makes (a
+  # written line), and its calls on that connector
+  git_credentials: {call: [get]}
+  git: {call: [fetch, worktree_add, push]}

@@ -28,8 +28,7 @@ pub(crate) async fn push(
     };
     let git_id = AgentId::from(git_id.as_str());
     let is_git = kernel
-        .agents
-        .get(&git_id)
+        .resolve_target(git_id.as_str())
         .map(|e| e.handler_module.as_deref() == Some(team_git_connector::HANDLER_MODULE))
         .unwrap_or(false);
     if !is_git {

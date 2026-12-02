@@ -8,20 +8,33 @@ temperature: {{temperature}}
 stop: {{stop}}
 model: "{{model_name}}"
 memory_store_id: memory
-can_call:
-  "$self": "*"
-  provider: [complete, watch]
-  "$subtree": "*"
-  memory: "*"
-  credentials: "*"
-  worker_exec: "*"
-  worker_files: "*"
-  git: "*"
-  github: "*"
-  bundles: [bundles, bundle, spawn, get_count, fleet]
-  kernel_state: [await_set, await_cancel, create_agent, delete_agent]
-  canvas_page: [new_canvas]
-callable_by:
-  "$self": "*"
-  "$parent": "*"
-  cadencer: [send]
+can:
+  provider: {call: [complete, watch]}
+  memory: {call: [append, read, copy]}
+  # the cap of the connector's key read (the connector is not in its tree here, the store is)
+  credentials: {call: [get]}
+  worker_exec: {call: ['*']}
+  worker_files: {call: ['*']}
+  # the system block's line the cards name (a spawner holds every line it hands out)
+  prompt_file: {call: [read, watch]}
+  git: {call: ['*']}
+  github: {call: [reflect, issues, issue_view, issue_edit, issue_state, comment, label, project_field_set, pr_create, pr_status, staleness, push]}
+  bundles: {call: [bundles, bundle, spawn, get_count, fleet]}
+  # the written hold of the `$parent: {call: [send]}` each agent it spawns gets, and the
+  # cadencer's `send` and `status` on it
+  lead: {call: [send, status]}
+  # it makes agents of the team's bundles, on its parent (a create line gives nothing on its
+  # own target)
+  user:
+    create:
+      who: ['*']
+      what:
+        lead: {'*': '*'}
+        project_lead: {'*': '*'}
+        worker: {'*': '*'}
+        issue_keeper: {'*': '*'}
+        issue_writer: {'*': '*'}
+        spec_reviewer: {'*': '*'}
+        team_cadencer.tools: {'*': '*'}
+        team_dispatcher.tools: {'*': '*'}
+        scheduler.tools: {'*': '*'}

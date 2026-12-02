@@ -255,8 +255,9 @@ fn ci_e2e_runs_the_driver_on_built_binaries() {
     let doc = doc();
     let e2e = job(&doc, "e2e");
     assert!(
-        run_text(e2e).contains("e2e/run.py"),
-        "e2e job must run e2e/run.py"
+        run_text(e2e).contains("--manifest-path e2e/Cargo.toml")
+            && run_text(e2e).contains("--only-free"),
+        "e2e job must run the Rust e2e runner on the free tests"
     );
 }
 

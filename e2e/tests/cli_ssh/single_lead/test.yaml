@@ -1,5 +1,11 @@
+id: single_lead
+group: cli_ssh
+title: 'one lead, its workspace split across this host and a clean box it works on with ssh through its host exec (A: the lead laid as a record file; B waits for fantastic#518)'
+runner: probe.rs
+runtimes: [rust]
 costs: free
 timeout: 600
 plug: scripted
 fleet: stock cli_base lead_single provider_{{provider_shape}} cadencer
 duration: 13
+hard_stop_minutes: 12

@@ -1,5 +1,11 @@
+id: lead_spawns_two
+group: cli_ssh
+title: 'the lead spawns w1 and w2 here, on the registry; w2 works on the clean box with ssh through its host exec'
+runner: probe.rs
+runtimes: [rust]
 costs: free
 timeout: 420
 plug: scripted
 fleet: stock cli_base lead_spawn_ssh bundles provider_{{provider_shape}} cadencer
 duration: 14
+hard_stop_minutes: 9

@@ -11,7 +11,3 @@ env:
   GIT_TERMINAL_PROMPT: "0"
   GCM_INTERACTIVE: never
   GIT_SSH_COMMAND: ssh -F /dev/null -o IdentityAgent=none -o IdentitiesOnly=yes -o IdentityFile=/dev/null -o BatchMode=yes
-can_call:
-  "$self": "*"
-callable_by:
-  "$self": "*"

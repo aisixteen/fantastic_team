@@ -1,0 +1,11 @@
+id: worker_finishes_small_spec
+group: turns
+title: 'A real model does the small spec: pull the issue, hand the lead its task, wait for a pushed work branch, then check outcomes only'
+runner: probe.rs
+runtimes: [rust]
+costs: turns
+timeout: 1800
+plug: anthropic
+fleet: stock team_tools team_forge team_tasks provider_{{provider_shape}}
+hard_stop_minutes: 32
+only_backend: anthropic

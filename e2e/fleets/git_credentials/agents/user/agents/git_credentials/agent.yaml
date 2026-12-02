@@ -6,8 +6,3 @@ refs:
     host: "{{forge_host}}"
     env:
       api_key: E2E_GIT_TOKEN
-can_call:
-  "$self": "*"
-callable_by:
-  "$self": "*"
-  remote: [get]

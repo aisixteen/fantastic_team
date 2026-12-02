@@ -8,13 +8,8 @@ quiet: false
 "off": [m_ads]
 group_settings: {}
 bundles: bundles
-can_call:
-  "$self": "*"
-  lead: [send]
-  bundles: [fleet, get_count]
-  tasks: [list]
-  kernel_state: [reflect]
-callable_by:
-  "$self": "*"
-  "$parent": "*"
-  team_ws: [reflect, watch, status, set]
+can:
+  lead: {call: [send, status]}
+  bundles: {call: [fleet, get_count]}
+  tasks: {call: [list]}
+  kernel_state: {call: [reflect]}

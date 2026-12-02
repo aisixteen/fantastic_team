@@ -280,10 +280,8 @@
       }, function () { return ''; });
     }
 
-    // Open the agent `id` (or, for a file, the view agent `via` made for it) in the right cell. The agent's own
-    // `reflect` is asked first: the page leg's grants are the records' (the yaml declares each view's calls).
-    // Only a refusal asks the dispatcher's `open` once (it grants the leg the chat of an agent made since) and
-    // reflects again; the dispatcher may not exist, and a team whose records grant everything never needs it.
+    // Open the agent `id` (or, for a file, the view agent `via` made for it) in the right cell: the agent's own
+    // `reflect`, over the page leg's lines (the records' alone, grant model v9). A refusal leaves the bare id.
     function open(relay, id, via) {
       var shown = null;
       right.setAttribute('data-open', id);
@@ -299,12 +297,8 @@
       function refused(r) { return !r || (typeof r.error === 'string' && r.error !== ''); }
       var target = Promise.resolve(via ? via() : id);
       target.then(function (t) {
-        var open = function () { return window.fantastic.send('dispatcher', { type: 'open', node: t }).catch(function () {}); };
         // a refusal is an error frame or a reply with an `error`: both are `null` here
-        var reflect = function () { return window.fantastic.send(t, { type: 'reflect' }).catch(function () { return null; }); };
-        // a file's view agent is new: the dispatcher grants the leg its reads before the first `reflect`
-        if (via) return open().then(reflect);
-        return reflect().then(function (r) { return refused(r) ? open().then(reflect) : r; });
+        return window.fantastic.send(t, { type: 'reflect' }).catch(function () { return null; });
       }).then(function (r) {
         if (!mine() || refused(r)) return; // the page leg may not reflect this agent: the bare id stays
         if (viewOf(r)) { shown = draw(relay, id, r); return; }

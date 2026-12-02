@@ -99,11 +99,14 @@ pub async fn as_caller(
     target: &str,
     payload: serde_json::Value,
 ) -> serde_json::Value {
-    fantastic_kernel::send::as_agent(&fantastic_kernel::AgentId::from(caller), async {
-        k.send(vec![fantastic_kernel::Item::new(target, payload)])
-            .await
-            .remove(0)
-            .result
+    fantastic_kernel::test_support::as_agent(caller, async {
+        fantastic_kernel::test_support::settled(
+            k,
+            vec![fantastic_kernel::Item::new(target, payload)],
+        )
+        .await
+        .remove(0)
+        .result
     })
     .await
 }
@@ -121,7 +124,10 @@ pub async fn boot_at(dir: &Path, seed: Seed, extras: &[Extra], web_port: Option<
         }
     }
     .unwrap_or_else(|e| panic!("seed {}: {e}", dir.display()));
-    let web = if dir.join(".fantastic/agents/web/agent.yaml").exists() {
+    let web = if dir
+        .join(".fantastic/agents/user/agents/web/agent.yaml")
+        .exists()
+    {
         Some(WEB_LOCK.lock().await)
     } else {
         None

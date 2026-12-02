@@ -1,5 +1,11 @@
+id: lead_spawns_two
+group: cli
+title: 'the lead spawns two workers through the bundles registry, they solve the fixture (one file each), the lead deletes them'
+runner: probe.rs
+runtimes: [rust]
 costs: free
 timeout: 240
 plug: scripted
 fleet: stock cli_base lead_spawn bundles provider_{{provider_shape}} cadencer
 duration: 9
+hard_stop_minutes: 6

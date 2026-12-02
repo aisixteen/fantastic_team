@@ -1,5 +1,11 @@
+id: git_credentials
+group: cli_ssh
+title: 'the box never holds the git server''s token: the git connector here reads it from this host''s store per operation; the box''s commit comes back over ssh'
+runner: probe.rs
+runtimes: [rust]
 costs: free
 timeout: 600
 plug: scripted
 fleet: stock cli_base lead_single provider_{{provider_shape}} git_credentials
 duration: 14
+hard_stop_minutes: 12

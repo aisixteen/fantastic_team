@@ -8,8 +8,7 @@
      "command": "python3",
      "args": [
       "test_calc.py"
-     ],
-     "wait_s": 30
+     ]
     }
    }
   ]
@@ -24,8 +23,7 @@
      "args": [
       "-c",
       "import pathlib; p = pathlib.Path('adder.py'); p.write_text(p.read_text().replace('a - b', 'a + b'))"
-     ],
-     "wait_s": 30
+     ]
     }
    }
   ]
@@ -40,8 +38,7 @@
      "args": [
       "-c",
       "import pathlib; p = pathlib.Path('muler.py'); p.write_text(p.read_text().replace('a + b', 'a * b'))"
-     ],
-     "wait_s": 30
+     ]
     }
    }
   ]
@@ -55,8 +52,7 @@
      "command": "python3",
      "args": [
       "test_calc.py"
-     ],
-     "wait_s": 30
+     ]
     }
    }
   ]
@@ -78,8 +74,7 @@
       "-a",
       "-m",
       "Fix the calc"
-     ],
-     "wait_s": 30
+     ]
     }
    }
   ]

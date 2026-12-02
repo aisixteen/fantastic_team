@@ -1,6 +1,12 @@
+id: project_lead_plans_and_runs_issues
+group: bundles
+title: 'The coder project_lead: reads, proposes, waits for "yes", grows the tree, two PRs, nothing cleaned up'
+runner: probe.rs
+runtimes: [rust]
 costs: free
 timeout: 300
 plug: scripted
 fleet: stock team_tools team_forge team_bundles provider_{{provider_shape}}
 muted: "#616: a spawned worker gets github grants at spawn, before the admit"
 duration: 19
+hard_stop_minutes: 7
