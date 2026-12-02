@@ -3,11 +3,6 @@ handler_module: team_dispatcher.tools
 groups:
   workers: []
 team: lead
-can_call:
-  "$self": "*"
-  worker_view: "*"
-  kernel_state: [create_agent, update_agent, delete_agent]
-  cadencer: [status]
-callable_by:
-  "$self": "*"
-  "$parent": "*"
+can:
+  kernel_state: {create: {what: '*', who: ['*']}}
+  cadencer: {call: [status]}

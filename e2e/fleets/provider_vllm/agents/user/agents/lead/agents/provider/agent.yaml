@@ -5,9 +5,5 @@ kv_slots: {{kv_slots}}
 kv_overflow: "{{kv_overflow}}"
 models: {{models}}
 memory_store_id: provider_store
-can_call:
-  "$self": "*"
-  provider_store: "*"
-callable_by:
-  "$self": "*"
-  "$parent": [complete, watch, models, set_default_model]
+can:
+  provider_store: {call: ['*']}

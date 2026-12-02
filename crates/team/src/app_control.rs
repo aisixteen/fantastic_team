@@ -18,10 +18,8 @@ mod tests {
     use crate::test_boot::{boot_at, Seed};
     use crate::{hydrate, page};
     use fantastic_kernel::bootstrap::DEFAULT_ROOT_ID;
-    use fantastic_kernel::{Item, Kernel};
     use serde_json::{json, Value};
     use std::path::Path;
-    use std::sync::Arc;
 
     /// A port that is free right now (bound, read, released).
     fn free_port() -> u16 {
@@ -98,58 +96,55 @@ mod tests {
         let mut frame = vec![0x81, 0x80 | msg.len() as u8, 0, 0, 0, 0];
         frame.extend_from_slice(msg.as_bytes());
         c.write_all(&frame).await.unwrap();
-        // The leg also announces what it handles as `event` frames: read to the reply.
-        loop {
-            let mut h2 = [0u8; 2];
-            c.read_exact(&mut h2).await.unwrap();
-            let len = match h2[1] & 0x7f {
-                126 => {
-                    let mut l = [0u8; 2];
-                    c.read_exact(&mut l).await.unwrap();
-                    u16::from_be_bytes(l) as usize
+        // The leg also announces what it handles as `event` frames: read to the reply (a hang
+        // guard fails the test instead of hanging it).
+        tokio::time::timeout(std::time::Duration::from_secs(20), async move {
+            loop {
+                let mut h2 = [0u8; 2];
+                c.read_exact(&mut h2).await.unwrap();
+                let len = match h2[1] & 0x7f {
+                    126 => {
+                        let mut l = [0u8; 2];
+                        c.read_exact(&mut l).await.unwrap();
+                        u16::from_be_bytes(l) as usize
+                    }
+                    127 => {
+                        let mut l = [0u8; 8];
+                        c.read_exact(&mut l).await.unwrap();
+                        u64::from_be_bytes(l) as usize
+                    }
+                    n => n as usize,
+                };
+                let mut body = vec![0u8; len];
+                c.read_exact(&mut body).await.unwrap();
+                let frame: Value = serde_json::from_slice(&body).unwrap();
+                // the reply is the call's ack; its result comes as the settle event (#795),
+                // read here as the page's shim reads it: the reply with the settle's data
+                let settle = &frame["payload"];
+                if frame["type"] == "event" && settle["type"] == "settle" {
+                    return json!({"type": "reply", "id": settle["re"], "data": settle["data"]});
                 }
-                127 => {
-                    let mut l = [0u8; 8];
-                    c.read_exact(&mut l).await.unwrap();
-                    u64::from_be_bytes(l) as usize
+                if frame["type"] != "event" && frame["data"]["status"] != "accepted" {
+                    return frame;
                 }
-                n => n as usize,
-            };
-            let mut body = vec![0u8; len];
-            c.read_exact(&mut body).await.unwrap();
-            let frame: Value = serde_json::from_slice(&body).unwrap();
-            if frame["type"] != "event" {
-                return frame;
             }
-        }
+        })
+        .await
+        .expect("no reply frame within 20 s")
     }
 
-    /// The dispatcher, made with its own end of the page leg's edge (`callable_by`): the
-    /// blueprint holds the leg's end (`team_ws.can_call`), the agent the person makes holds
-    /// the other.
-    async fn make_dispatcher(k: &Arc<Kernel>, groups: Value) {
-        let mk = json!({"type": "create_agent", "id": "dispatcher", "parent_id": DEFAULT_ROOT_ID,
-            "handler_module": crate::dispatcher::HANDLER_MODULE, "groups": groups,
-            "callable_by": {page::WS_ID: ["open"]}});
-        let out = k.send(vec![Item::new(DEFAULT_ROOT_ID, mk)]).await;
-        assert!(out[0].result.get("error").is_none(), "{}", out[0].result);
-    }
-
-    /// The page's socket leg reaches the dispatcher: a raw websocket handshake and one
-    /// `call` frame for `open` (the one dispatcher verb the page sends), answered by a
-    /// `reply` frame with the same id.
+    /// The page's socket leg reaches an agent its lines name: a raw websocket handshake and
+    /// one `call` frame for the lead's `reflect` (the page's chat view reads it), answered by
+    /// a `reply` frame with the same id.
     #[tokio::test(flavor = "multi_thread")]
-    async fn the_page_socket_reaches_the_dispatcher() {
+    async fn the_page_socket_reaches_the_lead() {
         let dir = tempfile::TempDir::new().unwrap();
         let port = free_port();
         let k = boot_at(dir.path(), Seed::Team, &[], Some(port)).await;
-        make_dispatcher(&k, json!({"g": []})).await;
-        let reply = ws_call(port, "dispatcher", json!({"type": "open", "node": "g"})).await;
+        let reply = ws_call(port, "lead", json!({"type": "reflect"})).await;
         assert_eq!(reply["type"], "reply", "{reply}");
         assert_eq!(reply["id"], "p1");
         assert!(reply["data"].get("error").is_none(), "{reply}");
-        assert_eq!(reply["data"]["node"], "g", "{reply}");
-        assert_eq!(reply["data"]["kind"], "group", "{reply}");
         k.stop().await;
     }
 
@@ -176,95 +171,58 @@ mod tests {
         k.stop().await;
     }
 
-    /// The page leg's end of every edge is the blueprint's: the seeded `team_ws` may call
-    /// the dispatcher's `open`, each mounted html view's agent's `reflect` and that view's
-    /// calls, the `user` verbs the team's page uses, and the base sidebar view's read calls, nothing else and never `*`. The other end is on the agent the person makes
-    /// (its own `callable_by`).
+    /// The page leg's lines are the blueprint's: the seeded `team_ws` may call, on each mounted
+    /// html view's agent, its `reflect` and that view's calls; on the lead's tree the base chat
+    /// view's calls; the `user` verbs the page uses; the base sidebar view's read calls; the
+    /// root's `reflect`; the files the sidebar lists and a file's view. Nothing else and never
+    /// `*`. The stock `web` holds every one of them (the cap).
     #[tokio::test(flavor = "multi_thread")]
     async fn the_seeded_page_leg_may_call_exactly_its_blueprint_verbs() {
         let dir = tempfile::TempDir::new().unwrap();
         hydrate::seed(dir.path()).unwrap();
-        let cc = read_can_call(dir.path());
-        for (target, verbs) in [
-            // the cadencer's html view: its reflect, then the view's calls
-            ("cadencer", json!(["reflect", "watch", "status", "set"])),
-            // the task registry's own html view: its reflect, then the view's two reads
-            ("tasks", json!(["reflect", "watch", "list", "get"])),
-            // the connector's, the bundles registry's and the lead's chat views (#351): each agent's
-            // `reflect`, then its view's calls (the crates' `VIEW_CALLS`, the base chat view's)
-            ("github", json!(["reflect", "watch", "pr_status"])),
-            (
-                "bundles",
-                json!([
-                    "reflect",
-                    "watch",
-                    "bundles",
-                    "bundle",
-                    "fleet",
-                    "get_count"
-                ]),
-            ),
-            (
-                "lead",
-                json!([
-                    "watch",
-                    "reflect",
-                    "history",
-                    "rows",
-                    "status",
-                    "send",
-                    "stop",
-                    "context_clear",
-                    "unembed"
-                ]),
-            ),
-            // the base chat view's inquiry reads and answers; the badge follows the sidebar
-            ("user", json!(["inquiries", "answer_inquiry"])),
-            // the base sidebar view the page mounts: it watches its own agent only, no `*`
-            ("sidebar", json!(["reflect", "watch"])),
-            ("kernel_state", json!(["reflect", "list_agents"])),
-            (
-                "files",
-                json!(["list", "watch_path", "unwatch_path", "open_view"]),
-            ),
-        ] {
-            assert_eq!(cc[target], verbs, "can_call {target}: {cc}");
-        }
-        assert_eq!(cc["dispatcher"], json!(["open"]));
-        for k in cc.as_object().unwrap().keys() {
-            assert!(
-                [
-                    "$self",
-                    "dispatcher",
-                    "cadencer",
-                    "tasks",
-                    "github",
-                    "bundles",
-                    "lead",
-                    "user",
-                    "sidebar",
-                    "kernel_state",
-                    "files"
-                ]
-                .contains(&k.as_str()),
-                "the seeded leg may call {k}: {cc}"
-            );
-            if k != "$self" {
-                assert_ne!(cc[k], json!("*"), "{k}");
+        let can = read_can(dir.path(), "web/agents/team_ws");
+        let want = json!({
+            "cadencer": {"call": ["reflect", "watch", "status", "set"]},
+            "tasks": {"call": ["reflect", "watch", "list", "get"]},
+            "github": {"call": ["reflect", "watch", "pr_status"]},
+            "bundles": {"call": ["reflect", "watch", "bundles", "bundle", "fleet", "get_count"]},
+            "lead": {"call": ["watch", "reflect", "history", "rows", "status", "send", "stop", "context_clear", "unembed"]},
+            "user": {"call": ["inquiries", "answer_inquiry"]},
+            "sidebar": {"call": ["reflect", "watch"]},
+            (DEFAULT_ROOT_ID): {"call": ["reflect"]},
+            "files": {"call": ["list", "watch_path", "unwatch_path", "open_view", "reflect", "read", "watch"]},
+        });
+        assert_eq!(can, want, "{can}");
+        assert!(!can.to_string().contains("\"*\""), "never `*`: {can}");
+        // the stock `web` holds each of the leg's lines, its own stock verbs kept
+        let web = read_can(dir.path(), "web");
+        for (target, level) in want.as_object().unwrap() {
+            for v in level["call"].as_array().unwrap() {
+                assert!(
+                    web[target]["call"].as_array().unwrap().contains(v),
+                    "web {target} {v}: {web}"
+                );
             }
         }
-        for id in ["kernel", "memory", "github_credentials", "worker_exec"] {
-            assert!(cc.get(id).is_none(), "{id}: {cc}");
-        }
+        assert!(
+            web["files"]["call"]
+                .as_array()
+                .unwrap()
+                .contains(&json!("write")),
+            "the stock verbs stay: {web}"
+        );
     }
 
-    /// The seeded `team_ws` record's `can_call`, read from disk.
-    fn read_can_call(dir: &Path) -> Value {
-        let text =
-            std::fs::read_to_string(dir.join(".fantastic/agents/web/agents/team_ws/agent.yaml"))
-                .unwrap();
+    /// The seeded record at `rel` under `user`: its `can`, read from disk.
+    fn read_can(dir: &Path, rel: &str) -> Value {
+        let text = std::fs::read_to_string(
+            dir.join(".fantastic/agents/user/agents")
+                .join(rel)
+                .join("agent.yaml"),
+        )
+        .unwrap();
         let rec: Value = serde_yaml::from_str(&text).unwrap();
-        rec["can_call"].clone()
+        rec["can"].clone()
     }
 
     /// fantastic refuses a web boot in which two children declare the same literal route
@@ -281,10 +239,9 @@ mod tests {
         assert!(!resp.contains("is already declared by"), "{resp}");
         let (head, _c) = ws_open(port).await;
         assert!(head.starts_with("HTTP/1.1 101"), "{head}");
-        let web = k.agents.get(&fantastic_kernel::AgentId::from(page::WEB_ID));
-        let status = web
-            .map(|w| w.meta.read().unwrap().get("status").cloned())
-            .unwrap_or(None);
+        let status = k
+            .resolve_target(page::WEB_ID)
+            .and_then(|w| w.record().meta.get("status").cloned());
         assert!(
             !status
                 .map(|v| v.to_string().contains("already declared"))

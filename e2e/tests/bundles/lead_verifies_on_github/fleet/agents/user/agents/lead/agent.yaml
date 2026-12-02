@@ -7,11 +7,7 @@ repetition_penalty: {{repetition_penalty}}
 temperature: {{temperature}}
 stop: {{stop}}
 memory_store_id: memory
-can_call:
-  "$self": "*"
-  memory: "*"
-  provider: [complete, watch]
-  github: [pr_status, issue_view]
-callable_by:
-  "$self": "*"
-  "$parent": "*"
+can:
+  memory: {call: ['*']}
+  provider: {call: [complete, watch]}
+  github: {call: [pr_status, issue_view]}

@@ -96,11 +96,13 @@ pub(crate) struct Fx {
 impl Fx {
     /// Send one payload to the github agent and return its reply.
     pub(crate) async fn call(&self, payload: Value) -> Value {
-        self.k
-            .send(vec![Item::new(AgentId::from("github"), payload)])
-            .await
-            .remove(0)
-            .result
+        fantastic_kernel::test_support::send_settled(
+            &self.k,
+            vec![Item::new(AgentId::from("github"), payload)],
+        )
+        .await
+        .remove(0)
+        .result
     }
 }
 
@@ -151,29 +153,29 @@ pub(crate) async fn fx_fields(extra: Value, fields: Value) -> Fx {
     reg.register(HANDLER_MODULE, GithubConnectorBundle);
     let booted = bootstrap::bootstrap(reg, BootstrapOptions::in_memory()).unwrap();
     let k = booted.kernel.clone();
-    k.agents
-        .get(&AgentId::from(bootstrap::DEFAULT_ROOT_ID))
-        .unwrap()
-        .meta
-        .write()
-        .unwrap()
-        .insert("guid".to_string(), json!("g1"));
+    let mut guid = serde_json::Map::new();
+    guid.insert("guid".to_string(), json!("g1"));
+    fantastic_kernel::test_support::update(&k, &AgentId::from(bootstrap::DEFAULT_ROOT_ID), guid);
 
     fantastic_credential_store::test_support::ensure_store(&k, tmp.path(), STORE).await;
-    k.send(vec![Item::new(
-        "kernel",
-        json!({"type": "update_agent", "id": STORE,
-               "refs": {REF: {"host": gh.uri()}},
-               "callable_by": {"$self": "*", "github": "*"}}),
-    )])
+    fantastic_kernel::test_support::send_settled(
+        &k,
+        vec![Item::new(
+            "kernel",
+            json!({"type": "update_agent", "id": STORE,
+               "refs": {REF: {"host": gh.uri()}}}),
+        )],
+    )
     .await;
-    let set = k
-        .send(vec![Item::new(
+    let set = fantastic_kernel::test_support::send_settled(
+        &k,
+        vec![Item::new(
             STORE,
             json!({"type": "set", "ref": REF, "fields": fields}),
-        )])
-        .await
-        .remove(0);
+        )],
+    )
+    .await
+    .remove(0);
     assert_eq!(set.result["stored"], json!(true), "set: {}", set.result);
 
     let mut payload = json!({
@@ -186,7 +188,7 @@ pub(crate) async fn fx_fields(extra: Value, fields: Value) -> Fx {
         "api_url": gh.uri(),
         "git": "git",
         "directive": "Open draft PRs only.",
-        "can_call": {STORE: "*"},
+        "can": {STORE: {"call": ["get"]}},
     });
     if let Value::Object(extra) = extra {
         for (key, value) in extra {
@@ -197,11 +199,11 @@ pub(crate) async fn fx_fields(extra: Value, fields: Value) -> Fx {
             }
         }
     }
-    let reply = k
-        .send(vec![Item::new("kernel", payload)])
-        .await
-        .remove(0)
-        .result;
+    let reply =
+        fantastic_kernel::test_support::send_settled(&k, vec![Item::new("kernel", payload)])
+            .await
+            .remove(0)
+            .result;
     assert_eq!(reply["id"], "github", "create_agent: {reply}");
     Fx { k, tmp, gh }
 }
@@ -390,16 +392,18 @@ async fn an_api_error_is_named_without_secrets() {
 #[tokio::test(flavor = "multi_thread")]
 async fn the_record_is_validated() {
     let f = fx(json!({})).await;
-    let no_app =
-        f.k.send(vec![Item::new(
+    let no_app = fantastic_kernel::test_support::send_settled(
+        &f.k,
+        vec![Item::new(
             "kernel",
             json!({"type": "create_agent", "parent_id": bootstrap::DEFAULT_ROOT_ID,
                    "id": "gh2", "handler_module": HANDLER_MODULE,
                    "repos": ["acme/widgets"], "directive": "x"}),
-        )])
-        .await
-        .remove(0)
-        .result;
+        )],
+    )
+    .await
+    .remove(0)
+    .result;
     assert!(
         no_app["error"].as_str().unwrap().contains("app"),
         "{no_app}"
@@ -453,7 +457,7 @@ fn sh_git(dir: &std::path::Path, args: &[&str]) {
 }
 
 async fn git_call(f: &Fx, payload: Value) -> Value {
-    f.k.send(vec![Item::new("git", payload)])
+    fantastic_kernel::test_support::send_settled(&f.k, vec![Item::new("git", payload)])
         .await
         .remove(0)
         .result
@@ -478,8 +482,9 @@ pub(crate) async fn setup(f: &Fx, remote: &str) {
     assert!(ok.success());
     let ws = tmp.join("ws");
     std::fs::create_dir_all(&ws).unwrap();
-    let made =
-        f.k.send(vec![Item::new(
+    let made = fantastic_kernel::test_support::send_settled(
+        &f.k,
+        vec![Item::new(
             "kernel",
             json!({
                 "type": "create_agent",
@@ -493,10 +498,11 @@ pub(crate) async fn setup(f: &Fx, remote: &str) {
                 "author_name": "Team Bot",
                 "author_email": "bot@team.test"
             }),
-        )])
-        .await
-        .remove(0)
-        .result;
+        )],
+    )
+    .await
+    .remove(0)
+    .result;
     assert_eq!(made["id"], "git", "{made}");
     let wt = git_call(
         f,
@@ -822,8 +828,9 @@ async fn push_refuses_a_remote_off_the_allowlist_or_off_github() {
 #[tokio::test(flavor = "multi_thread")]
 async fn an_undeclared_ref_is_local_only() {
     let f = fx(json!({})).await;
-    let made =
-        f.k.send(vec![Item::new(
+    let made = fantastic_kernel::test_support::send_settled(
+        &f.k,
+        vec![Item::new(
             "kernel",
             json!({
                 "type": "create_agent",
@@ -834,18 +841,21 @@ async fn an_undeclared_ref_is_local_only() {
                 "repos": ["acme/widgets"],
                 "api_url": f.gh.uri(),
                 "directive": "x",
-                "can_call": {STORE: "*"}
+                "can": {STORE: {"call": ["get"]}}
             }),
-        )])
-        .await
-        .remove(0)
-        .result;
+        )],
+    )
+    .await
+    .remove(0)
+    .result;
     assert_eq!(made["id"], "gh2", "{made}");
-    let r =
-        f.k.send(vec![Item::new("gh2", json!({"type": "whoami"}))])
-            .await
-            .remove(0)
-            .result;
+    let r = fantastic_kernel::test_support::send_settled(
+        &f.k,
+        vec![Item::new("gh2", json!({"type": "whoami"}))],
+    )
+    .await
+    .remove(0)
+    .result;
     assert_eq!(r["error"], crate::app::LOCAL_ONLY, "{r}");
     assert_eq!(r["reason"], "not_found", "{r}");
     assert!(f.gh.received_requests().await.unwrap().is_empty());
@@ -1233,7 +1243,11 @@ async fn each_logged_call_publishes_call_served_and_reflect_publishes_nothing() 
     mock_issue(&f, 3, 200).await;
     let w = AgentId::from("_t_view");
     let mut rx = f.k.ensure_inbox(&w);
-    assert!(f.k.watch(&AgentId::from("github"), w).await.is_none());
+    assert!(
+        fantastic_kernel::send::as_operator(f.k.watch(&AgentId::from("github"), w))
+            .await
+            .is_none()
+    );
     f.call(json!({"type": "issue_view", "repo": "acme/widgets", "number": 3}))
         .await;
     assert_eq!(

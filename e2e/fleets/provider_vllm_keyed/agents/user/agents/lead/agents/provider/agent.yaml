@@ -8,10 +8,6 @@ memory_store_id: provider_store
 credentials:
   store: credentials
   ref: "model/{{model_host}}"
-can_call:
-  "$self": "*"
-  provider_store: "*"
-  credentials: [get]
-callable_by:
-  "$self": "*"
-  "$parent": [complete, watch, models, set_default_model]
+can:
+  provider_store: {call: ['*']}
+  credentials: {call: [get]}

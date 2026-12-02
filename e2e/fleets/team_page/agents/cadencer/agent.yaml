@@ -1,10 +1,5 @@
 id: cadencer
 handler_module: team_cadencer.tools
 group_settings: {}
-can_call:
-  "$self": "*"
-  lead: [send]
-callable_by:
-  "$self": "*"
-  "$parent": "*"
-  team_ws: [reflect, watch, status, set]
+can:
+  lead: {call: [send]}

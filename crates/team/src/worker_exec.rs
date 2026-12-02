@@ -62,7 +62,6 @@ pub fn worker_exec_record(team_dir: &Path) -> Value {
     env.insert("GIT_SSH_COMMAND".into(), json!(NO_SSH));
     json!({
         "handler_module": EXEC_HANDLER,
-        "ingress_rule": "allow_all_ingress",
         "cwd": s(&work_dir(team_dir)),
         "inherit_env": INHERIT_ENV,
         "env": env,

@@ -274,52 +274,65 @@ pub async fn remote_url(cfg: &Cfg) -> Result<String, Value> {
     Ok(url.trim().to_string())
 }
 
-/// The credential for `url`, or None when no credential applies. Refuses
-/// plain http to a remote host, and any URL that carries a user or password.
-pub(crate) async fn auth_for(
+/// The credential for `url`, as a STEP (#795): `next` gets `None` when no credential
+/// applies, or the refusal. Refuses plain http to a remote host, and any URL that carries a
+/// user or password.
+pub(crate) async fn auth_for<F, Fut>(
     cfg: &Cfg,
     url: &str,
     id: &AgentId,
     kernel: &Arc<Kernel>,
-) -> Result<Option<Auth>, Value> {
+    next: F,
+) where
+    F: FnOnce(Result<Option<Auth>, Value>) -> Fut + Send + 'static,
+    Fut: std::future::Future<Output = ()> + Send + 'static,
+{
     let Some(pos) = url.find("://") else {
-        return Ok(None);
+        return next(Ok(None)).await;
     };
     let scheme = url[..pos].to_ascii_lowercase();
     if scheme != "http" && scheme != "https" {
-        return Ok(None);
+        return next(Ok(None)).await;
     }
     let rest = &url[pos + 3..];
     let authority = rest.split('/').next().unwrap_or("");
     if authority.contains('@') {
-        return Err(bad(
+        return next(Err(bad(
             URL_CREDS.to_string(),
             "remote",
             json!("[url withheld]"),
-        ));
+        )))
+        .await;
     }
     if !cfg.has_credentials {
-        return Ok(None);
+        return next(Ok(None)).await;
     }
     let host = host_of(authority);
     let loopback = matches!(host.as_str(), "127.0.0.1" | "[::1]" | "localhost");
     if scheme == "http" && !loopback {
-        return Err(bad(
+        return next(Err(bad(
             PLAIN_HTTP.to_string(),
             "remote",
             json!("[url withheld]"),
-        ));
+        )))
+        .await;
     }
-    match key_reader(id, kernel, NAME, false).read(url).await {
-        Ok(Some(token)) => Ok(Some(Auth {
-            username: cfg.username.clone(),
-            token,
-            host: authority.to_ascii_lowercase(),
-            proto: scheme.clone(),
-        })),
-        Ok(None) => Ok(None),
-        Err(e) => Err(json!({"error": e.0})),
-    }
+    let username = cfg.username.clone();
+    let host = authority.to_ascii_lowercase();
+    key_reader(id, kernel, NAME, false)
+        .read(url, (), move |(), r| {
+            next(match r {
+                Ok(Some(token)) => Ok(Some(Auth {
+                    username,
+                    token,
+                    host,
+                    proto: scheme,
+                })),
+                Ok(None) => Ok(None),
+                Err(e) => Err(json!({"error": e.0})),
+            })
+        })
+        .await;
 }
 
 /// Check the path is inside the root and is a worktree of `repo_dir`.
@@ -493,93 +506,100 @@ pub async fn check_push(cfg: &Cfg, a: &Push) -> Result<(String, PathBuf), Value>
     Ok((branch.to_string(), path))
 }
 
-async fn push_inner(
-    cfg: &Cfg,
-    a: &Push,
-    id: &AgentId,
-    kernel: &Arc<Kernel>,
-    slot: &mut Option<Auth>,
-) -> Result<Value, Value> {
-    const V: &str = "push";
-    let (branch, path) = check_push(cfg, a).await?;
-    let url = remote_url(cfg).await?;
+/// Push a work branch to the record's remote, as a STEP: `done` gets the reply. Never
+/// forces; refuses the default branch.
+pub(crate) async fn push<F, Fut>(cfg: Cfg, a: Push, id: &AgentId, kernel: &Arc<Kernel>, done: F)
+where
+    F: FnOnce(Value) -> Fut + Send + 'static,
+    Fut: std::future::Future<Output = ()> + Send + 'static,
+{
+    let (branch, path) = match check_push(&cfg, &a).await {
+        Ok(v) => v,
+        Err(e) => return done(e).await,
+    };
+    let url = match remote_url(&cfg).await {
+        Ok(u) => u,
+        Err(e) => return done(e).await,
+    };
     if rewrites_url(&path, &url).await {
-        return Err(bad(REWRITES.to_string(), "remote", json!("[url withheld]")));
+        return done(bad(REWRITES.to_string(), "remote", json!("[url withheld]"))).await;
     }
-    let auth = auth_for(cfg, &url, id, kernel).await?;
-    *slot = auth;
-    let refspec = format!("refs/heads/{branch}:refs/heads/{branch}");
-    run(
-        cfg,
-        &path,
-        &[],
-        &["push", cfg.remote.as_str(), refspec.as_str()],
-        slot.as_ref(),
-        V,
-    )
-    .await?;
-    Ok(json!({"path": s(&path), "branch": branch, "remote": cfg.remote, "pushed": true}))
+    let c = cfg.clone();
+    auth_for(&cfg, &url, id, kernel, move |auth| async move {
+        let auth = match auth {
+            Ok(a) => a,
+            Err(e) => return done(e).await,
+        };
+        let refspec = format!("refs/heads/{branch}:refs/heads/{branch}");
+        let r = run(
+            &c,
+            &path,
+            &[],
+            &["push", c.remote.as_str(), refspec.as_str()],
+            auth.as_ref(),
+            "push",
+        )
+        .await
+        .map(|_| json!({"path": s(&path), "branch": branch, "remote": c.remote, "pushed": true}));
+        match finish(r, auth.as_ref()) {
+            Ok(v) | Err(v) => done(v).await,
+        }
+    })
+    .await;
 }
 
-/// Push a work branch to the record's remote. Never forces; refuses the default branch.
-pub(crate) async fn push(
-    cfg: &Cfg,
-    a: &Push,
-    id: &AgentId,
-    kernel: &Arc<Kernel>,
-) -> Result<Value, Value> {
-    let mut slot: Option<Auth> = None;
-    let r = push_inner(cfg, a, id, kernel, &mut slot).await;
-    finish(r, slot.as_ref())
-}
-
-async fn fetch_inner(
-    cfg: &Cfg,
-    id: &AgentId,
-    kernel: &Arc<Kernel>,
-    slot: &mut Option<Auth>,
-) -> Result<Value, Value> {
-    const V: &str = "fetch";
-    let url = remote_url(cfg).await?;
+/// Fetch the record's remote, as a STEP: `done` gets the reply. The token, if any, is
+/// used only inside the child.
+pub(crate) async fn fetch<F, Fut>(cfg: Cfg, id: &AgentId, kernel: &Arc<Kernel>, done: F)
+where
+    F: FnOnce(Value) -> Fut + Send + 'static,
+    Fut: std::future::Future<Output = ()> + Send + 'static,
+{
+    let url = match remote_url(&cfg).await {
+        Ok(u) => u,
+        Err(e) => return done(e).await,
+    };
     if rewrites_url(&cfg.repo_dir, &url).await {
-        return Err(bad(REWRITES.to_string(), "remote", json!("[url withheld]")));
+        return done(bad(REWRITES.to_string(), "remote", json!("[url withheld]"))).await;
     }
-    let auth = auth_for(cfg, &url, id, kernel).await?;
-    *slot = auth;
-    if looks_like_url(&cfg.remote) {
-        run(
-            cfg,
-            &cfg.repo_dir,
-            &[],
-            &[
+    let c = cfg.clone();
+    auth_for(&cfg, &url, id, kernel, move |auth| async move {
+        let auth = match auth {
+            Ok(a) => a,
+            Err(e) => return done(e).await,
+        };
+        let r = if looks_like_url(&c.remote) {
+            run(
+                &c,
+                &c.repo_dir,
+                &[],
+                &[
+                    "fetch",
+                    "--prune",
+                    c.remote.as_str(),
+                    "refs/heads/*:refs/remotes/team/*",
+                ],
+                auth.as_ref(),
                 "fetch",
-                "--prune",
-                cfg.remote.as_str(),
-                "refs/heads/*:refs/remotes/team/*",
-            ],
-            slot.as_ref(),
-            V,
-        )
-        .await?;
-    } else {
-        run(
-            cfg,
-            &cfg.repo_dir,
-            &[],
-            &["fetch", "--prune", cfg.remote.as_str()],
-            slot.as_ref(),
-            V,
-        )
-        .await?;
-    }
-    Ok(json!({"remote": cfg.remote, "fetched": true}))
-}
-
-/// Fetch the record's remote. The token, if any, is used only inside the child.
-pub(crate) async fn fetch(cfg: &Cfg, id: &AgentId, kernel: &Arc<Kernel>) -> Result<Value, Value> {
-    let mut slot: Option<Auth> = None;
-    let r = fetch_inner(cfg, id, kernel, &mut slot).await;
-    finish(r, slot.as_ref())
+            )
+            .await
+        } else {
+            run(
+                &c,
+                &c.repo_dir,
+                &[],
+                &["fetch", "--prune", c.remote.as_str()],
+                auth.as_ref(),
+                "fetch",
+            )
+            .await
+        };
+        let r = r.map(|_| json!({"remote": c.remote, "fetched": true}));
+        match finish(r, auth.as_ref()) {
+            Ok(v) | Err(v) => done(v).await,
+        }
+    })
+    .await;
 }
 
 /// Show the diffstat of a worktree against `base`, or against HEAD.

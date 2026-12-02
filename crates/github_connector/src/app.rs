@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use fantastic_kernel::refusal::{refusal, NOT_FOUND};
-use fantastic_kernel::{AgentId, Item, Kernel, Status};
+use fantastic_kernel::{AgentId, Kernel, Status};
 use jsonwebtoken::{Algorithm, EncodingKey, Header};
 use reqwest::Method;
 use serde_json::{json, Value};
@@ -93,17 +93,11 @@ fn pem_of(raw: &str) -> Option<String> {
     text.contains("-----BEGIN").then_some(text)
 }
 
-/// Read the credential from the store, sent as this agent. The mode is which fields
-/// the ref holds. Errors name the ref and store, never a value.
-pub(crate) async fn read_cred(kernel: &Arc<Kernel>, cfg: &Cfg) -> Result<Cred, CredErr> {
-    let (store, r) = cfg.app_cred.clone();
-    let outs = kernel
-        .send(vec![Item::new(
-            store.as_str(),
-            json!({"type": "get", "ref": r, "host": cfg.api_url}),
-        )])
-        .await;
-    let Some(out) = outs.into_iter().next() else {
+/// The credential this call read from the store (sent as this agent, before the verb ran:
+/// [`Cfg::cred`]). The mode is which fields the ref holds. Errors name the ref and store,
+/// never a value.
+pub(crate) fn read_cred(cfg: &Cfg) -> Result<Cred, CredErr> {
+    let Some(out) = cfg.cred.as_ref() else {
         return Err(CredErr::LocalOnly);
     };
     if !matches!(out.status, Status::Completed) || !out.result.is_object() {
@@ -169,7 +163,8 @@ pub(crate) async fn token_for(
     repo: &str,
 ) -> Result<String, Value> {
     let _ = id;
-    let key = match read_cred(kernel, cfg).await.map_err(CredErr::reply)? {
+    let _ = kernel;
+    let key = match read_cred(cfg).map_err(CredErr::reply)? {
         Cred::Token(t) => return Ok(t),
         Cred::App(k) => k,
     };
@@ -210,8 +205,8 @@ pub(crate) async fn token_for(
 }
 
 /// The auth mode for `reflect` and the view. Values are dropped at once.
-pub(crate) async fn auth_state(kernel: &Arc<Kernel>, cfg: &Cfg) -> Value {
-    match read_cred(kernel, cfg).await {
+pub(crate) fn auth_state(cfg: &Cfg) -> Value {
+    match read_cred(cfg) {
         Ok(Cred::Token(_)) => json!({"mode": "personal"}),
         Ok(Cred::App(_)) => json!({"mode": "app"}),
         Err(CredErr::LocalOnly) => json!({"mode": "local", "note": LOCAL_ONLY}),

@@ -8,11 +8,7 @@ temperature: {{temperature}}
 stop: {{stop}}
 memory_store_id: memory
 model: "{{worker_model}}"
-can_call:
-  "$self": "*"
-  memory: "*"
-  provider: [complete, watch]
-  worker_exec: "*"
-callable_by:
-  "$self": "*"
-  "$parent": "*"
+can:
+  memory: {call: ['*']}
+  provider: {call: [complete, watch]}
+  worker_exec: {call: ['*']}

@@ -6,11 +6,5 @@ tiers:
     provider_id: provider
     model: scripted-model
     memory_store_id: memory
-can_call:
-  "$self": "*"
-  memory: "*"
-callable_by:
-  "$self": "*"
-  "$parent": "*"
-  lead: [bundles, bundle, spawn, get_count, fleet]
-  dispatcher: [fleet, get_count]
+can:
+  memory: {call: ['*']}

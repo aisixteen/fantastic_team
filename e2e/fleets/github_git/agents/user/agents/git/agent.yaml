@@ -7,7 +7,3 @@ default_branch: main
 author_name: Team Bot
 author_email: team-bot@example.invalid
 directive: Workers may make a worktree and commit. Never the default branch, never a force.
-can_call:
-  "$self": "*"
-callable_by:
-  "$self": "*"

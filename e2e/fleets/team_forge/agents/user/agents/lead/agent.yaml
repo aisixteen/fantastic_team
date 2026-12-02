@@ -8,16 +8,11 @@ temperature: {{temperature}}
 stop: {{stop}}
 model: "{{model_name}}"
 memory_store_id: memory
-can_call:
-  "$self": "*"
-  provider: [complete, watch]
-  "$subtree": "*"
-  memory: "*"
-  credentials: "*"
-  worker_exec: "*"
-  worker_files: "*"
-  git: "*"
-  github: "*"
-callable_by:
-  "$self": "*"
-  "$parent": "*"
+can:
+  provider: {call: [complete, watch]}
+  memory: {call: ['*']}
+  credentials: {call: ['*']}
+  worker_exec: {call: ['*']}
+  worker_files: {call: ['*']}
+  git: {call: ['*']}
+  github: {call: ['*']}

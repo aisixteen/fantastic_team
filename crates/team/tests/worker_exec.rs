@@ -88,9 +88,11 @@ async fn boot(team: &Path, id: &str) -> Booted {
     create.insert("type".into(), json!("create_agent"));
     create.insert("parent_id".into(), json!("kernel"));
     create.insert("id".into(), json!(id));
-    let mut reply = kernel
-        .send(vec![Item::new(DEFAULT_ROOT_ID, Value::Object(create))])
-        .await;
+    let mut reply = fantastic_kernel::test_support::send_settled(
+        &kernel,
+        vec![Item::new(DEFAULT_ROOT_ID, Value::Object(create))],
+    )
+    .await;
     let result = reply.remove(0).result;
     println!("create_agent reply: {result}");
     assert!(
@@ -101,12 +103,14 @@ async fn boot(team: &Path, id: &str) -> Booted {
 }
 
 async fn run(kernel: &Arc<Kernel>, id: &str, command: &str, args: &[&str]) -> Value {
-    let mut reply = kernel
-        .send(vec![Item::new(
+    let mut reply = fantastic_kernel::test_support::send_settled(
+        kernel,
+        vec![Item::new(
             id,
-            json!({"type": "run", "command": command, "args": args, "wait_s": 60}),
-        )])
-        .await;
+            json!({"type": "run", "command": command, "args": args}),
+        )],
+    )
+    .await;
     reply.remove(0).result
 }
 

@@ -1,8 +1,8 @@
 //! `agentic_resources` — a generic registry of spawnable BUNDLES.
 //!
 //! A spawnable bundle is a META BUNDLE: a fantastic `bundles/<name>/bundle.yaml` with a
-//! `base`, its directive (`record.post_system_prompt`) and its grants
-//! (`record.can_call`), and no model. The registry lists them (`bundles`, `bundle`),
+//! `base`, its directive (`record.post_system_prompt`) and its lines
+//! (`record.can`, grant model v9), and no model. The registry lists them (`bundles`, `bundle`),
 //! creates an agent from one (`spawn`) and reports the agents that run on them (`fleet`,
 //! `get_count`).
 //!
@@ -15,8 +15,11 @@
 //! meta bundle. A delete lowers the count and a restart rebuilds it. There are no
 //! limits. The task tree is not kept here: that is `task_registry`.
 //!
-//! A spawned agent tells its parent with plain `send`: `spawn` opens the edge
-//! child -> parent (`send`, both ends), so the message starts the parent's next turn.
+//! A spawned agent tells its parent with plain `send`: its `can` holds `$parent: {call:
+//! [send]}`, so the message starts the parent's next pass. The child sits under its
+//! spawner, which controls it by position. The registry creates it FOR ITS ASKER
+//! (`call_for`, the base pattern of a verb that creates for its asker): the kernel judges
+//! the create, and every line the child gets, as the asker's own.
 //!
 //! NO CLEANUP: nothing is retired or deleted when a child is done;
 //! `delete_agent` is the only way out.
@@ -45,12 +48,13 @@ pub mod record;
 pub mod verbs;
 
 use async_trait::async_trait;
-use cards::{Card, REGISTRY_TOKEN};
+use cards::Card;
 use fantastic_bundle::py_repr;
 use fantastic_kernel::bundle::{BundleError, Handler, Reply};
-use fantastic_kernel::grants::union;
 use fantastic_kernel::refusal;
-use fantastic_kernel::{current_origin, Agent, AgentId, Item, Kernel, SubscriberToken};
+use fantastic_kernel::{
+    current_origin, Agent, AgentId, Asker, Item, Kernel, Outcome, SubscriberToken,
+};
 use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -71,10 +75,6 @@ pub const VIEW_CALLS: [&str; 5] = ["watch", "bundles", "bundle", "fleet", "get_c
 
 /// The event the registry emits on its own id when its fleet changed.
 pub const FLEET_CHANGED: &str = "fleet_changed";
-
-/// What a parent holds over every agent it spawns: it controls it and assigns its work
-/// with a plain `send` (spawn itself sends nothing).
-const PARENT_VERBS: [&str; 4] = ["pause", "resume", "stop", "send"];
 
 /// What every spawned agent holds on its parent: it tells it with a message.
 const CHILD_VERBS: [&str; 1] = ["send"];
@@ -144,9 +144,8 @@ fn follow_fleet(kernel: &Arc<Kernel>, me: AgentId) -> SubscriberToken {
         let bundle = if change == "added" {
             let names: Vec<String> = cards::of(k).into_iter().map(|c| c.name).collect();
             let b = k
-                .agents
-                .get(&AgentId::from(id.as_str()))
-                .and_then(|a| a.value().handler_module.clone())
+                .resolve_target(id.as_str())
+                .and_then(|a| a.handler_module.clone())
                 .filter(|b| names.contains(b));
             if let Some(b) = &b {
                 known.insert(id.clone(), b.clone());
@@ -162,11 +161,11 @@ fn follow_fleet(kernel: &Arc<Kernel>, me: AgentId) -> SubscriberToken {
 // ── record helpers ──────────────────────────────────────────────────
 
 fn meta_of(a: &Agent) -> Map<String, Value> {
-    a.meta.read().expect("meta poisoned").clone()
+    a.record().meta
 }
 
 fn agent_of(kernel: &Kernel, id: &AgentId) -> Option<Arc<Agent>> {
-    kernel.agents.get(id).map(|e| Arc::clone(&e))
+    kernel.resolve_target(id.as_str())
 }
 
 /// One agent running on a spawnable bundle.
@@ -180,14 +179,11 @@ struct Spawned {
 fn spawned(kernel: &Kernel) -> Vec<Spawned> {
     let names: Vec<String> = cards::of(kernel).into_iter().map(|c| c.name).collect();
     let mut out: Vec<Spawned> = kernel
-        .agents
-        .iter()
-        .filter_map(|e| {
-            let bundle = e.value().handler_module.clone()?;
-            names.contains(&bundle).then(|| Spawned {
-                id: e.value().id.clone(),
-                bundle,
-            })
+        .agent_ids()
+        .into_iter()
+        .filter_map(|id| {
+            let bundle = kernel.resolve_target(id.as_str())?.handler_module.clone()?;
+            names.contains(&bundle).then_some(Spawned { id, bundle })
         })
         .collect();
     out.sort_by(|a, b| a.id.as_str().cmp(b.id.as_str()));
@@ -274,7 +270,20 @@ impl Handler for AgenticResourcesBundle {
                 json!({"bundles": bundles_list(&cards), "errors": errors})
             }
             verbs::Call::Bundle(a) => bundle_reply(kernel, &a.name),
-            verbs::Call::Spawn(a) => spawn_reply(agent_id, a, kernel).await,
+            verbs::Call::Spawn(a) => {
+                // the create (or the fork) is a call made for the asker (#795): the verb
+                // defers its settle and the call's settle settles it
+                let d = match kernel.defer() {
+                    Ok(d) => d,
+                    Err(refused) => return Ok(Some(refused)),
+                };
+                let k = Arc::clone(kernel);
+                let done = move |reply: Value| async move {
+                    k.settle_deferred(d.pid(), Outcome::of_reply(Some(d.pid()), reply));
+                };
+                spawn(agent_id, a, kernel, done).await;
+                return Ok(None);
+            }
             verbs::Call::Fleet(_) => fleet_reply(kernel),
             verbs::Call::GetCount(a) => get_count_reply(kernel, a.bundle.as_deref()),
         };
@@ -311,147 +320,99 @@ fn bundle_reply(kernel: &Kernel, name: &str) -> Value {
     }
 }
 
-async fn spawn_reply(reg: &AgentId, a: verbs::Spawn, kernel: &Arc<Kernel>) -> Value {
+/// `spawn`: a child of the asker, created FOR THE ASKER (`call_for`), so the kernel judges
+/// the create and every line it writes as the asker's own (grant model v9: an agent hands
+/// out only what its written lines hold). `done` gets the reply.
+async fn spawn<F, Fut>(reg: &AgentId, a: verbs::Spawn, kernel: &Arc<Kernel>, done: F)
+where
+    F: FnOnce(Value) -> Fut + Send + 'static,
+    Fut: std::future::Future<Output = ()> + Send + 'static,
+{
     let (cards, _) = cards_of(kernel);
     let caller = current_origin();
+    let Some(asker) = Asker::current() else {
+        return done(refusal::refusal(
+            refusal::BAD_ARG,
+            "spawn: no asker".to_string(),
+        ))
+        .await;
+    };
     let fresh = match a {
         verbs::Spawn::Cloned(c) => {
             // a clone is of the source's own bundle
             let src = AgentId::from(c.from.agent.as_str());
             let Some(source) = agent_of(kernel, &src) else {
-                return refusal::refusal(
+                return done(refusal::refusal(
                     refusal::NOT_FOUND,
                     format!("agent {} not found", py_repr(&c.from.agent)),
-                );
+                ))
+                .await;
             };
             let bundle = source.handler_module.clone().unwrap_or_default();
-            let Some(card) = cards.iter().find(|k| k.name == bundle) else {
-                return refusal::refusal(
+            if !cards.iter().any(|k| k.name == bundle) {
+                return done(refusal::refusal(
                     refusal::NOT_FOUND,
                     format!("bundle {} not found", py_repr(&bundle)),
-                );
-            };
-            if let Some(refusal) = escalation(kernel, &caller, card) {
-                return refusal;
+                ))
+                .await;
             }
-            let ctx = SpawnFrom {
-                reg,
-                card,
-                caller: &caller,
-            };
-            return spawn_from(kernel, &ctx, &c.from.agent, c.from.at).await;
+            return spawn_from(kernel, &asker, bundle, c.from.agent, c.from.at, done).await;
         }
         verbs::Spawn::Fresh(f) => f,
     };
-    let bundle = fresh.bundle.as_str();
+    let bundle = fresh.bundle.clone();
     let Some(card) = cards.iter().find(|c| c.name == bundle) else {
-        return refusal::refusal(
+        return done(refusal::refusal(
             refusal::NOT_FOUND,
-            format!("bundle {} not found", py_repr(bundle)),
-        );
+            format!("bundle {} not found", py_repr(&bundle)),
+        ))
+        .await;
     };
     // the chat: on the spawner's provider (or the one named), with the model named (or the spawner's)
     let tier_fields = match chat_of(kernel, &caller, &fresh) {
         Ok(b) => b,
-        Err(r) => return r,
+        Err(r) => return done(r).await,
     };
-    let name = fresh.name.clone();
-
-    if let Some(refusal) = escalation(kernel, &caller, card) {
-        return refusal;
-    }
     let parent = caller.clone().unwrap_or_else(|| reg.clone());
+    let child = fantastic_kernel::lifecycle::mint_id(&bundle);
 
-    // the child's grants: the card's, with `$registry` made real
-    let mut can_call = card_can_call(reg, card);
-    // the child completes through its provider
-    if let Some(p) = provider_of(&tier_fields) {
-        union(
-            &mut can_call,
-            &Map::from_iter([(String::from(&p), json!(PROVIDER_VERBS))]),
-        );
-    }
-    // a tier that names the store the agent keeps its conversation in: the agent may
-    // use it (the other end is opened below)
-    let store = tier_fields
-        .get("memory_store_id")
-        .and_then(Value::as_str)
-        .filter(|s| !s.is_empty())
-        .map(str::to_string);
-    if let Some(s) = &store {
-        union(
-            &mut can_call,
-            &Map::from_iter([(String::from(s), json!("*"))]),
-        );
-    }
-    let reg_verbs = reg_verbs_of(&can_call, reg);
-    let mut callable_by = Map::new();
-    union(&mut callable_by, &card.callable_by);
-    if let Some(c) = &caller {
-        union(
-            &mut callable_by,
-            &Map::from_iter([(String::from(c.as_str()), json!(PARENT_VERBS))]),
-        );
-    }
-
-    // the agent is created as an instance of the bundle, whose fields (its directive
-    // among them) lie under these
-    let mut fields = Map::new();
+    // the child: its bundle, id, fields and lines. The create is made FOR THE ASKER
+    // (`call_for`), as base verbs that create for their asker do: the kernel judges it as
+    // the asker's own create under itself, and every line as one the asker hands out
+    // (the card's, its `$parent` send, its provider's and its store's).
+    let mut spec = Map::new();
     for (k, v) in &tier_fields {
-        fields.insert(k.clone(), v.clone());
+        spec.insert(k.clone(), v.clone());
     }
-    fields.insert("can_call".to_string(), Value::Object(can_call));
-    fields.insert("callable_by".to_string(), Value::Object(callable_by));
-    if let Some(n) = &name {
-        fields.insert("display_name".to_string(), json!(n));
+    if let Some(n) = &fresh.name {
+        spec.insert("display_name".to_string(), json!(n));
     }
-    let Some(root) = kernel.root() else {
-        return refusal::refusal(refusal::NO_ROOT, "the kernel has no root".to_string());
-    };
-    let made = fantastic_kernel::lifecycle::create_agent(
-        kernel,
-        &root,
-        fantastic_kernel::declared::kernel::CreateAgent {
-            handler_module: bundle.to_string(),
-            parent_id: parent.as_str().to_string(),
-            id: None,
-            fields,
-        },
-    )
-    .await;
-    let Some(child) = made.get("id").and_then(Value::as_str).map(str::to_string) else {
-        return made;
-    };
-    // the registry hears what the card grants on it; the parent controls its subtree
-    let store_id = store
-        .clone()
-        .filter(|s| kernel.agents.contains_key(&AgentId::from(s.as_str())));
-    if let Some(s) = store_id.clone() {
-        let cid = child.clone();
-        let _ = kernel.edit_callable_by(&AgentId::from(s.as_str()), move |m| {
-            union(m, &Map::from_iter([(String::from(&cid), json!("*"))]));
-            true
-        });
-    }
-    let opened = open_edges(kernel, reg, caller.as_ref(), &child, reg_verbs.as_ref())
-        .and_then(|()| open_tool_edges(kernel, &child, card));
-    if let Err(e) = opened {
-        undo_spawn(
-            kernel,
-            reg,
-            caller.as_ref(),
-            store_id.as_deref(),
-            card,
-            &child,
+    spec.insert(
+        "can".to_string(),
+        Value::Object(child_can(card.grants.clone(), &tier_fields)),
+    );
+    spec.insert("type".to_string(), json!("create_agent"));
+    spec.insert("parent_id".to_string(), json!(parent.as_str()));
+    spec.insert("id".to_string(), json!(child));
+    spec.insert("handler_module".to_string(), json!(bundle));
+    let provider = provider_of(&tier_fields);
+    let model = tier_fields.get("model").cloned().unwrap_or(Value::Null);
+    kernel
+        .call_for_then(
+            &asker,
+            Item::new("kernel", Value::Object(spec)),
+            move |out| async move {
+                let made = out.result;
+                let reply = match made.get("id").and_then(Value::as_str) {
+                    Some(id) => {
+                        json!({"id": id, "bundle": bundle, "provider": provider, "model": model})
+                    }
+                    None => made,
+                };
+                done(reply).await;
+            },
         )
         .await;
-        return e;
-    }
-    if let Some(p) = provider_of(&tier_fields) {
-        open_provider(kernel, &p, &child);
-    }
-    json!({"id": child, "bundle": bundle, "provider": provider_of(&tier_fields),
-           "model": tier_fields.get("model").cloned().unwrap_or(Value::Null)})
 }
 
 /// The chat fields a child takes from its spawner: where its conversation lives and how it
@@ -465,6 +426,9 @@ const CHAT_FIELDS: [&str; 4] = [
 
 /// The verbs a chat calls on its provider.
 const PROVIDER_VERBS: [&str; 2] = ["complete", "watch"];
+
+/// The verbs a chat calls on the store it keeps its conversation in.
+const STORE_VERBS: [&str; 2] = ["append", "read"];
 
 /// The child's chat record: an AI chat (its bundle's base, `ai_chat.tools`) that
 /// completes through `provider_id` on `model`. `provider` and `model` in the spawn name
@@ -524,403 +488,64 @@ fn provider_of(fields: &Map<String, Value>) -> Option<String> {
         .map(String::from)
 }
 
-/// Let `child` complete through `provider`: the provider admits it (a local provider; a
-/// peer's is opened on its own kernel). Its own end is in its `can_call`.
-fn open_provider(kernel: &Kernel, provider: &str, child: &str) {
-    let id = AgentId::from(provider);
-    if agent_of(kernel, &id).is_some() {
-        let cid = child.to_string();
-        let _ = kernel.edit_callable_by(&id, move |m| {
-            union(
-                m,
-                &Map::from_iter([(String::from(&cid), json!(PROVIDER_VERBS))]),
-            );
-            true
-        });
+/// The child's whole `can`: the card's lines (the asker holds each one), plus what the
+/// registry hands out itself —
+/// its line on its parent (`send`), on its provider and on the store it keeps its
+/// conversation in (a card's own line on one of them wins).
+fn child_can(mut can: Map<String, Value>, tier: &Map<String, Value>) -> Map<String, Value> {
+    can.entry("$parent")
+        .or_insert_with(|| json!({"call": CHILD_VERBS}));
+    if let Some(p) = provider_of(tier) {
+        can.entry(p)
+            .or_insert_with(|| json!({"call": PROVIDER_VERBS}));
     }
-}
-
-/// The child's grants from its card: `$registry` made real.
-fn card_can_call(reg: &AgentId, card: &Card) -> Map<String, Value> {
-    let mut can_call = Map::new();
-    for (k, v) in &card.grants {
-        let key = if k == REGISTRY_TOKEN {
-            reg.as_str()
-        } else {
-            k.as_str()
-        };
-        union(
-            &mut can_call,
-            &Map::from_iter([(key.to_string(), v.clone())]),
-        );
-    }
-    can_call
-}
-
-/// What the registry lets the child call on it: what the card grants on
-/// `$registry`, or nothing (no edge) when the card grants nothing there.
-fn reg_verbs_of(can_call: &Map<String, Value>, reg: &AgentId) -> Option<Value> {
-    can_call.get(reg.as_str()).cloned()
-}
-
-/// A failed grant write, in the registry's refusal shape.
-fn grant_failed(e: String) -> Value {
-    refusal::refusal_hint(
-        refusal::GRANT_FAILED,
-        format!("spawn: {e}"),
-        "check that the agent records are writable, then spawn again",
-    )
-}
-
-/// The edges every spawn opens: the registry accepts the child's calls (what the
-/// card grants on `$registry`), the caller (when there is one) controls the child,
-/// and the child may `send` the caller (its parent), on both ends, so it tells its
-/// parent with a message that starts the parent's next turn. Every grant is MERGED
-/// with what its holder already has (a host's reach may have written `*` there
-/// before `create_agent` returned), never overwritten.
-fn open_edges(
-    kernel: &Kernel,
-    reg: &AgentId,
-    caller: Option<&AgentId>,
-    child: &str,
-    reg_verbs: Option<&Value>,
-) -> Result<(), Value> {
-    if let Some(verbs) = reg_verbs.cloned() {
-        let child_id = child.to_string();
-        kernel
-            .edit_callable_by(reg, move |m| {
-                union(m, &Map::from_iter([(child_id.clone(), verbs.clone())]));
-                true
-            })
-            .map_err(grant_failed)?;
-    }
-    let Some(c) = caller else {
-        return Ok(());
-    };
-    let child_id = AgentId::from(child);
-    // the parent controls the child ...
-    let cid = child.to_string();
-    kernel
-        .edit_can_call(c, move |m| {
-            union(
-                m,
-                &Map::from_iter([(String::from(&cid), json!(PARENT_VERBS))]),
-            );
-            true
-        })
-        .map_err(grant_failed)?;
-    // ... and the child tells the parent: its own `can_call` ...
-    let pid = c.as_str().to_string();
-    kernel
-        .edit_can_call(&child_id, move |m| {
-            union(
-                m,
-                &Map::from_iter([(String::from(&pid), json!(CHILD_VERBS))]),
-            );
-            true
-        })
-        .map_err(grant_failed)?;
-    // ... and the parent's `callable_by`
-    let cid = child.to_string();
-    kernel
-        .edit_callable_by(c, move |m| {
-            union(
-                m,
-                &Map::from_iter([(String::from(&cid), json!(CHILD_VERBS))]),
-            );
-            true
-        })
-        .map_err(grant_failed)?;
-    Ok(())
-}
-
-/// Everything `spawn` has settled before it branches from a fork point.
-struct SpawnFrom<'a> {
-    reg: &'a AgentId,
-    card: &'a Card,
-    caller: &'a Option<AgentId>,
-}
-
-/// The card's grants on tools: literal local agent ids only (not `$registry`, not
-/// `$self`-like tokens, not `<guid>|x` peer keys).
-fn tool_grants(card: &Card) -> Vec<(String, Value)> {
-    card.grants
-        .iter()
-        .filter(|(k, _)| !k.starts_with('$') && !k.contains('|'))
-        .map(|(k, v)| (k.clone(), v.clone()))
-        .collect()
-}
-
-/// A card may only grant what its spawner holds: `None` when there is no caller (the
-/// operator) or every verb the card lists on a tool is in the caller's own `can_call`;
-/// otherwise the `not_allowed` refusal. `"*"` needs the caller to hold `"*"`.
-fn escalation(kernel: &Kernel, caller: &Option<AgentId>, card: &Card) -> Option<Value> {
-    let who = caller.as_ref()?;
-    let holder = agent_of(kernel, who);
-    let grant = holder
-        .as_ref()
-        .map(|w| meta_of(w).get("can_call").cloned().unwrap_or(Value::Null))
-        .unwrap_or(Value::Null);
-    let parent = holder
-        .as_ref()
-        .and_then(|w| w.parent_id.as_ref().map(|p| p.as_str().to_string()));
-    for (tool, verbs) in tool_grants(card) {
-        let listed: Vec<String> = match &verbs {
-            Value::String(s) => vec![s.clone()],
-            Value::Array(a) => a
-                .iter()
-                .filter_map(|v| v.as_str().map(str::to_string))
-                .collect(),
-            _ => Vec::new(),
-        };
-        let ancestors =
-            kernel.ancestor_ids(agent_of(kernel, &AgentId::from(tool.as_str())).as_deref());
-        for verb in &listed {
-            let held = fantastic_kernel::authz::authorize_call(
-                &grant,
-                verb,
-                &tool,
-                who.as_str(),
-                parent.as_deref(),
-                &ancestors,
-            )
-            .allowed;
-            if !held {
-                return Some(refusal::refusal_hint(
-                    refusal::NOT_ALLOWED,
-                    format!(
-                        "spawn: {who} may not grant {} on {} (bundle {})",
-                        py_repr(verb),
-                        py_repr(&tool),
-                        py_repr(&card.name)
-                    ),
-                    "drop that grant from the card, or spawn from an agent that holds it",
-                ));
-            }
-        }
-    }
-    None
-}
-
-/// Admit `child` on the tools its card grants (the tool's end of the edge; the
-/// child's own end is its `can_call`). A tool that is not an agent is skipped. All or
-/// nothing: on a refused edit the edits made are taken back.
-fn open_tool_edges(kernel: &Kernel, child: &str, card: &Card) -> Result<(), Value> {
-    let mut done: Vec<AgentId> = Vec::new();
-    for (tool, verbs) in tool_grants(card) {
-        let id = AgentId::from(tool.as_str());
-        if agent_of(kernel, &id).is_none() {
-            continue;
-        }
-        let cid = child.to_string();
-        match kernel.edit_callable_by(&id, move |m| {
-            union(m, &Map::from_iter([(cid.clone(), verbs.clone())]));
-            true
-        }) {
-            Ok(_) => done.push(id),
-            Err(e) => {
-                tool_ungrant(kernel, child, &done);
-                return Err(grant_failed(e));
-            }
-        }
-    }
-    Ok(())
-}
-
-/// Take `child` back out of the `callable_by` of `tools`.
-fn tool_ungrant(kernel: &Kernel, child: &str, tools: &[AgentId]) {
-    for t in tools {
-        let cid = child.to_string();
-        let _ = kernel.edit_callable_by(t, move |m| m.remove(&cid).is_some());
-    }
-}
-
-/// Take a half-made spawn back: its tool edges, its keys on the registry, the memory
-/// store and the caller, then the agent itself.
-async fn undo_spawn(
-    kernel: &Arc<Kernel>,
-    reg: &AgentId,
-    caller: Option<&AgentId>,
-    store: Option<&str>,
-    card: &Card,
-    child: &str,
-) {
-    let tools: Vec<AgentId> = tool_grants(card)
-        .into_iter()
-        .map(|(t, _)| AgentId::from(t.as_str()))
-        .filter(|t| agent_of(kernel, t).is_some())
-        .collect();
-    tool_ungrant(kernel, child, &tools);
-    if let Some(s) = store {
-        let cid = child.to_string();
-        let _ = kernel.edit_callable_by(&AgentId::from(s), move |m| m.remove(&cid).is_some());
-    }
-    let cid = child.to_string();
-    let _ = kernel.edit_callable_by(reg, move |m| m.remove(&cid).is_some());
-    if let Some(c) = caller {
-        let cid = child.to_string();
-        let _ = kernel.edit_can_call(c, move |m| m.remove(&cid).is_some());
-        let cid = child.to_string();
-        let _ = kernel.edit_callable_by(c, move |m| m.remove(&cid).is_some());
-    }
-    if let Some(a) = agent_of(kernel, &AgentId::from(child)) {
-        fantastic_kernel::lifecycle::cascade_delete(kernel, &a).await;
-    }
-}
-
-/// Does `who` hold `fork` on `source` in its own `can_call`?
-fn holds_fork(kernel: &Kernel, who: &AgentId, source: &Agent) -> bool {
-    let Some(w) = agent_of(kernel, who) else {
-        return false;
-    };
-    let grant = meta_of(&w).get("can_call").cloned().unwrap_or(Value::Null);
-    fantastic_kernel::authz::authorize_call(
-        &grant,
-        "fork",
-        source.id.as_str(),
-        who.as_str(),
-        w.parent_id.as_ref().map(AgentId::as_str),
-        &kernel.ancestor_ids(Some(source)),
-    )
-    .allowed
-}
-
-/// Let the registry `fork` the source: returns what to put back afterwards
-/// (the registry's `can_call` entry for the source, the source's `callable_by`
-/// entry for the registry; `None` inside = there was none).
-fn fork_grant(
-    kernel: &Kernel,
-    reg: &AgentId,
-    src: &AgentId,
-) -> Result<(Option<Value>, Option<Value>), String> {
-    let (mut before_cc, mut before_cb) = (None, None);
-    let s = src.as_str().to_string();
-    kernel.edit_can_call(reg, |m| {
-        before_cc = m.get(&s).cloned();
-        union(m, &Map::from_iter([(String::from(&s), json!(["fork"]))]));
-        true
-    })?;
-    let r = reg.as_str().to_string();
-    if let Err(e) = kernel.edit_callable_by(src, |m| {
-        before_cb = m.get(&r).cloned();
-        union(m, &Map::from_iter([(String::from(&r), json!(["fork"]))]));
-        true
-    }) {
-        fork_ungrant(kernel, reg, src, &(before_cc, None));
-        return Err(e);
-    }
-    Ok((before_cc, before_cb))
-}
-
-/// Take back what [`fork_grant`] added.
-fn fork_ungrant(
-    kernel: &Kernel,
-    reg: &AgentId,
-    src: &AgentId,
-    before: &(Option<Value>, Option<Value>),
-) {
-    let put = |m: &mut Map<String, Value>, key: &str, old: &Option<Value>| {
-        match old {
-            Some(v) => m.insert(key.to_string(), v.clone()),
-            None => m.remove(key),
-        };
-        true
-    };
-    let s = src.as_str().to_string();
-    let old = before.0.clone();
-    let _ = kernel.edit_can_call(reg, move |m| put(m, &s, &old));
-    let r = reg.as_str().to_string();
-    let old = before.1.clone();
-    let _ = kernel.edit_callable_by(src, move |m| put(m, &r, &old));
-}
-
-/// `spawn {from:{agent, at}}`: `fork {at}` of `src` makes a CLONE of it — same
-/// bundle, same record, same level (beside its source, in the source's store). Nothing is
-/// written over the copy; the caller gets control of it.
-async fn spawn_from(kernel: &Arc<Kernel>, c: &SpawnFrom<'_>, src: &str, at: i64) -> Value {
-    let (reg, card) = (c.reg, c.card);
-    let src_id = AgentId::from(src);
-    let source = agent_of(kernel, &src_id);
-    // the caller (the operator when there is none) must itself hold `fork` on the source
-    if let (Some(who), Some(source)) = (c.caller.as_ref(), source.as_ref()) {
-        if !holds_fork(kernel, who, source) {
-            return refusal::refusal_hint(
-                refusal::NOT_ALLOWED,
-                format!("spawn: {who} may not fork {}", py_repr(src)),
-                "grant the spawner `fork` on that agent, or spawn without `from`",
-            );
-        }
-    }
-    let before = match fork_grant(kernel, reg, &src_id) {
-        Ok(b) => b,
-        Err(_) if source.is_none() => (None, None),
-        Err(e) => return grant_failed(e),
-    };
-    // the registry forks AS ITSELF; whatever the fork refuses passes through unchanged
-    let out = kernel
-        .send(vec![Item::new(
-            src_id.clone(),
-            json!({"type": "fork", "at": at}),
-        )])
-        .await
-        .remove(0)
-        .result;
-    fork_ungrant(kernel, reg, &src_id, &before);
-    let Some(child) = out.get("id").and_then(Value::as_str).map(str::to_string) else {
-        return out;
-    };
-    let copied = out.get("copied").cloned().unwrap_or(Value::Null);
-    let Some(fork) = agent_of(kernel, &AgentId::from(child.as_str())) else {
-        return out;
-    };
-
-    // the clone keeps the source's whole record; its store (for an undo) and its own
-    // grants on the registry are read from it
-    let fm = meta_of(&fork);
-    let reg_verbs = fm
-        .get("can_call")
-        .and_then(Value::as_object)
-        .and_then(|cc| reg_verbs_of(cc, reg));
-    let store = fm
+    if let Some(s) = tier
         .get("memory_store_id")
         .and_then(Value::as_str)
         .filter(|s| !s.is_empty())
-        .map(str::to_string);
-
-    // the caller controls it
-    let caller = c.caller.clone();
-    let own = card.callable_by.clone();
-    let opened = kernel
-        .edit_callable_by(&fork.id, move |m| {
-            union(m, &own);
-            if let Some(w) = &caller {
-                union(
-                    m,
-                    &Map::from_iter([(String::from(w.as_str()), json!(PARENT_VERBS))]),
-                );
-            }
-            true
-        })
-        .map_err(grant_failed)
-        .and_then(|_| open_edges(kernel, reg, c.caller.as_ref(), &child, reg_verbs.as_ref()))
-        .and_then(|()| open_tool_edges(kernel, &child, card));
-    if let Err(e) = opened {
-        // nothing of the registry is left behind
-        undo_spawn(
-            kernel,
-            reg,
-            c.caller.as_ref(),
-            store.as_deref(),
-            card,
-            &child,
-        )
-        .await;
-        return e;
+    {
+        can.entry(s.to_string())
+            .or_insert_with(|| json!({"call": STORE_VERBS}));
     }
-    json!({
-        "id": child, "bundle": card.name, "model": fm.get("model").cloned().unwrap_or(Value::Null),
-        "from": {"agent": src, "at": at}, "copied": copied,
-    })
+    can
+}
+
+/// `spawn {from:{agent, at}}`: `fork {at}` of `src`, made FOR THE ASKER, makes a CLONE
+/// of it — same bundle, same record, same level (beside its source, in the source's
+/// store). Nothing is written over the copy; whatever the fork refuses passes through.
+async fn spawn_from<F, Fut>(
+    kernel: &Arc<Kernel>,
+    asker: &Asker,
+    bundle: String,
+    src: String,
+    at: i64,
+    done: F,
+) where
+    F: FnOnce(Value) -> Fut + Send + 'static,
+    Fut: std::future::Future<Output = ()> + Send + 'static,
+{
+    let k = Arc::clone(kernel);
+    let item = Item::new(
+        AgentId::from(src.as_str()),
+        json!({"type": "fork", "at": at}),
+    );
+    kernel
+        .call_for_then(asker, item, move |out| async move {
+            let out = out.result;
+            let Some(child) = out.get("id").and_then(Value::as_str).map(str::to_string) else {
+                return done(out).await;
+            };
+            let copied = out.get("copied").cloned().unwrap_or(Value::Null);
+            let model = agent_of(&k, &AgentId::from(child.as_str()))
+                .and_then(|f| meta_of(&f).get("model").cloned())
+                .unwrap_or(Value::Null);
+            done(json!({
+                "id": child, "bundle": bundle, "model": model,
+                "from": {"agent": src, "at": at}, "copied": copied,
+            }))
+            .await;
+        })
+        .await;
 }
 
 fn fleet_reply(kernel: &Kernel) -> Value {

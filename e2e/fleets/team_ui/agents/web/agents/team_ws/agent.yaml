@@ -5,24 +5,19 @@
 id: team_ws
 handler_module: web_ws.tools
 ingress_rule: allow_all_ingress
-can_call:
-  "$self": "*"
-  dispatcher: [open]
-  cadencer: [reflect, watch, status, set]
-  tasks: [reflect, watch, list, get]
-  github: [reflect, watch, pr_status]
-  bundles: [reflect, watch, bundles, bundle, fleet, get_count]
-  user: [inquiries, answer_inquiry]
-  sidebar: [reflect, watch]
-  kernel_state: [reflect, list_agents]
-  files: [list, watch_path, unwatch_path, open_view]
-  worker_exec: [reflect]
-  lead: [watch, reflect, history, rows, status, send, stop, context_clear, unembed]
-  ops: [watch, reflect, history, rows, status, send, stop, context_clear, unembed]
-  k_rollout: [watch, reflect, history, rows, status, send, stop, context_clear, unembed]
-  k_scale: [watch, reflect, history, rows, status, send, stop, context_clear, unembed]
-  mkt: [watch, reflect, history, rows, status, send, stop, context_clear, unembed]
-  m_ads: [watch, reflect, history, rows, status, send, stop, context_clear, unembed]
-callable_by:
-  "$self": "*"
-  web: [get_routes]
+can:
+  cadencer: {call: [reflect, watch, status, set]}
+  tasks: {call: [reflect, watch, list, get]}
+  github: {call: [reflect, watch, pr_status]}
+  bundles: {call: [reflect, watch, bundles, bundle, fleet, get_count]}
+  user: {call: [inquiries, answer_inquiry]}
+  sidebar: {call: [reflect, watch]}
+  kernel_state: {call: [reflect]}
+  files: {call: [list, watch_path, unwatch_path, open_view]}
+  worker_exec: {call: [reflect]}
+  lead: {call: [watch, reflect, history, rows, status, send, stop, context_clear, unembed]}
+  ops: {call: [watch, reflect, history, rows, status, send, stop, context_clear, unembed]}
+  k_rollout: {call: [watch, reflect, history, rows, status, send, stop, context_clear, unembed]}
+  k_scale: {call: [watch, reflect, history, rows, status, send, stop, context_clear, unembed]}
+  mkt: {call: [watch, reflect, history, rows, status, send, stop, context_clear, unembed]}
+  m_ads: {call: [watch, reflect, history, rows, status, send, stop, context_clear, unembed]}

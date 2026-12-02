@@ -201,7 +201,15 @@ fn ws_call(port: u16, target: &str, payload: serde_json::Value) -> (String, serd
         let mut body = vec![0u8; len];
         c.read_exact(&mut body).unwrap();
         let v: serde_json::Value = serde_json::from_slice(&body).unwrap();
-        if v["type"] != "event" {
+        // the reply is the call's ack; its result comes as the settle event (#795), read
+        // here as the page's shim reads it: the reply with the settle's data
+        let settle = &v["payload"];
+        if v["type"] == "event" && settle["type"] == "settle" {
+            let r =
+                serde_json::json!({"type": "reply", "id": settle["re"], "data": settle["data"]});
+            return (head, r);
+        }
+        if v["type"] != "event" && v["data"]["status"] != "accepted" {
             return (head, v);
         }
     }
@@ -222,11 +230,10 @@ fn webui_port_serves_the_team_page_and_its_socket() {
         page.contains("<html") || page.contains("<!DOCTYPE"),
         "{page}"
     );
-    // the page's files, and the canvas is not there
+    // the page's files (the stock tree's canvas page is there too, under the same host:
+    // the team page is the one this word prints)
     let (js, _) = get(port, "/team_page/file/page.js").unwrap();
     assert_eq!(js, 200);
-    let (canvas, _) = get(port, "/canvas_page/file/index.html").unwrap();
-    assert_eq!(canvas, 404, "webui serves the team page, not the canvas");
     // the socket: the handshake and the page's first call, the sidebar agent's `reflect`,
     // answered under the call's id with the html view the page mounts in its left column
     let (head, reply) = ws_call(port, "sidebar", serde_json::json!({"type": "reflect"}));
@@ -235,7 +242,7 @@ fn webui_port_serves_the_team_page_and_its_socket() {
     assert_eq!(reply["type"], "reply", "{reply}");
     assert_eq!(reply["data"]["view"]["kind"], "html", "{reply}");
     // the records the page needs are on disk: the host, and the page and socket under it
-    let web = dir.path().join(".fantastic/agents/web");
+    let web = dir.path().join(".fantastic/agents/user/agents/web");
     for rec in [
         "agent.yaml",
         "agents/team_page/agent.yaml",
@@ -340,7 +347,11 @@ fn a_kernel_already_running_here_refuses_webui() {
     );
     // The refusal wrote nothing into the running team's records: its web host does not
     // name the refused command's port.
-    let rec = std::fs::read_to_string(dir.path().join(".fantastic/agents/web/agent.yaml")).unwrap();
+    let rec = std::fs::read_to_string(
+        dir.path()
+            .join(".fantastic/agents/user/agents/web/agent.yaml"),
+    )
+    .unwrap();
     assert!(!rec.contains(&format!("port: {other}")), "{rec}");
     // And the team still serves. The refused start is over; the question is whether the
     // running team answers, which `wait_page_within` asks until it does or the limit

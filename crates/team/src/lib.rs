@@ -27,7 +27,6 @@ macro_rules! stand_in_body {
 pub mod app_control;
 pub mod cadence_feed;
 pub mod cadencer;
-pub mod declared_views;
 pub mod dispatcher;
 pub mod hydrate;
 pub mod new_team;
@@ -37,7 +36,6 @@ pub mod plan;
 pub mod team_notice;
 pub mod tree;
 pub mod webui;
-pub mod worker_view;
 
 use fantastic_kernel::BundleRegistry;
 
@@ -78,10 +76,6 @@ pub fn register_team(reg: &mut BundleRegistry) {
     reg.register(
         cadencer::HANDLER_MODULE,
         cadencer::CadencerBundle::default(),
-    );
-    reg.register(
-        worker_view::HANDLER_MODULE,
-        worker_view::WorkerViewBundle::default(),
     );
 }
 

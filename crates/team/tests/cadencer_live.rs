@@ -11,7 +11,7 @@ use fantastic_kernel::{AgentId, Item, Kernel};
 use serde_json::{json, Value};
 
 async fn call(k: &Arc<Kernel>, to: &str, payload: Value) -> Value {
-    k.send(vec![Item::new(AgentId::from(to), payload)])
+    fantastic_kernel::test_support::send_settled(k, vec![Item::new(AgentId::from(to), payload)])
         .await
         .into_iter()
         .next()

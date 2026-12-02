@@ -1,8 +1,11 @@
 // The team page outside the canvas has no `fantastic` object: this makes
 // the two calls the page uses (`send` and `watch`) over the web_ws leg of the
 // team that serves it. Frames: {type:'call', target, payload, id} answered by
-// {type:'reply', id, data}; {type:'watch', src} answered by {type:'event', src,
-// payload} frames. Nothing from the kernel is ever put in as markup.
+// {type:'reply', id, data} (the call's ack, or its refusal at launch, the whole
+// answer), then the result as {type:'event', payload: {type:'settle', re: id,
+// status, data}} (everything async, fantastic#795); {type:'watch', src} answered
+// by {type:'event', src, payload} frames. Nothing from the kernel is ever put in as
+// markup.
 (function () {
   var proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
   var ws = new WebSocket(proto + '//' + location.host + '/team_ws/ws');
@@ -33,9 +36,16 @@
     if (f.type === 'reply' || f.type === 'error') {
       var c = calls[f.id];
       if (!c) return;
+      // the ack: the result comes as the call's settle event
+      if (f.type === 'reply' && f.data && f.data.status === 'accepted') return;
       delete calls[f.id];
       if (f.type === 'reply') c.resolve(f.data);
       else c.reject(new Error(String(f.error || 'the call was refused')));
+    } else if (f.type === 'event' && !f.src && f.payload && f.payload.type === 'settle') {
+      var s = calls[f.payload.re];
+      if (!s) return;
+      delete calls[f.payload.re];
+      s.resolve(f.payload.data);
     } else if (f.type === 'event') {
       (watchers[f.src] || []).slice().forEach(function (cb) {
         try { cb(f.payload); } catch (e) { /* one listener never stops the rest */ }

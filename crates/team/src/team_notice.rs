@@ -5,8 +5,8 @@
 //! the structure of a team is its lead's business, nobody else's.
 //!
 //! The cadencer runs it: one tap on the kernel's state stream (`added` / `removed`),
-//! a short debounce so a burst of spawns is one notice, and the subtree from
-//! fantastic's own [`fantastic_kernel::reflect::descendant_ids`] (no tree walk here).
+//! a short debounce so a burst of spawns is one notice, and the lead's subtree. The
+//! cadencer's own lines decide whom it may tell (grant model v9).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -38,9 +38,8 @@ fn is_chat(kernel: &Kernel, handler: Option<&str>) -> bool {
 /// An AI agent: an AI chat, by its handler's base.
 fn is_ai(kernel: &Kernel, id: &str) -> bool {
     kernel
-        .agents
-        .get(&AgentId::from(id))
-        .is_some_and(|a| is_chat(kernel, a.value().handler_module.as_deref()))
+        .resolve_target(id)
+        .is_some_and(|a| is_chat(kernel, a.handler_module.as_deref()))
 }
 
 /// The leads whose team changed in `batch`. `parents` remembers each AI member's lead,
@@ -75,23 +74,28 @@ pub(crate) type Member = (String, String, String);
 
 /// The AI agents in `lead`'s subtree (the lead itself not included).
 pub(crate) fn members(kernel: &Kernel, lead: &str) -> Vec<Member> {
-    let Some(a) = kernel.agents.get(&AgentId::from(lead)) else {
+    let Some(a) = kernel.resolve_target(lead) else {
         return Vec::new();
     };
-    let ids = fantastic_kernel::reflect::descendant_ids(a.value());
-    drop(a);
+    // the subtree, depth first, in creation order
+    let mut ids = Vec::new();
+    let mut stack: Vec<AgentId> = a.child_ids().into_iter().rev().collect();
+    while let Some(id) = stack.pop() {
+        if let Some(c) = kernel.resolve_target(id.as_str()) {
+            stack.extend(c.child_ids().into_iter().rev());
+        }
+        ids.push(id.0);
+    }
     ids.into_iter()
-        .skip(1)
         .filter(|id| is_ai(kernel, id))
         .filter_map(|id| {
-            let a = kernel.agents.get(&AgentId::from(id.as_str()))?;
+            let a = kernel.resolve_target(&id)?;
             let parent = a
-                .value()
                 .parent_id
                 .as_ref()
                 .map(|p| p.0.clone())
                 .unwrap_or_default();
-            let bundle = a.value().handler_module.clone().unwrap_or_default();
+            let bundle = a.handler_module.clone().unwrap_or_default();
             Some((id, parent, bundle))
         })
         .collect()
@@ -120,7 +124,7 @@ pub(crate) fn message(lead: &str, members: &[Member], why: &str) -> String {
 /// Who gets `lead`'s notice and what it says: the lead (when it is an AI) and every AI
 /// member of its subtree, one text for all. Empty when there is nobody to tell.
 pub(crate) fn plan(kernel: &Kernel, lead: &str, why: &str) -> (Vec<String>, String) {
-    if !kernel.agents.contains_key(&AgentId::from(lead)) {
+    if !kernel.exists(lead) {
         return (Vec::new(), String::new());
     }
     let ms = members(kernel, lead);
@@ -136,19 +140,22 @@ async fn notify(kernel: &Arc<Kernel>, lead: &str, why: &str) {
     if to.is_empty() {
         return;
     }
-    crate::tree::grant_digest_targets(kernel, &to, &["send"]);
-    for id in to {
-        let _ = kernel
-            .send(vec![Item::new(
+    // fire and forget: each notice is a call whose settle nobody needs
+    let items = to
+        .into_iter()
+        .map(|id| {
+            Item::new(
                 AgentId::from(id.as_str()),
                 json!({"type": "send", "text": text}),
-            )])
-            .await;
-    }
+            )
+        })
+        .collect();
+    let _acks = kernel.send(items).await;
 }
 
 /// Tap the state stream and send each changed team its notice, debounced. Returns the
-/// task; the caller keeps it so the tap is started once per cadencer.
+/// task; the caller keeps it so the tap is started once per cadencer. It runs as the code
+/// that starts it (the cadencer's boot): its notices are the cadencer's calls.
 pub fn start(kernel: &Arc<Kernel>) -> JoinHandle<()> {
     let (tx, mut rx) = mpsc::unbounded_channel::<Change>();
     // The tap only queues: the kernel is not touched from inside its own publish.
@@ -174,14 +181,15 @@ pub fn start(kernel: &Arc<Kernel>) -> JoinHandle<()> {
         }
     }));
     let weak = Arc::downgrade(kernel);
-    tokio::spawn(async move {
+    fantastic_kernel::spawn_inherit(async move {
         // the AI members that exist already, so their removal is seen too
         let mut parents: BTreeMap<String, String> = match weak.upgrade() {
             Some(k) => k
-                .agents
-                .iter()
-                .filter(|e| is_chat(&k, e.value().handler_module.as_deref()))
-                .filter_map(|e| Some((e.key().0.clone(), e.value().parent_id.as_ref()?.0.clone())))
+                .agent_ids()
+                .into_iter()
+                .filter_map(|id| k.resolve_target(id.as_str()))
+                .filter(|a| is_chat(&k, a.handler_module.as_deref()))
+                .filter_map(|a| Some((a.id.0.clone(), a.parent_id.as_ref()?.0.clone())))
                 .collect(),
             None => return,
         };
@@ -278,16 +286,15 @@ mod tests {
         assert!(message("x", &[], "changed").ends_with("Members: none"));
     }
 
-    /// Whether the cadencer was granted `send` on agent `id` (the notice grants it before it sends).
-    fn told(k: &Kernel, id: &str) -> bool {
-        k.agents.get(&AgentId::from(id)).is_some_and(|a| {
-            a.value()
-                .record()
-                .meta
-                .get("callable_by")
-                .and_then(|c| c.get(crate::tree::CADENCER_ID))
-                .is_some()
-        })
+    /// Whether agent `id` was sent the team's notice (a call row about it carries the text).
+    fn told(k: &Arc<Kernel>, id: &str) -> bool {
+        fantastic_kernel::test_support::rows_about(k, &AgentId::from(id))
+            .iter()
+            .any(|r| {
+                serde_json::to_string(r)
+                    .unwrap_or_default()
+                    .contains("[team] The team of")
+            })
     }
 
     /// Records: `L` (AI) → `a` (AI, worker), `t` (a tool) ; `a` → `c` (AI) ; and apart, `M` (AI) → `x` (AI).
@@ -302,13 +309,14 @@ mod tests {
             ("M", DEFAULT_ROOT_ID, "ai_chat.tools"),
             ("x", "M", "ai_chat.tools"),
         ] {
-            let mk = json!({"type": "create_agent", "id": id, "parent_id": parent, "handler_module": handler,
-                "callable_by": {"$self": "*", "$parent": "*"}});
-            let r = kernel
-                .send(vec![Item::new(DEFAULT_ROOT_ID, mk)])
-                .await
-                .remove(0)
-                .result;
+            let mk = json!({"type": "create_agent", "id": id, "parent_id": parent, "handler_module": handler});
+            let r = fantastic_kernel::test_support::send_settled(
+                &kernel,
+                vec![Item::new(DEFAULT_ROOT_ID, mk)],
+            )
+            .await
+            .remove(0)
+            .result;
             assert!(r.get("error").is_none(), "{id}: {r}");
         }
         (dir, kernel)
@@ -338,12 +346,18 @@ mod tests {
     async fn an_ai_added_under_a_lead_makes_the_tap_tell_that_team_only() {
         let (_dir, k) = tree().await;
         let mk = json!({"type": "create_agent", "id": crate::tree::CADENCER_ID, "parent_id": DEFAULT_ROOT_ID,
-            "handler_module": "ram_store.tools", "callable_by": {"$self": "*", "$parent": "*"}});
-        k.send(vec![Item::new(DEFAULT_ROOT_ID, mk)]).await;
-        let _tap = start(&k);
-        let mk = json!({"type": "create_agent", "id": "b", "parent_id": "L", "handler_module": "ai_chat.tools",
-            "callable_by": {"$self": "*", "$parent": "*"}});
-        k.send(vec![Item::new(DEFAULT_ROOT_ID, mk)]).await;
+            "handler_module": "ram_store.tools",
+            "can": {"L": {"call": ["send"]}, "M": {"call": ["send"]}}});
+        fantastic_kernel::test_support::send_settled(&k, vec![Item::new(DEFAULT_ROOT_ID, mk)])
+            .await;
+        // the tap runs as the cadencer that starts it (its boot, in production)
+        let _tap = fantastic_kernel::test_support::as_agent(crate::tree::CADENCER_ID, async {
+            Some(start(&k))
+        })
+        .await;
+        let mk = json!({"type": "create_agent", "id": "b", "parent_id": "L", "handler_module": "ai_chat.tools"});
+        fantastic_kernel::test_support::send_settled(&k, vec![Item::new(DEFAULT_ROOT_ID, mk)])
+            .await;
         // the notice grants the cadencer `send` on every member it tells, then sends
         let told = |id: &str| told(&k, id);
         for _ in 0..60 {
@@ -364,9 +378,15 @@ mod tests {
     async fn at_boot_every_ai_led_team_is_told_once() {
         let (_dir, k) = tree().await;
         let mk = json!({"type": "create_agent", "id": crate::tree::CADENCER_ID, "parent_id": DEFAULT_ROOT_ID,
-            "handler_module": "ram_store.tools", "callable_by": {"$self": "*", "$parent": "*"}});
-        k.send(vec![Item::new(DEFAULT_ROOT_ID, mk)]).await;
-        let _tap = start(&k);
+            "handler_module": "ram_store.tools",
+            "can": {"L": {"call": ["send"]}, "M": {"call": ["send"]}}});
+        fantastic_kernel::test_support::send_settled(&k, vec![Item::new(DEFAULT_ROOT_ID, mk)])
+            .await;
+        // the tap runs as the cadencer that starts it (its boot, in production)
+        let _tap = fantastic_kernel::test_support::as_agent(crate::tree::CADENCER_ID, async {
+            Some(start(&k))
+        })
+        .await;
         let told = |id: &str| told(&k, id);
         for _ in 0..60 {
             if told("L") && told("M") {
@@ -385,13 +405,12 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn an_agent_on_a_bundle_over_the_chat_is_a_member() {
         let (_dir, k) = tree().await;
-        let mk = json!({"type": "create_agent", "id": "r", "parent_id": "L", "handler_module": "worker",
-            "callable_by": {"$self": "*", "$parent": "*"}});
-        let r = k
-            .send(vec![Item::new(DEFAULT_ROOT_ID, mk)])
-            .await
-            .remove(0)
-            .result;
+        let mk = json!({"type": "create_agent", "id": "r", "parent_id": "L", "handler_module": "worker"});
+        let r =
+            fantastic_kernel::test_support::send_settled(&k, vec![Item::new(DEFAULT_ROOT_ID, mk)])
+                .await
+                .remove(0)
+                .result;
         assert!(r.get("error").is_none(), "{r}");
         let (to, text) = plan(&k, "L", "changed");
         assert!(to.contains(&"r".to_string()), "{to:?}");
@@ -404,17 +423,17 @@ mod tests {
     async fn an_agent_with_only_a_provider_id_and_no_chat_is_not_told() {
         let (_dir, k) = tree().await;
         let mk = json!({"type": "create_agent", "id": "p1", "parent_id": "L", "handler_module": "ram_store.tools",
-            "callable_by": {"$self": "*", "$parent": "*"}});
-        let r = k
-            .send(vec![Item::new(DEFAULT_ROOT_ID, mk)])
-            .await
-            .remove(0)
-            .result;
+            "can": {"L": {"call": ["send"]}, "M": {"call": ["send"]}}});
+        let r =
+            fantastic_kernel::test_support::send_settled(&k, vec![Item::new(DEFAULT_ROOT_ID, mk)])
+                .await
+                .remove(0)
+                .result;
         assert!(r.get("error").is_none(), "{r}");
         // a store has no `provider_id` of its own: set it after the create
         let mut stamp = serde_json::Map::new();
         stamp.insert("provider_id".into(), json!("p"));
-        k.update(&fantastic_kernel::AgentId::from("p1"), stamp);
+        fantastic_kernel::test_support::update(&k, &fantastic_kernel::AgentId::from("p1"), stamp);
         let (to, text) = plan(&k, "L", "changed");
         assert!(!to.contains(&"p1".to_string()), "{to:?}");
         assert!(!text.contains("`p1`"), "{text}");

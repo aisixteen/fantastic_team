@@ -1,6 +1,6 @@
 //! The STOCK BUNDLES of the coder team, as EMBEDDED META BUNDLES over the AI agent
 //! (`base: ai_chat.tools`): each is its directive (`record.post_system_prompt`) and its
-//! grants (`record.can_call`), and names no provider and no model (the chat's own
+//! lines (`record.can`, grant model v9), and names no provider and no model (the chat's own
 //! `provider_id` and `model`, set at spawn). Registered from here into the kernel's bundle
 //! registry, in RAM ([`register`]): nothing is written to a team's folder. A team's own
 //! `.fantastic/bundles/<name>/bundle.yaml` overrides a stock bundle of that name, or adds a
@@ -53,12 +53,11 @@ pub(crate) struct Card {
 pub(crate) fn parse_card(text: &str, name: &str) -> Result<Card, String> {
     let v: serde_json::Value = serde_yaml::from_str(text).map_err(|e| format!("{name}: {e}"))?;
     let rec = v.get("record").ok_or(format!("{name}: no record"))?;
-    let mut grants = rec
-        .get("can_call")
+    let grants = rec
+        .get("can")
         .and_then(|g| g.as_object())
         .cloned()
         .unwrap_or_default();
-    grants.remove("$self");
     Ok(Card {
         name: name.to_string(),
         base: v
@@ -149,12 +148,12 @@ mod tests {
     }
 
     #[test]
-    fn leads_wait_with_await_and_never_with_a_timer() {
+    fn leads_wait_by_ending_the_pass_and_never_with_a_timer() {
         for name in ["lead", "project_lead"] {
             let d = card(name).directive;
             assert!(
-                d.contains("end your turn with `await`"),
-                "{name}: wait with await"
+                d.contains("end your pass with `<call name=\"done\"></call>`"),
+                "{name}: wait by ending the pass"
             );
             assert!(
                 d.contains("never start a timer or sleep job to wait"),
@@ -288,14 +287,14 @@ mod tests {
         let g = l.grants;
         for v in ["pull", "list", "get", "assign", "status", "report"] {
             assert!(
-                g["tasks"]
+                g["tasks"]["call"]
                     .as_array()
                     .unwrap()
                     .contains(&serde_json::json!(v)),
                 "lead: tasks {v}"
             );
         }
-        assert!(g["github"]
+        assert!(g["github"]["call"]
             .as_array()
             .unwrap()
             .contains(&serde_json::json!("issue_view")));
@@ -340,7 +339,7 @@ mod tests {
         let g = card("lead.md").grants;
         assert_eq!(
             g["bundles"],
-            serde_json::json!(["bundles", "bundle", "spawn", "get_count", "fleet"])
+            serde_json::json!({"call": ["bundles", "bundle", "spawn", "get_count", "fleet"]})
         );
         // the main lead holds nothing on `kernel`, so a card granting it cannot be spawned (#227)
         assert!(!g.contains_key("kernel"));
@@ -350,7 +349,7 @@ mod tests {
     fn project_lead_card_grants_the_connector() {
         let c = card("project_lead.md");
         assert_eq!(
-            c.grants["github"],
+            c.grants["github"]["call"],
             serde_json::json!([
                 "issues",
                 "issue_view",
@@ -365,17 +364,17 @@ mod tests {
                 "push"
             ])
         );
-        assert_eq!(
-            c.grants["kernel_state"],
-            serde_json::json!(["await_set", "await_cancel", "create_agent", "delete_agent"]),
-            "the card tells it to wait with await_set and may make a sidecar"
+        assert!(
+            c.grants["user"]["create"]["what"]
+                .get("project_lead")
+                .is_some(),
+            "it makes agents of the team's bundles"
         );
-        assert!(c.grants["bundles"]
+        assert!(c.grants["bundles"]["call"]
             .as_array()
             .unwrap()
             .contains(&serde_json::json!("spawn")));
         for s in [
-            "await_set",
             "fork_points",
             "pack understood",
             "only after \"yes\"",
@@ -391,7 +390,7 @@ mod tests {
     #[test]
     fn project_lead_card_records_versions_and_checks_staleness() {
         let c = card("project_lead.md");
-        assert!(c.grants["github"]
+        assert!(c.grants["github"]["call"]
             .as_array()
             .unwrap()
             .contains(&serde_json::json!("staleness")));

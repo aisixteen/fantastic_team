@@ -1,7 +1,8 @@
-//! #261: the callee end of the team's edges on fantastic's stock agents comes from the team's
-//! yaml alone (parent entries, fantastic#500), the team never chooses a key mode, and a boot
-//! creates, updates and grants nothing. Real kernels: the team binary runs `webui --port N`
-//! in a folder with its own home, and the person (this test) acts through `send`.
+//! #261: the team's lines come from its yaml alone (grant model v9: every line is a record's,
+//! and the stock records hold the cap of the team's lines from the first run), the team never
+//! chooses a key mode, and a boot creates, updates and grants nothing. Real kernels: the team
+//! binary runs `webui --port N` in a folder with its own home, and the person (this test) acts
+//! through `send`.
 #![cfg(unix)]
 
 use std::path::PathBuf;
@@ -49,7 +50,8 @@ impl Site {
         c
     }
 
-    /// `<binary> send` in the folder: the item's `result`.
+    /// `<binary> send` in the folder: the call's ack (everything async, fantastic#795: the
+    /// result is a later row), an error when the call was not accepted.
     async fn send(&self, target: &str, payload: Value) -> Result<Value, String> {
         let item = json!({"target": target, "payload": payload}).to_string();
         let out = self
@@ -59,16 +61,16 @@ impl Site {
             .output()
             .await
             .map_err(|e| e.to_string())?;
-        let row: Value = serde_json::from_slice(&out.stdout).map_err(|e| {
+        let ack: Value = serde_json::from_slice(&out.stdout).map_err(|e| {
             format!(
                 "no JSON ({e}): {}",
                 String::from_utf8_lossy(&out.stderr).trim()
             )
         })?;
-        if row["status"] != "completed" {
-            return Err(format!("not completed: {row}"));
+        if ack["status"] != "accepted" {
+            return Err(format!("not accepted: {ack}"));
         }
-        Ok(row["result"].clone())
+        Ok(ack)
     }
 
     /// Start the kernel (`webui --port N`, which seeds the team at the first run) and wait
@@ -85,7 +87,7 @@ impl Site {
         let mut kernel = Kernel { child };
         let until = Instant::now() + Duration::from_secs(60);
         while self
-            .send(ROOT_ID, json!({"type": "list_agents"}))
+            .send(ROOT_ID, json!({"type": "reflect"}))
             .await
             .is_err()
         {
@@ -96,29 +98,6 @@ impl Site {
             tokio::time::sleep(Duration::from_millis(200)).await;
         }
         kernel
-    }
-
-    async fn agents(&self) -> Value {
-        self.send(ROOT_ID, json!({"type": "list_agents"}))
-            .await
-            .unwrap()
-    }
-
-    /// The kernel's key mode as fantastic's set-up agent says it: `None` is not chosen.
-    async fn mode(&self) -> Option<String> {
-        let id = "probe_setup";
-        self.send(
-            ROOT_ID,
-            json!({"type": "create_agent", "parent_id": "user", "id": id,
-                   "handler_module": "setup.tools"}),
-        )
-        .await
-        .unwrap();
-        let m = self.send(id, json!({"type": "key_mode"})).await.unwrap();
-        self.send(ROOT_ID, json!({"type": "delete_agent", "id": id}))
-            .await
-            .unwrap();
-        m["mode"].as_str().map(str::to_string)
     }
 }
 
@@ -148,84 +127,45 @@ impl Kernel {
 }
 
 impl Site {
-    /// The record of agent `id` as the live kernel holds it.
-    async fn record(&self, id: &str) -> Value {
-        self.agents().await["agents"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|r| r["id"] == id)
-            .unwrap_or_else(|| panic!("no agent {id}"))
-            .clone()
+    /// The record at `rel` (under `.fantastic/agents/user/agents`, `""` for `user` itself), as
+    /// the stopped kernel left it on disk.
+    fn record(&self, rel: &str) -> Value {
+        let base = self.dir.join(".fantastic/agents/user");
+        let path = if rel.is_empty() {
+            base.join("agent.yaml")
+        } else {
+            base.join("agents").join(rel).join("agent.yaml")
+        };
+        let text =
+            std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        serde_yaml::from_str(&text).unwrap()
     }
 
-    fn ids_of(list: &Value) -> Vec<String> {
-        let mut v: Vec<String> = list["agents"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|r| r["id"].as_str().unwrap().to_string())
-            .collect();
-        v.sort();
-        v
+    /// Every agent id on disk.
+    fn ids(&self) -> Vec<String> {
+        fn go(at: &std::path::Path, out: &mut Vec<String>) {
+            for e in std::fs::read_dir(at).into_iter().flatten().flatten() {
+                let p = e.path();
+                if p.join("agent.yaml").is_file() {
+                    out.push(e.file_name().to_string_lossy().into_owned());
+                }
+                if p.join("agents").is_dir() {
+                    go(&p.join("agents"), out);
+                }
+            }
+        }
+        let mut out = Vec::new();
+        go(&self.dir.join(".fantastic/agents"), &mut out);
+        out.sort();
+        out
     }
 }
 
-fn has_grant(rec: &Value, field: &str, who: &str, want: Value) {
-    assert_eq!(rec[field][who], want, "{}.{field}.{who}: {rec}", rec["id"]);
-}
-
-const PAGE_USER_VERBS: [&str; 2] = ["inquiries", "answer_inquiry"];
-
-/// The callee-side grants the yaml declares, on the live records.
-async fn assert_the_declared_grants(site: &Site) {
-    let memory = site.record("memory").await;
-    has_grant(&memory, "callable_by", "bundles", json!("*"));
-    // the stock grants stay next to them, and the lead's end (fantastic's own reach)
-    has_grant(&memory, "callable_by", "user", json!(["*"]));
-    has_grant(&memory, "callable_by", "lead", json!(["*"]));
-    let user = site.record("user").await;
-    // fantastic's own `send` is on the leg's entry too (reach); the page's verbs are next to it
-    for verb in PAGE_USER_VERBS {
-        assert!(
-            user["callable_by"]["team_ws"]
-                .as_array()
-                .unwrap()
-                .contains(&json!(verb)),
-            "user admits team_ws {verb}: {user}"
-        );
-    }
-    let root = site.record("kernel_state").await;
-    has_grant(&root, "callable_by", "lead", json!(["*"]));
-    has_grant(&root, "callable_by", "user", json!(["*"]));
-    // the page leg's reads for the base sidebar view it mounts (#608), the stock grants next to them
-    has_grant(
-        &root,
-        "callable_by",
-        "team_ws",
-        json!(["reflect", "list_agents"]),
-    );
-    let sidebar = site.record("sidebar").await;
-    has_grant(&sidebar, "callable_by", "user", json!(["*"]));
-    has_grant(
-        &sidebar,
-        "callable_by",
-        "team_ws",
-        json!(["reflect", "watch"]),
-    );
-    let files = site.record("files").await;
-    has_grant(
-        &files,
-        "callable_by",
-        "team_ws",
-        json!(["list", "watch_path", "unwatch_path", "open_view"]),
-    );
-    // the callee end of the page leg's view reads (#351): the lead's chat, the connector's and the bundles
-    // registry's views, each by the verbs of its view
-    has_grant(
-        &site.record("lead").await,
-        "callable_by",
-        "team_ws",
+/// The lines the yaml declares, on the records a boot left.
+fn assert_the_declared_lines(site: &Site) {
+    let leg = site.record("web/agents/team_ws");
+    assert_eq!(
+        leg["can"]["lead"]["call"],
         json!([
             "watch",
             "reflect",
@@ -236,50 +176,72 @@ async fn assert_the_declared_grants(site: &Site) {
             "stop",
             "context_clear",
             "unembed"
-        ]),
+        ])
     );
-    has_grant(
-        &site.record("github").await,
-        "callable_by",
-        "team_ws",
-        json!(["reflect", "watch", "pr_status"]),
+    assert_eq!(
+        leg["can"]["user"]["call"],
+        json!(["inquiries", "answer_inquiry"])
     );
-    has_grant(
-        &site.record("bundles").await,
-        "callable_by",
-        "team_ws",
-        json!([
-            "reflect",
-            "watch",
-            "bundles",
-            "bundle",
-            "fleet",
-            "get_count"
-        ]),
+    assert_eq!(leg["can"][ROOT_ID]["call"], json!(["reflect"]));
+    // the stock `web` holds every line of its leg (the cap), its own verbs kept
+    let web = site.record("web");
+    for (target, level) in leg["can"].as_object().unwrap() {
+        for v in level["call"].as_array().unwrap() {
+            assert!(
+                web["can"][target]["call"].as_array().unwrap().contains(v),
+                "web {target} {v}: {web}"
+            );
+        }
+    }
+    // the stock `user` holds the root's reflect (the root is outside its tree)
+    assert_eq!(
+        site.record("")["can"][ROOT_ID],
+        json!({"call": ["reflect"]})
     );
+    let tasks = site.record("lead/agents/tasks");
+    assert_eq!(tasks["can"]["memory"], json!({"call": ["append", "read"]}));
+    let github = site.record("lead/agents/github");
+    assert_eq!(
+        github["can"]["github_credentials"],
+        json!({"call": ["get"]})
+    );
+    // the key store sits under the stock credential store, out of the team's tree
+    assert_eq!(
+        site.record("credentials/agents/github_credentials")["handler_module"],
+        "credential_store.tools"
+    );
+    // no record carries an old grant field
+    for rel in [
+        "",
+        "web",
+        "web/agents/team_ws",
+        "lead",
+        "lead/agents/tasks",
+        "memory",
+    ] {
+        let r = site.record(rel);
+        assert!(
+            r.get("can_call").is_none() && r.get("callable_by").is_none(),
+            "{rel}: {r}"
+        );
+    }
 }
 
-/// A first run seeds the grants (the calls over them are `hydrate::tests`), a second boot keeps them,
-/// and the boot created nothing the person did not: no key mode, no credential store, no
-/// helper agent.
+/// A first run seeds the lines (the calls over them are `hydrate::tests`), a second boot keeps
+/// them, and the boot created nothing the person did not: no helper agent.
 #[tokio::test]
-async fn the_yaml_grants_hold_on_both_ends_over_a_real_call_and_a_second_boot_keeps_them() {
+async fn the_yaml_lines_hold_and_a_second_boot_keeps_them() {
     let site = Site::new();
     let kernel = site.start().await;
-    assert_the_declared_grants(&site).await;
-
-    // a boot makes nothing of its own: no key mode, no store, no helper
-    let ids = Site::ids_of(&site.agents().await);
-    for id in ["credentials", "key_mode_setup", "setup", "probe_setup"] {
+    kernel.stop().await;
+    assert_the_declared_lines(&site);
+    let ids = site.ids();
+    for id in ["key_mode_setup", "setup", "probe_setup"] {
         assert!(!ids.contains(&id.to_string()), "{id} exists: {ids:?}");
     }
-    assert_eq!(site.mode().await, None, "the team chose no key mode");
-    kernel.stop().await;
-
-    // a second boot keeps every grant, and creates nothing either
+    // a second boot keeps every line, and creates nothing either
     let again = site.start().await;
-    assert_the_declared_grants(&site).await;
-    assert_eq!(Site::ids_of(&site.agents().await), ids);
-    assert_eq!(site.mode().await, None);
     again.stop().await;
+    assert_the_declared_lines(&site);
+    assert_eq!(site.ids(), ids);
 }

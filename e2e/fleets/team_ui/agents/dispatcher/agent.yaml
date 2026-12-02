@@ -3,13 +3,7 @@ handler_module: team_dispatcher.tools
 groups: {}
 team: lead
 bundles: bundles
-can_call:
-  "$self": "*"
-  worker_view: "*"
-  kernel_state: [create_agent, update_agent, delete_agent, reflect]
-  bundles: [fleet, get_count]
-  tasks: [list]
-callable_by:
-  "$self": "*"
-  "$parent": "*"
-  team_ws: [open]
+can:
+  kernel_state: {create: {what: '*', who: ['*']}}
+  bundles: {call: [fleet, get_count]}
+  tasks: {call: [list]}

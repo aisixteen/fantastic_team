@@ -86,13 +86,9 @@ pub(crate) async fn fx(extra: Value, token: Option<(&str, &str)>) -> Fx {
     reg.register(crate::HANDLER_MODULE, GitConnectorBundle);
     let booted = bootstrap::bootstrap(reg, BootstrapOptions::in_memory()).unwrap();
     let k = booted.kernel.clone();
-    k.agents
-        .get(&AgentId::from(bootstrap::DEFAULT_ROOT_ID))
-        .unwrap()
-        .meta
-        .write()
-        .unwrap()
-        .insert("guid".to_string(), json!("g1"));
+    let mut guid = serde_json::Map::new();
+    guid.insert("guid".to_string(), json!("g1"));
+    fantastic_kernel::test_support::update(&k, &AgentId::from(bootstrap::DEFAULT_ROOT_ID), guid);
 
     let mut meta = json!({
         "repo_dir": repo.to_str().unwrap(),
@@ -132,11 +128,11 @@ pub(crate) async fn fx(extra: Value, token: Option<(&str, &str)>) -> Fx {
     payload["parent_id"] = json!(bootstrap::DEFAULT_ROOT_ID);
     payload["handler_module"] = json!(crate::HANDLER_MODULE);
     payload["id"] = json!("git");
-    let reply = k
-        .send(vec![Item::new("kernel", payload)])
-        .await
-        .remove(0)
-        .result;
+    let reply =
+        fantastic_kernel::test_support::send_settled(&k, vec![Item::new("kernel", payload)])
+            .await
+            .remove(0)
+            .result;
     assert_eq!(reply["id"], "git", "create_agent: {reply}");
     Fx {
         k,
@@ -150,11 +146,13 @@ pub(crate) async fn fx(extra: Value, token: Option<(&str, &str)>) -> Fx {
 impl Fx {
     /// Send one payload to the git agent and return its reply.
     pub(crate) async fn call(&self, payload: Value) -> Value {
-        self.k
-            .send(vec![Item::new(AgentId::from("git"), payload)])
-            .await
-            .remove(0)
-            .result
+        fantastic_kernel::test_support::send_settled(
+            &self.k,
+            vec![Item::new(AgentId::from("git"), payload)],
+        )
+        .await
+        .remove(0)
+        .result
     }
 }
 
@@ -555,7 +553,11 @@ async fn each_write_that_took_publishes_repo_changed_and_a_read_or_refusal_nothi
     let f = fx(json!({}), None).await;
     let w = AgentId::from("_t_view");
     let mut rx = f.k.ensure_inbox(&w);
-    assert!(f.k.watch(&AgentId::from("git"), w).await.is_none());
+    assert!(
+        fantastic_kernel::send::as_operator(f.k.watch(&AgentId::from("git"), w))
+            .await
+            .is_none()
+    );
     let ev = |c: &str| json!({"type": "repo_changed", "change": c});
     f.call(
         json!({"type": "worktree_add", "path": "w1", "branch": "work/one", "base": "origin/main"}),

@@ -93,16 +93,17 @@ async fn every_record_field_the_readme_names_is_read_by_the_code() {
     {
         use fantastic_kernel::Item;
         let kernel = common::boot::boot_at(dir.path(), common::boot::Seed::Stock, &[], None).await;
-        let made = kernel
-            .send(vec![Item::new("kernel", serde_json::Value::Object(record))])
-            .await;
+        let made = fantastic_kernel::test_support::send_settled(
+            &kernel,
+            vec![Item::new("kernel", serde_json::Value::Object(record))],
+        )
+        .await;
         assert!(made[0].result.get("error").is_none(), "{}", made[0].result);
-        let bundles = kernel
-            .send(vec![Item::new(
-                "bundles",
-                serde_json::json!({"type": "bundles"}),
-            )])
-            .await;
+        let bundles = fantastic_kernel::test_support::send_settled(
+            &kernel,
+            vec![Item::new("bundles", serde_json::json!({"type": "bundles"}))],
+        )
+        .await;
         let names = bundles[0].result.to_string();
         for card in ["worker", "lead", "project_lead", "issue_keeper"] {
             assert!(names.contains(card), "{card} not listed: {names}");

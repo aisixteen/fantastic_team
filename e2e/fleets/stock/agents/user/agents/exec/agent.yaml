@@ -4,8 +4,6 @@ allowed: [".*"]
 cwd: "."
 inherit_env: ["*"]
 ingress_rule: allow_all_ingress
-callable_by:
-  user: "*"
-can_call:
-  files: "*"
-  user: "*"
+can:
+  files: {call: ['*']}
+  user: {call: ['*']}

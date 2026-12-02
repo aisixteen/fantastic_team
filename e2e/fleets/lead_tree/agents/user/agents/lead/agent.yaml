@@ -9,15 +9,9 @@ stop: {{stop}}
 memory_store_id: memory
 model: "{{model_name}}"
 post_system_prompt: {{check_ins}}
-can_call:
-  "$self": "*"
-  memory: "*"
-  provider: [complete, watch]
-  s1: "*"
-  s2: "*"
-  "$subtree": [schedule, unschedule, list, pause, resume, tick_now, history]
-  kernel_state: [create_agent, delete_agent]
-callable_by:
-  "$self": "*"
-  "$parent": "*"
-  "$subtree": [send]
+can:
+  memory: {call: ['*']}
+  provider: {call: [complete, watch]}
+  s1: {call: ['*']}
+  s2: {call: ['*']}
+  kernel_state: {create: {what: '*', who: ['*']}}

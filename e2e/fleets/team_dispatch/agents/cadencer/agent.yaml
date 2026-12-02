@@ -3,9 +3,5 @@ handler_module: team_cadencer.tools
 group_settings:
   g:
     enabled: false
-can_call:
-  "$self": "*"
-  lead: [send]
-callable_by:
-  "$self": "*"
-  "$parent": "*"
+can:
+  lead: {call: [send]}

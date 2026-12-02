@@ -8,10 +8,5 @@ temperature: {{temperature}}
 stop: {{stop}}
 model: scripted-model
 memory_store_id: memory
-can_call:
-  "$self": "*"
-  provider: [complete, watch]
-callable_by:
-  "$self": "*"
-  "$parent": "*"
-  team_ws: [history, send, stop, status, watch]
+can:
+  provider: {call: [complete, watch]}
