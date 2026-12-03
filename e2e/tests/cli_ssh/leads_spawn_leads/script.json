@@ -239,22 +239,6 @@
  {
   "calls": [
    {
-    "name": "done"
-   }
-  ],
-  "lane": "s1"
- },
- {
-  "calls": [
-   {
-    "name": "done"
-   }
-  ],
-  "lane": "s1"
- },
- {
-  "calls": [
-   {
     "target": "worker_exec",
     "type": "run",
     "args": {
