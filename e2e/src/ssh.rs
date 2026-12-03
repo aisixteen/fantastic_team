@@ -388,7 +388,8 @@ pub fn replies(t: &TeamCtx, lane: &str, via: &str) -> Vec<String> {
     messages(t)
         .into_iter()
         .filter(|(at, text)| at == lane && text.contains(&head))
-        .map(|(_, x)| x)
+        // replies are JSON: compare without their escapes (`"exit_code":0`, `"line":"…"`)
+        .map(|(_, x)| x.replace('\\', ""))
         .collect()
 }
 
@@ -439,8 +440,8 @@ pub fn box_runs_ok(t: &TeamCtx, v: &mut V, lane: &str) {
     v.check(
         format!("{lane}'s runs on the box (ssh through its host exec) came back, each with its exit code, the last (the push) 0"),
         !runs.is_empty()
-            && runs.iter().all(|r| r.contains("<exit_code>"))
-            && runs.last().is_some_and(|r| r.contains("<exit_code>0</exit_code>")),
+            && runs.iter().all(|r| r.contains("\"exit_code\":"))
+            && runs.last().is_some_and(|r| r.contains("\"exit_code\":0")),
         format!(
             "{} run(s): {:?}",
             runs.len(),

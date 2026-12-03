@@ -12,7 +12,7 @@ use crate::Result;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
-pub const DONE_CALL: &str = "<call name=\"done\"";
+pub const DONE_CALL: &str = r#"{"name":"done""#;
 // NO EVENT for a real model's turns: the headless team's MCP channel carries only the settles
 // of the harness's own calls, an agent's new history row is pushed to nobody the harness holds
 // (base's pass follower `ai::passes::Ends` needs a kernel's ws face, which a headless team does

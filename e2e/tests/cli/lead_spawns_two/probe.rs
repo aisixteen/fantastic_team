@@ -22,7 +22,7 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     let lanes = m.request_lanes();
     v.check("each worker asked the model (a lane of its own)", ["w1", "w2"].iter().all(|l| lanes.iter().any(|x| x == l)), format!("{lanes:?}"));
     let last = m.raw_bodies().last().cloned().unwrap_or_default();
-    let spawned: Vec<String> = Regex::new(r"<id>(\w+_[0-9a-f]{6,})</id>")?.captures_iter(&last).map(|c| c[1].to_string()).take(2).collect();
+    let spawned: Vec<String> = Regex::new(r#""id":\s*"(\w+_[0-9a-f]{6,})""#)?.captures_iter(&last.replace('\\', "")).map(|c| c[1].to_string()).take(2).collect();
     let mut uniq = spawned.clone();
     uniq.sort();
     uniq.dedup();

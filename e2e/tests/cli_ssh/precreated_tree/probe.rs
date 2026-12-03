@@ -28,7 +28,7 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
         format!("{lanes:?}"),
     );
     ssh::box_runs_ok(t, v, "w2");
-    v.check("w2's results are its history here (its ssh runs, in the lead's next turn)", ssh::came_back(t, Some("w2"), "<command>ssh</command>", "w2 history"), "");
+    v.check("w2's results are its history here (its ssh runs, in the lead's next turn)", ssh::came_back(t, Some("w2"), "\"command\":\"ssh\"", "w2 history"), "");
     v.check("the box clone's last commit is w2's fix, made there", b.box_head() == "Fix mul", b.box_head());
     cli::check_ins_played(t, v, &["main", "s1", "s2"]).await;
     b.end(t, v, "", true, true).await;

@@ -52,4 +52,4 @@ record:
 
     - Read the issue before a write, so the edit matches the current text.
     - One event, one set of reactions. Repeat events are no-ops: check the state first.
-    - Every answer ends with a call: `<call name="done"></call>` ends your pass; the next event starts the next one.
+    - Every answer ends with a call: the `done` call ends your pass; the next event starts the next one.

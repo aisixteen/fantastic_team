@@ -207,7 +207,7 @@ pub fn spawned_ids(bodies: &[String]) -> Vec<String> {
             _ => {}
         }
     }
-    let reply = Regex::new(r"\[reply to [^\]]*· bundles spawn\b[^\]]*\]\s*<id>(\w+)</id>")
+    let reply = Regex::new(r#"\[reply to [^\]]*· bundles spawn\b[^\]]*\]\s*\{[^}]*?"id":\s*"(\w+)""#)
         .expect("a valid pattern");
     let mut ids: Vec<String> = Vec::new();
     for b in bodies {
@@ -438,7 +438,7 @@ pub async fn busy_stuck_end(t: &TeamCtx, v: &mut V, before: &Shape, report: &str
     let msgs = body["messages"].as_array().cloned().unwrap_or_default();
     let bl: Vec<String> = msgs.iter().flat_map(scripted::blocks).collect();
     let lead = bl.join("\n\n");
-    let idr = Regex::new(r"<id>(sublead_[0-9a-f]+)</id>").expect("a valid pattern");
+    let idr = Regex::new(r#""id":\s*"(sublead_[0-9a-f]+)""#).expect("a valid pattern");
     let mut ids: Vec<String> = Vec::new();
     for c in idr.captures_iter(&lead) {
         if !ids.contains(&c[1].to_string()) {
@@ -453,9 +453,9 @@ pub async fn busy_stuck_end(t: &TeamCtx, v: &mut V, before: &Shape, report: &str
     );
     let busy = ids.first().cloned().unwrap_or_default();
     let stuck = ids.get(1).cloned().unwrap_or_default();
-    let gr = Regex::new(r"<source>(\w+)</source>\s*<client_id>[^<]*</client_id>\s*<generating>(true|false)</generating>").expect("a valid pattern");
+    let gr = Regex::new(r#""source":"(\w+)","client_id":[^,]*,"generating":(true|false)"#).expect("a valid pattern");
     let seen: Vec<(String, String)> = gr
-        .captures_iter(&lead)
+        .captures_iter(&lead.replace('\\', ""))
         .map(|c| (c[1].to_string(), c[2].to_string()))
         .collect();
     let got = |who: &str| -> Vec<String> {
@@ -542,7 +542,7 @@ mod tests {
     fn spawned_ids_reads_each_spawn_reply_once_from_every_lane() {
         let reply = |n: u32, id: &str| {
             format!(
-                "[reply to {n} · bundles spawn · ↑{}]\n<id>{id}</id>\n<bundle>w</bundle>",
+                "[reply to {n} · bundles spawn · ↑{}]\n{{\"id\": \"{id}\", \"bundle\": \"w\"}}",
                 n - 1
             )
         };
@@ -556,7 +556,7 @@ mod tests {
             body(&[reply(4, "sublead_4edc1f"), reply(9, "sublead_23dd70")]),
             body(&[
                 reply(7, "worker_02a483"),
-                "[reply to 8 · tasks list · ↑7]\n<id>t1</id>".into(),
+                "[reply to 8 · tasks list · ↑7]\n{\"id\": \"t1\"}".into(),
             ]),
         ];
         assert_eq!(

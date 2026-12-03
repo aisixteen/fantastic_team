@@ -293,7 +293,7 @@ mod tests {
         [
             json!({"type": "message_start", "message": {"usage": {"input_tokens": 10}}}),
             json!({"type": "content_block_delta", "index": 0,
-                   "delta": {"type": "text_delta", "text": format!("{text}<call name=\"done\"></call>")}}),
+                   "delta": {"type": "text_delta", "text": format!("{text}\n{{\"name\":\"done\",\"arguments\":{{}}}}")}}),
             json!({"type": "message_delta", "delta": {"stop_reason": "end_turn"}, "usage": {"output_tokens": 1}}),
             json!({"type": "message_stop"}),
         ]

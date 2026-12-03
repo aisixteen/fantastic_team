@@ -37,7 +37,7 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     let lanes = m.request_lanes();
     v.check("every lane asked the model, all here (s1, w1; s2 for the box, w2)", ["s1", "s2", "w1", "w2"].iter().all(|l| lanes.iter().any(|x| x == l)), format!("{lanes:?}"));
     ssh::box_runs_ok(t, v, "w2");
-    v.check("the box clone's last commit is w2's fix (read over ssh by the lead)", ssh::came_back(t, None, "<line>Fix mul</line>", &format!("{EXEC} run")), "");
+    v.check("the box clone's last commit is w2's fix (read over ssh by the lead)", ssh::came_back(t, None, "\"line\":\"Fix mul\"", &format!("{EXEC} run")), "");
     cli::check_ins_played(t, v, &["main"]).await;
     b.end(t, v, "", true, true).await;
     b.removed(v, "");
