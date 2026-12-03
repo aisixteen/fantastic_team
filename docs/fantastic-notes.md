@@ -364,3 +364,7 @@ The ssh twins (`cli_ssh`, `gpu_cli_ssh`) no longer put a kernel on the box (the 
 ## Pin at `a9a6b8a`
 
 `Cargo.lock` pins fantastic `a9a6b8a` (#866): a pass's parent is the newest row its request holds, so the rest of a batch's replies, read by the pass, keeps its place.
+
+## Pin at `703a88a`
+
+`Cargo.lock` pins fantastic `703a88a` (#867). When the harness stops a pass, its attempts are kept. A pass's parent follows every history read.

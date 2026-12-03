@@ -1366,7 +1366,7 @@ dependencies = [
 [[package]]
 name = "fantastic-ai-core"
 version = "0.1.0"
-source = "git+https://github.com/aisixteen/fantastic?branch=main#a9a6b8a8535ea337eef0809137b5330b953ab980"
+source = "git+https://github.com/aisixteen/fantastic?branch=main#703a88a1216119711d150ef7dd49e22e4181de45"
 dependencies = [
  "async-trait",
  "fantastic-bundle",
@@ -1389,7 +1389,7 @@ dependencies = [
 [[package]]
 name = "fantastic-anthropic-backend"
 version = "0.1.0"
-source = "git+https://github.com/aisixteen/fantastic?branch=main#a9a6b8a8535ea337eef0809137b5330b953ab980"
+source = "git+https://github.com/aisixteen/fantastic?branch=main#703a88a1216119711d150ef7dd49e22e4181de45"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -1407,7 +1407,7 @@ dependencies = [
 [[package]]
 name = "fantastic-bridge"
 version = "0.1.0"
-source = "git+https://github.com/aisixteen/fantastic?branch=main#a9a6b8a8535ea337eef0809137b5330b953ab980"
+source = "git+https://github.com/aisixteen/fantastic?branch=main#703a88a1216119711d150ef7dd49e22e4181de45"
 dependencies = [
  "async-trait",
  "fantastic-ai-core",
@@ -1427,7 +1427,7 @@ dependencies = [
 [[package]]
 name = "fantastic-bundle"
 version = "0.1.0"
-source = "git+https://github.com/aisixteen/fantastic?branch=main#a9a6b8a8535ea337eef0809137b5330b953ab980"
+source = "git+https://github.com/aisixteen/fantastic?branch=main#703a88a1216119711d150ef7dd49e22e4181de45"
 dependencies = [
  "libc",
  "serde_json",
@@ -1436,7 +1436,7 @@ dependencies = [
 [[package]]
 name = "fantastic-canvas-page"
 version = "0.1.0"
-source = "git+https://github.com/aisixteen/fantastic?branch=main#a9a6b8a8535ea337eef0809137b5330b953ab980"
+source = "git+https://github.com/aisixteen/fantastic?branch=main#703a88a1216119711d150ef7dd49e22e4181de45"
 dependencies = [
  "async-trait",
  "fantastic-kernel",
@@ -1449,7 +1449,7 @@ dependencies = [
 [[package]]
 name = "fantastic-core"
 version = "0.1.0"
-source = "git+https://github.com/aisixteen/fantastic?branch=main#a9a6b8a8535ea337eef0809137b5330b953ab980"
+source = "git+https://github.com/aisixteen/fantastic?branch=main#703a88a1216119711d150ef7dd49e22e4181de45"
 dependencies = [
  "async-trait",
  "fantastic-bundle",
@@ -1464,7 +1464,7 @@ dependencies = [
 [[package]]
 name = "fantastic-credential-store"
 version = "0.1.0"
-source = "git+https://github.com/aisixteen/fantastic?branch=main#a9a6b8a8535ea337eef0809137b5330b953ab980"
+source = "git+https://github.com/aisixteen/fantastic?branch=main#703a88a1216119711d150ef7dd49e22e4181de45"
 dependencies = [
  "async-trait",
  "fantastic-bundle",
@@ -1481,7 +1481,7 @@ dependencies = [
 [[package]]
 name = "fantastic-exec-bridge"
 version = "0.1.0"
-source = "git+https://github.com/aisixteen/fantastic?branch=main#a9a6b8a8535ea337eef0809137b5330b953ab980"
+source = "git+https://github.com/aisixteen/fantastic?branch=main#703a88a1216119711d150ef7dd49e22e4181de45"
 dependencies = [
  "async-trait",
  "encoding_rs",
@@ -1503,7 +1503,7 @@ dependencies = [
 [[package]]
 name = "fantastic-file"
 version = "0.1.0"
-source = "git+https://github.com/aisixteen/fantastic?branch=main#a9a6b8a8535ea337eef0809137b5330b953ab980"
+source = "git+https://github.com/aisixteen/fantastic?branch=main#703a88a1216119711d150ef7dd49e22e4181de45"
 dependencies = [
  "async-trait",
  "fantastic-bundle",
@@ -1521,7 +1521,7 @@ dependencies = [
 [[package]]
 name = "fantastic-home"
 version = "0.1.0"
-source = "git+https://github.com/aisixteen/fantastic?branch=main#a9a6b8a8535ea337eef0809137b5330b953ab980"
+source = "git+https://github.com/aisixteen/fantastic?branch=main#703a88a1216119711d150ef7dd49e22e4181de45"
 dependencies = [
  "serde",
  "serde_yaml",
@@ -1530,7 +1530,7 @@ dependencies = [
 [[package]]
 name = "fantastic-io-bridge"
 version = "0.1.0"
-source = "git+https://github.com/aisixteen/fantastic?branch=main#a9a6b8a8535ea337eef0809137b5330b953ab980"
+source = "git+https://github.com/aisixteen/fantastic?branch=main#703a88a1216119711d150ef7dd49e22e4181de45"
 dependencies = [
  "fantastic-bundle",
  "fantastic-kernel",
@@ -1545,7 +1545,7 @@ dependencies = [
 [[package]]
 name = "fantastic-kernel"
 version = "0.1.0"
-source = "git+https://github.com/aisixteen/fantastic?branch=main#a9a6b8a8535ea337eef0809137b5330b953ab980"
+source = "git+https://github.com/aisixteen/fantastic?branch=main#703a88a1216119711d150ef7dd49e22e4181de45"
 dependencies = [
  "arc-swap",
  "async-trait",
@@ -1567,7 +1567,7 @@ dependencies = [
 [[package]]
 name = "fantastic-mcp-client"
 version = "0.1.0"
-source = "git+https://github.com/aisixteen/fantastic?branch=main#a9a6b8a8535ea337eef0809137b5330b953ab980"
+source = "git+https://github.com/aisixteen/fantastic?branch=main#703a88a1216119711d150ef7dd49e22e4181de45"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -1585,7 +1585,7 @@ dependencies = [
 [[package]]
 name = "fantastic-ollama-backend"
 version = "0.1.0"
-source = "git+https://github.com/aisixteen/fantastic?branch=main#a9a6b8a8535ea337eef0809137b5330b953ab980"
+source = "git+https://github.com/aisixteen/fantastic?branch=main#703a88a1216119711d150ef7dd49e22e4181de45"
 dependencies = [
  "async-trait",
  "fantastic-ai-core",
@@ -1602,7 +1602,7 @@ dependencies = [
 [[package]]
 name = "fantastic-openai-backend"
 version = "0.1.0"
-source = "git+https://github.com/aisixteen/fantastic?branch=main#a9a6b8a8535ea337eef0809137b5330b953ab980"
+source = "git+https://github.com/aisixteen/fantastic?branch=main#703a88a1216119711d150ef7dd49e22e4181de45"
 dependencies = [
  "async-trait",
  "fantastic-ai-core",
@@ -1619,7 +1619,7 @@ dependencies = [
 [[package]]
 name = "fantastic-py-agent"
 version = "0.1.0"
-source = "git+https://github.com/aisixteen/fantastic?branch=main#a9a6b8a8535ea337eef0809137b5330b953ab980"
+source = "git+https://github.com/aisixteen/fantastic?branch=main#703a88a1216119711d150ef7dd49e22e4181de45"
 dependencies = [
  "async-trait",
  "fantastic-bundle",
@@ -1634,7 +1634,7 @@ dependencies = [
 [[package]]
 name = "fantastic-ram-store"
 version = "0.1.0"
-source = "git+https://github.com/aisixteen/fantastic?branch=main#a9a6b8a8535ea337eef0809137b5330b953ab980"
+source = "git+https://github.com/aisixteen/fantastic?branch=main#703a88a1216119711d150ef7dd49e22e4181de45"
 dependencies = [
  "async-trait",
  "fantastic-bundle",
@@ -1648,7 +1648,7 @@ dependencies = [
 [[package]]
 name = "fantastic-responses-backend"
 version = "0.1.0"
-source = "git+https://github.com/aisixteen/fantastic?branch=main#a9a6b8a8535ea337eef0809137b5330b953ab980"
+source = "git+https://github.com/aisixteen/fantastic?branch=main#703a88a1216119711d150ef7dd49e22e4181de45"
 dependencies = [
  "async-trait",
  "fantastic-ai-core",
@@ -1665,7 +1665,7 @@ dependencies = [
 [[package]]
 name = "fantastic-scheduler"
 version = "0.1.0"
-source = "git+https://github.com/aisixteen/fantastic?branch=main#a9a6b8a8535ea337eef0809137b5330b953ab980"
+source = "git+https://github.com/aisixteen/fantastic?branch=main#703a88a1216119711d150ef7dd49e22e4181de45"
 dependencies = [
  "async-trait",
  "fantastic-bundle",
@@ -1681,7 +1681,7 @@ dependencies = [
 [[package]]
 name = "fantastic-sqlite-store"
 version = "0.1.0"
-source = "git+https://github.com/aisixteen/fantastic?branch=main#a9a6b8a8535ea337eef0809137b5330b953ab980"
+source = "git+https://github.com/aisixteen/fantastic?branch=main#703a88a1216119711d150ef7dd49e22e4181de45"
 dependencies = [
  "async-trait",
  "fantastic-bundle",
@@ -1737,7 +1737,7 @@ dependencies = [
 [[package]]
 name = "fantastic-tui"
 version = "0.1.0"
-source = "git+https://github.com/aisixteen/fantastic?branch=main#a9a6b8a8535ea337eef0809137b5330b953ab980"
+source = "git+https://github.com/aisixteen/fantastic?branch=main#703a88a1216119711d150ef7dd49e22e4181de45"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -1788,7 +1788,7 @@ dependencies = [
 [[package]]
 name = "fantastic-user"
 version = "0.1.0"
-source = "git+https://github.com/aisixteen/fantastic?branch=main#a9a6b8a8535ea337eef0809137b5330b953ab980"
+source = "git+https://github.com/aisixteen/fantastic?branch=main#703a88a1216119711d150ef7dd49e22e4181de45"
 dependencies = [
  "async-trait",
  "fantastic-core",
@@ -1803,7 +1803,7 @@ dependencies = [
 [[package]]
 name = "fantastic-user-home-store"
 version = "0.1.0"
-source = "git+https://github.com/aisixteen/fantastic?branch=main#a9a6b8a8535ea337eef0809137b5330b953ab980"
+source = "git+https://github.com/aisixteen/fantastic?branch=main#703a88a1216119711d150ef7dd49e22e4181de45"
 dependencies = [
  "async-trait",
  "fantastic-kernel",
@@ -1817,7 +1817,7 @@ dependencies = [
 [[package]]
 name = "fantastic-vllm-backend"
 version = "0.1.0"
-source = "git+https://github.com/aisixteen/fantastic?branch=main#a9a6b8a8535ea337eef0809137b5330b953ab980"
+source = "git+https://github.com/aisixteen/fantastic?branch=main#703a88a1216119711d150ef7dd49e22e4181de45"
 dependencies = [
  "async-trait",
  "fantastic-ai-core",
@@ -1836,7 +1836,7 @@ dependencies = [
 [[package]]
 name = "fantastic-web"
 version = "0.1.0"
-source = "git+https://github.com/aisixteen/fantastic?branch=main#a9a6b8a8535ea337eef0809137b5330b953ab980"
+source = "git+https://github.com/aisixteen/fantastic?branch=main#703a88a1216119711d150ef7dd49e22e4181de45"
 dependencies = [
  "async-trait",
  "axum",
@@ -1861,7 +1861,7 @@ dependencies = [
 [[package]]
 name = "fantastic-web-mcp"
 version = "0.1.0"
-source = "git+https://github.com/aisixteen/fantastic?branch=main#a9a6b8a8535ea337eef0809137b5330b953ab980"
+source = "git+https://github.com/aisixteen/fantastic?branch=main#703a88a1216119711d150ef7dd49e22e4181de45"
 dependencies = [
  "async-trait",
  "fantastic-kernel",
@@ -1874,7 +1874,7 @@ dependencies = [
 [[package]]
 name = "fantastic-web-ws"
 version = "0.1.0"
-source = "git+https://github.com/aisixteen/fantastic?branch=main#a9a6b8a8535ea337eef0809137b5330b953ab980"
+source = "git+https://github.com/aisixteen/fantastic?branch=main#703a88a1216119711d150ef7dd49e22e4181de45"
 dependencies = [
  "async-trait",
  "fantastic-bundle",

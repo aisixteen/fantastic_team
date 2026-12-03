@@ -866,7 +866,9 @@ impl Scripted {
             let mut st = self.st();
             let lane = st.lane_of(raw);
             if st.cursor.get(&lane).copied().unwrap_or(0) >= st.lane_turns(&lane).len()
-                && ((lane != "main" && parent_answer(raw)) || arrived_only(raw))
+                // a sub-lane past its script is woken late by timing alone (a call reply and a notice
+                // landing in one pass or in two): it ends the pass, whatever woke it
+                && (lane != "main" || arrived_only(raw))
             {
                 st.late_turns += 1;
                 st.outside.push(("late".into(), raw.to_string()));
@@ -931,8 +933,11 @@ impl Scripted {
         }
         let mut st = self.st();
         let lane = st.lane_of(raw);
+        // a tick drives only a turn that waits for other lanes (an `after` list): the check-in
+        // is how a waiting lead looks again. Any other turn waits for its own wake; a tick that
+        // lands before it (timing) is a notice and takes no turn
         match st.next_index(&lane) {
-            Some(i) => st.after[i].iter().all(|l| st.lane_done(l)),
+            Some(i) => !st.after[i].is_empty() && st.after[i].iter().all(|l| st.lane_done(l)),
             None => false,
         }
     }
