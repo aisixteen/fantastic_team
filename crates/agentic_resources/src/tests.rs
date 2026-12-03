@@ -540,13 +540,13 @@ async fn spawn_gives_the_child_a_line_on_the_spawners_memory_store() {
         &r.kernel,
         lead,
         &mem,
-        json!({"call": ["append", "read"]}),
+        json!({"call": ["append", "read", "search"]}),
     );
     let id = id_of(&r.spawn_as(lead, json!({"bundle": "writer"})).await);
     assert_eq!(r.meta(&id)["memory_store_id"], json!(mem));
     assert_eq!(
         r.meta(&id)["can"][&mem],
-        json!({"call": ["append", "read"]})
+        json!({"call": ["append", "read", "search"]})
     );
 }
 

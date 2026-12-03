@@ -512,7 +512,7 @@ mod tests {
         assert_eq!(wm["memory_store_id"], "memory");
         assert_eq!(wm["can"][WORKER_EXEC], json!({"call": ["*"]}));
         assert_eq!(wm["can"][WORKER_FILES], json!({"call": ["*"]}));
-        assert_eq!(wm["can"][MEMORY], json!({"call": ["append", "read"]}));
+        assert_eq!(wm["can"][MEMORY], json!({"call": ["append", "read", "search"]}));
         assert_eq!(wm["can"][PROV], json!({"call": ["complete", "watch"]}));
         assert_eq!(wm["can"]["$parent"], json!({"call": ["send"]}));
         let pl = spawn_as(&kernel, LEAD, "project_lead").await;

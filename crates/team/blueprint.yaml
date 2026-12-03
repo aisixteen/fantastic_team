@@ -83,8 +83,8 @@ agents:
             team_cadencer.tools: {'*': '*'}
             team_dispatcher.tools: {'*': '*'}
             scheduler.tools: {'*': '*'}
-      # a chat's store verbs: its rows, and `copy` of them to a fork it makes
-      memory: {call: [append, read, copy]}
+      # a chat's store verbs: its rows, `copy` of them to a fork it makes, `search` for its grep
+      memory: {call: [append, read, copy, search]}
       # the cap of the connector's key read (`github` sits under the lead): on the one
       # store the connector reads, never the stock `credentials` tree
       github_credentials: {call: [get]}
