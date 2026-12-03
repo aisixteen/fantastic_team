@@ -360,3 +360,7 @@ The ssh twins (`cli_ssh`, `gpu_cli_ssh`) no longer put a kernel on the box (the 
 `Cargo.lock` pins fantastic `69c5952`, which adds two changes to `3bd5951`:
 - **fantastic #864:** chats hold `search` on their memory store, so `grep` works.
 - **fantastic #865:** strict sent order. The context is append-only: a message that arrives while a pass works follows that pass's answer.
+
+## Pin at `a9a6b8a`
+
+`Cargo.lock` pins fantastic `a9a6b8a` (#866): a pass's parent is the newest row its request holds, so the rest of a batch's replies, read by the pass, keeps its place.
