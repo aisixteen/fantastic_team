@@ -138,7 +138,7 @@ mod tests {
                 "../../../e2e/tests/cli/leads_spawn_leads/bundles/remote_sublead/bundle.yaml"
             ),
         ];
-        let rule = "Never end your run while an agent you started is still working; its report or your next check-in wakes you. To wait, end your pass with `<call name=\"done\"></call>`; never start a timer or sleep job to wait.";
+        let rule = "Never end your run while an agent you started is still working; its report or your next check-in wakes you. To wait, end your pass with the `done` call; never start a timer or sleep job to wait.";
         for (i, c) in copies.iter().enumerate() {
             // the e2e's cli.rs escapes the quotes of its string: compare without the escapes
             let flat = c.replace("\"\n    \"", "").replace("\\\"", "\"");
@@ -152,7 +152,7 @@ mod tests {
         for name in ["lead", "project_lead"] {
             let d = card(name).directive;
             assert!(
-                d.contains("end your pass with `<call name=\"done\"></call>`"),
+                d.contains("end your pass with the `done` call"),
                 "{name}: wait by ending the pass"
             );
             assert!(
@@ -244,20 +244,20 @@ mod tests {
             "blocked TASK: WHY",
             "You hold no tool on it",
             "wait_s",
-            "Never end your run (`<call name=\"done\"></call>`) while you hold a task",
+            "Never end your run (the `done` call) while you hold a task",
         ] {
             assert!(w.directive.contains(s), "worker card lacks {s}");
         }
         // the lead fills, takes, hands out and records the tasks on the registry
         for s in [
-            "<type>pull</type>",
-            "<type>list</type>",
-            "<type>get</type>",
-            "<type>assign</type>",
-            "<status>running</status>",
+            "\"type\": \"pull\"",
+            "\"type\": \"list\"",
+            "\"type\": \"get\"",
+            "\"type\": \"assign\"",
+            "\"status\": \"running\"",
             "already_held",
-            "<type>issue_view</type>",
-            "<type>report</type>",
+            "\"type\": \"issue_view\"",
+            "\"type\": \"report\"",
             "gh:owner/name#N",
             "delete_agent",
             "wait_s",
@@ -276,7 +276,7 @@ mod tests {
         // the worker never awaits; both end a pass with `done`
         assert!(w.directive.contains("Never use `await`"));
         for t in [&w.directive, &l.directive] {
-            assert!(t.contains("<call name=\"done\"></call>"));
+            assert!(t.contains("the `done` call"));
         }
         let text = k.directive.to_lowercase();
         for s in ["never merge", "never close", "never create"] {
@@ -330,12 +330,12 @@ mod tests {
         let end = l.find("## Handing out tasks").unwrap();
         let section = &l[start..end];
         assert!(section.contains("Ask `bundles` first (bundles, then get_count)"));
-        assert!(section.contains("<type>spawn</type>"));
+        assert!(section.contains("\"type\": \"spawn\""));
         assert!(section.contains("get_count"));
         assert!(section.contains("fleet"));
-        assert!(section.contains("<text>Your parent is YOUR_ID"));
+        assert!(section.contains("\"text\": \"Your parent is YOUR_ID"));
         assert!(section.contains("Your task is TASK. Its instructions: INSTRUCTIONS."));
-        assert!(!section.contains("<task>"));
+        assert!(!section.contains("\"task\""));
         assert!(l.contains("Ask `bundles` before starting an agent"));
         let g = card("lead.md").grants;
         assert_eq!(
@@ -463,28 +463,23 @@ mod tests {
         }
     }
 
-    /// Every whole call a card shows (a backtick span, `…` placeholders aside) is fantastic's
-    /// routing form and parses as ONE send whose payload keeps its own fields, `<id>` included
-    /// (fantastic#528).
+    /// Every call a card names (a backtick span `send → TARGET: {payload}`, `…` placeholders aside)
+    /// carries a payload that is one JSON object with its `type`; cards name calls, they never
+    /// write a call form (the dialect layer renders that per model).
     #[test]
-    fn every_call_a_card_shows_is_a_routing_form_send_that_parses() {
-        use fantastic_ai_core::tool_parse::{extract_tool_calls, malformed_calls};
+    fn every_call_a_card_names_has_a_json_payload_with_its_type() {
         let mut seen = 0;
         for (file, _) in ALL {
             let d = card(file).directive;
             for span in d.split('`').skip(1).step_by(2) {
-                if !span.starts_with("<call name=\"send\">") || span.contains('…') {
+                let Some(rest) = span.strip_prefix("send → ") else { continue };
+                if span.contains('…') {
                     continue;
                 }
-                assert!(span.contains("<routing>"), "{file}: {span}");
-                assert!(malformed_calls(span).is_empty(), "{file}: {span}");
-                let calls = extract_tool_calls(span);
-                assert_eq!(calls.len(), 1, "{file}: {span}");
-                let payload = calls[0].arguments["payload"].as_object().unwrap();
-                assert!(payload.contains_key("type"), "{file}: {span}");
-                if span.contains("<id>") {
-                    assert!(payload.contains_key("id"), "{file}: {span}");
-                }
+                let (_, payload) = rest.split_once(": ").unwrap_or_else(|| panic!("{file}: {span}"));
+                let v: serde_json::Value =
+                    serde_json::from_str(payload).unwrap_or_else(|e| panic!("{file}: {span}: {e}"));
+                assert!(v.get("type").is_some(), "{file}: {span}");
                 seen += 1;
             }
         }

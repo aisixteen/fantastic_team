@@ -4,13 +4,13 @@
 //!
 //! `POST /v1/messages` answers as SSE (message_start, content_block_start, ping, text_delta
 //! x2, content_block_stop, message_delta, message_stop). The team's anthropic backend sends no
-//! `tools` array: a model calls a tool by writing a `<call name="send">` element in its text,
-//! so a script turn is text, and a turn may list `calls` rendered into that element form.
+//! `tools` array: a model calls a tool by writing a call in fantastic's JSON form in its text,
+//! so a script turn is text, and a turn may list `calls` rendered into that form.
 //!
 //! A script is a list of turns: `{"text": "words"}`, or `{"calls": [{"target": "git", "type":
 //! "worktree_add", "args": {...}}], "say": "words before the calls"}`. A `send` renders in
-//! fantastic's routing form: `target` (and a call's `routing`, routing names only) in
-//! `<routing>`, `type` and `args` in `<payload>`, whole. Any turn may carry `"thinking"` (a
+//! fantastic's JSON call form: `target` (and a call's `routing`, routing names only) in
+//! `routing`, `type` and `args` in `payload`, whole. Any turn may carry `"thinking"` (a
 //! thinking block streams first) and `"delay"` seconds (the plug waits before it answers).
 //!
 //! LANES. A turn may carry `"lane": "w1"`: it belongs to the agent whose FIRST message holds the
@@ -18,7 +18,7 @@
 //! order. `"after": ["w1"]` holds the answer until those lanes have been served every turn.
 //! A script with no `lane` anywhere is one ordered script.
 //!
-//! SPAWNED IDS. `{{id:N}}` is the Nth `<id>…</id>` of the request's body; `{{minted:N}}` the Nth
+//! SPAWNED IDS. `{{id:N}}` is the Nth `"id": "…"` of the request's body (replies are JSON); `{{minted:N}}` the Nth
 //! distinct minted id (`<handler>_<6+ hex>`); `{{parent}}` the agent that handed the lane its task
 //! (the first `[from <id> · msg …]` head): a spawned worker reports to a minted parent. `{{name}}` placeholders are filled from the
 //! variables; a name they do not hold stays as written, for [`Scripted::bind`].
@@ -71,27 +71,12 @@ fn digest_load() -> &'static Regex {
     re(r"(^|\n)load: busy \d+ idle \d+ stalled \d+", &R)
 }
 
-/// A value as a call's child text: `true`/`false`, `<item>`s, nested tags, or its text.
-#[must_use]
-pub fn render_value(v: &Value) -> String {
-    match v {
-        Value::Bool(b) => if *b { "true" } else { "false" }.into(),
-        Value::Array(a) => a
-            .iter()
-            .map(|x| format!("<item>{}</item>", render_value(x)))
-            .collect(),
-        Value::Object(m) => m
-            .iter()
-            .map(|(k, x)| format!("<{k}>{}</{k}>", render_value(x)))
-            .collect(),
-        Value::String(s) => s.clone(),
-        Value::Null => "None".into(),
-        Value::Number(n) => n.to_string(),
-    }
-}
+/// The `done` call in fantastic's JSON call form: ends the agent's pass.
+pub const DONE: &str = r#"{"name":"done","arguments":{}}"#;
 
-/// One call element: a `send` in the routing form, any other call its name with its
-/// arguments as child tags.
+/// One call in fantastic's JSON call form: `{"name":…,"arguments":…}`. A `send` carries
+/// `routing` (`target` plus a call's routing names) and `payload` (`type` plus `args`); any
+/// other call its `args` as its arguments.
 ///
 /// # Errors
 /// A routing entry that is not a routing name.
@@ -99,13 +84,7 @@ pub fn render_call(c: &Value) -> Result<String> {
     let name = c["name"].as_str().unwrap_or("send");
     let args = c["args"].as_object().cloned().unwrap_or_default();
     if name != "send" {
-        let mut out = vec![format!("<call name=\"{name}\">")];
-        out.extend(
-            args.iter()
-                .map(|(k, v)| format!("<{k}>{}</{k}>", render_value(v))),
-        );
-        out.push("</call>".into());
-        return Ok(out.join("\n"));
+        return Ok(json!({"name": name, "arguments": args}).to_string());
     }
     let extra = c["routing"].as_object().cloned().unwrap_or_default();
     let wrong: Vec<&String> = extra
@@ -119,21 +98,17 @@ pub fn render_call(c: &Value) -> Result<String> {
         )
         .into());
     }
-    let mut routing = String::new();
+    let mut routing = serde_json::Map::new();
     if let Some(t) = c["target"].as_str() {
-        routing.push_str(&format!("<target_id>{t}</target_id>"));
+        routing.insert("target_id".into(), json!(t));
     }
-    for (k, v) in &extra {
-        routing.push_str(&format!("<{k}>{}</{k}>", render_value(v)));
-    }
-    let mut payload = String::new();
+    routing.extend(extra);
+    let mut payload = serde_json::Map::new();
     if let Some(t) = c["type"].as_str() {
-        payload.push_str(&format!("<type>{t}</type>"));
+        payload.insert("type".into(), json!(t));
     }
-    for (k, v) in &args {
-        payload.push_str(&format!("<{k}>{}</{k}>", render_value(v)));
-    }
-    Ok(format!("<call name=\"{name}\">\n<routing>{routing}</routing>\n<payload>{payload}</payload>\n</call>"))
+    payload.extend(args);
+    Ok(json!({"name": "send", "arguments": {"routing": routing, "payload": payload}}).to_string())
 }
 
 /// A turn as the model's text.
@@ -461,12 +436,12 @@ pub fn resolve_ids(text: &str, raw: &str) -> String {
     static MINTED: OnceLock<Regex> = OnceLock::new();
     static PID: OnceLock<Regex> = OnceLock::new();
     static PMINT: OnceLock<Regex> = OnceLock::new();
-    let found: Vec<String> = re(r"<id>(\w+)</id>", &ID)
+    let found: Vec<String> = re(r#"\\?"id\\?":\s*\\?"(\w+)"#, &ID)
         .captures_iter(raw)
         .map(|c| c[1].to_string())
         .collect();
     let mut minted: Vec<String> = Vec::new();
-    for c in re(r"<id>(\w+_[0-9a-f]{6,})</id>", &MINTED).captures_iter(raw) {
+    for c in re(r#"\\?"id\\?":\s*\\?"(\w+_[0-9a-f]{6,})"#, &MINTED).captures_iter(raw) {
         if !minted.contains(&c[1].to_string()) {
             minted.push(c[1].to_string());
         }
@@ -879,7 +854,7 @@ impl Scripted {
             st.notice_turns += 1;
             st.notice_bodies.push(raw.to_string());
             st.outside.push(("notice".into(), raw.to_string()));
-            return Some(("<call name=\"done\"></call>".into(), None));
+            return Some((DONE.into(), None));
         }
         if rebuild(raw) {
             let mut st = self.st();
@@ -895,7 +870,7 @@ impl Scripted {
             {
                 st.late_turns += 1;
                 st.outside.push(("late".into(), raw.to_string()));
-                return Some(("<call name=\"done\"></call>".into(), None));
+                return Some((DONE.into(), None));
             }
             st.raw_bodies.push(raw.to_string());
             st.requests
@@ -1030,27 +1005,24 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_send_renders_in_the_routing_form() {
-        let pr = render_call(&json!({"target": "github", "type": "pr_create", "routing": {"timeout": 30}, "args": {"title": "T", "id": "x"}})).unwrap();
-        assert!(
-            pr.contains("<routing><target_id>github</target_id><timeout>30</timeout></routing>"),
-            "{pr}"
-        );
-        assert!(
-            pr.contains("<payload><type>pr_create</type><title>T</title><id>x</id></payload>"),
-            "{pr}"
+    fn a_send_renders_in_the_json_call_form() {
+        let pr: Value = serde_json::from_str(&render_call(&json!({"target": "github", "type": "pr_create", "routing": {"timeout": 30}, "args": {"title": "T", "id": "x"}})).unwrap()).unwrap();
+        assert_eq!(
+            pr,
+            json!({"name": "send", "arguments": {"routing": {"target_id": "github", "timeout": 30},
+                   "payload": {"type": "pr_create", "title": "T", "id": "x"}}})
         );
         assert!(render_call(
             &json!({"target": "git", "type": "status", "routing": {"path": "/x"}})
         )
         .is_err());
-        let t =
-            render_call(&json!({"target": "git", "type": "status", "args": {"list": ["a", "b"]}}))
-                .unwrap();
-        assert!(
-            t.contains("<list><item>a</item><item>b</item></list>"),
-            "{t}"
-        );
+        let t: Value = serde_json::from_str(
+            &render_call(&json!({"target": "git", "type": "status", "args": {"list": ["a", "b"]}}))
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(t["arguments"]["payload"]["list"], json!(["a", "b"]));
+        assert_eq!(render_call(&json!({"name": "done"})).unwrap(), r#"{"name":"done","arguments":{}}"#);
     }
 
     #[test]
@@ -1062,7 +1034,7 @@ mod tests {
             json!("all done for me {{open}}")
         );
         let raw =
-            "<id>lead</id> <id>worker_7a308a</id> <id>worker_7a308a</id> <id>worker_aaaaaa</id>";
+            r#"{"id": "lead"} {"id": "worker_7a308a"} {\"id\": \"worker_7a308a\"} {"id": "worker_aaaaaa"}"#;
         assert_eq!(
             resolve_ids("{{id:1}} {{minted:2}} {{minted:9}}", raw),
             "lead worker_aaaaaa {{minted:9}}"

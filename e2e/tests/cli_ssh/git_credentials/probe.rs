@@ -73,7 +73,7 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
         cut(&g.to_string(), 300),
     );
     let replies = git_replies(t);
-    for (what, want, times) in [("fetch (twice)", "<fetched>true</fetched>", 2), ("worktree_add", "<created>true</created>", 1), ("push", "<pushed>true</pushed>", 1)] {
+    for (what, want, times) in [("fetch (twice)", "\"fetched\":true", 2), ("worktree_add", "\"created\":true", 1), ("push", "\"pushed\":true", 1)] {
         v.check(format!("3: the connector's `{what}` answered"), count(&replies, want) == times, format!("{:?}", replies.iter().map(|r| cut(r, 160)).collect::<Vec<_>>()));
     }
     // message 2's box work: the runs that reach the box (`ssh`, or git over ssh to `box:repo`),
@@ -88,7 +88,7 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
         .collect();
     v.check(
         "3: the work ran on the box and came back over ssh (the push to the box, checkout, fix, commit, the pull back: each exit 0)",
-        runs.len() == 5 && runs.iter().all(|r| r.contains("<exit_code>0</exit_code>")),
+        runs.len() == 5 && runs.iter().all(|r| r.contains("\"exit_code\":0")),
         format!("{:?}", runs.iter().map(|r| cut(r, 160)).collect::<Vec<_>>()),
     );
     let refs = server_refs(t);
@@ -115,15 +115,15 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     let m = t.model().clone();
     v.check("5: the scripted lead played message 3 (grant revoked, push refused, grant back, push; the box's own push refused)", ok && m.consumed(), format!("served {} of {}", m.served(), m.turn_count()));
     let pushed = ssh::replies(t, "main", &format!("{} push", ssh::GIT));
-    let refused: Vec<&String> = pushed.iter().filter(|r| r.contains("<error>") && r.contains(ssh::GIT_STORE)).collect();
+    let refused: Vec<&String> = pushed.iter().filter(|r| r.contains("\"error\"") && r.contains(ssh::GIT_STORE)).collect();
     v.check(
         "5: with the store's grant revoked a push is refused, naming the store and the ref",
-        refused.len() == 1 && refused[0].contains(ssh::GIT_REF) && !refused[0].contains("<branch>"),
+        refused.len() == 1 && refused[0].contains(ssh::GIT_REF) && !refused[0].contains("\"branch\""),
         cut(&format!("{refused:?}"), 400),
     );
     v.check(
         "5: the grant given back, the same push goes through",
-        count(&pushed, &format!("<branch>{}</branch>", ssh::REVOKED)) == 1 && count(&pushed, "<pushed>true</pushed>") == 2,
+        count(&pushed, &format!("\"branch\":\"{}\"", ssh::REVOKED)) == 1 && count(&pushed, "\"pushed\":true") == 2,
         format!("{:?}", pushed.iter().rev().take(4).map(|r| cut(r, 100)).collect::<Vec<_>>()),
     );
     v.check(

@@ -179,7 +179,8 @@ pub async fn check(
     }
     let big_id = found.0.first().map_or_else(|| "0".into(), id_text);
     let thought_id = found.1.first().map_or_else(|| "0".into(), id_text);
-    let count = |k: usize, mark: &str| reqs[k].matches(mark).count();
+    // lines counted outside the anchors: an anchor's `head` previews the reply's first line
+    let count = |k: usize, mark: &str| anchor().replace_all(&reqs[k], "").matches(mark).count();
     for k in 0..=at {
         v.check(
             format!("{label}folds: request {k} holds neither the large reply nor the thought"),

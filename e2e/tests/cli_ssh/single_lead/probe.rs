@@ -32,7 +32,7 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     let last5 = &runs[runs.len().saturating_sub(5)..];
     v.check(
         "A: the box workspace's runs came back over ssh (pull, fix, test, commit, push: exit 0)",
-        last5.len() == 5 && last5.iter().all(|r| r.contains("<exit_code>0</exit_code>")),
+        last5.len() == 5 && last5.iter().all(|r| r.contains("\"exit_code\":0")),
         format!("{:?}", last5.iter().map(|r| cut(r, 200)).collect::<Vec<_>>()),
     );
     v.check("A: the box clone's last commit is the lead's fix, made there over ssh", b.box_head() == "Fix mul", b.box_head());

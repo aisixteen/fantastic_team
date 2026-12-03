@@ -34,14 +34,14 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     v.check("each worker asked the model, both here (w1, and w2 for the box)", ["w1", "w2"].iter().all(|l| lanes.iter().any(|x| x == l)), format!("{lanes:?}"));
     let last = m.raw_bodies().last().cloned().unwrap_or_default();
     let mut minted: Vec<String> = Vec::new();
-    for c in Regex::new(r"<id>(\w+_[0-9a-f]{6,})</id>")?.captures_iter(&last) {
+    for c in Regex::new(r#""id":\s*"(\w+_[0-9a-f]{6,})""#)?.captures_iter(&last.replace('\\', "")) {
         if !minted.contains(&c[1].to_string()) {
             minted.push(c[1].to_string());
         }
     }
     v.check("the lead saw two minted worker ids", minted.len() >= 2, format!("{minted:?}"));
     ssh::box_runs_ok(t, v, "w2");
-    v.check("the box clone's last commit is w2's fix (read over ssh by the lead)", ssh::came_back(t, None, "<line>Fix mul</line>", &format!("{EXEC} run")), "");
+    v.check("the box clone's last commit is w2's fix (read over ssh by the lead)", ssh::came_back(t, None, "\"line\":\"Fix mul\"", &format!("{EXEC} run")), "");
     cli::reports_reached(t, v, &[ssh::W1_REPORT], "main");
     cli::check_ins_played(t, v, &["main"]).await;
     b.end(t, v, "", true, true).await;

@@ -32,7 +32,7 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     let ok = ssh::hand(t, LEAD, CLOSE, None, 240.0).await;
     let m = t.model().clone();
     v.check("2: the scripted model played every turn, none past the end", ok && m.consumed(), format!("served {} of {}", m.served(), m.turn_count()));
-    v.check("w2's results are its history here (its ssh runs, in the lead's next turn)", ssh::came_back(t, Some("w2"), "<command>ssh</command>", "w2 history"), "");
+    v.check("w2's results are its history here (its ssh runs, in the lead's next turn)", ssh::came_back(t, Some("w2"), "\"command\":\"ssh\"", "w2 history"), "");
     scenarios::precreated_end(t, v, &before).await;
     cli::check_ins_played(t, v, &["main"]).await;
     b.end(t, v, "", true, true).await;
