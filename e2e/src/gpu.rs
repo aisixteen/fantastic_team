@@ -255,7 +255,7 @@ pub async fn lead_on_default(t: &TeamCtx, v: &mut V, label: &str, named: bool) {
     } else {
         v.check(
             format!("{label}the lead names no model: it runs its provider's default"),
-            lead.get("model").is_none(),
+            lead["model"].is_null(), // absent, or listed as null
             lead["model"].to_string(),
         );
     }
