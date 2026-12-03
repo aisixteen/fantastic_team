@@ -739,7 +739,7 @@ mod tests {
                 "handler_module": HANDLER_MODULE, "bundles": "bundles", "groups": {"g": ["w1"]},
                 "can": {"dispatcher": {"create": {"who": ["*"], "what": "*"}},
                         "memory": {"call": ["append", "read", "search"]},
-                        "prov": {"call": ["complete", "watch"]}}}),
+                        "prov": {"call": ["complete", "watch", "models"]}}}),
             json!({"type": "create_agent", "parent_id": DEFAULT_ROOT_ID, "id": "bundles",
                 "handler_module": "agentic_resources.tools",
                 "tiers": {"t": {"handler_module": "ai_chat.tools", "model": "m",
@@ -792,7 +792,7 @@ mod tests {
         assert_eq!(
             w["can"],
             json!({"memory": {"call": ["append", "read", "search"]},
-                   "prov": {"call": ["complete", "watch"]}}),
+                   "prov": {"call": ["complete", "watch", "models"]}}),
             "its lines on the tier's store and provider, nothing else"
         );
         // the dispatcher steers its own child by position

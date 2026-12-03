@@ -9,4 +9,4 @@ stop: {{stop}}
 model: scripted-model
 memory_store_id: memory
 can:
-  provider: {call: [complete, watch]}
+  provider: {call: [complete, watch, models]}

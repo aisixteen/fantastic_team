@@ -13,7 +13,7 @@ can:
         ai_chat.tools: {'*': '*'}
   # the lines each worker it makes gets: its tier's store and provider
   memory: {call: [append, read, search]}
-  provider: {call: [complete, watch]}
+  provider: {call: [complete, watch, models]}
   bundles: {call: [fleet, get_count]}
   tasks: {call: [list]}
   kernel_state: {call: [reflect]}

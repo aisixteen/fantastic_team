@@ -9,7 +9,7 @@ stop: {{stop}}
 model: "{{model_name}}"
 memory_store_id: memory
 can:
-  provider: {call: [complete, watch]}
+  provider: {call: [complete, watch, models]}
   memory: {call: [append, read, copy, search]}
   # the cap of the connector's key read (the connector is not in its tree here, the store is)
   credentials: {call: [get]}
