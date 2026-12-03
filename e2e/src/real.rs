@@ -186,6 +186,28 @@ impl RealPlug {
     }
 
     async fn relay_one(self: Arc<Self>, req: Request, mut conn: Conn, upstream: &str) {
+        // the model's own limits (`GET /v1/models/<id>`, read once for the context window):
+        // passed through with the agent's headers, outside the cap and the recorded bodies
+        if req.method == "GET" && req.path.starts_with("/v1/models/") {
+            let url = format!("{}{}", upstream.trim_end_matches("/v1/messages"), req.path);
+            let mut rb = reqwest::Client::new().get(url);
+            for (k, v) in &req.headers {
+                if ["x-api-key", "anthropic-version", "anthropic-beta"].contains(&k.as_str()) {
+                    rb = rb.header(k, v);
+                }
+            }
+            match rb.send().await {
+                Ok(resp) => {
+                    let status = resp.status().as_u16();
+                    let body = resp.bytes().await.map(|b| b.to_vec()).unwrap_or_default();
+                    let _ = conn.bytes(status, Some("application/json"), &body, &[]).await;
+                }
+                Err(e) => {
+                    let _ = conn.json(502, &json!({"type": "error", "error": {"type": "api_error", "message": e.to_string()}}), &[]).await;
+                }
+            }
+            return;
+        }
         if req.method != "POST" {
             let _ = conn.json(404, &json!({"type": "error", "error": {"type": "not_found_error", "message": "no"}}), &[]).await;
             return;
