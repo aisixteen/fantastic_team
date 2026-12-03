@@ -188,6 +188,20 @@ pub fn hand_task(
     })
 }
 
+/// No AI agent is generating and no schedule is left: the team has finished, not paused.
+async fn quiet(team: &Team) -> bool {
+    for (i, a) in team.agents().await {
+        if a["handler_module"] != "ai_chat.tools" {
+            continue;
+        }
+        let st = team.send_t(&i, json!({"type": "status"}), 60.0).await;
+        if fantastic_e2e::value::truthy(&st["result"]["generating"]) {
+            return false;
+        }
+    }
+    cli::schedules_left(team).await.is_empty()
+}
+
 /// Wait for the lead's `done`: `done`, `timeout`, `capped` or `exited`.
 pub async fn wait_done(t: &mut TeamCtx, w: &mut Lead, wait_s: f64) -> &'static str {
     let end = crate::now() + wait_s;
@@ -203,6 +217,13 @@ pub async fn wait_done(t: &mut TeamCtx, w: &mut Lead, wait_s: f64) -> &'static s
             crate::sleep(DONE_HOLD_S).await;
             w.refresh(t.team()).await;
             if w.last_answer().map(row_id) != last {
+                continue;
+            }
+            // A LEAD'S `done` IS ALSO HOW IT WAITS (its card: "to wait, end your pass with the
+            // `done` call"): the run is finished only when no AI agent is generating and no
+            // check-in schedule is left (unscheduling is a lead's very last call)
+            if !quiet(t.team()).await {
+                crate::sleep(POLL_S).await;
                 continue;
             }
             return "done";
