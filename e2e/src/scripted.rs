@@ -843,6 +843,12 @@ impl Scripted {
     /// Serve one request body: record it, pick the turn of its lane, wait for the lanes the
     /// turn is `after`, and return (text, thinking), or `None` past the script's end.
     pub async fn play(&self, raw: &str, key: Option<String>) -> Option<(String, Option<String>)> {
+        // A SUMMARY TASK (fantastic #869: a large reply is summarised before its first send) is
+        // answered here, as the base mock does: it takes no scripted turn
+        if raw.contains(fantastic_e2e::mocks::SUMMARY_TASK_HEAD) {
+            self.st().outside.push(("summary".into(), raw.to_string()));
+            return Some((fantastic_e2e::mocks::TASK_SUMMARY.to_string(), None));
+        }
         if check_in(raw) {
             let mut st = self.st();
             st.check_in_turns += 1;

@@ -368,3 +368,7 @@ The ssh twins (`cli_ssh`, `gpu_cli_ssh`) no longer put a kernel on the box (the 
 ## Pin at `703a88a`
 
 `Cargo.lock` pins fantastic `703a88a` (#867). When the harness stops a pass, its attempts are kept. A pass's parent follows every history read.
+
+## Pin at `36a22b3`
+
+`Cargo.lock` pins fantastic `36a22b3` (#869): a large reply is folded, with its summary, before its first send, and a recall reply stays whole. The scripted plug answers summary tasks itself.
