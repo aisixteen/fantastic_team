@@ -1,5 +1,7 @@
 # gpu_cli/leads_spawn_leads
 
+**Shape:** 4 agents at most: the lead spawns one sub-lead `s1`; `s1` spawns one worker per file (`w1` adder.py, `w2` muler.py) and deletes both; the lead deletes `s1`.
+
 The gpu twin of `cli/leads_spawn_leads` (#237): a lead with a bundles registry and the cards
 `sublead` and `worker` (`cli/leads_spawn_leads/bundles/`) is asked, in plain words, to fix the failing test
 through two sub-leads, each of which spawns one worker; whoever spawns an agent deletes it. A real model

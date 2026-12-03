@@ -33,18 +33,7 @@
     "target": "{{minted:1}}",
     "type": "send",
     "args": {
-     "text": "[lane:s1] Have a worker fix adder.py, then delete it."
-    }
-   }
-  ]
- },
- {
-  "calls": [
-   {
-    "target": "bundles",
-    "type": "spawn",
-    "args": {
-     "bundle": "sublead"
+     "text": "[lane:s1] Have workers fix adder.py and muler.py (one each), then delete it."
     }
    }
   ]
@@ -88,21 +77,6 @@
  {
   "calls": [
    {
-    "target": "{{minted:2}}",
-    "type": "send",
-    "args": {
-     "text": "[lane:s2] Have a worker pull, fix muler.py and push, then delete it. Your workspace is the box: run every command there through worker_exec as `ssh -F {{ssh_config}} box 'cd repo && <command>'`."
-    }
-   }
-  ],
-  "after": [
-   "s1",
-   "w1"
-  ]
- },
- {
-  "calls": [
-   {
     "target": "worker_exec",
     "type": "run",
     "args": {
@@ -117,7 +91,6 @@
    }
   ],
   "after": [
-   "s2",
    "w2"
   ]
  },
@@ -128,17 +101,6 @@
     "type": "delete_agent",
     "args": {
      "id": "{{minted:1}}"
-    }
-   }
-  ]
- },
- {
-  "calls": [
-   {
-    "target": "kernel",
-    "type": "delete_agent",
-    "args": {
-     "id": "{{minted:2}}"
     }
    }
   ]
@@ -234,14 +196,6 @@
  {
   "calls": [
    {
-    "name": "done"
-   }
-  ],
-  "lane": "s1"
- },
- {
-  "calls": [
-   {
     "target": "bundles",
     "type": "spawn",
     "args": {
@@ -249,20 +203,23 @@
     }
    }
   ],
-  "lane": "s2",
-  "say": "Working on it."
+  "lane": "s1",
+  "say": "Working on it.",
+  "after": [
+   "w1"
+  ]
  },
  {
   "calls": [
    {
-    "target": "{{minted:1}}",
+    "target": "{{minted:2}}",
     "type": "send",
     "args": {
      "text": "[lane:w2] Pull, fix muler.py, commit and push. Your workspace is the box: run every command there through worker_exec as `ssh -F {{ssh_config}} box 'cd repo && <command>'`."
     }
    }
   ],
-  "lane": "s2"
+  "lane": "s1"
  },
  {
   "calls": [
@@ -270,11 +227,11 @@
     "target": "kernel",
     "type": "delete_agent",
     "args": {
-     "id": "{{minted:1}}"
+     "id": "{{minted:2}}"
     }
    }
   ],
-  "lane": "s2",
+  "lane": "s1",
   "after": [
    "w2"
   ]
@@ -285,7 +242,7 @@
     "name": "done"
    }
   ],
-  "lane": "s2"
+  "lane": "s1"
  },
  {
   "calls": [
