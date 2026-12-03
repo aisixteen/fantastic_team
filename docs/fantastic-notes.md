@@ -354,3 +354,9 @@ The ssh twins (`cli_ssh`, `gpu_cli_ssh`) no longer put a kernel on the box (the 
 - **Calls:** the dialect layer and bare JSON calls `{"name":…,"arguments":…}`. Each model is rendered its own call form, and the cards name calls without writing them.
 - **Retries:** a pass's failed attempts are kept in history, so the cached prefix holds.
 - **Grants:** an AI chat's `grep` searches its rows through the store (`search`). Every chat's memory line, and the line of every agent that hands one out (lead, dispatcher, bundles registry, the spawn grant), holds `search`.
+
+## Pin at `69c5952`
+
+`Cargo.lock` pins fantastic `69c5952`, which adds two changes to `3bd5951`:
+- **fantastic #864:** chats hold `search` on their memory store, so `grep` works.
+- **fantastic #865:** strict sent order. The context is append-only: a message that arrives while a pass works follows that pass's answer.
