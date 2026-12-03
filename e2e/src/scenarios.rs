@@ -16,12 +16,11 @@ use std::collections::{BTreeMap, BTreeSet};
 
 /// The precreated trees: (id, parent), parents first.
 pub const ONE_TWO: [(&str, &str); 3] = [("lead", "user"), ("w1", "lead"), ("w2", "lead")];
-pub const TREE: [(&str, &str); 5] = [
+pub const TREE: [(&str, &str); 4] = [
     ("lead", "user"),
     ("s1", "lead"),
     ("w1", "s1"),
-    ("s2", "lead"),
-    ("w2", "s2"),
+    ("w2", "s1"),
 ];
 
 /// A shape: id → (handler, parent).
@@ -366,8 +365,8 @@ pub async fn spawn_leads_end(t: &TeamCtx, v: &mut V, before: &Shape) {
     );
     let spawns = spawns_of(t);
     v.check(
-        "4 spawns: 2 sub-leads by the lead, 1 worker by each",
-        spawns.len() == 4,
+        "3 spawns: 1 sub-lead by the lead, 2 workers by it",
+        spawns.len() == 3,
         format!("{spawns:?}"),
     );
     let after = cli::tree(team).await;

@@ -16,7 +16,7 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     v.check("the scripted model played every turn, none past the end", ok && m.consumed(), format!("served {} of {}", m.served(), m.turn_count()));
     scenarios::spawn_leads_end(t, v, &before).await;
     let lanes = m.request_lanes();
-    v.check("every lane asked the model", ["s1", "s2", "w1", "w2"].iter().all(|l| lanes.iter().any(|x| x == l)), format!("{lanes:?}"));
+    v.check("every lane asked the model", ["s1", "w1", "w2"].iter().all(|l| lanes.iter().any(|x| x == l)), format!("{lanes:?}"));
     cli::check_ins_played(t, v, &["main"]).await;
     Ok(())
 }

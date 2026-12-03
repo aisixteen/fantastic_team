@@ -42,10 +42,10 @@ pub fn task(name: &str) -> String {
             "{BROKEN}Two workers already exist, `w1` and `w2`, and can run the exec agent. Do not fix it yourself: send `w1` a message to fix adder.py and `w2` one to fix muler.py (verb `send`). {COMMIT}Tell each worker to commit its fix this way. Wait for both answers, then check that the test passes.{END}"
         ),
         "precreated_tree" => format!(
-            "{BROKEN}Your two sub-leads already exist, `s1` and `s2`, and each has a worker (`w1` under `s1`, `w2` under `s2`). Do not fix it yourself: send `s1` a message to have adder.py fixed through its worker and `s2` one to have muler.py fixed through its worker (verb `send`). {COMMIT}Tell them to pass on that the fix is committed this way. Wait for both answers, then check that the test passes.{END}"
+            "{BROKEN}Your sub-lead `s1` already exists, with two workers under it, `w1` and `w2`. Do not fix it yourself: send `s1` a message to have adder.py fixed through `w1` and muler.py through `w2` (verb `send`). {COMMIT}Tell it to pass on that each fix is committed this way. Wait for its answer, then check that the test passes.{END}"
         ),
         "leads_spawn_leads" => format!(
-            "{BROKEN}Do not fix it yourself: spawn two sub-leads with the bundle `sublead` (`spawn` on `bundles`), one for adder.py and one for muler.py, each one then sent (`send`) its task naming its file. Each sub-lead spawns one worker for its file. {COMMIT}Tell them that the worker commits this way, and tell each one: \"send your parent a message when you are done\".{TELL}{DELETE} Check that the test passes at the end.{END}"
+            "{BROKEN}Do not fix it yourself: spawn one sub-lead with the bundle `sublead` (`spawn` on `bundles`), then send (`send`) it its task naming both files, adder.py and muler.py. The sub-lead spawns one worker per file. {COMMIT}Tell it that each worker commits this way, and tell it: \"send your parent a message when you are done\".{TELL}{DELETE} Check that the test passes at the end.{END}"
         ),
         _ => String::new(),
     }
@@ -441,13 +441,13 @@ pub fn ssh_task(name: &str) -> String {
             "{BROKEN}Your workers `w1` and `w2` exist here. Have `w1` fix adder.py (commit, push; `send` with a `text`). Then make the box's clone and have `w2` pull, fix muler.py, commit and push there: {on_box}. Read `w2`'s `history`. {COMMIT}Tell each worker to commit this way."
         ),
         "precreated_tree" => format!(
-            "{BROKEN}Your sub-leads `s1` and `s2` exist here, with their workers `w1` under `s1` and `w2` under `s2`. Have `s1` get adder.py fixed through `w1` (commit, push). Then make the box's clone and have `s2` get muler.py fixed there through `w2` (pull first, commit, push): {on_box}, for `s2` to pass on to `w2` word for word. Read `w2`'s `history`. {COMMIT}Tell them to pass it on."
+            "{BROKEN}Your sub-lead `s1` exists here, with its workers `w1` and `w2`. Make the box's clone first. Then have `s1` get adder.py fixed through `w1` (commit, push), and muler.py fixed on the box through `w2` (pull first, commit, push): {on_box}, for `s1` to pass on to `w2` word for word. Read `w2`'s `history`. {COMMIT}Tell it to pass it on."
         ),
         "lead_spawns_two" => format!(
             "{BROKEN}Spawn two workers here (`spawn` on `bundles`): `w1` for adder.py, bundle `worker`, then `send` it that task; and one for the box, bundle `remote_worker`. Make the box's clone, then `send` the second its task: pull, fix muler.py, commit and push on the box, where {on_box}. Each commits and pushes. {COMMIT}{DELETE}"
         ),
         "leads_spawn_leads" => format!(
-            "{BROKEN}Spawn two sub-leads here (`spawn` on `bundles`): one for adder.py, bundle `sublead`, then `send` it that task; and one for the box, bundle `remote_sublead`. Make the box's clone, then `send` the second its task: have a worker pull, fix muler.py, commit and push on the box, where {on_box}, for the sub-lead to pass on to its worker word for word. Each sub-lead spawns one worker (the box's sub-lead's with bundle `remote_worker`) and deletes it when done. {COMMIT}{DELETE}"
+            "{BROKEN}Make the box's clone, then spawn one sub-lead here (`spawn` on `bundles`, bundle `sublead`) and `send` it its task: one worker fixes adder.py here (bundle `worker`), and one pulls, fixes muler.py, commits and pushes on the box (bundle `remote_worker`), where {on_box}, for the sub-lead to pass on to that worker word for word. Each worker commits and pushes; the sub-lead deletes both when done. {COMMIT}{DELETE}"
         ),
         _ => String::new(),
     }
@@ -528,7 +528,7 @@ pub async fn ssh_spawn_run(t: &mut TeamCtx, v: &mut V, name: &str) -> Result<()>
 }
 
 /// `gpu_cli_ssh/<name>` for the precreated trees: the box's work goes to `w2` (`precreated_1_2`)
-/// or through `s2` (`precreated_tree`), as the task says.
+/// or through `s1` to `w2` (`precreated_tree`), as the task says.
 ///
 /// # Errors
 /// A start or a box that fails (no podman: the probe's SKIP).

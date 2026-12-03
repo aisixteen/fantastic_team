@@ -16,29 +16,7 @@
     "target": "{{id:1}}",
     "type": "send",
     "args": {
-     "text": "[lane:s1] Have a worker fix adder.py, then delete it."
-    }
-   }
-  ]
- },
- {
-  "calls": [
-   {
-    "target": "bundles",
-    "type": "spawn",
-    "args": {
-     "bundle": "sublead"
-    }
-   }
-  ]
- },
- {
-  "calls": [
-   {
-    "target": "{{id:2}}",
-    "type": "send",
-    "args": {
-     "text": "[lane:s2] Have a worker fix muler.py, then delete it."
+     "text": "[lane:s1] Have workers fix adder.py and muler.py (one each), then delete it."
     }
    }
   ]
@@ -91,20 +69,8 @@
   ],
   "after": [
    "s1",
-   "s2",
    "w1",
    "w2"
-  ]
- },
- {
-  "calls": [
-   {
-    "target": "kernel",
-    "type": "delete_agent",
-    "args": {
-     "id": "{{id:2}}"
-    }
-   }
   ]
  },
  {
@@ -141,7 +107,7 @@
  {
   "calls": [
    {
-    "target": "{{id:1}}",
+    "target": "{{minted:1}}",
     "type": "send",
     "args": {
      "text": "[lane:w1] Fix adder.py and commit."
@@ -156,7 +122,7 @@
     "target": "kernel",
     "type": "delete_agent",
     "args": {
-     "id": "{{id:1}}"
+     "id": "{{minted:1}}"
     }
    }
   ],
@@ -168,10 +134,25 @@
  {
   "calls": [
    {
-    "target": "lead",
+    "target": "bundles",
+    "type": "spawn",
+    "args": {
+     "bundle": "worker"
+    }
+   }
+  ],
+  "lane": "s1",
+  "after": [
+   "w1"
+  ]
+ },
+ {
+  "calls": [
+   {
+    "target": "{{minted:2}}",
     "type": "send",
     "args": {
-     "text": "s1 done: its worker fixed adder.py and is deleted"
+     "text": "[lane:w2] Fix muler.py and commit."
     }
    }
   ],
@@ -180,41 +161,14 @@
  {
   "calls": [
    {
-    "target": "bundles",
-    "type": "spawn",
-    "args": {
-     "bundle": "worker"
-    }
-   }
-  ],
-  "lane": "s2",
-  "after": [
-   "w1"
-  ]
- },
- {
-  "calls": [
-   {
-    "target": "{{id:1}}",
-    "type": "send",
-    "args": {
-     "text": "[lane:w2] Fix muler.py and commit."
-    }
-   }
-  ],
-  "lane": "s2"
- },
- {
-  "calls": [
-   {
     "target": "kernel",
     "type": "delete_agent",
     "args": {
-     "id": "{{id:1}}"
+     "id": "{{minted:2}}"
     }
    }
   ],
-  "lane": "s2",
+  "lane": "s1",
   "after": [
    "w2"
   ]
@@ -225,11 +179,11 @@
     "target": "lead",
     "type": "send",
     "args": {
-     "text": "s2 done: its worker fixed muler.py and is deleted"
+     "text": "s1 done: its workers fixed adder.py and muler.py and are deleted"
     }
    }
   ],
-  "lane": "s2"
+  "lane": "s1"
  },
  {
   "calls": [

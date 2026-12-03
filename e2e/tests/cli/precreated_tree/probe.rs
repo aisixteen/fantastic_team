@@ -1,10 +1,10 @@
-//! precreated_tree: a lead, two sub-leads, and a worker under each, all laid as record files
-//! before the first start. The lead tells each sub-lead, each sub-lead tells its worker, the
-//! workers solve. The tree is unchanged.
+//! precreated_tree: a lead, a sub-lead and two workers under it (4 agents), all laid as record
+//! files before the first start. The lead tells the sub-lead, the sub-lead tells each worker its
+//! file, the workers solve. The tree is unchanged.
 
 use fantastic_team_e2e::prelude::*;
 
-const TASK: &str = "Fix the failing test: your sub-leads are s1 and s2.";
+const TASK: &str = "Fix the failing test: your sub-lead is s1.";
 
 fantastic_team_e2e::probe!("precreated_tree", body);
 
@@ -18,10 +18,10 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     let lanes = m.request_lanes();
     v.check(
         "each agent of the tree that was told a task asked the model",
-        ["s1", "s2", "w1", "w2"].iter().all(|l| lanes.iter().any(|x| x == l)),
+        ["s1", "w1", "w2"].iter().all(|l| lanes.iter().any(|x| x == l)),
         format!("{lanes:?}"),
     );
-    cli::check_ins_played(t, v, &["main", "s1", "s2"]).await;
+    cli::check_ins_played(t, v, &["main", "s1"]).await;
     t.team_mut().stop().await;
     Ok(())
 }
