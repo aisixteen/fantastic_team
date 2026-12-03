@@ -188,13 +188,9 @@ pub async fn check(
             "",
         );
     }
-    let a1 = anchors(&reqs[at + 1]);
-    v.check(
-        format!("{label}folds: the large reply is WHOLE in the request right after its call (first and last line, no anchor of it)"),
-        count(at + 1, BIG_FIRST) == 1 && count(at + 1, BIG_LAST) == 1 && !a1.iter().any(|a| kind_of(a) == "large"),
-        format!("first {} last {} anchors {a1:?}", count(at + 1, BIG_FIRST), count(at + 1, BIG_LAST)),
-    );
-    for k in [at + 2, at + 3] {
+    // FOLDED BEFORE SEND (fantastic #868/#869): the large reply is folded, with its summary,
+    // from the request right after its call on; it never goes out whole
+    for k in [at + 1, at + 2, at + 3] {
         let big: Vec<String> = anchors(&reqs[k])
             .into_iter()
             .filter(|a| kind_of(a) == "large")
@@ -241,9 +237,9 @@ pub async fn check(
         .filter(|a| kind_of(a) == "recall")
         .collect();
     v.check(
-        format!("{label}folds: one request later that recall reply is an anchor again (id {big_id}), and the body is gone"),
-        rec5.len() == 1 && rec5[0].contains(&format!("recalled=\"id {big_id}\"")) && count(at + 5, BIG_LAST) == 0,
-        format!("{rec5:?}"),
+        format!("{label}folds: one request later that recall reply is still whole (a recall reply is never refolded)"),
+        rec5.is_empty() && count(at + 5, BIG_LAST) == 1,
+        format!("{rec5:?} last {}", count(at + 5, BIG_LAST)),
     );
     v.check(
         format!("{label}folds: the recall reply of the thought carries the whole thought"),
@@ -255,8 +251,8 @@ pub async fn check(
         .filter(|a| kind_of(a) == "recall")
         .collect();
     v.check(
-        format!("{label}folds: one request later the thought's recall reply is an anchor too (ids {big_id}, {thought_id}), the thought gone"),
-        rec6.len() == 2 && rec6[0].contains(&format!("recalled=\"id {big_id}\"")) && rec6[1].contains(&format!("recalled=\"id {thought_id}\"")) && count(at + 6, THOUGHT_MARK) == 0,
+        format!("{label}folds: one request later both recall replies are still whole (the body and the thought)"),
+        rec6.is_empty() && count(at + 6, BIG_LAST) == 1 && count(at + 6, THOUGHT_MARK) == 1,
         format!("{rec6:?}"),
     );
     let mut seen: Vec<(String, usize)> = Vec::new();
