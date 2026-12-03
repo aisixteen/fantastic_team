@@ -9,7 +9,7 @@ stop: {{stop}}
 model: scripted-model
 memory_store_id: w2_memory
 can:
-  provider: {call: [complete, watch]}
+  provider: {call: [complete, watch, models]}
   w2_memory: {call: [append, read]}
   # the cap of its children's stores (outside its tree)
   sub_a_memory: {call: [append, read]}

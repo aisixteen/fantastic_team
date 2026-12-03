@@ -425,7 +425,9 @@ const CHAT_FIELDS: [&str; 4] = [
 ];
 
 /// The verbs a chat calls on its provider.
-const PROVIDER_VERBS: [&str; 2] = ["complete", "watch"];
+/// `models`: a chat asks its provider which model it will run before its first request (the
+/// call form it is taught follows the model).
+const PROVIDER_VERBS: [&str; 3] = ["complete", "watch", "models"];
 
 /// The verbs a chat calls on the store it keeps its conversation in.
 /// `search`: the chat's own `grep` searches its rows through the store.

@@ -36,7 +36,9 @@ pub const SCHEDULER: &str = "scheduler.tools";
 pub const PROVIDER: &str = "provider";
 pub const PROVIDER_STORE: &str = "provider_store";
 pub const CHAT: &str = "ai_chat.tools";
-pub const PROVIDER_VERBS: [&str; 2] = ["complete", "watch"];
+/// `models`: a chat asks its provider which model it will run before its first request (the
+/// call form it is taught follows the model).
+pub const PROVIDER_VERBS: [&str; 3] = ["complete", "watch", "models"];
 
 /// `git <args>` in `repo` with the fixture's identity: `(ok, stdout, stderr)`.
 #[must_use]
