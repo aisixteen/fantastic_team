@@ -8,7 +8,7 @@ temperature: {{temperature}}
 stop: {{stop}}
 memory_store_id: memory
 can:
-  memory: {call: [append, read, copy]}
+  memory: {call: [append, read, copy, search]}
   provider: {call: [complete, watch]}
   # the cap of a keyed provider's key read (the provider sits under it)
   credentials: {call: [get]}

@@ -859,7 +859,7 @@ pub async fn spawn_project_lead(t: &mut TeamCtx) -> Result<Value> {
     can.entry(PROVIDER)
         .or_insert(team::call_line(&PROVIDER_VERBS));
     can.entry("memory")
-        .or_insert(json!({"call": ["append", "read", "copy"]}));
+        .or_insert(json!({"call": ["append", "read", "copy", "search"]}));
     let id = format!("project_lead_{}", fantastic_e2e::fixtures::token_hex(3));
     let model = t.vars["model_name"].clone();
     team::create(

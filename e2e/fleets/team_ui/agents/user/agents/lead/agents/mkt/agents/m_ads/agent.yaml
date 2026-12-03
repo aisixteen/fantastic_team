@@ -11,5 +11,5 @@ model: "{{model_name}}"
 memory_store_id: memory
 can:
   provider: {call: [complete, watch]}
-  memory: {call: [append, read]}
+  memory: {call: [append, read, search]}
   user: {call: [inquiry]}

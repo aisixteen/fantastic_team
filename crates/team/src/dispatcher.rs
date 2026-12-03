@@ -738,7 +738,7 @@ mod tests {
             json!({"type": "create_agent", "parent_id": DEFAULT_ROOT_ID, "id": "dispatcher",
                 "handler_module": HANDLER_MODULE, "bundles": "bundles", "groups": {"g": ["w1"]},
                 "can": {"dispatcher": {"create": {"who": ["*"], "what": "*"}},
-                        "memory": {"call": ["append", "read"]},
+                        "memory": {"call": ["append", "read", "search"]},
                         "prov": {"call": ["complete", "watch"]}}}),
             json!({"type": "create_agent", "parent_id": DEFAULT_ROOT_ID, "id": "bundles",
                 "handler_module": "agentic_resources.tools",
@@ -791,7 +791,7 @@ mod tests {
         assert_eq!(w["memory_store_id"], json!("memory"));
         assert_eq!(
             w["can"],
-            json!({"memory": {"call": ["append", "read"]},
+            json!({"memory": {"call": ["append", "read", "search"]},
                    "prov": {"call": ["complete", "watch"]}}),
             "its lines on the tier's store and provider, nothing else"
         );

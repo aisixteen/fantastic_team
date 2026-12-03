@@ -11,5 +11,5 @@ can:
       what:
         ai_chat.tools: {'*': '*'}
   # the store line each worker it makes gets
-  memory: {call: [append, read]}
+  memory: {call: [append, read, search]}
   cadencer: {call: [status]}

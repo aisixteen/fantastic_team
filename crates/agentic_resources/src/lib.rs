@@ -428,7 +428,8 @@ const CHAT_FIELDS: [&str; 4] = [
 const PROVIDER_VERBS: [&str; 2] = ["complete", "watch"];
 
 /// The verbs a chat calls on the store it keeps its conversation in.
-const STORE_VERBS: [&str; 2] = ["append", "read"];
+/// `search`: the chat's own `grep` searches its rows through the store.
+const STORE_VERBS: [&str; 3] = ["append", "read", "search"];
 
 /// The child's chat record: an AI chat (its bundle's base, `ai_chat.tools`) that
 /// completes through `provider_id` on `model`. `provider` and `model` in the spawn name
