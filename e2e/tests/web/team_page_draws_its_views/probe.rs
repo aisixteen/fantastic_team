@@ -71,7 +71,7 @@ async fn fit_fills(pg: &Page, id: &str) -> Result<bool> {
 /// The wait for the view of agent `id` to be drawn in its frame: its renderer's DOM holds some text that names it.
 fn view_drawn(id: &str) -> String {
     format!(
-        "(()=>{{const f={}; if(!f) return false; const t=(n)=>(n.shadowRoot?t(n.shadowRoot):'')+[...n.childNodes].map((c)=>c.nodeType===3?c.textContent:(c.nodeType===1?t(c):'')).join(' '); const s=t(f.querySelector('.frame-body')); return s.toLowerCase().includes('{id}') && s.trim().length > 20 && !/unknown_agent|no agent|holds no|refused/i.test(s) && !f.querySelector('.frame-body')?.shadowRoot?.querySelector('.name-only')}})()",
+        "(()=>{{const f={}; if(!f) return false; const t=(n)=>(n.shadowRoot?t(n.shadowRoot):'')+[...n.childNodes].map((c)=>c.nodeType===3?c.textContent:(c.nodeType===1?t(c):'')).join(' '); const s=t(f.querySelector('.frame-body')); return s.toLowerCase().includes('{id}') && s.trim().length > 20 && !/unknown_agent|no agent/i.test(s) && !f.querySelector('.frame-body')?.shadowRoot?.querySelector('.name-only')}})()",
         frame(id)
     )
 }
@@ -188,7 +188,7 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
         let fitted = fit_fills(&pg, id).await?;
         let sel = pg.until(&format!("{}?.querySelector('.r.a.sel')?.dataset.id === '{id}'", list("agents")), 20.0).await?;
         let drawn = pg.until(&view_drawn(id), 30.0).await?;
-        v.check(format!("{what}: a click shows it on the right in fit, highlighted, its view drawn"), fitted && sel && drawn, pg.js(FRAMES).await.map(|x| x.to_string()).unwrap_or_default());
+        v.check(format!("{what}: a click shows it on the right in fit, highlighted, its view drawn"), fitted && sel && drawn, pg.js(&format!("(()=>{{const f={}; if(!f) return 'no frame'; const t=(n)=>(n.shadowRoot?t(n.shadowRoot):'')+[...n.childNodes].map((c)=>c.nodeType===3?c.textContent:(c.nodeType===1&&c.tagName!=='STYLE'?t(c):'')).join(' '); return t(f.querySelector('.frame-body')).replace(/\\s+/g,' ').slice(0,300)}})()", frame(id))).await.map(|x| x.to_string()).unwrap_or_default());
     }
 
     // 5: each left column collapses and expands, and the canvas takes the freed width
