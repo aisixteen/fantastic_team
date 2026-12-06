@@ -47,7 +47,7 @@ A bundle is a META BUNDLE, fantastic's `bundles/<name>/bundle.yaml` with a `base
 base: anthropic_backend.tools
 sentence: Carries out the task its lead hands it and hands it back with one message.
 record:
-  can: {worker_exec: {call: ['*']}, worker_files: {call: ['*']}}
+  can: {worker_exec: {call: [run, start, status]}, worker_files: {call: [read, write]}}
   post_system_prompt: |
     # The worker directive
     ...

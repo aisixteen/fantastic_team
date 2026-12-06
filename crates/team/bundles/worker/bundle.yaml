@@ -6,8 +6,8 @@ record:
   # grant model v9: the agent's own lines. The registry adds `$parent: {call: [send]}`, the
   # provider's and the store's at the spawn.
   can:
-    worker_exec: {call: ['*']}
-    worker_files: {call: ['*']}
+    worker_exec: {call: [run, start, status]}
+    worker_files: {call: [read, write]}
     prompt_file: {call: [read, watch]}
   post_system_prompt: |+
     # The worker directive

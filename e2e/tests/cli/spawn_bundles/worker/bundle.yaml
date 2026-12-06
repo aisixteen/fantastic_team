@@ -6,7 +6,7 @@ record:
   # grant model v9: the registry adds `$parent: {call: [send]}`, the provider's and the
   # store's at the spawn
   can:
-    worker_exec: {call: ['*']}
+    worker_exec: {call: [run, start, status]}
   post_system_prompt: |
     You are a worker. Your task names one file to fix in the repository your exec agent runs in.
     Fix it, run the test, commit the fix, send your parent a message when you are done, and end your run.

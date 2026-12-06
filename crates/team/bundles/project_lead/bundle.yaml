@@ -26,8 +26,8 @@ record:
     bundles: {call: [bundle, create, get_count, fleet]}
     tasks: {call: [pull, list, get, add, assign, reassign, status, report]}
     github: {call: [issues, issue_view, issue_edit, issue_state, comment, label, project_field_set, pr_create, pr_status, staleness, push]}
-    worker_exec: {call: ['*']}
-    worker_files: {call: ['*']}
+    worker_exec: {call: [run, start, status]}
+    worker_files: {call: [read, write]}
     prompt_file: {call: [read, watch]}
   post_system_prompt: |
     # The project-lead directive

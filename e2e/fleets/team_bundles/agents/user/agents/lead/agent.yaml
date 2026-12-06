@@ -11,10 +11,8 @@ memory_store_id: memory
 can:
   provider: {call: [complete, watch, models]}
   memory: {call: [append, read, copy, search]}
-  # the cap of the connector's key read (the connector is not in its tree here, the store is)
-  credentials: {call: [get]}
-  worker_exec: {call: ['*']}
-  worker_files: {call: ['*']}
+  worker_exec: {call: [run, start, status]}
+  worker_files: {call: [read, write]}
   # the system block's line the cards name (a spawner holds every line it hands out)
   prompt_file: {call: [read, watch]}
   git: {call: ['*']}

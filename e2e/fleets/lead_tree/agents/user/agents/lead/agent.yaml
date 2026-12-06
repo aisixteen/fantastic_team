@@ -11,11 +11,9 @@ model: "{{model_name}}"
 post_system_prompt: {{check_ins}}
 can:
   # the cap of the exec line its workers hold (the exec agent is outside its tree)
-  worker_exec: {call: ['*']}
+  worker_exec: {call: [run, start, status]}
   memory: {call: [append, read, copy, search]}
   provider: {call: [complete, watch, models]}
-  # the cap of a keyed provider's key read (the provider sits under it)
-  credentials: {call: [get]}
   # the written hold of the `$parent: {call: [send]}` each agent it makes gets
   lead: {call: [send]}
   # what it makes (its scheduler, the cards' agents), on its parent:

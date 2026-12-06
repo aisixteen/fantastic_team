@@ -9,8 +9,6 @@ temperature: {{temperature}}
 stop: {{stop}}
 memory_store_id: memory
 can:
-  # the cap of its provider's key read (the provider sits under it)
-  credentials: {call: [get]}
   memory: {call: [append, read, copy, search]}
   provider: {call: [complete, watch, models]}
   github: {call: [merge]}
