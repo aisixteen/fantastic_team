@@ -26,6 +26,15 @@ pub const WEB_ID: &str = "web";
 pub const PAGE_PATH: &str = "/team_page/file/index.html";
 
 const SHIM: &str = include_str!("../web/page_shim.js");
+/// INTERIM (fantastic removed  and  at e18f6f0a, with the
+/// thin canvas client; the owner decides how the team page gets them): the files as base last shipped them.
+pub const VIEW_RELAY_JS: &str = include_str!("../web/view_relay.js");
+/// INTERIM, see [`VIEW_RELAY_JS`].
+pub const VIEW_SKINS: [(&str, &str); 2] = [
+    ("light", include_str!("../web/view_skin_light.css")),
+    ("dark", include_str!("../web/view_skin_dark.css")),
+];
+
 const ICON: &str = include_str!("../web/icon.svg");
 
 /// The files the page serves, in order. Everything the page loads is one of these.
@@ -96,9 +105,9 @@ pub fn index_html() -> String {
         .replacen("</head>", "<script src=\"shim.js\"></script>\n</head>", 1)
 }
 
-/// The base's view skin `name` (`fantastic_tui::VIEW_SKINS`): its `:root { … }` token block.
+/// The base's view skin `name` (`VIEW_SKINS`): its `:root { … }` token block.
 fn skin(name: &str) -> &'static str {
-    fantastic_tui::VIEW_SKINS
+    VIEW_SKINS
         .iter()
         .find(|(n, _)| *n == name)
         .map(|(_, css)| *css)
@@ -130,7 +139,7 @@ pub fn file_bytes(path: &str) -> Option<Vec<u8>> {
             "page.css" => page_css(),
             "shim.js" => SHIM.to_string(),
             "page.js" => page_js(),
-            "view_relay.js" => fantastic_tui::VIEW_RELAY_JS.to_string(),
+            "view_relay.js" => VIEW_RELAY_JS.to_string(),
             "icon.svg" => ICON.to_string(),
             _ => return None,
         }
@@ -511,8 +520,8 @@ mod tests {
     #[test]
     fn the_view_relay_is_the_base_module_served_as_is() {
         let served = file_bytes("view_relay.js").unwrap();
-        assert_eq!(served, fantastic_tui::VIEW_RELAY_JS.as_bytes());
-        assert!(fantastic_tui::VIEW_RELAY_JS.contains("export function mountView"));
+        assert_eq!(served, VIEW_RELAY_JS.as_bytes());
+        assert!(VIEW_RELAY_JS.contains("export function mountView"));
         assert!(FILES.contains(&"view_relay.js"));
     }
 }

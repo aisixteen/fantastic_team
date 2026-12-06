@@ -1326,7 +1326,7 @@ fn changes(rx: &mut fantastic_kernel::inbox::InboxReceiver) -> Vec<Value> {
     let mut out = Vec::new();
     while let Some(item) = rx.try_recv() {
         if item.payload["type"] == CHANGED {
-            out.push(item.payload);
+            out.push((*item.payload).clone());
         }
     }
     out
@@ -1455,7 +1455,7 @@ fn every_colour_of_the_view_is_a_skin_token() {
     for line in own.lines().filter(|l| l.contains("--fc-")) {
         for name in line.split("var(--fc-").skip(1) {
             let token = format!("--fc-{}", name.split([')', ',']).next().unwrap_or(""));
-            for (skin, css) in fantastic_tui::VIEW_SKINS {
+            for (skin, css) in [("light", include_str!("../../team/web/view_skin_light.css")), ("dark", include_str!("../../team/web/view_skin_dark.css"))] {
                 assert!(
                     css.contains(&format!("{token}:")),
                     "the view uses {token}, which the {skin} skin does not define"

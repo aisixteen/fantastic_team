@@ -1,7 +1,7 @@
 //! The look the team's own agents' html views share: the parts of the design mock (header,
 //! chip, pill, section, key figure, table, bar), drawn with the base's skin tokens only, and a
 //! few pure helpers. A view carries no token block: the page that mounts it passes the skin it
-//! shows (the base's `fantastic_tui::VIEW_SKINS`, fantastic#698). A view is a template
+//! shows (the base's `[("light", include_str!("../../team/web/view_skin_light.css")), ("dark", include_str!("../../team/web/view_skin_dark.css"))]`, fantastic#698). A view is a template
 //! with `{{agent}}` (the agent's id) and `{{helpers}}` (the shared script) in it; [`view`]
 //! fills them and returns what an agent's `reflect` carries as its `view`.
 #![deny(missing_docs)]
@@ -54,7 +54,7 @@ mod tests {
             .collect();
         assert!(!used.is_empty());
         for name in used {
-            for (skin, css) in fantastic_tui::VIEW_SKINS {
+            for (skin, css) in [("light", include_str!("../../team/web/view_skin_light.css")), ("dark", include_str!("../../team/web/view_skin_dark.css"))] {
                 assert!(
                     css.contains(&format!("{name}:")),
                     "{name} is not a token of the {skin} skin"
