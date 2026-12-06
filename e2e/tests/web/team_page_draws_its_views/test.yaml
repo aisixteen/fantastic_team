@@ -1,6 +1,6 @@
 id: team_page_draws_its_views
 group: web
-title: 'the team page, in a real Chrome, draws the stock sidebar and the four team views (tasks, github, bundles, cadencer) as renderers on the base thin client'
+title: 'the team page (the base canvas page: kernels | agents | canvas, fit on the selected agent), in a real Chrome: the lists draw, the lead is fitted at start, a click fits another agent (the four team views), each column collapses, both skins draw'
 runner: probe.rs
 runtimes: [rust]
 costs: free

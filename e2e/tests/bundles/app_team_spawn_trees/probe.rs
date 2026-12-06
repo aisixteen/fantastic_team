@@ -71,7 +71,7 @@ async fn seed(t: &TeamCtx, folder: &Path, probe: &mut Team, v: &mut V) -> Result
     let port = fantastic_e2e::host::free_port()?;
     let argv = vec![t.binary.display().to_string(), "webui".into(), "--port".into(), port.to_string()];
     let mut proc = Proc::spawn(&argv, &probe.env, folder, t.run_dir.join("seed.log"))?;
-    let up = wait_http(port, "/team_page/file/index.html", 30.0).await;
+    let up = wait_http(port, "/canvas_page/file/index.html", 30.0).await;
     v.check("a first run seeds the directory", up, tail(&proc.log(), 600));
     // no event: the channel file is the team process's; a short try, 30 s a failure guard
     let end = fantastic_team_e2e::now() + 30.0;

@@ -24,6 +24,7 @@
 #
 #   <root>
 #   +-- user                 (stock; parent entry)
+#   |   +-- team_canvas        the canvas the page opens: no cell, the lead is shown first
 #   |   +-- lead               the main lead (the `lead` bundle), the agent the person chats with
 #   |       +-- github           the GitHub connector
 #   |       +-- bundles          the bundles registry
@@ -42,6 +43,15 @@
 agents:
 - id: user
   agents:
+  # THE TEAM'S CANVAS: the one the page opens (`?canvas=team_canvas`). It has no cell, so the page's fit view
+  # starts on the first agent of the list (the lead), and any agent the list selects is drawn on it as a
+  # guest (the canvas's `renderer` serves what the page leg may `reflect`). Its state is its row in the
+  # `memory` store: the two verbs it reads and writes it with, as the stock `canvas_root` holds.
+  - id: team_canvas
+    handler_module: canvas.tools
+    display_name: team
+    can:
+      memory: {call: [put_bytes, get_bytes]}
   - id: lead
     # the lead is an AI chat (the `lead` bundle, base `ai_chat.tools`). It names no provider: the
     # binary knows none. The user adds a provider agent (its record in the team's yaml, or

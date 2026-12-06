@@ -172,11 +172,13 @@ fn split_http(url: &str) -> Option<(&str, &str)> {
 }
 
 /// Attach URLs must be plain http on loopback (tunnel/relay = loopback), with no
-/// userinfo, query or fragment. An error never repeats the URL.
+/// userinfo, fragment or query (but the team page's own `?canvas=team_canvas`). An error never repeats the URL.
 pub fn validate_loopback(url: &str) -> Result<(), String> {
     let (auth, _) =
         split_http(url).ok_or_else(|| "attach URL must start with http://".to_string())?;
-    if url.contains('?') || url.contains('#') {
+    // the one query allowed is the team's own page: the canvas it opens
+    let plain = url.strip_suffix(fantastic_team::webui::PAGE_QUERY).unwrap_or(url);
+    if plain.contains('?') || plain.contains('#') {
         return Err("attach URL must have no query or fragment".into());
     }
     if auth.contains('@') {
@@ -687,8 +689,8 @@ mod tests {
             port: 9123,
         };
         let u = web_url(&start);
-        assert_eq!(u, "http://127.0.0.1:9123/canvas_page/file/index.html");
-        assert!(u.ends_with("/canvas_page/file/index.html"));
+        assert_eq!(u, "http://127.0.0.1:9123/canvas_page/file/index.html?canvas=team_canvas");
+        assert!(u.ends_with("/canvas_page/file/index.html?canvas=team_canvas"));
         let tunnel = Target::Tunnel {
             ssh: "ssh".into(),
             host: "h".into(),
@@ -697,7 +699,7 @@ mod tests {
         };
         assert_eq!(
             web_url(&tunnel),
-            "http://127.0.0.1:9100/canvas_page/file/index.html"
+            "http://127.0.0.1:9100/canvas_page/file/index.html?canvas=team_canvas"
         );
     }
 
@@ -802,6 +804,9 @@ mod tests {
         }
         assert!(validate_loopback("http://127.0.0.1:1/#secret").is_err());
         assert!(validate_loopback("http://127.0.0.1:1/ok").is_ok());
+        // the team page's own query is the one allowed; any other stays refused
+        assert!(validate_loopback(&format!("http://127.0.0.1:1{}", fantastic_team::webui::PAGE_PATH)).is_ok());
+        assert!(validate_loopback("http://127.0.0.1:1/p?canvas=other").is_err());
     }
 
     #[cfg(unix)]

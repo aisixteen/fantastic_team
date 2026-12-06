@@ -131,7 +131,7 @@ fn get(port: u16, path: &str) -> Option<(u16, String)> {
     Some((status, text))
 }
 
-const PAGE: &str = "/canvas_page/file/index.html";
+const PAGE: &str = "/canvas_page/file/index.html?canvas=team_canvas";
 
 fn wait_page(child: &mut Running, port: u16) -> String {
     wait_page_within(child, port, Duration::from_secs(60))
