@@ -2,7 +2,7 @@
 # their lines (grant model v9). Compiled into the binary (like fantastic's own
 # `src/tui/blueprint.yaml`) and written ONCE, at the first run: `fantastic_tui::seed_dir_with`
 # writes it after fantastic's stock tree, ids as written. Disk position is the parent
-# (nesting under `agents:`); no entry carries `parent_id`. `user`, `credentials` and `web` are
+# (nesting under `agents:`); no entry carries `parent_id`. `user` and `credentials` are
 # PARENT entries (only `id` and `agents`): the stock blueprint wrote them, so the team goes
 # beneath them. `@root` in a line names the kernel's root. Every later run rehydrates from
 # disk (the fs loader is the root loader) and never reads this file again, exactly as for
@@ -33,9 +33,11 @@
 #   +-- user/credentials     (stock; parent entry)
 #   |   +-- github_credentials   the connector's GitHub credential (GH_TOKEN, env ref): a key
 #   |                            store stays out of the team's tree
-#   +-- user/web             (stock; parent entry)
-#       +-- team_page          the team page
-#       +-- team_ws            the page's socket leg
+#
+# The page is fantastic's own canvas page (`web/canvas_page`, `kernels | agents | canvas`), served by the
+# stock `web` host and its stock leg `canvas_ws`; the team has no page agent and no leg of its own. The
+# leg's lines on the team's agents are in `stock_lines.yaml` (the seed writer takes no line on a stock
+# entry).
 #
 agents:
 - id: user
@@ -140,36 +142,3 @@ agents:
         host: api.github.com
         env:
           token: GH_TOKEN
-- id: web
-  agents:
-  # THE TEAM PAGE. `web` reads its `read_stream` by position (a child).
-  - id: team_page
-    handler_module: team_page.tools
-    verbs:
-      read_stream: '@read_stream'
-  # THE PAGE'S LEG: the page's one principal. The page is the base thin client: every call it makes
-  # is a `web_call` (the host's `renderer {id}`, then each mounted renderer's own reads and writes),
-  # with the agent's `reflect` (read once per renderer) and `watch` (its events). Only those, on
-  # each agent the page draws; a line on an agent covers the agents under it. `web` holds the same
-  # lines (the cap, `stock_lines.yaml`).
-  - id: team_ws
-    handler_module: web_ws.tools
-    ingress_rule: allow_all_ingress
-    # a literal route: the stock canvas leg holds the host's catch-all `/{host_id}/ws`
-    route: /team_ws/ws
-    can:
-      # the page agent answers `web_call renderer {id}` for every agent the page mounts
-      team_page: {call: [web_call]}
-      # the stock sidebar (the kernel list and the agent list under it)
-      sidebar: {call: [reflect, watch, web_call]}
-      kernels: {call: [reflect, watch, web_call]}
-      agents: {call: [reflect, watch, web_call]}
-      # the team's own agents: the cadencer (a lead makes it, under that id), the task registry, the
-      # github connector and the bundles registry
-      cadencer: {call: [reflect, watch, web_call]}
-      tasks: {call: [reflect, watch, web_call]}
-      github: {call: [reflect, watch, web_call]}
-      bundles: {call: [reflect, watch, web_call]}
-      # the lead and its tree: every chat the lead spawns is in it
-      lead: {call: [reflect, watch, web_call]}
-

@@ -131,7 +131,7 @@ fn get(port: u16, path: &str) -> Option<(u16, String)> {
     Some((status, text))
 }
 
-const PAGE: &str = "/team_page/file/index.html";
+const PAGE: &str = "/canvas_page/file/index.html";
 
 fn wait_page(child: &mut Running, port: u16) -> String {
     wait_page_within(child, port, Duration::from_secs(60))
@@ -154,7 +154,7 @@ fn wait_page_within(child: &mut Running, port: u16, limit: Duration) -> String {
     }
 }
 
-/// A websocket handshake on `/team_ws/ws` and one `call` frame; the handshake head and
+/// A websocket handshake on `/canvas_root/ws` and one `call` frame; the handshake head and
 /// the first non-`event` frame.
 static NEXT_ID: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1);
 
@@ -162,7 +162,7 @@ fn ws_call(port: u16, target: &str, payload: serde_json::Value) -> (String, serd
     let mut c = TcpStream::connect(("127.0.0.1", port)).unwrap();
     c.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
     let hs = format!(
-        "GET /team_ws/ws HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n"
+        "GET /canvas_root/ws HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n"
     );
     c.write_all(hs.as_bytes()).unwrap();
     let mut head = Vec::new();
@@ -224,7 +224,7 @@ fn text(b: &[u8]) -> String {
 }
 
 #[test]
-fn webui_port_serves_the_team_page_and_its_socket() {
+fn webui_port_serves_the_canvas_page_and_its_socket() {
     let _s = serial();
     let dir = tempfile::tempdir().unwrap();
     let port = free_port();
@@ -234,16 +234,12 @@ fn webui_port_serves_the_team_page_and_its_socket() {
         page.contains("<html") || page.contains("<!DOCTYPE"),
         "{page}"
     );
-    // the page's files (the stock tree's canvas page is there too, under the same host:
-    // the team page is the one this word prints)
-    let (js, _) = get(port, "/team_page/file/page.js").unwrap();
-    assert_eq!(js, 200);
     // the socket: the handshake and the page client's first call, `web_call renderer {id}` on the
-    // page agent, answered under the call's id with the renderer source of the stock `sidebar` the
-    // page mounts in its left column
+    // canvas, answered under the call's id with the renderer source of the stock `sidebar` the page
+    // mounts in its left column
     let (head, reply) = ws_call(
         port,
-        "team_page",
+        "canvas_root",
         serde_json::json!({"type": "web_call", "payload": {"type": "renderer", "id": "sidebar"}}),
     );
     assert!(head.starts_with("HTTP/1.1 101"), "{head}");
@@ -253,6 +249,13 @@ fn webui_port_serves_the_team_page_and_its_socket() {
         reply["data"]["source"].as_str().is_some_and(|s| s.contains("export function mount")),
         "{reply}"
     );
+    // a team agent the canvas does not hold is served too (a guest), through the leg's line on it
+    let (_, reply) = ws_call(
+        port,
+        "canvas_root",
+        serde_json::json!({"type": "web_call", "payload": {"type": "renderer", "id": "lead"}}),
+    );
+    assert!(reply["data"]["error"].is_null(), "{reply}");
     // the sidebar's agent list reads the kernel tree as itself, through its own lines
     for payload in [
         serde_json::json!({"type": "tree"}),
@@ -270,15 +273,16 @@ fn webui_port_serves_the_team_page_and_its_socket() {
     // the base thin client the page imports is served beside it (the canvas page's own file)
     let (client, _) = get(port, "/canvas_page/file/client.min.js").unwrap();
     assert_eq!(client, 200);
-    // the records the page needs are on disk: the host, and the page and socket under it
+    // the records the page needs are on disk: the host, its leg and its page (the stock tree's)
     let web = dir.path().join(".fantastic/agents/user/agents/web");
     for rec in [
         "agent.yaml",
-        "agents/team_page/agent.yaml",
-        "agents/team_ws/agent.yaml",
+        "agents/canvas_page/agent.yaml",
+        "agents/canvas_ws/agent.yaml",
     ] {
         assert!(web.join(rec).is_file(), "{rec} missing under {web:?}");
     }
+    assert!(!web.join("agents/team_page").exists() && !web.join("agents/team_ws").exists());
 }
 
 #[test]

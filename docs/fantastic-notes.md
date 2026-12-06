@@ -373,6 +373,10 @@ The ssh twins (`cli_ssh`, `gpu_cli_ssh`) no longer put a kernel on the box (the 
 
 `Cargo.lock` pins fantastic `36a22b3` (#869): a large reply is folded, with its summary, before its first send, and a recall reply stays whole. The scripted plug answers summary tasks itself.
 
+## Pin at `9ed4f458`
+
+`Cargo.lock` and `e2e/Cargo.lock` pin fantastic `9ed4f458` (#904 the canvas page `kernels | agents | canvas`, #905 the `fit | col | spatial` switch with fit by default, #908 fit starts on the agents list's first agent when the canvas has no cell). The team serves the base canvas page (`/canvas_page/file/index.html`) through the stock `web` host and its stock leg `canvas_ws`; the team's own page agent, its renderer code and its `team_ws` leg are gone. The leg's lines on the lead and the cadencer are in `stock_lines.yaml`.
+
 ## Pin at `e18f6f0a`
 
 `Cargo.lock` and `e2e/Cargo.lock` pin fantastic `e18f6f0a`. What the team met:

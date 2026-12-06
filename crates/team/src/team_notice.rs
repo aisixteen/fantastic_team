@@ -314,15 +314,63 @@ mod tests {
         assert!(message("x", &[], "changed").ends_with("Members: none"));
     }
 
-    /// Whether agent `id` was sent the team's notice (a call row about it carries the text).
-    fn told(k: &Arc<Kernel>, id: &str) -> bool {
-        fantastic_kernel::test_support::rows_about(k, &AgentId::from(id))
-            .iter()
-            .any(|r| {
-                serde_json::to_string(r)
-                    .unwrap_or_default()
-                    .contains("[team] The team of")
+    /// WHO WAS SENT A NOTICE, kept as the rows land. The kernel's RAM rows are transient (its flusher
+    /// removes a row once the store has it, and a settled call is not what it was), so a test that
+    /// reads the rows afterwards sees a notice or not by the flusher's timing. This listens to the row
+    /// tail from before the tap starts and keeps each notice (target, text), so what was heard stays.
+    struct Heard {
+        seen: Arc<std::sync::Mutex<Vec<(String, String)>>>,
+        changed: tokio::sync::watch::Receiver<usize>,
+    }
+
+    impl Heard {
+        fn listen(k: &Arc<Kernel>) -> Heard {
+            let after = k.rows.ids().last().copied().unwrap_or(0);
+            let mut tail = k.rows.subscribe(after);
+            let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+            let (tx, changed) = tokio::sync::watch::channel(0usize);
+            let keep = Arc::clone(&seen);
+            tokio::spawn(async move {
+                while let Some((_, row)) = tail.recv_row().await {
+                    let text = serde_json::to_string(&row).unwrap_or_default();
+                    if !text.contains("[team] The team of") {
+                        continue;
+                    }
+                    let agent = row.get("agent").and_then(Value::as_str).unwrap_or("").to_string();
+                    let n = {
+                        let mut v = keep.lock().unwrap();
+                        v.push((agent, text));
+                        v.len()
+                    };
+                    let _ = tx.send(n);
+                }
+            });
+            Heard { seen, changed }
+        }
+
+        /// Whether agent `id` was sent the team's notice.
+        fn told(&self, id: &str) -> bool {
+            self.seen.lock().unwrap().iter().any(|(a, _)| a == id)
+        }
+
+        /// Whether agent `id` was sent a notice that its team changed.
+        fn told_changed(&self, id: &str) -> bool {
+            let want = format!("[team] The team of `{id}` changed");
+            self.seen.lock().unwrap().iter().any(|(a, t)| a == id && t.contains(&want))
+        }
+
+        /// Wait until `cond` holds, re-checked on each notice heard; the 20 s bound is a failure
+        /// guard only.
+        async fn until(&mut self, cond: impl Fn(&Heard) -> bool) {
+            let _ = tokio::time::timeout(Duration::from_secs(20), async {
+                while !cond(self) {
+                    if self.changed.changed().await.is_err() {
+                        break;
+                    }
+                }
             })
+            .await;
+        }
     }
 
     /// Records: `L` (AI) → `a` (AI, worker), `t` (a tool) ; `a` → `c` (AI) ; and apart, `M` (AI) → `x` (AI).
@@ -379,6 +427,7 @@ mod tests {
         fantastic_kernel::test_support::send_settled(&k, vec![Item::new(DEFAULT_ROOT_ID, mk)])
             .await;
         // the tap runs as the cadencer that starts it (its boot, in production)
+        let mut heard = Heard::listen(&k);
         let _tap = fantastic_kernel::test_support::as_agent(crate::tree::CADENCER_ID, async {
             Some(start(&k))
         })
@@ -387,41 +436,14 @@ mod tests {
         fantastic_kernel::test_support::send_settled(&k, vec![Item::new(DEFAULT_ROOT_ID, mk)])
             .await;
         // the notice grants the cadencer `send` on every member it tells, then sends
-        let told = |id: &str| told(&k, id);
-        until_rows(&k, || told("b")).await;
+        heard.until(|h| ["L", "a", "b", "c"].iter().all(|i| h.told(i))).await;
+        let told = |id: &str| heard.told(id);
         // (M's team is told at boot; that a change tells only the changed team is `plan`'s test)
         assert!(
             told("L") && told("a") && told("b") && told("c"),
             "L's team, the new member included, is told"
         );
         k.stop().await;
-    }
-
-    /// Wait until `cond` holds, re-checked on each row the kernel appends (its row tail is the
-    /// event); the 6 s bound is a failure guard only. The tail starts before the first check,
-    /// so a row landing between the two is replayed, not missed.
-    async fn until_rows(k: &Arc<Kernel>, cond: impl Fn() -> bool) {
-        let after = k.rows.ids().last().copied().unwrap_or(0);
-        let mut tail = k.rows.subscribe(after);
-        let _ = tokio::time::timeout(Duration::from_secs(6), async {
-            while !cond() {
-                if tail.recv().await.is_none() {
-                    break;
-                }
-            }
-        })
-        .await;
-    }
-
-    /// Whether agent `id` was sent a notice that its team changed.
-    fn told_changed(k: &Arc<Kernel>, id: &str) -> bool {
-        fantastic_kernel::test_support::rows_about(k, &AgentId::from(id))
-            .iter()
-            .any(|r| {
-                serde_json::to_string(r)
-                    .unwrap_or_default()
-                    .contains(&format!("[team] The team of `{id}` changed"))
-            })
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -432,6 +454,7 @@ mod tests {
             "can": {"L": {"call": ["send"]}, "M": {"call": ["send"]}}});
         fantastic_kernel::test_support::send_settled(&k, vec![Item::new(DEFAULT_ROOT_ID, mk)])
             .await;
+        let mut heard = Heard::listen(&k);
         let _tap = fantastic_kernel::test_support::as_agent(crate::tree::CADENCER_ID, async {
             Some(start(&k))
         })
@@ -444,12 +467,12 @@ mod tests {
         fantastic_kernel::test_support::send_settled(&k, vec![Item::new(DEFAULT_ROOT_ID, rm)])
             .await;
         // the notice comes on the tap's own clock (the debounce): wait on the rows it lands
-        until_rows(&k, || told_changed(&k, "M")).await;
+        heard.until(|h| h.told_changed("M")).await;
         assert!(
-            told_changed(&k, "M"),
+            heard.told_changed("M"),
             "M's team changed (y came and went) and M is told"
         );
-        assert!(!told_changed(&k, "L"), "L's team did not change");
+        assert!(!heard.told_changed("L"), "L's team did not change");
         k.stop().await;
     }
 
@@ -462,15 +485,17 @@ mod tests {
         fantastic_kernel::test_support::send_settled(&k, vec![Item::new(DEFAULT_ROOT_ID, mk)])
             .await;
         // the tap runs as the cadencer that starts it (its boot, in production)
+        let mut heard = Heard::listen(&k);
         let _tap = fantastic_kernel::test_support::as_agent(crate::tree::CADENCER_ID, async {
             Some(start(&k))
         })
         .await;
-        let told = |id: &str| told(&k, id);
-        until_rows(&k, || told("L") && told("M")).await;
+        heard.until(|h| ["L", "a", "c", "M", "x"].iter().all(|i| h.told(i))).await;
+        let told = |id: &str| heard.told(id);
         assert!(
             ["L", "a", "c", "M", "x"].iter().all(|i| told(i)),
-            "both AI-led teams are told at boot"
+            "both AI-led teams are told at boot: {:?}",
+            ["L", "a", "c", "M", "x", "t"].iter().map(|i| (*i, told(i))).collect::<Vec<_>>()
         );
         assert!(!told("t"), "a tool is told nothing");
         k.stop().await;
