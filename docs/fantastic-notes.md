@@ -372,3 +372,12 @@ The ssh twins (`cli_ssh`, `gpu_cli_ssh`) no longer put a kernel on the box (the 
 ## Pin at `36a22b3`
 
 `Cargo.lock` pins fantastic `36a22b3` (#869): a large reply is folded, with its summary, before its first send, and a recall reply stays whole. The scripted plug answers summary tasks itself.
+
+## Pin at `e18f6f0a`
+
+`Cargo.lock` and `e2e/Cargo.lock` pin fantastic `e18f6f0a`. What the team met:
+- **Stock blueprint:** it writes the `sidebar` agent itself (at the root), so the team's blueprint no longer does.
+- **Page files:** `fantastic_tui::VIEW_SKINS` and `VIEW_RELAY_JS` are gone from the base with the thin canvas client. The team page keeps copies of them as team files until the owner decides (see the interim commit).
+- **Inbox items:** an item's payload is an `Arc<Value>`.
+- **Build:** the canvas page crate packs with a sha-pinned esbuild; a host without Go copies `linux-x64/esbuild` into the checkout.
+- **CLI:** `fantastic import` is gone with `export_subtree`/`import_subtree`.

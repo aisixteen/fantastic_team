@@ -205,10 +205,10 @@ mod tests {
             }
         }
         assert!(
-            web["files"]["call"]
+            web["user"]["call"]
                 .as_array()
                 .unwrap()
-                .contains(&json!("write")),
+                .contains(&json!("web_call")),
             "the stock verbs stay: {web}"
         );
     }

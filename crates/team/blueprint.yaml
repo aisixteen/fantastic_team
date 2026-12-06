@@ -24,7 +24,6 @@
 #
 #   <root>
 #   +-- user                 (stock; parent entry)
-#   |   +-- sidebar            the page's left column (base `sidebar.tools`)
 #   |   +-- lead               the main lead (the `lead` bundle), the agent the person chats with
 #   |       +-- github           the GitHub connector
 #   |       +-- bundles          the bundles registry
@@ -41,12 +40,6 @@
 agents:
 - id: user
   agents:
-  # THE PAGE'S LEFT COLUMN: the base sidebar agent (it follows the kernel and publishes the
-  # tree's changes); its own one call is the files agent's `reflect` (the project's name).
-  - id: sidebar
-    handler_module: sidebar.tools
-    can:
-      files: {call: [reflect]}
   - id: lead
     # the lead is an AI chat (the `lead` bundle, base `ai_chat.tools`). It names no provider: the
     # binary knows none. The user adds a provider agent (its record in the team's yaml, or

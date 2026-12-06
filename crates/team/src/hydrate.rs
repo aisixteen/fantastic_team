@@ -212,8 +212,7 @@ mod tests {
     use std::collections::BTreeMap;
 
     /// The blueprint's ids with their parents, in order.
-    const TREE: [(&str, &str); 10] = [
-        ("sidebar", "user"),
+    const TREE: [(&str, &str); 9] = [
         (LEAD, "user"),
         (GITHUB, LEAD),
         (BUNDLES, LEAD),
