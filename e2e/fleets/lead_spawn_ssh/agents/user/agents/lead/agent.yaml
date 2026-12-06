@@ -27,5 +27,5 @@ can:
         remote_sublead: {'*': '*'}
         scheduler.tools: {'*': '*'}
   worker_exec: {call: ['*']}
-  bundles: {call: [bundles, bundle, spawn, get_count, fleet]}
+  bundles: {call: [bundle, create, get_count, fleet]}
   kernel_state: {call: [docs]}

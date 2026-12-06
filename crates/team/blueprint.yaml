@@ -87,7 +87,7 @@ agents:
       # the root's reflect, the cap of a cadencer's tree read
       '@root': {call: [reflect]}
       # its tools, in writing: what the cards hand the agents it spawns
-      bundles: {call: [bundles, bundle, spawn, get_count, fleet]}
+      bundles: {call: [bundle, create, get_count, fleet]}
       tasks: {call: [pull, list, get, add, assign, reassign, status, report]}
       github: {call: [issues, issue_view, issue_edit, issue_state, comment, label, project_field_set, pr_create, pr_status, staleness, push]}
       worker_exec: {call: ['*']}
@@ -161,7 +161,7 @@ agents:
       cadencer: {call: [reflect, watch, status, set]}
       tasks: {call: [reflect, watch, list, get]}
       github: {call: [reflect, watch, pr_status]}
-      bundles: {call: [reflect, watch, bundles, bundle, fleet, get_count]}
+      bundles: {call: [reflect, watch, bundle, fleet, get_count]}
       lead: {call: [watch, reflect, history, rows, status, send, stop, context_clear, unembed]}
       # the base chat view's inquiry reads and answers (the waiting badge follows the sidebar)
       user: {call: [inquiries, answer_inquiry]}

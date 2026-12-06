@@ -816,9 +816,9 @@ pub async fn boot(t: &mut TeamCtx, b: Boot) -> Result<crate::ctx::Keys> {
     Ok(keys)
 }
 
-/// Does the team's `bundles` registry list exactly the repo's bundles, with no load error?
+/// Does the filtered `reflect {bundles: "all"}` on `user` list every one of the repo's bundles?
 pub async fn bundles_served(team: &Team) -> bool {
-    let r = team.send("bundles", json!({"type": "bundles"})).await;
+    let r = team.send("user", json!({"type": "reflect", "bundles": "all", "tree": "none"})).await;
     let mut names: Vec<String> = r["result"]["bundles"]
         .as_array()
         .cloned()
@@ -835,7 +835,7 @@ pub async fn bundles_served(team: &Team) -> bool {
         })
         .unwrap_or_default();
     want.sort();
-    names == want && r["result"]["errors"] == json!([])
+    want.iter().all(|w| names.contains(w))
 }
 
 /// The registry's spawned tree rooted at a `project_lead` (what the cadencer digests, in

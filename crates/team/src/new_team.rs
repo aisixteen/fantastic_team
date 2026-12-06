@@ -38,7 +38,7 @@ pub const FILES: &str = "files";
 pub const CREDENTIALS: &str = "credentials";
 
 /// What the lead may call on the bundles registry.
-pub const LEAD_BUNDLES_VERBS: [&str; 5] = ["bundles", "bundle", "spawn", "get_count", "fleet"];
+pub const LEAD_BUNDLES_VERBS: [&str; 4] = ["bundle", "create", "get_count", "fleet"];
 
 /// What the lead may call on the home's `files`: `read`,
 /// and the verbs its `system_prompt_file` is read and followed with through its
@@ -83,7 +83,7 @@ mod tests {
         booted.stop().await;
     }
 
-    /// An agent that makes the call it is told to AS ITSELF, so the gate and `spawn`
+    /// An agent that makes the call it is told to AS ITSELF, so the gate and `create`
     /// see a real lead (the lead and the strong tier are backends that need a model).
     struct CallerBundle;
 
@@ -379,7 +379,7 @@ mod tests {
                 &kernel,
                 vec![Item::new(
                     BUNDLES,
-                    json!({"type": "spawn", "bundle": "lead_stand_in"}),
+                    json!({"type": "create", "bundle": "lead_stand_in"}),
                 )],
             ),
         )
@@ -468,8 +468,8 @@ mod tests {
             meta(&kernel, BUNDLES).get("tiers").is_none(),
             "the bundles are bundles; the spawner names the model"
         );
-        // the registry reads the cards, all six
-        let all = call_as(&kernel, LEAD, BUNDLES, json!({"type": "bundles"})).await;
+        // the lead lists the bundles it may create from the base's filtered `reflect` on the create target
+        let all = call_as(&kernel, LEAD, "user", json!({"type": "reflect", "bundles": "all", "tree": "none"})).await;
         for (name, _) in bundles::ALL {
             assert!(all.to_string().contains(name), "{name}: {all}");
         }
@@ -481,7 +481,7 @@ mod tests {
             kernel,
             caller,
             BUNDLES,
-            json!({"type": "spawn", "bundle": bundle}),
+            json!({"type": "create", "bundle": bundle}),
         )
         .await;
         assert!(r.get("error").is_none(), "{caller} spawns {bundle}: {r}");
@@ -497,7 +497,7 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn the_lead_spawns_a_worker_and_a_project_lead_through_the_registry() {
         let (_dir, kernel) = team().await;
-        let spawn = |bundle: &'static str| json!({"type": "spawn", "bundle": bundle, "model": "claude-haiku-5-5"});
+        let spawn = |bundle: &'static str| json!({"type": "create", "bundle": bundle, "model": "claude-haiku-5-5"});
         let w = call_as(&kernel, LEAD, BUNDLES, spawn("worker")).await;
         let worker = w["id"]
             .as_str()
@@ -562,7 +562,7 @@ mod tests {
                 &kernel,
                 LEAD,
                 BUNDLES,
-                json!({"type": "spawn", "bundle": name}),
+                json!({"type": "create", "bundle": name}),
             )
             .await;
             assert!(r["id"].is_string(), "{name}: {r}");

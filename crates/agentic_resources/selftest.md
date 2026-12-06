@@ -26,16 +26,18 @@ sentence: Writes the first draft of a text.
 record:
   post_system_prompt: You write clearly and briefly.
 BUNDLE
-$FANTASTIC kernel_state reload_bundle name=writer | jq -e '.reloaded == "writer"'
 AR=$($FANTASTIC kernel_state create_agent handler_module=agentic_resources.tools | jq -r .id)
 ```
 
 ## Tests
 
-### Test 1: bundles lists the spawnable bundles (none is built in)
+### Test 1: the kernel lists the bundles the caller may create (none is built in)
+
+The list is the base's filtered `reflect`, not a verb of the registry. The operator holds the
+create line of the stock `user`:
 
 ```bash
-$FANTASTIC $AR bundles | jq -e '[.bundles[].name] == ["writer"]'
+$FANTASTIC user reflect bundles=all tree=none | jq -e '[.bundles[].name] | index("writer") != null'
 ```
 
 ### Test 2: bundle returns the full card; an unknown name is not_found
@@ -45,10 +47,10 @@ $FANTASTIC $AR bundle name=writer | jq -e '.directive == "You write clearly and 
 $FANTASTIC $AR bundle name=ghost | jq -e '.reason == "not_found"'
 ```
 
-### Test 3: spawn makes an agent on the bundle and get_count reads the tree
+### Test 3: create makes an agent on the bundle and get_count reads the tree
 
 ```bash
-$FANTASTIC $AR spawn bundle=writer provider=prov | jq -e '.id'
+$FANTASTIC $AR create bundle=writer provider=prov model=m | jq -e '.id'
 $FANTASTIC $AR get_count bundle=writer | jq -e '.running == 1'
 ```
 
@@ -69,7 +71,7 @@ rm -rf /tmp/ar_test
 
 | Test | Pass / Fail | Notes |
 |---|---|---|
-| 1. bundles | | |
+| 1. reflect lists the bundle | | |
 | 2. bundle / not_found | | |
-| 3. spawn and count | | |
+| 3. create and count | | |
 | 4. fleet keeps finished | | |

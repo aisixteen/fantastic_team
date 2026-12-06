@@ -6,7 +6,7 @@ use fantastic_kernel::Agent;
 use tempfile::TempDir;
 
 /// An agent that makes the call it is told to (`call {target, payload}`) AS ITSELF,
-/// so the gate and `spawn`'s caller see a real agent. Every other verb answers ok.
+/// so the gate and `create`'s caller see a real agent. Every other verb answers ok.
 /// Every `send` a caller agent received: (agent, text).
 static SENT: std::sync::Mutex<Vec<(String, String)>> = std::sync::Mutex::new(Vec::new());
 
@@ -153,7 +153,7 @@ impl Handler for ForkBundle {
     }
 }
 
-const WRITER: &str = "---\nname: writer\npurpose: Writes the first draft of a text.\nmodel: from-the-card\ngrants:\n  $registry: [bundles]\n  notes: [read]\n---\nYou write clearly and briefly.\n";
+const WRITER: &str = "---\nname: writer\npurpose: Writes the first draft of a text.\nmodel: from-the-card\ngrants:\n  $registry: [bundle]\n  notes: [read]\n---\nYou write clearly and briefly.\n";
 const REVIEWER: &str =
     "---\nname: reviewer\npurpose: Reads a draft and says what to fix.\n---\nYou review drafts.\n";
 /// fantastic's generic lead card, as a folder card (the registry ships none).
@@ -161,7 +161,7 @@ const PROJECT_LEAD: &str = include_str!("../testdata/project_lead.md");
 /// A card that may spawn in its turn: a create line one level above its spawner (the
 /// root here) and `send` on its spawner's tree (`$lead`), the source of its own
 /// children's `$parent` line.
-const SUBLEAD: &str = "---\nname: sublead\npurpose: Runs a branch of the work.\ngrants:\n  $registry: [bundles, spawn, get_count]\n  notes: [read]\n  $lead: [send]\n  kernel_state: {create: {who: ['*'], what: {writer: {'*': '*'}, sublead: {'*': '*'}}}}\n---\nYou run one branch.\n";
+const SUBLEAD: &str = "---\nname: sublead\npurpose: Runs a branch of the work.\ngrants:\n  $registry: [bundle, create, get_count]\n  notes: [read]\n  $lead: [send]\n  kernel_state: {create: {who: ['*'], what: {writer: {'*': '*'}, sublead: {'*': '*'}}}}\n---\nYou run one branch.\n";
 
 /// The card texts of these tests (a `---` yaml header: `name`, `purpose`, `grants`; then
 /// the directive) loaded as what spawnable bundles are: META BUNDLES over `forkable.tools`,
@@ -333,7 +333,7 @@ impl Rig {
     }
     async fn spawn_as(&self, who: &str, payload: Value) -> Value {
         let mut p = payload;
-        p["type"] = json!("spawn");
+        p["type"] = json!("create");
         self.call(who, &self.reg, p).await
     }
     fn meta(&self, id: &str) -> Map<String, Value> {
@@ -384,19 +384,24 @@ async fn bundles_lists_every_card_with_purpose() {
         ],
     )
     .await;
-    let out = r.op(json!({"type": "bundles"})).await;
-    let listed = out["bundles"].as_array().unwrap();
-    let find = |n: &str| listed.iter().find(|x| x["name"] == n).cloned();
+    let card = |n: &str| {
+        let r = &r;
+        let n = n.to_string();
+        async move { r.op(json!({"type": "bundle", "name": n})).await }
+    };
     assert_eq!(
-        find("writer").unwrap()["purpose"],
+        card("writer").await["purpose"],
         "Writes the first draft of a text."
     );
     assert_eq!(
-        find("reviewer").unwrap()["purpose"],
+        card("reviewer").await["purpose"],
         "Reads a draft and says what to fix."
     );
-    assert!(find("project_lead").is_none(), "no card is built in: {out}");
-    assert_eq!(out["errors"], json!(["card bad.md: missing header"]));
+    assert_eq!(
+        card("project_lead").await["reason"],
+        "not_found",
+        "no card is built in"
+    );
     // a bundle loaded later is a bundle added
     write_cards(
         &r.kernel,
@@ -406,12 +411,7 @@ async fn bundles_lists_every_card_with_purpose() {
             "---\nname: extra\npurpose: Added later.\n---\nd\n",
         )],
     );
-    let again = r.op(json!({"type": "bundles"})).await;
-    assert!(again["bundles"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .any(|x| x["name"] == "extra"));
+    assert_eq!(card("extra").await["purpose"], "Added later.");
 }
 
 #[tokio::test]
@@ -428,18 +428,6 @@ async fn bundle_returns_full_card_and_unknown_is_not_found() {
     assert_eq!(c["grants"][NOTES], json!({"call": ["read"]}));
     let n = r.op(json!({"type": "bundle", "name": "ghost"})).await;
     assert_eq!(n["reason"], "not_found", "{n}");
-}
-
-#[tokio::test]
-async fn a_kernel_with_no_bundles_lists_no_bundles() {
-    let tmp = TempDir::new().unwrap();
-    let id = uid(&tmp, "ar");
-    // the spawnable bundles are the kernel's meta bundles (none here)
-    let kernel = Arc::new(new_kernel());
-    root_of(&kernel, &tmp);
-    create(&kernel, json!({"handler_module": HANDLER_MODULE, "id": id})).await;
-    let out = send(&kernel, &id, json!({"type": "bundles"})).await;
-    assert_eq!(out, json!({"bundles": [], "errors": []}), "{out}");
 }
 
 #[tokio::test]
@@ -464,7 +452,7 @@ async fn no_card_is_built_in() {
         .as_array()
         .unwrap_or_else(|| panic!("{c}"))
         .clone();
-    for v in ["bundles", "bundle", "spawn", "get_count", "fleet"] {
+    for v in ["bundle", "create", "get_count", "fleet"] {
         assert!(grants.contains(&json!(v)), "grants {v}");
     }
     let made = lead
@@ -513,7 +501,7 @@ async fn spawn_creates_a_child_of_the_caller_with_the_cards_lines_on_its_provide
     assert_eq!(
         Value::Object(m["can"].as_object().unwrap().clone()),
         json!({
-            r.reg.as_str(): {"call": ["bundles"]},
+            r.reg.as_str(): {"call": ["bundle"]},
             NOTES: {"call": ["read"]},
             "$parent": {"call": ["send"]},
             PROV: {"call": ["complete", "watch", "models"]},
@@ -676,7 +664,7 @@ async fn operator_spawn_makes_a_child_of_the_registry() {
     let tmp = TempDir::new().unwrap();
     let r = rig(&tmp, &[], &[("reviewer.md", REVIEWER)]).await;
     let id = id_of(
-        &r.op(json!({"type": "spawn", "bundle": "reviewer", "provider": PROV, "model": "m1"}))
+        &r.op(json!({"type": "create", "bundle": "reviewer", "provider": PROV, "model": "m1"}))
             .await,
     );
     assert_eq!(r.parent(&id).as_deref(), Some(r.reg.as_str()));
@@ -910,12 +898,12 @@ async fn reflect_carries_the_html_view_and_exactly_its_calls() {
     assert_eq!(view["kind"], "html", "{out}");
     assert_eq!(
         view["calls"],
-        json!({ r.reg.as_str(): ["watch", "bundles", "bundle", "fleet", "get_count"] })
+        json!({ r.reg.as_str(): ["watch", "bundle", "fleet", "get_count"], "user": ["reflect"] })
     );
     let html = view["bytes"].as_str().unwrap();
     assert!(!html.contains("{{"), "every placeholder is filled");
-    // the view only reads: it never calls spawn
-    assert!(!view["calls"].to_string().contains("spawn"));
+    // the view only reads: it never calls create
+    assert!(!view["calls"].to_string().contains("create"));
 }
 
 // ── what the registry publishes (one model, many view-models) ────────
@@ -992,7 +980,7 @@ async fn an_agent_on_no_spawnable_bundle_changes_no_fleet_and_the_tap_starts_onc
             .is_none()
     );
     r.op(json!({"type": "fleet"})).await;
-    r.op(json!({"type": "bundles"})).await;
+    r.op(json!({"type": "bundle", "name": "writer"})).await;
     create(
         &r.kernel,
         json!({"handler_module": "caller.tools", "id": "plain"}),

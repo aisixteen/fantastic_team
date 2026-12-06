@@ -329,18 +329,18 @@ mod tests {
         let start = l.find("## Starting an agent").unwrap();
         let end = l.find("## Handing out tasks").unwrap();
         let section = &l[start..end];
-        assert!(section.contains("Ask `bundles` first (bundles, then get_count)"));
-        assert!(section.contains("\"type\": \"spawn\""));
+        assert!(section.contains("Read the bundles you may start first"));
+        assert!(section.contains("\"type\": \"create\""));
         assert!(section.contains("get_count"));
         assert!(section.contains("fleet"));
         assert!(section.contains("\"text\": \"Your parent is YOUR_ID"));
         assert!(section.contains("Your task is TASK. Its instructions: INSTRUCTIONS."));
         assert!(!section.contains("\"task\""));
-        assert!(l.contains("Ask `bundles` before starting an agent"));
+        assert!(l.contains("Read the bundles you may start (`reflect` on `user` with `bundles: all`) before starting an agent"));
         let g = card("lead.md").grants;
         assert_eq!(
             g["bundles"],
-            serde_json::json!({"call": ["bundles", "bundle", "spawn", "get_count", "fleet"]})
+            serde_json::json!({"call": ["bundle", "create", "get_count", "fleet"]})
         );
         // the main lead holds nothing on `kernel`, so a card granting it cannot be spawned (#227)
         assert!(!g.contains_key("kernel"));
@@ -374,7 +374,7 @@ mod tests {
         assert!(c.grants["bundles"]["call"]
             .as_array()
             .unwrap()
-            .contains(&serde_json::json!("spawn")));
+            .contains(&serde_json::json!("create")));
         for s in [
             "fork_points",
             "pack understood",
@@ -540,7 +540,7 @@ mod tests {
                 assert!(brief.contains(id), "{file}: the brief lacks {id}");
             }
             // who spawns, who deletes (the spawner, its own decision), what keys do
-            assert!(brief.contains("`spawn`"), "{file}");
+            assert!(brief.contains("`create`"), "{file}");
             assert!(
                 brief.contains("The agent that spawned an agent deletes it"),
                 "{file}"

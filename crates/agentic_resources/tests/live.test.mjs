@@ -40,7 +40,7 @@ test("a mirrored call (spawn among them) or a refusal reads nothing", async () =
   const v = runView(VIEW, ME, reply);
   assert.equal(await sendsOnOthers(v, [
     [ME, { type: "fleet" }],
-    [ME, { type: "spawn", bundle: "worker" }],
+    [ME, { type: "create", bundle: "worker" }],
     [ME, { error: "the view may not call bundles watch", reason: "denied" }],
   ]), 0);
 });
@@ -50,7 +50,7 @@ test("copies of its own calls, and another client's reads, read nothing (the ker
   await v.settle();
   assert.deepEqual(verbsSince(v, 0, ME).sort(), ["bundle", "bundles", "fleet", "get_count"], "its own reads' copies read nothing more");
   await ownCopiesReadNothing(v);
-  assert.equal(await sendsOnOthers(v, [[ME, { type: "status" }], [ME, { type: "fleet" }], [ME, { type: "bundle", name: "worker" }], [ME, { type: "spawn", bundle: "worker" }]]), 0);
+  assert.equal(await sendsOnOthers(v, [[ME, { type: "status" }], [ME, { type: "fleet" }], [ME, { type: "bundle", name: "worker" }], [ME, { type: "create", bundle: "worker" }]]), 0);
   // a published event is one read, and that read's copy is no more
   const before = v.sends.length;
   await v.publish(ME, { type: "fleet_changed", change: "added", agent: "w1", bundle: "worker" });

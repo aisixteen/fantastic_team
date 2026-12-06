@@ -8,7 +8,7 @@ record:
   # grant model v9: the registry adds `$parent: {call: [send]}`, the provider's and the
   # store's at the spawn
   can:
-    bundles: {call: [bundles, bundle, spawn, get_count, fleet]}
+    bundles: {call: [bundle, create, get_count, fleet]}
     worker_exec: {call: ['*']}
     # its scheduler and its worker, made and deleted under itself inside the main lead's
     # tree; the line selects this agent too: the written hold of its children's `$parent` send

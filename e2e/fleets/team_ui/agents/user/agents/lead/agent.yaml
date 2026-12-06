@@ -18,7 +18,7 @@ can:
   worker_files: {call: ['*']}
   git: {call: ['*']}
   github: {call: [reflect, issues, issue_view, issue_edit, issue_state, comment, label, project_field_set, pr_create, pr_status, staleness, push]}
-  bundles: {call: [bundles, bundle, spawn, get_count, fleet]}
+  bundles: {call: [bundle, create, get_count, fleet]}
   tasks: {call: [pull, list, get, add, assign, reassign, status, report]}
   # the cap of its chats' inquiries (`user` is outside their trees)
   user: {call: [inquiry]}

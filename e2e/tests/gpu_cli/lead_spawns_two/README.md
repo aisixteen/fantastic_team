@@ -9,7 +9,7 @@ Start: the lead and `bundles` laid as record files under the fixed ids
 `lead` and `bundles` before the first start of `--headless`. The tier carries the model's `credentials`, like any AI that needs a key.
 
 Waits for the lead's `done` (or the test's `timeout`), then checks, as the cli test does: solved; two
-`spawn` calls; the records are the ones it started with (both workers deleted); the registry counts none
+`create` calls; the records are the ones it started with (both workers deleted); the registry counts none
 running. The model's own path (turn counts, which call first) is only reported.
 
 **Depends on aisixteen/fantastic#467 (reach race).** Until it merges, the workers this test spawns

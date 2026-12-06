@@ -19,7 +19,7 @@ can:
   prompt_file: {call: [read, watch]}
   git: {call: ['*']}
   github: {call: [reflect, issues, issue_view, issue_edit, issue_state, comment, label, project_field_set, pr_create, pr_status, staleness, push]}
-  bundles: {call: [bundles, bundle, spawn, get_count, fleet]}
+  bundles: {call: [bundle, create, get_count, fleet]}
   # the written hold of the `$parent: {call: [send]}` each agent it spawns gets, and the
   # cadencer's `send` and `status` on it
   lead: {call: [send, status]}

@@ -185,7 +185,7 @@ mod tests {
             "cadencer": {"call": ["reflect", "watch", "status", "set"]},
             "tasks": {"call": ["reflect", "watch", "list", "get"]},
             "github": {"call": ["reflect", "watch", "pr_status"]},
-            "bundles": {"call": ["reflect", "watch", "bundles", "bundle", "fleet", "get_count"]},
+            "bundles": {"call": ["reflect", "watch", "bundle", "fleet", "get_count"]},
             "lead": {"call": ["watch", "reflect", "history", "rows", "status", "send", "stop", "context_clear", "unembed"]},
             "user": {"call": ["inquiries", "answer_inquiry"]},
             "sidebar": {"call": ["reflect", "watch"]},
