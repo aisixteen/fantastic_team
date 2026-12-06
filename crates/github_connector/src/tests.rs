@@ -1596,17 +1596,13 @@ async fn merge_github_405_and_409_come_back_as_error_and_reason_without_the_toke
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn reflect_carries_the_html_view_and_exactly_its_calls() {
+async fn the_connector_is_drawn_by_its_renderer_and_its_web_calls_are_reads() {
     let f = fx(json!({})).await;
     let r = f.call(json!({"type": "reflect"})).await;
-    let view = &r["view"];
-    assert_eq!(view["kind"], "html", "{r}");
-    let id = r["id"].as_str().unwrap();
-    assert_eq!(
-        view["calls"],
-        json!({ id: ["watch", "reflect", "pr_status"] })
-    );
-    let html = view["bytes"].as_str().unwrap();
+    assert!(r.get("view").is_none(), "{r}");
+    assert_eq!(crate::WEB_TYPES, ["reflect", "pr_status"]);
+    let html = crate::renderer_source();
+    assert!(html.contains("export function mount(ctx)"));
     assert!(!html.contains("{{"), "every placeholder is filled");
     // the verbs the page lists are the connector's own
     let line = html

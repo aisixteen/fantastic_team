@@ -66,6 +66,7 @@ fn verb_of(call: &Call) -> &'static str {
         Call::Staleness(_) => "staleness",
         Call::ProjectFieldSet(_) => "project_field_set",
         Call::ReadFile(_) => "read_file",
+        Call::WebCall(_) => "web_call",
     }
 }
 
@@ -83,7 +84,6 @@ async fn route(call: Call, id: &AgentId, kernel: &Arc<Kernel>, cfg: &Cfg) -> Val
                 "recent_calls": crate::callog::recent(&id.to_string(), &cfg.api_url),
                 "rate": crate::callog::rate(&cfg.api_url),
                 "auth": auth,
-                "view": crate::view_of(&id.to_string()),
             })
         }
         Call::Boot(_) => {
@@ -108,6 +108,8 @@ async fn route(call: Call, id: &AgentId, kernel: &Arc<Kernel>, cfg: &Cfg) -> Val
         Call::IssueState(a) => issue_state(id, kernel, cfg, &a).await,
         Call::ProjectFieldSet(a) => project_field_set(id, kernel, cfg, &a).await,
         Call::ReadFile(a) => read_file(id, kernel, cfg, &a).await,
+        // answered by the handler before the dispatch, as the verb it names
+        Call::WebCall(_) => unreachable!("a web_call is answered before the dispatch"),
     }
 }
 

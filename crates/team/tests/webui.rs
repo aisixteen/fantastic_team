@@ -234,13 +234,24 @@ fn webui_port_serves_the_team_page_and_its_socket() {
     // the team page is the one this word prints)
     let (js, _) = get(port, "/team_page/file/page.js").unwrap();
     assert_eq!(js, 200);
-    // the socket: the handshake and the page's first call, the sidebar agent's `reflect`,
-    // answered under the call's id with the html view the page mounts in its left column
-    let (head, reply) = ws_call(port, "sidebar", serde_json::json!({"type": "reflect"}));
+    // the socket: the handshake and the page client's first call, `web_call renderer {id}` on the
+    // page agent, answered under the call's id with the renderer source of the stock `sidebar` the
+    // page mounts in its left column
+    let (head, reply) = ws_call(
+        port,
+        "team_page",
+        serde_json::json!({"type": "web_call", "payload": {"type": "renderer", "id": "sidebar"}}),
+    );
     assert!(head.starts_with("HTTP/1.1 101"), "{head}");
     assert_eq!(reply["id"], "p1", "{reply}");
     assert_eq!(reply["type"], "reply", "{reply}");
-    assert_eq!(reply["data"]["view"]["kind"], "html", "{reply}");
+    assert!(
+        reply["data"]["source"].as_str().is_some_and(|s| s.contains("export function mount")),
+        "{reply}"
+    );
+    // the base thin client the page imports is served beside it (the canvas page's own file)
+    let (client, _) = get(port, "/canvas_page/file/client.min.js").unwrap();
+    assert_eq!(client, 200);
     // the records the page needs are on disk: the host, and the page and socket under it
     let web = dir.path().join(".fantastic/agents/user/agents/web");
     for rec in [

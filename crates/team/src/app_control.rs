@@ -171,26 +171,18 @@ mod tests {
         k.stop().await;
     }
 
-    /// The page leg's lines are the blueprint's: the seeded `team_ws` may call, on each mounted
-    /// html view's agent, its `reflect` and that view's calls; on the lead's tree the base chat
-    /// view's calls; the `user` verbs the page uses; the base sidebar view's read calls; the
-    /// root's `reflect`; the files the sidebar lists and a file's view. Nothing else and never
-    /// `*`. The stock `web` holds every one of them (the cap).
+    /// The page leg's lines are the blueprint's: the seeded `team_ws` may call `web_call` on the page
+    /// agent (the host of `renderer {id}`), and on each agent the page draws its `reflect`, `watch` and
+    /// `web_call`. Nothing else and never `*`. The stock `web` holds every one of them (the cap).
     #[tokio::test(flavor = "multi_thread")]
     async fn the_seeded_page_leg_may_call_exactly_its_blueprint_verbs() {
         let dir = tempfile::TempDir::new().unwrap();
         hydrate::seed(dir.path()).unwrap();
         let can = read_can(dir.path(), "web/agents/team_ws");
+        let drawn = json!({"call": ["reflect", "watch", "web_call"]});
         let want = json!({
-            "cadencer": {"call": ["reflect", "watch", "status", "set"]},
-            "tasks": {"call": ["reflect", "watch", "list", "get"]},
-            "github": {"call": ["reflect", "watch", "pr_status"]},
-            "bundles": {"call": ["reflect", "watch", "bundle", "fleet", "get_count"]},
-            "lead": {"call": ["watch", "reflect", "history", "rows", "status", "send", "stop", "context_clear", "unembed"]},
-            "user": {"call": ["inquiries", "answer_inquiry"]},
-            "sidebar": {"call": ["reflect", "watch"]},
-            (DEFAULT_ROOT_ID): {"call": ["reflect"]},
-            "files": {"call": ["list", "watch_path", "unwatch_path", "open_view", "reflect", "read", "watch"]},
+            "team_page": {"call": ["web_call"]},
+            "sidebar": drawn, "cadencer": drawn, "tasks": drawn, "github": drawn, "bundles": drawn, "lead": drawn,
         });
         assert_eq!(can, want, "{can}");
         assert!(!can.to_string().contains("\"*\""), "never `*`: {can}");

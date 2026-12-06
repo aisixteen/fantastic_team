@@ -624,39 +624,6 @@ mod tests {
         );
     }
 
-    /// The team page's title bar asks `kernel` (fantastic's reserved address of the root) for
-    /// its `reflect` AS THE PAGE LEG and shows `display_name`, else `id`. The leg's line is
-    /// on the root (`@root`, resolved at the seed), capped by `web` and `user`, which hold it
-    /// too. Admitted at the first boot and after a restart; a kernel verb no line names stays
-    /// shut.
-    #[tokio::test(flavor = "multi_thread")]
-    async fn the_page_leg_reads_the_kernels_name_for_the_title_bar() {
-        let dir = tempfile::TempDir::new().unwrap();
-        let mut k = boot_at(dir.path(), Seed::Team, &[], None).await;
-        for run in ["first boot", "restart"] {
-            let root = k.root().expect("a root");
-            let r = as_caller(&k, WS_ID, "kernel", json!({"type": "reflect"})).await;
-            assert!(r.get("error").is_none(), "{run}: {r}");
-            assert_eq!(r["id"], root.id.as_str(), "{run}: {r}");
-            let shown = r["display_name"].as_str().unwrap_or("");
-            assert!(!shown.is_empty(), "{run}: {r}");
-            assert_eq!(shown, root.name_or_id(), "{run}");
-            let shut = as_caller(
-                &k,
-                WS_ID,
-                "kernel",
-                json!({"type": "delete_agent", "id": "x"}),
-            )
-            .await;
-            assert!(shut.get("error").is_some(), "{run}: {shut}");
-            if run == "first boot" {
-                k.flush_records().await;
-                k = k.restart().await;
-            }
-        }
-        k.stop().await;
-    }
-
     /// The lines on stock agents work from the records alone: the task registry's store
     /// line, the page leg's inquiry line on `user` and the connector's key line (through
     /// the lead's cap line on `github_credentials`). An agent with no line is refused.
@@ -673,8 +640,6 @@ mod tests {
         )
         .await;
         assert!(r.get("error").is_none(), "tasks -> memory read: {r}");
-        let r = as_caller(&k, WS_ID, "user", json!({"type": "inquiries"})).await;
-        assert!(r.get("error").is_none(), "team_ws -> user inquiries: {r}");
         for (who, target, verb) in [
             (WORKER_EXEC, "memory", "read"),
             (WS_ID, "memory", "read"),

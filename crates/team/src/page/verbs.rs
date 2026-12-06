@@ -23,7 +23,11 @@ pub struct ReadStream {
     pub length: Option<u64>,
 }
 
+/// The web side: the page client's `web_call renderer {id}`.
+pub use fantastic_kernel::declared::web::WebCall;
+
 fantastic_kernel::verbs! {
     "list" => List,
     "read_stream" => ReadStream,
+    "web_call" => WebCall,
 }

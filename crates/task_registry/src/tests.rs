@@ -1287,19 +1287,10 @@ async fn reflect_carries_the_html_view_with_its_two_read_calls() {
             .await;
         }
         let refl = send(&r.kernel, id, json!({"type": "reflect"})).await;
-        let view = &refl["view"];
-        assert_eq!(view["kind"], "html", "{refl}");
-        let bytes = view["bytes"].as_str().expect("the view has its body");
-        assert!(
-            bytes.contains(&format!("var ME = \"{id}\"")),
-            "the view knows its agent"
-        );
+        assert!(refl.get("view").is_none(), "the registry is drawn by its renderer: {refl}");
+        let bytes = team_agent_view::renderer(VIEW, &[]);
+        assert!(bytes.contains("var ME = ctx.id;"), "the view knows its agent");
         assert!(!bytes.contains("{{agent}}"), "the placeholder is filled");
-        assert_eq!(
-            view["calls"],
-            json!({id: ["watch", "list", "get"]}),
-            "{refl}"
-        );
     }
     // a disabled registry is drawn too: the view shows the refusal
     let bare = send(&r.kernel, "bare", json!({"type": "reflect"})).await;
@@ -1309,11 +1300,7 @@ async fn reflect_carries_the_html_view_with_its_two_read_calls() {
 #[test]
 fn the_view_calls_only_read_verbs_of_this_bundle() {
     let names: Vec<&str> = verbs::VERBS.iter().map(|v| v.name).collect();
-    for v in VIEW_CALLS {
-        // `watch` is the kernel's: the view follows the registry's own events
-        if v == "watch" {
-            continue;
-        }
+    for v in WEB_TYPES {
         assert!(names.contains(&v), "`{v}` is not a verb of the registry");
         assert!(matches!(v, "list" | "get"), "`{v}` writes");
     }
@@ -1439,10 +1426,10 @@ async fn a_pull_that_creates_tasks_publishes_them_once_and_an_empty_one_nothing(
 }
 
 #[test]
-fn every_colour_of_the_view_is_a_skin_token() {
-    // the host passes the skin (fantastic#698): the page carries no token block, and the
-    // registry's own stylesheet names only tokens every base view skin defines, never a colour
-    let page = view_of("x")["bytes"].as_str().unwrap().to_string();
+fn every_colour_of_the_view_is_a_token() {
+    // the page passes the skin: the renderer carries no token block, and the
+    // registry's own stylesheet names only tokens, never a colour
+    let page = team_agent_view::renderer(VIEW, &[]);
     assert!(!page.contains(":root"), "the page carries no token block");
     let own_end = VIEW.find("</style>").expect("the view has a stylesheet");
     let own = &VIEW[..own_end];
@@ -1451,17 +1438,6 @@ fn every_colour_of_the_view_is_a_skin_token() {
             !own.contains(literal),
             "a literal colour ({literal}) in the view's own rules: {own}"
         );
-    }
-    for line in own.lines().filter(|l| l.contains("--fc-")) {
-        for name in line.split("var(--fc-").skip(1) {
-            let token = format!("--fc-{}", name.split([')', ',']).next().unwrap_or(""));
-            for (skin, css) in [("light", include_str!("../../team/web/view_skin_light.css")), ("dark", include_str!("../../team/web/view_skin_dark.css"))] {
-                assert!(
-                    css.contains(&format!("{token}:")),
-                    "the view uses {token}, which the {skin} skin does not define"
-                );
-            }
-        }
     }
     // the javascript's swatches are tokens too, and the shared helpers are in the page
     let script = &VIEW[own_end..];

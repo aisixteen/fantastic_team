@@ -103,10 +103,14 @@ pub struct GetCount {
 #[serde(deny_unknown_fields)]
 pub struct Boot {}
 
+/// The web side: its renderer's `agent.call(payload)`.
+pub use fantastic_kernel::declared::web::WebCall;
+
 fantastic_kernel::verbs! {
     "boot" => Boot,
     "bundle" => Bundle,
     "create" => Create,
     "fleet" => Fleet,
     "get_count" => GetCount,
+    "web_call" => WebCall,
 }

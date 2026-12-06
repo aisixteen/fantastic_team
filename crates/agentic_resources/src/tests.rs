@@ -890,20 +890,18 @@ async fn spawn_from_unknown_source_is_not_found() {
 }
 
 #[tokio::test]
-async fn reflect_carries_the_html_view_and_exactly_its_calls() {
+async fn the_registry_is_drawn_by_its_renderer_and_its_web_calls_never_create() {
     let tmp = TempDir::new().unwrap();
     let r = rig(&tmp, &["lead"], &[("writer.md", WRITER)]).await;
     let out = send(&r.kernel, &r.reg, json!({"type": "reflect"})).await;
-    let view = &out["view"];
-    assert_eq!(view["kind"], "html", "{out}");
-    assert_eq!(
-        view["calls"],
-        json!({ r.reg.as_str(): ["watch", "bundle", "fleet", "get_count"], "user": ["reflect"] })
-    );
-    let html = view["bytes"].as_str().unwrap();
+    assert!(out.get("view").is_none(), "{out}");
+    assert_eq!(crate::WEB_TYPES, ["reflect", "bundle", "fleet", "get_count"]);
+    let html = team_agent_view::renderer(crate::VIEW, &[]);
+    assert!(html.contains("export function mount(ctx)"));
     assert!(!html.contains("{{"), "every placeholder is filled");
-    // the view only reads: it never calls create
-    assert!(!view["calls"].to_string().contains("create"));
+    // a web_call of `create` is refused: the view only reads
+    let web = send(&r.kernel, &r.reg, json!({"type": "web_call", "payload": {"type": "create", "bundle": "writer"}})).await;
+    assert!(web["error"].is_string(), "{web}");
 }
 
 // ── what the registry publishes (one model, many view-models) ────────

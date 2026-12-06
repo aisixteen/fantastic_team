@@ -98,10 +98,15 @@ function render(bundles, fleet, total) {
 }
 function paint() { if (last) render(last.bundles, last.fleet, last.total); }
 function refresh() {
-  return Promise.all([call("user", { type: "reflect", bundles: "all", tree: "none" }), call(AGENT, { type: "fleet" }), call(AGENT, { type: "get_count" })]).then(function (r) {
+  // the kinds are the names the registry reflects; each one's purpose is its card's
+  return Promise.all([call(AGENT, { type: "reflect" }), call(AGENT, { type: "fleet" }), call(AGENT, { type: "get_count" })]).then(function (r) {
     if (!r[0] || r[0].error) { pg.textContent = ""; put(pg, h("div", "err", "The registry does not answer.")); return; }
-    last = { bundles: r[0], fleet: r[1], total: r[2] && r[2].running };
-    paint();
+    var names = Array.isArray(r[0].bundles) ? r[0].bundles : [];
+    return Promise.all(names.map(function (n) { return call(AGENT, { type: "bundle", name: n }); })).then(function (cards) {
+      var list = names.map(function (n, i) { return { name: n, purpose: cards[i] && cards[i].purpose }; });
+      last = { bundles: { bundles: list, errors: [] }, fleet: r[1], total: r[2] && r[2].running };
+      paint();
+    });
   });
 }
 refresh();

@@ -66,12 +66,23 @@ pub const HANDLER_MODULE: &str = "agentic_resources.tools";
 /// declared verbs (`docs`, `reflect`).
 pub const MAN: &str = "A registry of spawnable bundles (meta bundles): list the card of a bundle, create an agent from one as a child of the caller and report the agents running on them. A spawnable bundle is a meta bundle whose record carries a directive and its grants; a child runs on its spawner's provider, and the caller controls it.";
 
-/// The registry's own html view (the design mock's agentic_resources page): the team page
-/// draws it from `reflect`. `{{agent}}` is the agent's id, filled at reflect time.
+/// The registry's own view (`view.html`): [`team_agent_view::renderer`] makes the module the page mounts.
 const VIEW: &str = include_str!("view.html");
-/// The verbs the view calls on the registry: `watch` (it follows the registry's own
-/// events), its kinds, one kind, the fleet and the count.
-pub const VIEW_CALLS: [&str; 4] = ["watch", "bundle", "fleet", "get_count"];
+/// The `payload.type`s its `web_call` answers: the renderer's calls, each the verb it names.
+pub const WEB_TYPES: [&str; 4] = ["reflect", "bundle", "fleet", "get_count"];
+
+/// A renderer's `web_call` as the agent's own verb ([`WEB_TYPES`]), parsed and checked as any call
+/// to it is; any other type is refused.
+fn web_own(agent_id: &AgentId, w: verbs::WebCall) -> Result<verbs::Call, Value> {
+    use fantastic_kernel::verbs::Parse;
+    let ty = w.payload.r#type;
+    if !WEB_TYPES.contains(&ty.as_str()) {
+        return Err(fantastic_kernel::declared::web::unknown_web(agent_id.as_str(), &ty, &WEB_TYPES));
+    }
+    let mut args = w.payload.rest;
+    args.insert("type".to_string(), Value::String(ty));
+    <verbs::Call as Parse>::parse(agent_id.as_str(), &Value::Object(args), &[])
+}
 
 /// The event the registry emits on its own id when its fleet changed.
 pub const FLEET_CHANGED: &str = "fleet_changed";
@@ -227,12 +238,24 @@ impl Handler for AgenticResourcesBundle {
         &record::RECORD
     }
 
+    /// The agent drawn (`view.html` as a renderer, an ES module the page mounts).
+    fn renderer(&self, _record: &serde_json::Map<String, Value>) -> Option<String> {
+        Some(team_agent_view::renderer(VIEW, &[]))
+    }
+
     async fn handle(
         &self,
         agent_id: &AgentId,
         call: Self::Call,
         kernel: &Arc<Kernel>,
     ) -> Result<Reply, BundleError> {
+        let call = match call {
+            verbs::Call::WebCall(w) => match web_own(agent_id, w) {
+                Ok(own) => return self.handle(agent_id, own, kernel).await,
+                Err(refused) => return Ok(Some(refused)),
+            },
+            other => other,
+        };
         if agent_of(kernel, agent_id).is_none() {
             return Ok(None);
         }
@@ -249,13 +272,10 @@ impl Handler for AgenticResourcesBundle {
                     "id": agent_id.as_str(),
                     "sentence": MAN,
                     "enabled": true, "bundles": names,
-                    "view": team_agent_view::view(
-                        VIEW,
-                        agent_id.as_str(),
-                        json!({agent_id.as_str(): VIEW_CALLS, "user": ["reflect"]}),
-                    ),
                 })
             }
+            // answered above, as the verb it names
+            verbs::Call::WebCall(_) => unreachable!("a web_call is answered before the match"),
             verbs::Call::Bundle(a) => bundle_reply(kernel, &a.name),
             verbs::Call::Create(a) => {
                 // the create (or the fork) is a call made for the asker (#795): the verb

@@ -147,27 +147,27 @@ agents:
     handler_module: team_page.tools
     verbs:
       read_stream: '@read_stream'
-  # THE PAGE'S LEG: the page's one principal. On each agent whose html view the page mounts,
-  # that agent's `reflect` and the view's calls; on the lead's tree the base chat view's
-  # calls (every chat the lead spawns is in that tree). `web` holds the same lines (the cap,
-  # `stock_lines.yaml`).
+  # THE PAGE'S LEG: the page's one principal. The page is the base thin client: every call it makes
+  # is a `web_call` (the host's `renderer {id}`, then each mounted renderer's own reads and writes),
+  # with the agent's `reflect` (read once per renderer) and `watch` (its events). Only those, on
+  # each agent the page draws; a line on an agent covers the agents under it. `web` holds the same
+  # lines (the cap, `stock_lines.yaml`).
   - id: team_ws
     handler_module: web_ws.tools
     ingress_rule: allow_all_ingress
     # a literal route: the stock canvas leg holds the host's catch-all `/{host_id}/ws`
     route: /team_ws/ws
     can:
-      # the cadencer's html view (a lead makes the cadencer, under that id)
-      cadencer: {call: [reflect, watch, status, set]}
-      tasks: {call: [reflect, watch, list, get]}
-      github: {call: [reflect, watch, pr_status]}
-      bundles: {call: [reflect, watch, bundle, fleet, get_count]}
-      lead: {call: [watch, reflect, history, rows, status, send, stop, context_clear, unembed]}
-      # the base chat view's inquiry reads and answers (the waiting badge follows the sidebar)
-      user: {call: [inquiries, answer_inquiry]}
-      # the base sidebar view: it watches its own agent alone
-      sidebar: {call: [reflect, watch]}
-      '@root': {call: [reflect]}
-      # the files the sidebar lists, and a file's view agent the page opens (`open_view`
-      # makes it under `files`): its `reflect`, then the view's `read` and `watch`
-      files: {call: [list, watch_path, unwatch_path, open_view, reflect, read, watch]}
+      # the page agent answers `web_call renderer {id}` for every agent the page mounts
+      team_page: {call: [web_call]}
+      # the stock sidebar (the kernel list and the agent list under it)
+      sidebar: {call: [reflect, watch, web_call]}
+      # the team's own agents: the cadencer (a lead makes it, under that id), the task registry, the
+      # github connector and the bundles registry
+      cadencer: {call: [reflect, watch, web_call]}
+      tasks: {call: [reflect, watch, web_call]}
+      github: {call: [reflect, watch, web_call]}
+      bundles: {call: [reflect, watch, web_call]}
+      # the lead and its tree: every chat the lead spawns is in it
+      lead: {call: [reflect, watch, web_call]}
+

@@ -164,25 +164,8 @@ impl Site {
 /// The lines the yaml declares, on the records a boot left.
 fn assert_the_declared_lines(site: &Site) {
     let leg = site.record("web/agents/team_ws");
-    assert_eq!(
-        leg["can"]["lead"]["call"],
-        json!([
-            "watch",
-            "reflect",
-            "history",
-            "rows",
-            "status",
-            "send",
-            "stop",
-            "context_clear",
-            "unembed"
-        ])
-    );
-    assert_eq!(
-        leg["can"]["user"]["call"],
-        json!(["inquiries", "answer_inquiry"])
-    );
-    assert_eq!(leg["can"][ROOT_ID]["call"], json!(["reflect"]));
+    assert_eq!(leg["can"]["lead"]["call"], json!(["reflect", "watch", "web_call"]));
+    assert_eq!(leg["can"]["team_page"]["call"], json!(["web_call"]));
     // the stock `web` holds every line of its leg (the cap), its own verbs kept
     let web = site.record("web");
     for (target, level) in leg["can"].as_object().unwrap() {

@@ -43,12 +43,25 @@ const MAN: &str = "The cadencer: on a cadence each lead gets a short digest of t
 pub mod record;
 pub mod verbs;
 
-/// The cadencer's own html view (the design mock's cadencer page): the team page draws it
-/// from `reflect`. `{{agent}}` is the agent's id, filled at reflect time.
+/// The cadencer's own view (the design mock's cadencer page, `view.html`): [`team_agent_view::renderer`]
+/// makes the module the page mounts.
 const VIEW: &str = include_str!("cadencer/view.html");
-/// The verbs the view calls on the cadencer: `watch` (it follows the cadencer's own
-/// events), its state, and the switch and settings.
-pub const VIEW_CALLS: [&str; 3] = ["watch", "status", "set"];
+
+/// The `payload.type`s its `web_call` answers: the renderer's calls, each the verb it names.
+pub const WEB_TYPES: [&str; 2] = ["status", "set"];
+
+/// A renderer's `web_call` as the agent's own verb ([`WEB_TYPES`]), parsed and checked as any call
+/// to it is; any other type is refused.
+fn web_own(agent_id: &AgentId, w: verbs::WebCall) -> Result<verbs::Call, Value> {
+    use fantastic_kernel::verbs::Parse;
+    let ty = w.payload.r#type;
+    if !WEB_TYPES.contains(&ty.as_str()) {
+        return Err(fantastic_kernel::declared::web::unknown_web(agent_id.as_str(), &ty, &WEB_TYPES));
+    }
+    let mut args = w.payload.rest;
+    args.insert("type".to_string(), Value::String(ty));
+    <verbs::Call as Parse>::parse(agent_id.as_str(), &Value::Object(args), &[])
+}
 
 /// The event a `set` or `configure` that took emits on the cadencer's own id.
 pub const SETTINGS_CHANGED: &str = "settings_changed";
@@ -880,7 +893,7 @@ fn dispatch(shared: &Arc<Mutex<Inner>>, call: verbs::Call) -> Value {
                 "load": load,
             })
         }
-        verbs::Call::Reflect(_) | verbs::Call::Boot(_) => Value::Null,
+        verbs::Call::Reflect(_) | verbs::Call::Boot(_) | verbs::Call::WebCall(_) => Value::Null,
     }
 }
 
@@ -937,12 +950,24 @@ impl Handler for CadencerBundle {
         &record::RECORD
     }
 
+    /// The agent drawn (`view.html` as a renderer, an ES module the page mounts).
+    fn renderer(&self, _record: &serde_json::Map<String, Value>) -> Option<String> {
+        Some(team_agent_view::renderer(VIEW, &[]))
+    }
+
     async fn handle(
         &self,
         agent_id: &AgentId,
         call: Self::Call,
         kernel: &Arc<Kernel>,
     ) -> Result<Reply, BundleError> {
+        let call = match call {
+            verbs::Call::WebCall(w) => match web_own(agent_id, w) {
+                Ok(own) => return self.handle(agent_id, own, kernel).await,
+                Err(refused) => return Ok(Some(refused)),
+            },
+            other => other,
+        };
         {
             let mut g = self.inner.lock().expect("cadencer state");
             g.peers = Some(Arc::new(KernelPeers(kernel.clone())));
@@ -962,11 +987,6 @@ impl Handler for CadencerBundle {
             verbs::Call::Reflect(_) => Ok(Some(json!({
                 "id": agent_id.as_str(),
                 "sentence": MAN,
-                "view": team_agent_view::view(
-                    VIEW,
-                    agent_id.as_str(),
-                    json!({agent_id.as_str(): VIEW_CALLS}),
-                ),
             }))),
             call => {
                 let persists = matches!(call, verbs::Call::Configure(_) | verbs::Call::Set(_));

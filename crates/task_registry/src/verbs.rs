@@ -243,6 +243,9 @@ pub struct Get {
 #[serde(deny_unknown_fields)]
 pub struct Pull {}
 
+/// The web side: its renderer's `agent.call(payload)`.
+pub use fantastic_kernel::declared::web::WebCall;
+
 fantastic_kernel::verbs! {
     "add" => Add,
     "assign" => Assign,
@@ -252,4 +255,5 @@ fantastic_kernel::verbs! {
     "list" => List,
     "get" => Get,
     "pull" => Pull,
+    "web_call" => WebCall,
 }
