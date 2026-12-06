@@ -172,8 +172,8 @@ mod tests {
         k.stop().await;
     }
 
-    /// The page leg is the stock `canvas_ws`: its stock lines stay and the team adds its three (the
-    /// team's canvas the page opens, the lead, whose tree holds every team agent, and the cadencer a lead makes under `user`): each
+    /// The page leg is the stock `canvas_ws`: its stock lines stay and the team adds its two (the
+    /// lead, whose tree holds every team agent, and the cadencer a lead makes under `user`): each
     /// `reflect`, `watch` and `web_call`. Nothing else and never `*`. The stock `web` holds the cap
     /// already (its line on `user`).
     #[tokio::test(flavor = "multi_thread")]
@@ -184,7 +184,7 @@ mod tests {
         let stock = json!({"call": ["web_call", "reflect", "watch"]});
         let drawn = json!({"call": ["reflect", "watch", "web_call"]});
         let want = json!({
-            "canvas_root": stock, "team_canvas": stock, "sidebar": stock, "kernels": stock, "agents": stock,
+            "canvas_root": stock, "sidebar": stock, "kernels": stock, "agents": stock,
             "cadencer": drawn, "lead": drawn,
         });
         assert_eq!(can, want, "{can}");

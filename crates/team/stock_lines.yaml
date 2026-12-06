@@ -17,11 +17,10 @@ agents:
   user: {call: [inquiries]}
   files: {call: [list, watch_path, unwatch_path]}
 # THE PAGE'S LEG: the stock `canvas_ws`, every socket of the canvas page runs as it. Its lines on the
-# team's canvas (the one the page opens) and on the team's agents: the lead (its tree: every chat it spawns, its tasks, github and bundles agents) and the
+# team's agents: the lead (its tree: every chat it spawns, its tasks, github and bundles agents) and the
 # cadencer a lead makes under `user`. Each is what a renderer of those agents reads (`reflect`, `watch`)
 # and what the canvas's `renderer {id}` and the views' own `web_call` need. The stock `web` holds the
 # cap already (its line on `user`, which holds all of them).
 canvas_ws:
-  team_canvas: {call: [web_call, reflect, watch]}
   lead: {call: [reflect, watch, web_call]}
   cadencer: {call: [reflect, watch, web_call]}

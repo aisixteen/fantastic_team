@@ -3,7 +3,7 @@
 //! spatial` switch on fit. The team keeps no page, no layout and no list of its own.
 //!
 //! Every box of #390: the kernel list draws and shows the current kernel; the agent list draws the team
-//! tree; on start the first agent (the lead) is selected and fitted on the right; a click on another
+//! tree; on start fit shows the stock canvas first cell (the garage), highlighted in the list; a click on another
 //! agent shows it on the right in fit, each of the team's four views (the task registry, the cadencer,
 //! the github connector, the bundles registry) as the base renderer of its agent; each left column
 //! collapses and expands and the canvas takes the freed width; the light and the dark skin both draw;
@@ -22,7 +22,7 @@ use std::time::Duration;
 fantastic_team_e2e::probe!("team_page_draws_its_views", body);
 
 /// The page the team serves: fantastic's own canvas page.
-const PAGE: &str = "/canvas_page/file/index.html?canvas=team_canvas";
+const PAGE: &str = "/canvas_page/file/index.html";
 
 const SIDE: &str = "document.getElementById('side')?.shadowRoot";
 const PANE: &str = "document.getElementById('canvas')";
@@ -71,7 +71,7 @@ async fn fit_fills(pg: &Page, id: &str) -> Result<bool> {
 /// The wait for the view of agent `id` to be drawn in its frame: its renderer's DOM holds some text that names it.
 fn view_drawn(id: &str) -> String {
     format!(
-        "(()=>{{const f={}; if(!f) return false; const t=(n)=>(n.shadowRoot?t(n.shadowRoot):'')+[...n.childNodes].map((c)=>c.nodeType===3?c.textContent:(c.nodeType===1?t(c):'')).join(' '); const s=t(f.querySelector('.frame-body')); return s.toLowerCase().includes('{id}') && s.trim().length > 20}})()",
+        "(()=>{{const f={}; if(!f) return false; const t=(n)=>(n.shadowRoot?t(n.shadowRoot):'')+[...n.childNodes].map((c)=>c.nodeType===3?c.textContent:(c.nodeType===1?t(c):'')).join(' '); const s=t(f.querySelector('.frame-body')); return s.toLowerCase().includes('{id}') && s.trim().length > 20 && !/unknown_agent|no agent|holds no|refused/i.test(s) && !f.querySelector('.frame-body')?.shadowRoot?.querySelector('.name-only')}})()",
         frame(id)
     )
 }
@@ -164,17 +164,18 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     // the page is in fit, the switch beside the show/hide controls
     let fit = pg.until(&format!("{PANE}?.dataset.view === 'fit' && document.querySelector('.view-switch button[data-mode=\"fit\"]')?.getAttribute('aria-pressed') === 'true'"), 30.0).await?;
     v.check("the canvas is in fit, the switch is on it", fit, "");
-    // 3: on start the first agent, the lead, is selected and fitted on the right
-    let lead_fit = fit_fills(&pg, "lead").await?;
-    let lead_sel = pg.until(&format!("{}?.querySelector('.r.a.sel')?.dataset.id === 'lead'", list("agents")), 30.0).await?;
-    let lead_drawn = pg.until(&view_drawn("lead"), 30.0).await?;
-    v.check("on start the lead is fitted on the right, highlighted in the list, its view drawn", lead_fit && lead_sel && lead_drawn, pg.js(FRAMES).await.map(|x| x.to_string()).unwrap_or_default());
+    // 3: on start fit shows the stock canvas's first cell (the garage), alone on the right
+    let first_fit = fit_fills(&pg, "canvas_garage").await?;
+    let first_drawn = pg.until(&format!("(()=>{{const f={}; return !!f && (f.querySelector('.frame-body')?.shadowRoot?.childElementCount ?? 0) > 0}})()", frame("canvas_garage")), 30.0).await?;
+    v.check("on start the canvas's first cell (the garage) is fitted on the right and drawn", first_fit && first_drawn, pg.js(FRAMES).await.map(|x| x.to_string()).unwrap_or_default());
 
     // the whole kernel tree, not the compact one: the team's own agents are rows then
     let full = format!("{}?.querySelector('#full')", list("agents"));
     pg.until(&format!("!!{full}"), 20.0).await?;
     click(&pg, &full).await?;
     pg.until(&format!("{full}?.getAttribute('aria-checked') === 'true'"), 10.0).await?;
+    let first_sel = pg.until(&format!("{}?.querySelector('.r.a.sel')?.dataset.id === 'canvas_garage'", list("agents")), 30.0).await?;
+    v.check("the list highlights the agent fit shows at start", first_sel, "");
     // 4: a click on another agent shows it on the right in fit: each of the four team views
     for (id, what) in [("tasks", "the task registry"), ("github", "the github connector"), ("bundles", "the bundles registry"), ("cadencer", "the cadencer")] {
         let row = format!("{}?.querySelector('.r.a[data-id=\"{id}\"] .main')", list("agents"));
@@ -208,7 +209,7 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     let lum = "(c=>{const m=c.match(/[\\d.]+/g).map(Number); return (0.2126*m[0]+0.7152*m[1]+0.0722*m[2])/255})";
     for (name, light) in [("day", true), ("dark", false)] {
         // the page's own socket route, as the page's leg: the canvas's `skin`
-        let set = fantastic_e2e::browser::canvas::web_call(port, "team_canvas", "team_canvas", json!({"type": "skin", "name": name}), 30.0).await.map_err(|e| e.to_string());
+        let set = fantastic_e2e::browser::canvas::web_call(port, "canvas_root", "canvas_root", json!({"type": "skin", "name": name}), 30.0).await.map_err(|e| e.to_string());
         let skinned = pg.until(&format!("document.documentElement.dataset.skin === '{name}'"), 20.0).await?;
         let drawn = pg.until(&format!("(()=>{{const f={}; return !!f && (f.querySelector('.frame-body')?.shadowRoot?.childElementCount ?? 0) > 0}})()", frame("cadencer")), 20.0).await?;
         let readable = pg

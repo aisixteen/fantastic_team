@@ -1,6 +1,6 @@
 id: team_page_draws_its_views
 group: web
-title: 'the team page (the base canvas page: kernels | agents | canvas, fit on the selected agent), in a real Chrome: the lists draw, the lead is fitted at start, a click fits another agent (the four team views), each column collapses, both skins draw'
+title: 'the team page (the base canvas page: kernels | agents | canvas, fit on the selected agent), in a real Chrome: the lists draw, the first cell of the stock canvas is fitted at start, a click fits another agent (the four team views), each column collapses, both skins draw'
 runner: probe.rs
 runtimes: [rust]
 costs: free
