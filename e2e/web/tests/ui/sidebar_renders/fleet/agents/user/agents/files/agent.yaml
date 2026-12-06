@@ -4,4 +4,4 @@ root: "."
 allow: ["."]
 ingress_rule: allow_all_ingress
 can:
-  user: {call: ['*']}
+  user: {call: [reflect]}

@@ -8,5 +8,5 @@ credentials:
   store: credentials
   ref: "model/{{model_host}}"
 can:
-  provider_store: {call: ['*']}
+  provider_store: {call: [append, read, search]}
   credentials: {call: [get]}

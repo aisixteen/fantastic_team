@@ -2,8 +2,8 @@
 //! `init` with the team's harness (its repo, `e2e/tests`, the team binary as the kernel),
 //! then `entry`, which also serves `probe <test dir>` and `meter …` for the lanes it spawns.
 //!
-//! `fantastic-team-e2e --only-free --lanes 999`     every free test (no model, no key)
-//! `fantastic-team-e2e --group cli --only-free`     one group
+//! `fantastic-team-e2e --free --no-model --lanes 999` every free test (no model, no key)
+//! `fantastic-team-e2e --group cli --free --no-model` one group
 //! `BACKEND=vllm fantastic-team-e2e --group gpu_cli` the real-model twins (by hand, never in CI)
 
 mod registry {

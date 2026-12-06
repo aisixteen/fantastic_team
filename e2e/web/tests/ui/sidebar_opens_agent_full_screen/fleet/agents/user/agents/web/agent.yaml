@@ -5,13 +5,37 @@ port: {{web_port}}
 # the team_ui layer's `web`)
 can:
   sidebar: {call: [reflect, watch]}
-  kernel_state: {call: ['*']}
+  kernel_state: {call: [reflect]}
   w1: {call: [history, send, stop, status, watch]}
   w2: {call: [history, send, stop, status, watch]}
   sub_a: {call: [history, send, stop, status, watch]}
   sub_b: {call: [history, send, stop, status, watch]}
   # the operator's lines (the stock `mcp` leg under this host; a host caps its legs)
-  dispatcher: {call: ['*']}
-  cadencer: {call: ['*']}
-  user: {create: {who: ['*'], what: '*'}}
-  lead: {create: {who: ['*'], what: '*'}}
+  dispatcher: {call: [reflect, watch, control]}
+  cadencer: {call: [reflect, watch, status, set]}
+  user:
+    create:
+      who: ['*']
+      what:
+        lead: {'*': '*'}
+        project_lead: {'*': '*'}
+        worker: {'*': '*'}
+        issue_keeper: {'*': '*'}
+        issue_writer: {'*': '*'}
+        spec_reviewer: {'*': '*'}
+        team_cadencer.tools: {'*': '*'}
+        team_dispatcher.tools: {'*': '*'}
+        scheduler.tools: {'*': '*'}
+  lead:
+    create:
+      who: ['*']
+      what:
+        lead: {'*': '*'}
+        project_lead: {'*': '*'}
+        worker: {'*': '*'}
+        issue_keeper: {'*': '*'}
+        issue_writer: {'*': '*'}
+        spec_reviewer: {'*': '*'}
+        team_cadencer.tools: {'*': '*'}
+        team_dispatcher.tools: {'*': '*'}
+        scheduler.tools: {'*': '*'}

@@ -1,6 +1,7 @@
 id: lead
 handler_module: ai_chat.tools
 provider_id: provider
+model: "{{model_name}}"
 max_tokens: {{max_tokens}}
 no_repeat_ngram_size: {{no_repeat_ngram_size}}
 repetition_penalty: {{repetition_penalty}}

@@ -375,7 +375,7 @@ jobs:
         run: cargo test --manifest-path e2e/Cargo.toml --locked
       - name: scripted e2e tests
         if: runner.os != 'Windows'
-        run: cargo run --manifest-path e2e/Cargo.toml --locked -- --only-free --lanes 999
+        run: cargo run --manifest-path e2e/Cargo.toml --locked -- --free --no-model --lanes 999
       - uses: actions/download-artifact@v4
         with:
           name: fantastic_team-${{ matrix.os }}

@@ -188,7 +188,7 @@ End to end (e2e/README.md): a Rust crate on fantastic's own e2e harness (`fantas
 | `turns` | a real model through the `anthropic` plug (`BACKEND=anthropic`), by hand | built |
 | `gpu` | a real model (`BACKEND=vllm`, `anthropic` or `openai`), by hand | built |
 
-- `cargo run --manifest-path e2e/Cargo.toml -- --only-free`: every free test. No network, no key; the launcher builds the binary with cargo.
+- `cargo run --manifest-path e2e/Cargo.toml -- --free --no-model`: every free test. No network, no key; the launcher builds the binary with cargo.
 - `BACKEND=anthropic cargo run --manifest-path e2e/Cargo.toml -- --group turns`: the turns tests, with a real model, by hand. Never in CI.
 - `BACKEND=vllm cargo run --manifest-path e2e/Cargo.toml -- --group gpu_cli`: the five cli scenarios on a real model, by hand (the `gpu_cli_ssh` twins too). Never in CI. See `e2e/README.md`.
 - `python3 e2e/web/run.py --only-free`: the web wave's `ui` and `app` tests (Python until they move to Rust with the new web UI).
