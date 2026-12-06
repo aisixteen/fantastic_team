@@ -182,7 +182,7 @@ mod tests {
         let drawn = json!({"call": ["reflect", "watch", "web_call"]});
         let want = json!({
             "team_page": {"call": ["web_call"]},
-            "sidebar": drawn, "cadencer": drawn, "tasks": drawn, "github": drawn, "bundles": drawn, "lead": drawn,
+            "sidebar": drawn, "kernels": drawn, "agents": drawn, "cadencer": drawn, "tasks": drawn, "github": drawn, "bundles": drawn, "lead": drawn,
         });
         assert_eq!(can, want, "{can}");
         assert!(!can.to_string().contains("\"*\""), "never `*`: {can}");

@@ -138,17 +138,22 @@ fn find<'a>(list: &'a Value, id: &str) -> Option<&'a Value> {
     })
 }
 
-/// Where the stock record `id` sits: `user` at the top, every other one under it.
+/// Where the stock record `id` sits: `user` and `sidebar` at the top, `agents` under the
+/// sidebar, every other one under `user`.
 fn stock_record(state: &Path, id: &str) -> std::path::PathBuf {
     let agents = state.join("agents");
-    if id == "user" {
-        agents.join("user").join("agent.yaml")
-    } else {
-        agents
+    match id {
+        "user" | "sidebar" => agents.join(id).join("agent.yaml"),
+        "agents" => agents
+            .join("sidebar")
+            .join("agents")
+            .join(id)
+            .join("agent.yaml"),
+        _ => agents
             .join("user")
             .join("agents")
             .join(id)
-            .join("agent.yaml")
+            .join("agent.yaml"),
     }
 }
 

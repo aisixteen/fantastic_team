@@ -9,3 +9,18 @@
 # `@root` names the kernel's root.
 user:
   '@root': {call: [reflect]}
+  # the stock sidebar and its two parts the page draws are outside `user`'s tree too
+  sidebar: {call: [reflect, watch, web_call]}
+  kernels: {call: [reflect, watch, web_call]}
+  agents: {call: [reflect, watch, web_call]}
+# The stock sidebar's agent list reads, as itself (its renderer's `web_call` types `tree`, `chats`,
+# `inquiries`, `list`, `watch_path`, `unwatch_path`): the root's reflect, the person's questions and the
+# files agent's listing and watches. The sidebar caps its child (the root and `user` are outside its tree).
+sidebar:
+  '@root': {call: [reflect]}
+  user: {call: [inquiries]}
+  files: {call: [list, watch_path, unwatch_path]}
+agents:
+  '@root': {call: [reflect]}
+  user: {call: [inquiries]}
+  files: {call: [list, watch_path, unwatch_path]}

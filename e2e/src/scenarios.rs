@@ -92,7 +92,7 @@ pub async fn single_by_hand(
         },
     )
     .await?;
-    let mut expect = provider_there(t, LEAD);
+    let mut expect = provider_there(t, "user");
     expect.insert(LEAD.into(), hp(CHAT, "user"));
     expect.insert("cadencer".into(), hp("team_cadencer.tools", "user"));
     fleet_there(v, t, "A: the lead (and its provider with its store) and the cadencer are loaded, under the ids laid", &expect).await;
@@ -150,7 +150,7 @@ async fn registry_lead(
     )
     .await?;
     check_in_leads(t, &[LEAD]);
-    let mut expect = provider_there(t, LEAD);
+    let mut expect = provider_there(t, "user");
     expect.insert(LEAD.into(), hp(CHAT, "user"));
     expect.insert("bundles".into(), hp("agentic_resources.tools", LEAD));
     fleet_there(v, t, "the lead, its provider (and store) and its bundles registry are loaded, under the ids laid", &expect).await;
@@ -294,7 +294,7 @@ pub async fn precreate(t: &mut TeamCtx, v: &mut V, expect: &[(&str, &str)]) -> R
         .filter(|i| parents.contains(i))
         .collect();
     check_in_leads(t, &leads);
-    let mut shape = provider_there(t, LEAD);
+    let mut shape = provider_there(t, "user");
     for (i, p) in expect {
         shape.insert((*i).into(), hp(CHAT, p));
     }

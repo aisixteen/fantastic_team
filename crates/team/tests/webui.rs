@@ -156,6 +156,8 @@ fn wait_page_within(child: &mut Running, port: u16, limit: Duration) -> String {
 
 /// A websocket handshake on `/team_ws/ws` and one `call` frame; the handshake head and
 /// the first non-`event` frame.
+static NEXT_ID: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1);
+
 fn ws_call(port: u16, target: &str, payload: serde_json::Value) -> (String, serde_json::Value) {
     let mut c = TcpStream::connect(("127.0.0.1", port)).unwrap();
     c.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
@@ -176,10 +178,12 @@ fn ws_call(port: u16, target: &str, payload: serde_json::Value) -> (String, serd
         head.starts_with("HTTP/1.1 101"),
         "no upgrade on {port}: {head}"
     );
-    let msg = serde_json::json!({"type": "call", "target": target, "payload": payload, "id": "p1"})
+    let msg = serde_json::json!({"type": "call", "target": target, "payload": payload, "id": format!("p{}", NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::SeqCst))})
         .to_string();
-    assert!(msg.len() < 126);
-    let mut frame = vec![0x81, 0x80 | msg.len() as u8, 0, 0, 0, 0];
+    assert!(msg.len() < 65536);
+    let mut frame = vec![0x81, 0x80 | 126];
+    frame.extend_from_slice(&(msg.len() as u16).to_be_bytes());
+    frame.extend_from_slice(&[0, 0, 0, 0]);
     frame.extend_from_slice(msg.as_bytes());
     c.write_all(&frame).unwrap();
     loop {
@@ -243,12 +247,26 @@ fn webui_port_serves_the_team_page_and_its_socket() {
         serde_json::json!({"type": "web_call", "payload": {"type": "renderer", "id": "sidebar"}}),
     );
     assert!(head.starts_with("HTTP/1.1 101"), "{head}");
-    assert_eq!(reply["id"], "p1", "{reply}");
+    assert!(reply["id"].as_str().is_some_and(|i| i.starts_with('p')), "{reply}");
     assert_eq!(reply["type"], "reply", "{reply}");
     assert!(
         reply["data"]["source"].as_str().is_some_and(|s| s.contains("export function mount")),
         "{reply}"
     );
+    // the sidebar's agent list reads the kernel tree as itself, through its own lines
+    for payload in [
+        serde_json::json!({"type": "tree"}),
+        serde_json::json!({"type": "chats"}),
+        serde_json::json!({"type": "inquiries"}),
+        serde_json::json!({"type": "list", "path": ""}),
+    ] {
+        let (_, r) = ws_call(
+            port,
+            "agents",
+            serde_json::json!({"type": "web_call", "payload": payload}),
+        );
+        assert!(r["data"]["error"].is_null(), "{payload}: {r}");
+    }
     // the base thin client the page imports is served beside it (the canvas page's own file)
     let (client, _) = get(port, "/canvas_page/file/client.min.js").unwrap();
     assert_eq!(client, 200);

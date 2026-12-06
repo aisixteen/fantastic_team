@@ -1,0 +1,9 @@
+id: team_page_draws_its_views
+group: web
+title: 'the team page, in a real Chrome, draws the stock sidebar and the four team views (tasks, github, bundles, cadencer) as renderers on the base thin client'
+runner: probe.rs
+runtimes: [rust]
+costs: free
+timeout: 240
+plug: scripted
+hard_stop_minutes: 6

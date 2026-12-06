@@ -162,6 +162,8 @@ agents:
       team_page: {call: [web_call]}
       # the stock sidebar (the kernel list and the agent list under it)
       sidebar: {call: [reflect, watch, web_call]}
+      kernels: {call: [reflect, watch, web_call]}
+      agents: {call: [reflect, watch, web_call]}
       # the team's own agents: the cadencer (a lead makes it, under that id), the task registry, the
       # github connector and the bundles registry
       cadencer: {call: [reflect, watch, web_call]}

@@ -130,6 +130,10 @@
     renderers.mount(id, cell(right), { name: id });
     panel('agent');
   }
+  // the sidebar's agent list says `select {id}` on the page bus (topic `sidebar`): the page opens that agent
+  conn.bus.on('sidebar', function (m) {
+    if (m && m.type === 'select' && typeof m.id === 'string' && m.id !== '') openAgent(m.id);
+  });
   var none = document.createElement('div');
   none.className = 'none';
   none.textContent = 'Pick an agent in the tree.';
