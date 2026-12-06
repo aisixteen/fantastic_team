@@ -932,7 +932,7 @@ async fn next_fleet(rx: &mut fantastic_kernel::inbox::InboxReceiver) -> Value {
             .expect("no fleet_changed within 5 s")
             .expect("inbox open");
         if item.payload["type"] == FLEET_CHANGED {
-            return item.payload;
+            return (*item.payload).clone();
         }
     }
 }
@@ -943,7 +943,7 @@ async fn fleet_so_far(rx: &mut fantastic_kernel::inbox::InboxReceiver) -> Vec<Va
     let mut out = Vec::new();
     while let Some(item) = rx.try_recv() {
         if item.payload["type"] == FLEET_CHANGED {
-            out.push(item.payload);
+            out.push((*item.payload).clone());
         }
     }
     out

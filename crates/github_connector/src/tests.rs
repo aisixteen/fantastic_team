@@ -1230,7 +1230,7 @@ fn served(rx: &mut fantastic_kernel::inbox::InboxReceiver) -> Vec<Value> {
     let mut out = Vec::new();
     while let Some(item) = rx.try_recv() {
         if item.payload["type"] == crate::CALL_SERVED {
-            out.push(item.payload);
+            out.push((*item.payload).clone());
         }
     }
     out

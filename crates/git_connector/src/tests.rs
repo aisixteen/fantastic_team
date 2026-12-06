@@ -542,7 +542,7 @@ fn changes(rx: &mut fantastic_kernel::inbox::InboxReceiver) -> Vec<Value> {
     let mut out = Vec::new();
     while let Some(item) = rx.try_recv() {
         if item.payload["type"] == crate::REPO_CHANGED {
-            out.push(item.payload);
+            out.push((*item.payload).clone());
         }
     }
     out

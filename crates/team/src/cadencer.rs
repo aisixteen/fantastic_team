@@ -1172,7 +1172,7 @@ mod tests {
         while let Some(item) = rx.try_recv() {
             let t = &item.payload["type"];
             if t == SETTINGS_CHANGED || t == TICKED {
-                out.push(item.payload);
+                out.push((*item.payload).clone());
             }
         }
         out
