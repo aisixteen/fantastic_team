@@ -202,7 +202,7 @@ mod tests {
                 lead["handler_module"] = json!("caller.tools");
                 // a configured team: the lead names its provider (the stand-ins never call it)
                 lead["provider_id"] = json!(PROV);
-                lead["can"][PROV] = json!({"call": ["complete", "watch"]});
+                lead["can"][PROV] = json!({"call": ["complete", "watch", "models"]});
                 entry_mut(list, PARENT).unwrap()["agents"]
                     .as_array_mut()
                     .unwrap()
@@ -219,7 +219,7 @@ mod tests {
                 lead["model"] = json!("claude-test-5"); // the user's choice for this chat
                 lead["max_tokens"] = json!(1000); // a request knob: the chat's own (fantastic#632)
                                                   // the lead hands its provider line to the chats it spawns
-                lead["can"]["anthropic"] = json!({"call": ["complete", "watch"]});
+                lead["can"]["anthropic"] = json!({"call": ["complete", "watch", "models"]});
                 // the sub-lead stand-in's bundle (made below) is one it may make
                 lead["can"]["user"]["create"]["what"]["lead_stand_in"] = json!({"*": "*"});
                 let kids = lead["agents"].as_array_mut().unwrap();
@@ -293,7 +293,7 @@ mod tests {
         [
             json!({"type": "message_start", "message": {"usage": {"input_tokens": 10}}}),
             json!({"type": "content_block_delta", "index": 0,
-                   "delta": {"type": "text_delta", "text": format!("{text}<call name=\"done\"></call>")}}),
+                   "delta": {"type": "text_delta", "text": format!("{text}\n{{\"name\":\"done\",\"arguments\":{{}}}}")}}),
             json!({"type": "message_delta", "delta": {"stop_reason": "end_turn"}, "usage": {"output_tokens": 1}}),
             json!({"type": "message_stop"}),
         ]
@@ -512,8 +512,8 @@ mod tests {
         assert_eq!(wm["memory_store_id"], "memory");
         assert_eq!(wm["can"][WORKER_EXEC], json!({"call": ["*"]}));
         assert_eq!(wm["can"][WORKER_FILES], json!({"call": ["*"]}));
-        assert_eq!(wm["can"][MEMORY], json!({"call": ["append", "read"]}));
-        assert_eq!(wm["can"][PROV], json!({"call": ["complete", "watch"]}));
+        assert_eq!(wm["can"][MEMORY], json!({"call": ["append", "read", "search"]}));
+        assert_eq!(wm["can"][PROV], json!({"call": ["complete", "watch", "models"]}));
         assert_eq!(wm["can"]["$parent"], json!({"call": ["send"]}));
         let pl = spawn_as(&kernel, LEAD, "project_lead").await;
         let pm = meta(&kernel, &pl);

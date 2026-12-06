@@ -7,4 +7,4 @@ tiers:
     model: scripted-model
     memory_store_id: memory
 can:
-  memory: {call: [append, read]}
+  memory: {call: [append, read, search]}

@@ -1,5 +1,4 @@
-//! gpu_cli_ssh/precreated_tree: `cli_ssh/precreated_tree` on a real model: `s2` has `w2` do the box's work with
-//! ssh through its host exec; the box told in plain words. Run by hand.
+//! gpu_cli_ssh/precreated_tree: the lead, one sub-lead `s1` and its two workers `w1` and `w2` (4 agents); `w2` works on the clean box with ssh through its host exec.
 
 use fantastic_team_e2e::prelude::*;
 

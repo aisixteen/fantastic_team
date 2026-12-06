@@ -50,7 +50,7 @@ agents:
   - id: lead
     # the lead is an AI chat (the `lead` bundle, base `ai_chat.tools`). It names no provider: the
     # binary knows none. The user adds a provider agent (its record in the team's yaml, or
-    # `create_agent`), gives the lead a line on it (`call: [complete, watch]`) and sets the
+    # `create_agent`), gives the lead a line on it (`call: [complete, watch, models]`) and sets the
     # lead's `provider_id` (and `model`, or the provider's default); until then a pass is
     # refused naming `provider_id`. Every chat the lead spawns takes its provider unless the
     # spawn names another, on the model the spawn names.
@@ -83,8 +83,8 @@ agents:
             team_cadencer.tools: {'*': '*'}
             team_dispatcher.tools: {'*': '*'}
             scheduler.tools: {'*': '*'}
-      # a chat's store verbs: its rows, and `copy` of them to a fork it makes
-      memory: {call: [append, read, copy]}
+      # a chat's store verbs: its rows, `copy` of them to a fork it makes, `search` for its grep
+      memory: {call: [append, read, copy, search]}
       # the cap of the connector's key read (`github` sits under the lead): on the one
       # store the connector reads, never the stock `credentials` tree
       github_credentials: {call: [get]}

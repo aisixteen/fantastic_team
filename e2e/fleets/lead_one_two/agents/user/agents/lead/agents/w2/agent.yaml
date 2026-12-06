@@ -9,7 +9,7 @@ stop: {{stop}}
 memory_store_id: memory
 model: "{{worker_model}}"
 can:
-  memory: {call: [append, read]}
-  provider: {call: [complete, watch]}
+  memory: {call: [append, read, search]}
+  provider: {call: [complete, watch, models]}
   worker_exec: {call: ['*']}
   $parent: {call: [send]}

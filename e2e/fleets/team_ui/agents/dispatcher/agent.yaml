@@ -11,7 +11,7 @@ can:
       what:
         ai_chat.tools: {'*': '*'}
   # the store line each worker it makes gets
-  memory: {call: [append, read]}
+  memory: {call: [append, read, search]}
   bundles: {call: [fleet, get_count]}
   tasks: {call: [list]}
   kernel_state: {call: [reflect]}

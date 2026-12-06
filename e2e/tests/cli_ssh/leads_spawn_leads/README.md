@@ -1,8 +1,10 @@
 # cli_ssh/leads_spawn_leads
 
+**Shape:** 4 agents at most: the lead spawns one sub-lead `s1`; `s1` spawns one worker per file (`w1` adder.py, `w2` muler.py) and deletes both; the lead deletes `s1`.
+
 The ssh twin of `cli/leads_spawn_leads` (#242): one task split across this host and a clean box reached over ssh.
 
-The lead spawns `s1` and `s2` here, on the bundles registry. `s1` spawns its worker, which fixes adder.py, pushes and reports to `s1`. The lead makes the box's clone and sends `s2` its task with the ssh line; `s2` spawns its worker and passes it on: the worker runs every command on the box with ssh through its host exec (pull, fix muler.py, push from the box) and reports to `s2`. Each sub-lead deletes its worker, the lead deletes both sub-leads.
+The lead spawns `s1` here, on the bundles registry. `s1` spawns its worker, which fixes adder.py, pushes and reports to `s1`. The lead makes the box's clone and sends `s2` its task with the ssh line; `s2` spawns its worker and passes it on: the worker runs every command on the box with ssh through its host exec (pull, fix muler.py, push from the box) and reports to `s2`. Each sub-lead deletes its worker, the lead deletes both sub-leads.
 
 Checks: the checks of `cli/leads_spawn_leads`: 4 spawns, all here, none left, no orphan; `w2`'s runs on the box came back with their exit codes, the last 0; the box clone's last commit is the worker's fix.
 

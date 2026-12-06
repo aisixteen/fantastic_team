@@ -305,7 +305,7 @@ async fn rig(tmp: &TempDir, callers: &[&str], cards: &[(&str, &str)]) -> Rig {
             &kernel,
             json!({"handler_module": "caller.tools", "id": c, "model": "m1", "provider_id": PROV,
                    "can": {reg.clone(): {"call": ["*"]}, NOTES: {"call": ["*"]},
-                           PROV: {"call": ["complete", "watch"]},
+                           PROV: {"call": ["complete", "watch", "models"]},
                            c.clone(): {"call": ["send"]},
                            "kernel_state": {"create": {"who": ["*"], "what": what}}}}),
         )
@@ -516,7 +516,7 @@ async fn spawn_creates_a_child_of_the_caller_with_the_cards_lines_on_its_provide
             r.reg.as_str(): {"call": ["bundles"]},
             NOTES: {"call": ["read"]},
             "$parent": {"call": ["send"]},
-            PROV: {"call": ["complete", "watch"]},
+            PROV: {"call": ["complete", "watch", "models"]},
         })
     );
 }
@@ -540,13 +540,13 @@ async fn spawn_gives_the_child_a_line_on_the_spawners_memory_store() {
         &r.kernel,
         lead,
         &mem,
-        json!({"call": ["append", "read"]}),
+        json!({"call": ["append", "read", "search"]}),
     );
     let id = id_of(&r.spawn_as(lead, json!({"bundle": "writer"})).await);
     assert_eq!(r.meta(&id)["memory_store_id"], json!(mem));
     assert_eq!(
         r.meta(&id)["can"][&mem],
-        json!({"call": ["append", "read"]})
+        json!({"call": ["append", "read", "search"]})
     );
 }
 
@@ -682,7 +682,7 @@ async fn operator_spawn_makes_a_child_of_the_registry() {
     assert_eq!(r.parent(&id).as_deref(), Some(r.reg.as_str()));
     assert_eq!(
         r.meta(&id)["can"][PROV],
-        json!({"call": ["complete", "watch"]})
+        json!({"call": ["complete", "watch", "models"]})
     );
 }
 

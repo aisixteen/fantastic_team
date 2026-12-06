@@ -347,3 +347,28 @@ The ssh twins (`cli_ssh`, `gpu_cli_ssh`) no longer put a kernel on the box (the 
 ## Pin at `5b60b326`
 
 `Cargo.lock` and `e2e/Cargo.lock` pin fantastic `5b60b326` (base PR #855). The team builds and tests on it with no code change. The base canvas build no longer vendors esbuild in the tree: a host without Go copies the sha-pinned `linux-x64/esbuild` into the checkout, and `pack.sh` verifies its sha256.
+
+## Pin at `3bd5951`
+
+`Cargo.lock` pins fantastic `3bd5951` (fantastic #861, #862; team #379):
+- **Calls:** the dialect layer and bare JSON calls `{"name":…,"arguments":…}`. Each model is rendered its own call form, and the cards name calls without writing them.
+- **Retries:** a pass's failed attempts are kept in history, so the cached prefix holds.
+- **Grants:** an AI chat's `grep` searches its rows through the store (`search`). Every chat's memory line, and the line of every agent that hands one out (lead, dispatcher, bundles registry, the spawn grant), holds `search`.
+
+## Pin at `69c5952`
+
+`Cargo.lock` pins fantastic `69c5952`, which adds two changes to `3bd5951`:
+- **fantastic #864:** chats hold `search` on their memory store, so `grep` works.
+- **fantastic #865:** strict sent order. The context is append-only: a message that arrives while a pass works follows that pass's answer.
+
+## Pin at `a9a6b8a`
+
+`Cargo.lock` pins fantastic `a9a6b8a` (#866): a pass's parent is the newest row its request holds, so the rest of a batch's replies, read by the pass, keeps its place.
+
+## Pin at `703a88a`
+
+`Cargo.lock` pins fantastic `703a88a` (#867). When the harness stops a pass, its attempts are kept. A pass's parent follows every history read.
+
+## Pin at `36a22b3`
+
+`Cargo.lock` pins fantastic `36a22b3` (#869): a large reply is folded, with its summary, before its first send, and a recall reply stays whole. The scripted plug answers summary tasks itself.

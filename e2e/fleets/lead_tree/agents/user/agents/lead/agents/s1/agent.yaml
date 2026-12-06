@@ -12,8 +12,8 @@ post_system_prompt: {{check_ins}}
 can:
   # the cap of the exec line its workers hold (the exec agent is outside its tree)
   worker_exec: {call: ['*']}
-  memory: {call: [append, read]}
-  provider: {call: [complete, watch]}
+  memory: {call: [append, read, search]}
+  provider: {call: [complete, watch, models]}
   $parent: {call: [send]}
   # the written hold of its scheduler's `$parent: {call: [send]}`
   s1: {call: [send]}

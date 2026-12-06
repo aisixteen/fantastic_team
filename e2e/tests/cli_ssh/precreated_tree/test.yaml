@@ -1,6 +1,6 @@
 id: precreated_tree
 group: cli_ssh
-title: 'the lead, s1 and w1 under it, s2 and w2 under it: all here (made before the task); w2 works on the clean box with ssh through its host exec'
+title: 'the lead, s1, and w1 and w2 under it: all here (made before the task); w2 works on the clean box with ssh through its host exec'
 runner: probe.rs
 runtimes: [rust]
 costs: free

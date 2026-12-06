@@ -1,11 +1,9 @@
-//! cli_ssh/precreated_tree: the lead, s1 and w1 under it, s2 and w2 under it, all here (made
-//! before the task). s1 has w1 fix adder.py; the lead sends s2 its work on the box, and s2 has w2
-//! run every command there with ssh through its host exec (pull, fix muler.py, push).
+//! cli_ssh/precreated_tree: the lead, one sub-lead `s1` and its two workers `w1` and `w2` (4 agents); `w2` works on the clean box with ssh through its host exec.
 
 use fantastic_team_e2e::prelude::*;
 use fantastic_team_e2e::ssh::{self, BoxRun};
 
-const TASK: &str = "Fix the failing test: s1, s2 and their workers are here; the box's workspace is s2's.";
+const TASK: &str = "Fix the failing test: s1 and its workers w1 and w2 are here; the box's workspace is w2's.";
 
 fantastic_team_e2e::probe!("precreated_tree", body);
 
@@ -23,14 +21,14 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     scenarios::precreated_end(t, v, &before).await;
     let lanes = m.request_lanes();
     v.check(
-        "each agent of the tree that was told a task asked the model, all here (s1, w1, s2 and w2)",
-        ["s1", "s2", "w1", "w2"].iter().all(|l| lanes.iter().any(|x| x == l)),
+        "each agent of the tree that was told a task asked the model, all here (s1, w1 and w2)",
+        ["s1", "w1", "w2"].iter().all(|l| lanes.iter().any(|x| x == l)),
         format!("{lanes:?}"),
     );
     ssh::box_runs_ok(t, v, "w2");
-    v.check("w2's results are its history here (its ssh runs, in the lead's next turn)", ssh::came_back(t, Some("w2"), "<command>ssh</command>", "w2 history"), "");
+    v.check("w2's results are its history here (its ssh runs, in the lead's next turn)", ssh::came_back(t, Some("w2"), "\"command\":\"ssh\"", "w2 history"), "");
     v.check("the box clone's last commit is w2's fix, made there", b.box_head() == "Fix mul", b.box_head());
-    cli::check_ins_played(t, v, &["main", "s1", "s2"]).await;
+    cli::check_ins_played(t, v, &["main", "s1"]).await;
     b.end(t, v, "", true, true).await;
     b.removed(v, "");
     Ok(())

@@ -15,11 +15,11 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     v.check("the scripted model played every turn", played && m.consumed(), format!("served {} of {}", m.served(), m.turn_count()));
     let token = t.forge.token.clone();
     let needles = [("model key", keys.model_key.clone()), ("app key", keys.pem_chunk.clone()), ("installation token", token.clone()), ("app key header", "BEGIN RSA PRIVATE KEY".to_string())];
-    let bodies = m.raw_bodies();
+    let bodies: Vec<String> = m.raw_bodies().iter().map(|b| b.replace('\\', "")).collect();
     let last = bodies.last().cloned().unwrap_or_default();
     v.check("the worker's commands ran and printed their output", last.contains("HOME=") && last.contains("sandbox/home"), "");
-    v.check("the worker's HOME is the sandbox (./sandbox/home)", bodies.iter().any(|b| b.contains("<line>HOME=./sandbox/home</line>")), "");
-    let r = Regex::new(r"<line>(?:HOME|XDG_CONFIG_HOME)=([^<]*)</line>")?;
+    v.check("the worker's HOME is the sandbox (./sandbox/home)", bodies.iter().any(|b| b.contains("\"line\":\"HOME=./sandbox/home\"")), "");
+    let r = Regex::new(r#""line":"(?:HOME|XDG_CONFIG_HOME)=([^"]*)""#)?;
     let homes: BTreeSet<String> = bodies.iter().flat_map(|b| r.captures_iter(b).map(|c| c[1].to_string()).collect::<Vec<_>>()).collect();
     let want: BTreeSet<String> = ["./sandbox/home", "./sandbox/home/.config"].iter().map(|s| (*s).to_string()).collect();
     v.check("neither the user's home nor the team's own HOME is the worker's", homes == want, format!("{homes:?}"));

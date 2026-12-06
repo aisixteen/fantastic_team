@@ -41,18 +41,7 @@
     "target": "s1",
     "type": "send",
     "args": {
-     "text": "[lane:s1] Have your worker fix adder.py."
-    }
-   }
-  ]
- },
- {
-  "calls": [
-   {
-    "target": "s2",
-    "type": "send",
-    "args": {
-     "text": "[lane:s2] Have your worker fix muler.py."
+     "text": "[lane:s1] Have workers fix adder.py and muler.py (one each)."
     }
    }
   ]
@@ -69,7 +58,6 @@
   ],
   "after": [
    "s1",
-   "s2",
    "w1",
    "w2"
   ],
@@ -135,68 +123,6 @@
  {
   "calls": [
    {
-    "target": "kernel",
-    "type": "delete_agent",
-    "args": {
-     "id": "s1_checkins"
-    }
-   }
-  ],
-  "lane": "s1",
-  "after": [
-   "w1"
-  ],
-  "delay": 3
- },
- {
-  "calls": [
-   {
-    "name": "done"
-   }
-  ],
-  "lane": "s1"
- },
- {
-  "calls": [
-   {
-    "target": "kernel",
-    "type": "create_agent",
-    "args": {
-     "id": "s2_checkins",
-     "parent_id": "s2",
-     "handler_module": "scheduler.tools",
-     "can": {
-      "$parent": {
-       "call": [
-        "send"
-       ]
-      }
-     }
-    }
-   }
-  ],
-  "lane": "s2"
- },
- {
-  "calls": [
-   {
-    "target": "s2_checkins",
-    "type": "schedule",
-    "args": {
-     "target": "s2",
-     "payload": {
-      "type": "send",
-      "text": "[check-in agents] check your agents"
-     },
-     "interval_seconds": 1
-    }
-   }
-  ],
-  "lane": "s2"
- },
- {
-  "calls": [
-   {
     "target": "w2",
     "type": "send",
     "args": {
@@ -204,7 +130,7 @@
     }
    }
   ],
-  "lane": "s2",
+  "lane": "s1",
   "after": [
    "w1"
   ]
@@ -215,12 +141,13 @@
     "target": "kernel",
     "type": "delete_agent",
     "args": {
-     "id": "s2_checkins"
+     "id": "s1_checkins"
     }
    }
   ],
-  "lane": "s2",
+  "lane": "s1",
   "after": [
+   "w1",
    "w2"
   ],
   "delay": 3
@@ -231,7 +158,7 @@
     "name": "done"
    }
   ],
-  "lane": "s2"
+  "lane": "s1"
  },
  {
   "calls": [
