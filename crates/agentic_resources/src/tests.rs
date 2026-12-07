@@ -570,13 +570,53 @@ async fn a_spawned_lead_spawns_under_itself_with_its_cards_create_line() {
     .await;
     let lead = &r.callers[0];
     let sub = id_of(&r.spawn_as(lead, json!({"bundle": "sublead"})).await);
-    assert_eq!(r.meta(&sub)["can"][lead], json!({"call": ["send"]}));
+    let can = r.meta(&sub)["can"].clone();
+    assert_eq!(can[lead], json!({"call": ["send"]}));
+    // the card's create line is on the sub-lead itself, beside its `send` on itself
+    assert_eq!(
+        can[sub.as_str()],
+        json!({"call": ["send"], "create": {"who": ["*"], "what": {"writer": {"*": "*"}, "sublead": {"*": "*"}}}}),
+        "{can}"
+    );
+    assert!(can.get("kernel_state").is_none(), "{can}");
     let w = id_of(&r.spawn_as(&sub, json!({"bundle": "writer"})).await);
     assert_eq!(
         r.parent(&w).as_deref(),
         Some(sub.as_str()),
         "a child of the sub-lead"
     );
+}
+
+/// Two sub-leads of one lead: each makes, calls and deletes in its own subtree only.
+#[tokio::test]
+async fn a_sub_lead_reaches_no_sibling_nor_its_children() {
+    let tmp = TempDir::new().unwrap();
+    let r = rig(
+        &tmp,
+        &["lead"],
+        &[("sublead.md", SUBLEAD), ("writer.md", WRITER)],
+    )
+    .await;
+    let lead = &r.callers[0];
+    let s1 = id_of(&r.spawn_as(lead, json!({"bundle": "sublead"})).await);
+    let s2 = id_of(&r.spawn_as(lead, json!({"bundle": "sublead"})).await);
+    let w2 = id_of(&r.spawn_as(&s2, json!({"bundle": "writer"})).await);
+    let k = &r.kernel;
+    let may = |verb: &str, target: &str| {
+        k.may_call(&AgentId::from(s1.as_str()), verb, &AgentId::from(target))
+    };
+    for target in [s2.as_str(), w2.as_str()] {
+        assert!(!may("send", target), "s1 sends nothing to {target}");
+        let upd = r
+            .call(&s1, "kernel_state", json!({"type": "update_agent", "id": target, "can": {}}))
+            .await;
+        assert!(upd.get("error").is_some(), "s1 rewrites no can of {target}: {upd}");
+        let del = r
+            .call(&s1, "kernel_state", json!({"type": "delete_agent", "id": target}))
+            .await;
+        assert!(del.get("error").is_some(), "s1 deletes no {target}: {del}");
+        assert!(k.resolve_target(target).is_some(), "{target} is still there");
+    }
 }
 
 #[tokio::test]

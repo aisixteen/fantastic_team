@@ -379,7 +379,7 @@ where
     }
     spec.insert(
         "can".to_string(),
-        Value::Object(child_can(card.grants.clone(), &tier_fields)),
+        Value::Object(child_can(&child, card.grants.clone(), &tier_fields)),
     );
     spec.insert("type".to_string(), json!("create_agent"));
     spec.insert("parent_id".to_string(), json!(parent.as_str()));
@@ -484,10 +484,29 @@ fn provider_of(fields: &Map<String, Value>) -> Option<String> {
 /// The child's whole `can`: the card's lines (the asker holds each one), plus what the
 /// registry hands out itself —
 /// its line on its parent (`send`), and the tier's lines (`tier_lines`).
-fn child_can(mut can: Map<String, Value>, tier: &Map<String, Value>) -> Map<String, Value> {
-    can.entry("$parent")
+///
+/// A card's `create` line moves onto the child's own id, beside `send` on itself: the child
+/// makes agents in its own subtree only (a create line gives nothing on its target), and
+/// its own `send` is the written hold the `$parent` line of each child it makes needs. A
+/// card names no id of the agent made from it, so its create line names whatever id the
+/// card's author wrote (the main lead's).
+fn child_can(child: &str, can: Map<String, Value>, tier: &Map<String, Value>) -> Map<String, Value> {
+    let mut out = Map::new();
+    let mut create: Option<Value> = None;
+    for (target, line) in can {
+        match line.get("create") {
+            Some(c) => create = Some(c.clone()),
+            None => {
+                out.insert(target, line);
+            }
+        }
+    }
+    if let Some(c) = create {
+        out.insert(child.to_string(), json!({"call": CHILD_VERBS, "create": c}));
+    }
+    out.entry("$parent")
         .or_insert_with(|| json!({"call": CHILD_VERBS}));
-    tier_lines(can, tier)
+    tier_lines(out, tier)
 }
 
 /// The lines a chat made from `tier` needs to run: on its provider (`complete`, `watch`)
