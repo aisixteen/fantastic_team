@@ -194,29 +194,12 @@ fn readme_documents_the_e2e_tiers_and_manual_ci() {
     let text = readme();
     for want in [
         "e2e/Cargo.toml",
-        "--only-free",
+        "--free --no-model",
         "BACKEND=anthropic",
         "manual",
     ] {
         assert!(text.contains(want), "README must name `{want}`");
     }
-    // every `python3 e2e/...` path the README names exists on disk
-    let mut checked = 0;
-    for line in text.lines() {
-        if let Some(i) = line.find("python3 e2e/") {
-            let rest = &line[i + "python3 ".len()..];
-            let path: String = rest
-                .chars()
-                .take_while(|c| c.is_ascii_alphanumeric() || "/._-".contains(*c))
-                .collect();
-            checked += 1;
-            assert!(
-                root().join(&path).exists(),
-                "README names `{path}`, which does not exist"
-            );
-        }
-    }
-    assert!(checked > 0, "README should name an e2e command");
 }
 
 #[test]

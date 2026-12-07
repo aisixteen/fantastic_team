@@ -191,7 +191,6 @@ End to end (e2e/README.md): a Rust crate on fantastic's own e2e harness (`fantas
 - `cargo run --manifest-path e2e/Cargo.toml -- --free --no-model`: every free test. No network, no key; the launcher builds the binary with cargo.
 - `BACKEND=anthropic cargo run --manifest-path e2e/Cargo.toml -- --group turns`: the turns tests, with a real model, by hand. Never in CI.
 - `BACKEND=vllm cargo run --manifest-path e2e/Cargo.toml -- --group gpu_cli`: the five cli scenarios on a real model, by hand (the `gpu_cli_ssh` twins too). Never in CI. See `e2e/README.md`.
-- `python3 e2e/web/run.py --only-free`: the web wave's `app` tests (Python until they move to Rust).
 
 CI is manual: `.github/workflows/ci.yml` runs only on `workflow_dispatch`. `gh workflow run ci.yml` runs the unit tests on Linux, macOS and Windows; `gh workflow run ci.yml -f os=linux` runs them on Linux only (`os` picks the OS set of every job, full runs included). `gh workflow run ci.yml -f e2e=true` is the full run (release builds, the reproducible-build check and the model-free e2e), for a finished milestone or a release. `-f cleanup=true` also saves the build caches at the end of each job (off by default; run it on main to refresh the caches).
 

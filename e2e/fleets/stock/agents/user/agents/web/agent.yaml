@@ -2,7 +2,7 @@
 id: web
 handler_module: web.tools
 can:
-  kernel_state: {call: [list_agents, reflect, create_agent, update_agent, delete_agent, reload_bundle]}
+  kernel_state: {call: [reflect, create_agent, update_agent, delete_agent]}
   dispatcher: {call: [control, status]}
   cadencer: {call: [set, configure, status, reflect, watch, web_call]}
   user: {create: {who: ['*'], what: '*'}}

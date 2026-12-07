@@ -143,24 +143,19 @@ async fn save_groups(
         .await;
 }
 
-/// The tier `name` of the bundles registry `bundles` (the registry's own `tiers` field), as
-/// the record fields of an AI agent. `Err` names the tiers the registry has.
-fn tier_of(
-    kernel: &Arc<fantastic_kernel::Kernel>,
-    bundles: Option<&str>,
+/// The tier `name` in the bundles registry `bundles`'s `reflect` reply (its `tiers`), as the
+/// record fields of an AI agent. `Err` names the tiers the registry has, or its refusal.
+fn tier_from(
+    reflected: &Value,
+    bundles: &str,
     name: &str,
 ) -> Result<serde_json::Map<String, Value>, String> {
-    let Some(bundles) = bundles else {
-        return Err(
-            "team_dispatcher: this dispatcher's record names no `bundles` registry, so \
-                    it has no tiers to make a worker from"
-                .into(),
-        );
-    };
-    let tiers = kernel
-        .resolve_target(bundles)
-        .and_then(|e| e.record().meta.get("tiers").cloned())
-        .and_then(|t| t.as_object().cloned())
+    if let Some(e) = fantastic_kernel::error_text(reflected) {
+        return Err(format!("team_dispatcher: the registry '{bundles}': {e}"));
+    }
+    let tiers = reflected
+        .get("tiers")
+        .and_then(Value::as_object)
         .ok_or_else(|| format!("team_dispatcher: the registry '{bundles}' has no `tiers`"))?;
     match tiers.get(name).and_then(Value::as_object) {
         Some(t) => Ok(t.clone()),
@@ -209,10 +204,49 @@ async fn add_worker(
         Ok(g) => g,
         Err(e) => return done(refused(&group, action, e)).await,
     };
-    let tier = match tier_of(&at.kernel, at.bundles.as_deref(), &template) {
-        Ok(t) => t,
-        Err(e) => return done(refused(&group, action, e)).await,
+    let Some(bundles) = at.bundles.clone() else {
+        return done(refused(
+            &group,
+            action,
+            "team_dispatcher: this dispatcher's record names no `bundles` registry, so \
+                    it has no tiers to make a worker from"
+                .into(),
+        ))
+        .await;
     };
+    // the tiers are the registry's: asked with a call (its `reflect`), under the dispatcher's
+    // own line on it
+    let peers = Arc::clone(&at.peers);
+    let registry = bundles.clone();
+    peers
+        .ask(
+            &registry,
+            json!({"type": "reflect"}),
+            then(move |reflected: Value| async move {
+                match tier_from(&reflected, &bundles, &template) {
+                    Ok(tier) => {
+                        make_worker(at, group, id, template, tier, new_groups, reply, done).await
+                    }
+                    Err(e) => done(refused(&group, action, e)).await,
+                }
+            }),
+        )
+        .await;
+}
+
+/// [`add_worker`]'s second step: the worker of `tier`, made under the dispatcher and listed.
+#[allow(clippy::too_many_arguments)]
+async fn make_worker(
+    at: Membership,
+    group: String,
+    id: String,
+    template: String,
+    tier: serde_json::Map<String, Value>,
+    new_groups: BTreeMap<String, Vec<String>>,
+    reply: Value,
+    done: Then<Value>,
+) {
+    let action = "add_worker";
     let Some(store) = tier
         .get("memory_store_id")
         .and_then(Value::as_str)
@@ -726,9 +760,9 @@ mod tests {
         kernel.stop().await;
     }
 
-    /// A kernel with a dispatcher (`bundles` naming the registry; a create line on itself and
-    /// lines on the stock store and the tier's provider `prov`, the lines it hands its
-    /// workers), a bundles registry whose `tiers` field holds the tier `t`, and one group `g`
+    /// A kernel with a dispatcher (`bundles` naming the registry, and its `reflect` line on it;
+    /// a create line on itself and lines on the stock store and the tier's provider `prov`, the
+    /// lines it hands its workers), a bundles registry whose `tiers` field holds the tier `t`, and one group `g`
     /// with `w1`.
     async fn kernel_with_groups(dir: &std::path::Path) -> Booted {
         let kernel = boot_at(dir, Seed::Stock, &[], None).await;
@@ -739,7 +773,8 @@ mod tests {
                 "handler_module": HANDLER_MODULE, "bundles": "bundles", "groups": {"g": ["w1"]},
                 "can": {"dispatcher": {"create": {"who": ["*"], "what": "*"}},
                         "memory": {"call": ["append", "read", "search"]},
-                        "prov": {"call": ["complete", "watch", "models"]}}}),
+                        "prov": {"call": ["complete", "watch", "models"]},
+                        "bundles": {"call": ["reflect"]}}}),
             json!({"type": "create_agent", "parent_id": DEFAULT_ROOT_ID, "id": "bundles",
                 "handler_module": "agentic_resources.tools",
                 "tiers": {"t": {"handler_module": "ai_chat.tools", "model": "m",
@@ -756,6 +791,23 @@ mod tests {
             .resolve_target(id)
             .map(|a| a.record().meta)
             .unwrap_or_default()
+    }
+
+    /// The tiers are the registry's: the dispatcher reads them by a `reflect` call, under its own
+    /// line. Without that line the call is refused and no worker is made.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn add_worker_reads_the_tiers_by_a_call_under_the_dispatchers_line() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let kernel = kernel_with_groups(dir.path()).await;
+        let mut can = meta_of(&kernel, "dispatcher")["can"].clone();
+        can.as_object_mut().unwrap().remove("bundles");
+        let up = op(&kernel, DEFAULT_ROOT_ID, json!({"type": "update_agent", "id": "dispatcher", "can": can})).await;
+        assert!(up.get("error").is_none(), "{up}");
+        let out = op(&kernel, "dispatcher", json!({"type": "control", "node": "g", "action": "add_worker", "id": "w2", "template": "t"})).await;
+        assert_eq!(out["sent"], json!(false), "{out}");
+        assert!(!kernel.exists("w2"));
+        assert_eq!(meta_of(&kernel, "dispatcher")["groups"], json!({"g": ["w1"]}));
+        kernel.stop().await;
     }
 
     #[tokio::test(flavor = "multi_thread")]

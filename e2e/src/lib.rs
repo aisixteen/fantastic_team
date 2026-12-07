@@ -108,6 +108,25 @@ pub fn user_home() -> Option<String> {
     env("HOME")
 }
 
+/// The app built with its window (`--features tauri`), named absolute by `E2E_APP_TAURI_BIN`; none
+/// when it is not set, not absolute or not a file.
+#[must_use]
+pub fn tauri_app() -> Option<PathBuf> {
+    env("E2E_APP_TAURI_BIN")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute() && p.is_file())
+}
+
+/// The display a window opens on: `DISPLAY`, `XAUTHORITY` and `XDG_RUNTIME_DIR` of this process,
+/// those that are set.
+#[must_use]
+pub fn display_env() -> Vec<(String, String)> {
+    ["DISPLAY", "XAUTHORITY", "XDG_RUNTIME_DIR"]
+        .iter()
+        .filter_map(|k| env(k).map(|v| ((*k).to_string(), v)))
+        .collect()
+}
+
 /// The PATH of this process (the team's own environment starts from it).
 #[must_use]
 pub fn path_var() -> String {

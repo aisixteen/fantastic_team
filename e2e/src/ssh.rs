@@ -30,7 +30,6 @@ pub const GIT_REF: &str = "git/forge";
 pub const GIT_ENV: &str = "E2E_GIT_TOKEN";
 pub const BRANCH: &str = "work/muler";
 pub const REVOKED: &str = "work/revoked";
-pub const CLOSED: &str = "work/closed";
 pub const AUTHOR: (&str, &str) = ("Remote Worker", "remote@example.invalid");
 pub const W1_REPORT: &str = "w1 done: adder.py is fixed and pushed";
 pub const S1_REPORT: &str = "s1 done: adder.py is fixed and pushed";

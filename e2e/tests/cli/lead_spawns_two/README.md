@@ -7,7 +7,7 @@ lead deletes each with `delete_agent` as soon as it has reported (#264, lead-sid
 
 Start: the lead and its bundles registry laid as record files before the first start of `--headless`,
 under the fixed ids `lead` and `bundles`. The probe writes the test's bundles under the team's
-`.fantastic/bundles/` and loads them (`reload_bundle`). A spawned worker runs on the lead's backend (its
+`.fantastic/bundles/`, which the kernel's bundle watch loads. A spawned worker runs on the lead's backend (its
 handler and provider fields) with the lead's model: the spawn names none.
 
 The plug is one script with lanes (`backends/scripted.py`): `main` is the lead, `w1`/`w2` the

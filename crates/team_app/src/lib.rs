@@ -122,7 +122,7 @@ pub fn target_from_args(args: &[String]) -> Result<Target, String> {
         if attach.is_some() || port.is_some() || binary.is_some() {
             return Err("--tunnel cannot be combined with --attach, --port or --binary".into());
         }
-        let local_port = fantastic_team::app_control::free_port("127.0.0.1")?;
+        let local_port = fantastic_tui::free_port()?;
         return Ok(Target::Tunnel {
             ssh: ssh.unwrap_or_else(|| DEFAULT_SSH.to_string()),
             host,

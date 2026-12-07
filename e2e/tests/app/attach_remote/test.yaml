@@ -1,0 +1,9 @@
+id: attach_remote
+group: app
+title: 'the app attaches to a team on another box through the user''s own ssh -L; nothing secret goes through the app (#49)'
+runner: probe.rs
+runtimes: [rust]
+costs: free
+timeout: 240
+plug: scripted
+hard_stop_minutes: 6

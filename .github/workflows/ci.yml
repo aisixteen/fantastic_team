@@ -369,14 +369,10 @@ jobs:
           go-version: "1.23.4"
       # the Rust e2e (on fantastic's harness): the launcher builds the team binary once and runs
       # every free test, no model and no key; the ssh twins SKIP without podman
-      # the harness's own units (the old `run.py --selftest`): scripts, lines, stream check, fleets
+      # the harness's own units: scripts, lines, stream check, fleets
       - name: e2e harness units
         if: runner.os != 'Windows'
         run: cargo test --manifest-path e2e/Cargo.toml --locked
       - name: scripted e2e tests
         if: runner.os != 'Windows'
         run: cargo run --manifest-path e2e/Cargo.toml --locked -- --free --no-model --lanes 999
-      - uses: actions/download-artifact@v4
-        with:
-          name: fantastic_team-${{ matrix.os }}
-          path: bin

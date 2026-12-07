@@ -43,7 +43,6 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     let w = t.work.join(".fantastic").join("bundles").join("worker").join("bundle.yaml");
     let text = std::fs::read_to_string(&w)?;
     std::fs::write(&w, text.replacen("    worker_files: {call: [read, write]}\n", "    worker_files: {call: [read, write]}\n    github: {call: [issue_view, pr_create, pr_status]}\n", 1))?;
-    t.team().send("kernel", json!({"type": "reload_bundle", "name": "worker"})).await;
     let made = cli::spawn_project_lead(t).await?;
     let pl = made["id"].as_str().unwrap_or("").to_string();
     v.check("the registry spawned the project_lead", !pl.is_empty() && made["model"] == "scripted-model", made.to_string());

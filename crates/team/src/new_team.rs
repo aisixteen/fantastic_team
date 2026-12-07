@@ -4,7 +4,7 @@
 //! name the tool agents by id in their grants (fantastic's import would give every agent a
 //! fresh id: `github` becomes `github_1`).
 //!
-//! The ids: the main lead [`LEAD`]; under it the bundles registry [`BUNDLES`], the GitHub
+//! The ids: the main lead [`LEAD`]; beside it, under `user`, the bundles registry [`BUNDLES`], the GitHub
 //! connector [`GITHUB`], the task registry [`TASKS`] (its tracker is the connector) and the
 //! worker's tools [`WORKER_EXEC`] and [`WORKER_FILES`]. The cards (the
 //! stock bundles, embedded meta bundles in [`crate::bundles`]) are the kernel's own: registered
@@ -34,11 +34,10 @@ pub const PARENT: &str = "user";
 pub const MEMORY: &str = "memory";
 /// The home's file bridge.
 pub const FILES: &str = "files";
-/// The home's credential store.
-pub const CREDENTIALS: &str = "credentials";
 
-/// What the lead may call on the bundles registry.
-pub const LEAD_BUNDLES_VERBS: [&str; 4] = ["bundle", "create", "get_count", "fleet"];
+/// What the lead may call on the bundles registry (`reflect`: the tiers, the line it hands a
+/// dispatcher it makes).
+pub const LEAD_BUNDLES_VERBS: [&str; 5] = ["bundle", "create", "get_count", "fleet", "reflect"];
 
 /// What the lead may call on the home's `files`: `read`,
 /// and the verbs its `system_prompt_file` is read and followed with through its
@@ -222,7 +221,14 @@ mod tests {
                 lead["can"]["anthropic"] = json!({"call": ["complete", "watch", "models"]});
                 // the sub-lead stand-in's bundle (made below) is one it may make
                 lead["can"]["user"]["create"]["what"]["lead_stand_in"] = json!({"*": "*"});
-                let kids = lead["agents"].as_array_mut().unwrap();
+                // the provider and its key store, the test's own, under the lead
+                let kids = lead
+                    .as_object_mut()
+                    .unwrap()
+                    .entry("agents")
+                    .or_insert_with(|| json!([]))
+                    .as_array_mut()
+                    .unwrap();
                 kids.insert(0, json!({
                     "id": "plugcreds", "handler_module": "credential_store.tools", "backend": "file",
                     "file": dir.join("creds.yaml").to_string_lossy(), "refs": {"plug": {"host": host}}}));

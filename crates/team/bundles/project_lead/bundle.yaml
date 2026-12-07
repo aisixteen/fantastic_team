@@ -23,7 +23,7 @@ record:
           team_cadencer.tools: {'*': '*'}
           team_dispatcher.tools: {'*': '*'}
           scheduler.tools: {'*': '*'}
-    bundles: {call: [bundle, create, get_count, fleet]}
+    bundles: {call: [bundle, create, get_count, fleet, reflect]}
     tasks: {call: [pull, list, get, add, assign, reassign, status, report]}
     github: {call: [issues, issue_view, issue_edit, issue_state, comment, label, project_field_set, pr_create, pr_status, staleness, push]}
     worker_exec: {call: [run, start, status]}

@@ -53,7 +53,7 @@ use fantastic_bundle::py_repr;
 use fantastic_kernel::bundle::{BundleError, Handler, Reply};
 use fantastic_kernel::refusal;
 use fantastic_kernel::{
-    current_origin, Agent, AgentId, Asker, Item, Kernel, Outcome, SubscriberToken,
+    current_origin, AgentId, Asker, Item, Kernel, Outcome, SubscriberToken,
 };
 use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
@@ -156,16 +156,6 @@ fn follow_fleet(kernel: &Arc<Kernel>, me: AgentId) -> SubscriberToken {
     })
 }
 
-// ── record helpers ──────────────────────────────────────────────────
-
-fn meta_of(a: &Agent) -> Map<String, Value> {
-    a.record().meta
-}
-
-fn agent_of(kernel: &Kernel, id: &AgentId) -> Option<Arc<Agent>> {
-    kernel.resolve_target(id.as_str())
-}
-
 /// One agent running on a spawnable bundle.
 struct Spawned {
     id: AgentId,
@@ -243,7 +233,7 @@ impl Handler for AgenticResourcesBundle {
             },
             other => other,
         };
-        if agent_of(kernel, agent_id).is_none() {
+        if kernel.resolve_target(agent_id.as_str()).is_none() {
             return Ok(None);
         }
         let reply = match call {
@@ -255,10 +245,16 @@ impl Handler for AgenticResourcesBundle {
             }
             verbs::Call::Reflect(_) => {
                 let names: Vec<String> = cards_of(kernel).0.into_iter().map(|c| c.name).collect();
+                // its own `tiers` (the worker records a team may make): a caller holding a line
+                // here reads them, as every reflect shows a record's keys to whoever holds a line
+                let tiers = kernel
+                    .resolve_target(agent_id.as_str())
+                    .and_then(|a| a.record().meta.get("tiers").cloned())
+                    .unwrap_or(Value::Null);
                 json!({
                     "id": agent_id.as_str(),
                     "sentence": MAN,
-                    "enabled": true, "bundles": names,
+                    "enabled": true, "bundles": names, "tiers": tiers,
                 })
             }
             // answered above, as the verb it names
@@ -335,7 +331,7 @@ where
         verbs::Create::Cloned(c) => {
             // a clone is of the source's own bundle
             let src = AgentId::from(c.from.agent.as_str());
-            let Some(source) = agent_of(kernel, &src) else {
+            let Some(source) = kernel.resolve_target(src.as_str()) else {
                 return done(refusal::refusal(
                     refusal::NOT_FOUND,
                     format!("agent {} not found", py_repr(&c.from.agent)),
@@ -440,8 +436,8 @@ fn chat_of(
     let mut out = Map::new();
     let spawner = caller
         .as_ref()
-        .and_then(|c| agent_of(kernel, c))
-        .map(|a| meta_of(&a));
+        .and_then(|c| kernel.resolve_target(c.as_str()))
+        .map(|a| a.record().meta);
     if let Some(meta) = &spawner {
         for k in CHAT_FIELDS {
             if let Some(v) = meta.get(k) {
@@ -539,8 +535,8 @@ async fn create_from<F, Fut>(
                 return done(out).await;
             };
             let copied = out.get("copied").cloned().unwrap_or(Value::Null);
-            let model = agent_of(&k, &AgentId::from(child.as_str()))
-                .and_then(|f| meta_of(&f).get("model").cloned())
+            let model = k.resolve_target(&child)
+                .and_then(|f| f.record().meta.get("model").cloned())
                 .unwrap_or(Value::Null);
             done(json!({
                 "id": child, "bundle": bundle, "model": model,
