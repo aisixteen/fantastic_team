@@ -30,7 +30,7 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     let after = cli::without_new_schedulers(t.team(), &after, &before.keys().cloned().collect()).await;
     v.check("the records are the ones it started with (a lead's scheduler may stay)", after == before, format!("before {:?} after {:?}", before.keys(), after.keys()));
     let count = t.team().result("bundles", json!({"type": "get_count"})).await;
-    v.check("the registry counts nothing running", count["running"] == 0, count.to_string());
+    v.check("the registry counts only what ran at start", count["running"] == scenarios::running_at_start(t), count.to_string());
     let lanes = m.request_lanes();
     v.check("every lane asked the model, all here (s1, w1; w2 for the box)", ["s1", "w1", "w2"].iter().all(|l| lanes.iter().any(|x| x == l)), format!("{lanes:?}"));
     ssh::box_runs_ok(t, v, "w2");

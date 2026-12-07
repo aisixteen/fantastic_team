@@ -9,6 +9,7 @@
      "parent_id": "lead",
      "handler_module": "ai_chat.tools",
      "provider_id": "provider",
+     "model": "scripted-model",
      "memory_store_id": "memory",
      "can": {
       "memory": {
@@ -52,6 +53,7 @@
      "parent_id": "lead",
      "handler_module": "ai_chat.tools",
      "provider_id": "provider",
+     "model": "scripted-model",
      "memory_store_id": "memory",
      "can": {
       "memory": {

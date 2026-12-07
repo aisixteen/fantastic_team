@@ -54,6 +54,8 @@ fn holds(a: &Value, tool: &str) -> bool {
 async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     t.forge.set_extra_issues(3);
     cli::boot(t, Boot { cards: true }).await?;
+    // the shipped lead runs on a card: the registry's count right after start is the baseline
+    let at_start = t.team().result("bundles", json!({"type": "get_count"})).await["running"].as_u64().unwrap_or(0);
     let made = cli::spawn_project_lead(t).await?;
     let pl = made["id"].as_str().unwrap_or("").to_string();
     v.check("the registry spawned the project_lead", !pl.is_empty() && made["model"] == "scripted-model", made.to_string());
@@ -73,7 +75,7 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     let proposal = t.model().turns()[o + 2].clone();
     v.check("the proposal names the four issues", (0..4).all(|i| proposal.contains(&format!("#{} {}", i + 1, TITLES[i]))), cut(&proposal, 200));
     let count = t.team().result("bundles", json!({"type": "get_count"})).await;
-    v.check("before yes no worker exists", workers(t.team()).await.is_empty() && count["running"] == 1, count.to_string());
+    v.check("before yes no worker exists", workers(t.team()).await.is_empty() && count["running"] == at_start + 1, count.to_string());
     let mut handled: Vec<String> = Vec::new();
     for n in [1usize, 2] {
         let before = o + if n == 1 { 3 } else { 10 };

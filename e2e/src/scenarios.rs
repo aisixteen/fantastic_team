@@ -141,6 +141,19 @@ pub async fn single_end(
 
 // ---- lead_spawns_two -----------------------------------------------------------------------
 
+/// The `t.vars` key of the registry's count right after start: the shipped lead runs on a card,
+/// so a test's count returns to it, not to zero.
+pub const RUNNING_AT_START: &str = "running_at_start";
+
+/// The registry's count right after start ([`RUNNING_AT_START`]).
+#[must_use]
+pub fn running_at_start(t: &TeamCtx) -> Value {
+    t.vars
+        .get(RUNNING_AT_START)
+        .and_then(|n| serde_json::from_str(n).ok())
+        .unwrap_or(Value::Null)
+}
+
 async fn registry_lead(
     t: &mut TeamCtx,
     v: &mut V,
@@ -156,6 +169,8 @@ async fn registry_lead(
     )
     .await?;
     check_in_leads(t, &[LEAD]);
+    let start = t.team().result("bundles", json!({"type": "get_count"})).await;
+    t.vars.insert(RUNNING_AT_START.into(), start["running"].to_string());
     let mut expect = provider_there(t);
     expect.insert(LEAD.into(), hp(LEAD_BUNDLE, "user"));
     expect.insert("bundles".into(), hp("agentic_resources.tools", "user"));
@@ -174,8 +189,8 @@ pub async fn spawn_two_start(t: &mut TeamCtx, v: &mut V) -> Result<Shape> {
         .result("bundles", json!({"type": "get_count"}))
         .await;
     v.check(
-        "the registry is on and counts nothing running",
-        count == json!({"running": 0}),
+        "the registry is on and counts what ran at start",
+        count == json!({"running": running_at_start(t)}),
         count.to_string(),
     );
     Ok(before)
@@ -252,8 +267,8 @@ pub async fn spawn_two_end(t: &TeamCtx, v: &mut V, before: &Shape) {
         .result("bundles", json!({"type": "get_count"}))
         .await;
     v.check(
-        "the registry counts nothing running",
-        count["running"] == 0,
+        "the registry counts only what ran at start",
+        count["running"] == running_at_start(t),
         count.to_string(),
     );
     // the cadencer's word comes on its own clock, after the team changed: it wakes the lead, a
@@ -418,8 +433,8 @@ pub async fn spawn_leads_end(t: &TeamCtx, v: &mut V, before: &Shape) {
     );
     let count = team.result("bundles", json!({"type": "get_count"})).await;
     v.check(
-        "the registry counts nothing running",
-        count["running"] == 0,
+        "the registry counts only what ran at start",
+        count["running"] == running_at_start(t),
         count.to_string(),
     );
 }
@@ -544,8 +559,8 @@ pub async fn busy_stuck_end(t: &TeamCtx, v: &mut V, before: &Shape, report: &str
     );
     let count = team.result("bundles", json!({"type": "get_count"})).await;
     v.check(
-        "the registry counts nothing running",
-        count["running"] == 0,
+        "the registry counts only what ran at start",
+        count["running"] == running_at_start(t),
         count.to_string(),
     );
 }
