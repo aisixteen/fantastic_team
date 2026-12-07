@@ -371,7 +371,7 @@ mod tests {
         for tool in [TASKS, GITHUB, BUNDLES] {
             assert_eq!(leg["can"][tool], leg["can"][LEAD], "{tool}");
         }
-        assert_eq!(leg["can"]["canvas_root"], json!({"call": ["web_call", "reflect", "watch"]}), "the stock line stays");
+        assert_eq!(leg["can"]["canvas_root"], stock_leg()["canvas_root"], "the stock line stays");
         let web = disk_record(dir.path(), WEB_ID);
         assert!(
             web["can"]["canvas_root"].is_object(),
@@ -426,8 +426,21 @@ mod tests {
         boot_and_stop_on(dir.path(), port).await;
         let stock = dir.path().join(".fantastic/agents/user/agents/exec");
         assert!(stock.is_dir());
-        std::fs::remove_dir_all(on_disk(dir.path(), WORKER_EXEC).parent().unwrap()).unwrap();
-        std::fs::remove_dir_all(&stock).unwrap();
+        // deleted by the operator (the lines on a deleted id go with it)
+        let k = boot_at(dir.path(), Seed::Team, &[], Some(port)).await;
+        for id in [WORKER_EXEC, "exec"] {
+            let r = fantastic_kernel::test_support::send_settled(
+                &k,
+                vec![fantastic_kernel::Item::new("kernel", json!({"type": "delete_agent", "id": id}))],
+            )
+            .await
+            .remove(0)
+            .result;
+            assert!(r.get("error").is_none(), "{id}: {r}");
+        }
+        k.flush_records().await;
+        k.stop().await;
+        assert!(!stock.is_dir());
         boot_and_stop_on(dir.path(), port).await;
         let live = boot_and_stop(dir.path()).await;
         assert!(
@@ -541,32 +554,33 @@ mod tests {
     /// The page leg is the stock `canvas_ws`: its stock lines stay and the team adds its lines on the
     /// lead (whose tree holds every chat it spawns and the agents a lead makes under itself) and on
     /// the lead's tools beside it: each `reflect`, `watch` and `web_call`. Nothing else and never
-    /// `*`. The stock `web` holds the cap already (its line on `user`).
+    /// `*` from the team. The seed checks that the stock `web` above it holds the cap.
     #[test]
     fn the_seeded_page_leg_holds_exactly_its_stock_and_team_lines() {
         let dir = tempfile::TempDir::new().unwrap();
         seed(dir.path()).unwrap();
-        let can = &disk_record(dir.path(), WS_ID)["can"];
-        let stock = json!({"call": ["web_call", "reflect", "watch"]});
+        let can = disk_record(dir.path(), WS_ID)["can"].clone();
         let drawn = json!({"call": ["reflect", "watch", "web_call"]});
-        let want = json!({
-            "canvas_root": stock, "sidebar": stock, "kernels": stock, "agents": stock,
-            LEAD: drawn, TASKS: drawn, GITHUB: drawn, BUNDLES: drawn,
-        });
-        assert_eq!(can, &want, "{can}");
-        assert!(!can.to_string().contains("\"*\""), "never `*`: {can}");
-        let web = &disk_record(dir.path(), WEB_ID)["can"];
-        for v in ["web_call", "reflect", "watch"] {
-            assert!(
-                web["user"]["call"].as_array().unwrap().contains(&json!(v)),
-                "web user {v}: {web}"
-            );
+        let mut want = stock_leg();
+        for id in [LEAD, TASKS, GITHUB, BUNDLES] {
+            want.insert(id.to_string(), drawn.clone());
+        }
+        assert_eq!(can, Value::Object(want), "{can}");
+        for id in [LEAD, TASKS, GITHUB, BUNDLES] {
+            assert!(!can[id].to_string().contains("\"*\""), "never `*`: {can}");
         }
     }
 
+    /// The stock page leg's own lines, as fantastic seeds them with no product.
+    fn stock_leg() -> Map<String, Value> {
+        let dir = tempfile::TempDir::new().unwrap();
+        fantastic_tui::seed_dir(&dir.path().join(".fantastic")).unwrap();
+        disk_record(dir.path(), WS_ID)["can"].as_object().cloned().unwrap()
+    }
+
     /// The coding CLI's leg (the stock `mcp`) sets a team up by calls: it may make a provider
-    /// and its store under `user`, name the lead's provider, fill the tasks; it reaches no stock
-    /// tool, and makes no other kind of agent.
+    /// and its store under `user`, name the lead's provider, fill the tasks; it reflects, and
+    /// calls nothing else on, a stock tool, and makes no other kind of agent.
     #[tokio::test(flavor = "multi_thread")]
     async fn the_cli_leg_sets_a_team_up_and_reaches_no_stock_tool() {
         let dir = tempfile::TempDir::new().unwrap();
@@ -576,11 +590,12 @@ mod tests {
         assert!(may("pull", TASKS) && may("add", TASKS));
         assert!(may("reflect", DEFAULT_ROOT_ID));
         assert!(!may("create_agent", DEFAULT_ROOT_ID), "the root: reflect only");
-        for stock in ["exec", "files", "store"] {
-            assert!(!may("reflect", stock), "{stock}");
+        for (stock, verb) in [("exec", "run"), ("files", "read"), ("files", "write")] {
+            assert!(!may(verb, stock), "{stock} {verb}");
         }
         let made = as_caller(&k, "mcp", DEFAULT_ROOT_ID, json!({"type": "create_agent", "parent_id": "user",
-            "id": "provider", "handler_module": "anthropic_backend.tools", "endpoint": "http://127.0.0.1:9/"})).await;
+            "id": "provider", "handler_module": "anthropic_backend.tools", "endpoint": "http://127.0.0.1:9/v1/messages",
+            "memory_store_id": "memory"})).await;
         assert_eq!(made["id"], "provider", "{made}");
         let set = as_caller(&k, "mcp", DEFAULT_ROOT_ID, json!({"type": "update_agent", "id": LEAD, "provider_id": "provider"})).await;
         assert!(set.get("error").is_none(), "{set}");

@@ -455,11 +455,19 @@ mod tests {
             shipped_lead.get("provider_id").is_none(),
             "the binary knows no provider: {shipped_lead}"
         );
+        fn bundles(v: &Value, out: &mut Vec<String>) {
+            for e in v.as_array().into_iter().flatten() {
+                if let Some(h) = e["handler_module"].as_str() {
+                    out.push(h.to_string());
+                }
+                bundles(&e["agents"], out);
+            }
+        }
+        let mut made = Vec::new();
+        bundles(&shipped["agents"], &mut made);
         assert!(
-            !serde_yaml::to_string(&shipped)
-                .unwrap()
-                .contains("_backend.tools"),
-            "and ships none"
+            !made.iter().any(|h| h.ends_with("_backend.tools")),
+            "and ships none: {made:?}"
         );
         assert_eq!(lead["can"]["bundles"], json!({"call": LEAD_BUNDLES_VERBS}));
         assert_eq!(lead["can"]["files"], json!({"call": LEAD_FILES_VERBS}));

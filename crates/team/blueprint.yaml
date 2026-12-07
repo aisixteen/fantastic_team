@@ -166,9 +166,9 @@ agents:
     tasks: {call: [reflect, watch, web_call]}
     github: {call: [reflect, watch, web_call]}
     bundles: {call: [reflect, watch, web_call]}
-# THE STOCK `web`, above `mcp`, holds the CLI leg's lines first, as their cap (its tree holds
-# none of the targets; the seed checks a line against the lines already given): it calls
-# nothing with them.
+# THE STOCK `web`, above `mcp` and `canvas_ws`, holds the cap of their lines (its tree holds
+# none of the targets): the CLI leg's, and with its `tasks` verbs (its update lines cover the
+# rest) the page leg's. It calls nothing with them.
 - id: web
   can:
     '@root': {call: [reflect]}
@@ -196,7 +196,7 @@ agents:
     cli_credentials: {update: [refs]}
     worker_exec: {update: [cwd, env, inherit_env]}
     bundles: {update: [tiers]}
-    tasks: {call: [pull, add, list, get]}
+    tasks: {call: [pull, add, list, get, reflect, watch, web_call]}
     memory: {call: [append, read, search]}
 # THE CODING CLI'S LEG: the stock `mcp` (every `fantastic_team send` and every MCP client runs as
 # it) sets a team up by calls, as a person does: the provider and its store, key refs, a git agent,
