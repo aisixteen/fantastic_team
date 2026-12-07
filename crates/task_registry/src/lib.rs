@@ -127,7 +127,7 @@ fn facts_of(
     )
 }
 
-/// A `usage`, stored with all four keys ([`fantastic_ai_core::USAGE_KEYS`]).
+/// A `usage`, stored with all four keys ([`fantastic_ai::USAGE_KEYS`]).
 fn usage_value(u: &Usage) -> Value {
     json!({
         "input_tokens": u.input_tokens,
@@ -352,7 +352,7 @@ fn save(kernel: Arc<Kernel>, store: String, entry: Value, next: Then<Result<Valu
 
 /// One history step; it carries the entry's recorded facts only when it has any.
 fn history_item(from: &Value, to: &Value, by: &Option<AgentId>, entry: &Value) -> Value {
-    let mut item = json!({"from": from, "to": to, "by": by.as_ref().map(AgentId::as_str), "at": fantastic_ai_core::helpers::now_secs()});
+    let mut item = json!({"from": from, "to": to, "by": by.as_ref().map(AgentId::as_str), "at": fantastic_ai::helpers::now_secs()});
     for k in ["versions", "source_version", "fork_from"] {
         let v = &entry[k];
         let empty = v.is_null() || v.as_array().is_some_and(Vec::is_empty);
@@ -881,7 +881,7 @@ fn report(
                 };
                 entry["report"] = json!({
                     "from": from.as_ref().map(AgentId::as_str), "state": state,
-                    "result": result, "at": fantastic_ai_core::helpers::now_secs(), "usage": usage,
+                    "result": result, "at": fantastic_ai::helpers::now_secs(), "usage": usage,
                 });
                 if usage.is_some() {
                     entry["usage"] = entry["report"]["usage"].clone();
@@ -935,7 +935,7 @@ fn list_of(tasks: Tasks, a: &verbs::List) -> Result<Value, Value> {
         .filter(|t| holder.is_none_or(|h| &t["holder"] == h))
         .collect();
     let mut sum = Map::new();
-    for k in fantastic_ai_core::USAGE_KEYS {
+    for k in fantastic_ai::USAGE_KEYS {
         let n: u64 = out
             .iter()
             .map(|t| t["usage"].get(k).and_then(Value::as_u64).unwrap_or(0))

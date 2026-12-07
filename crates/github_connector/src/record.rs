@@ -1,6 +1,6 @@
 //! The fields a github connector's record carries, beside the ones every record has.
 
-use fantastic_ai_core::record::Credentials;
+use fantastic_ai::record::Credentials;
 use schemars::JsonSchema;
 
 /// The credential the connector acts with.
