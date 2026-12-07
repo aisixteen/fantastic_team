@@ -106,12 +106,12 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     let log = t.run_dir.join("seed.log");
     let f = std::fs::File::create(&log)?;
     let mut cmd = tokio::process::Command::new(&t.binary);
-    cmd.args(["webui", "--port", &seed_port.to_string()]).env_clear().envs(env.iter().map(|(a, b)| (a, b))).current_dir(&folder).stdin(Stdio::null()).stdout(f.try_clone()?).stderr(f);
+    cmd.args(["webui", "--port", &seed_port.to_string()]).env_clear().envs(team.env.iter().map(|(a, b)| (a, b))).current_dir(&folder).stdin(Stdio::null()).stdout(f.try_clone()?).stderr(f);
     let mut seed = HostProc::spawn(&mut cmd)?;
     let up = wait_http(seed_port, PAGE, 30.0).await;
     v.check("a first run seeds the directory and serves the base canvas page", up, tail(&fantastic_e2e::oslayer::read_lossy(&log), 600));
     let end = fantastic_team_e2e::now() + 30.0;
-    while fantastic_team_e2e::now() < end && !folder.join(team::ENDPOINT).exists() {
+    while fantastic_team_e2e::now() < end && !team::channel(&folder).exists() {
         fantastic_team_e2e::sleep(0.3).await;
     }
     seed.term();

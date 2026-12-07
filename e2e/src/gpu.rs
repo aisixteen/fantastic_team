@@ -494,7 +494,7 @@ pub async fn ssh_spawn_run(t: &mut TeamCtx, v: &mut V, name: &str) -> Result<()>
     )
     .await?;
     scenarios::check_in_leads(t, &[LEAD]);
-    let mut expect = scenarios::provider_there(t, "user");
+    let mut expect = scenarios::provider_there(t, LEAD);
     expect.insert(LEAD.into(), (cli::CHAT.into(), "user".into()));
     expect.insert(
         "bundles".into(),

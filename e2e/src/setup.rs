@@ -71,7 +71,7 @@ pub async fn run(t: &mut TeamCtx, key: &str) -> Result<()> {
             }
             "team_bundles" => dispatch(t, json!({}), json!({}), false).await?,
             "team_dispatch" => dispatch(t, json!({"g": ["w1"]}), json!({"g": {"enabled": false}}), true).await?,
-            s if s.starts_with("provider_") => cli::add_provider(t, "user").await?,
+            s if s.starts_with("provider_") => cli::add_provider(t, LEAD).await?,
             other => return Err(format!("setup: no step `{other}`").into()),
         }
     }
@@ -90,15 +90,9 @@ pub async fn add_refs(t: &TeamCtx, store: &str, refs: Map<String, Value>) -> Res
     Ok(())
 }
 
-/// The model's key ref on the CLI's store (an env ref: the run's model key by name).
-fn model_ref(t: &TeamCtx) -> Map<String, Value> {
-    let host = var(t, "model_host");
-    obj(json!({format!("model/{host}"): {"host": host, "env": {"api_key": "E2E_MODEL_KEY"}}}))
-}
-
-/// The model's key ref, and the worker's sandbox in the run's repo.
+/// The worker's sandbox in the run's repo (the model's key is on the provider's own store,
+/// [`cli::add_provider`]).
 async fn cli_base(t: &mut TeamCtx) -> Result<()> {
-    add_refs(t, KEYS, model_ref(t)).await?;
     let work = t.work.display().to_string();
     team::update(
         t.team(),
@@ -122,24 +116,21 @@ async fn cadencer(t: &mut TeamCtx) -> Result<()> {
     Ok(())
 }
 
-/// A key store of its own for the git agent's forge token.
+/// A key store of its own for the git agent's forge token, in the lead's tree (the lead reads
+/// it by position: a line on an agent the CLI's leg made is not one it can hand out).
 async fn git_credentials(t: &mut TeamCtx) -> Result<()> {
     team::create(
         t.team(),
-        json!({"id": "git_credentials", "parent_id": "user", "handler_module": "credential_store.tools",
+        json!({"id": "git_credentials", "parent_id": LEAD, "handler_module": "credential_store.tools",
                "backend": "env",
                "refs": {"git/forge": {"host": var(t, "forge_host"), "env": {"api_key": "E2E_GIT_TOKEN"}}}}),
     )
     .await?;
-    let mut l = Map::new();
-    l.insert("git_credentials".into(), team::call_line(&["get"]));
-    team::merge_can(t.team(), LEAD, l).await?;
     Ok(())
 }
 
-/// The connector's App key, on its own store, for the fake forge; the model's ref.
+/// The connector's App key, on its own store, for the fake forge.
 async fn github_app(t: &mut TeamCtx) -> Result<()> {
-    add_refs(t, KEYS, model_ref(t)).await?;
     add_refs(
         t,
         GITHUB_KEYS,
@@ -156,8 +147,7 @@ async fn github_git(t: &mut TeamCtx) -> Result<()> {
         json!({"id": "git", "parent_id": "user", "handler_module": "team_git.tools",
                "repo_dir": format!("{}/clone", var(t, "run_dir")), "workspace_root": format!("{work}/work/wt"),
                "remote": format!("{}/acme/widgets.git", var(t, "forge_url")), "default_branch": "main",
-               "author_name": "Team Bot", "author_email": "team-bot@example.invalid",
-               "directive": "Workers may make a worktree and commit. Never the default branch, never a force."}),
+               "author_name": "Team Bot", "author_email": "team-bot@example.invalid"}),
     )
     .await?;
     Ok(())
@@ -165,7 +155,6 @@ async fn github_git(t: &mut TeamCtx) -> Result<()> {
 
 /// The connector on the fake forge (its repo, its git agent), its key a personal token.
 async fn github_personal(t: &mut TeamCtx) -> Result<()> {
-    add_refs(t, KEYS, model_ref(t)).await?;
     add_refs(t, GITHUB_KEYS, obj(json!({GITHUB_REF: {"host": var(t, "forge_host"), "env": {"token": "E2E_GH_TOKEN"}}})))
         .await?;
     forge_connector(t).await
@@ -195,7 +184,8 @@ async fn team_forge(t: &mut TeamCtx) -> Result<()> {
     Ok(())
 }
 
-/// The lead on the run's provider and model, with its line on that provider.
+/// The lead on the run's provider and model (the provider is in its tree: it calls it by
+/// position).
 ///
 /// The CLI's leg writes the lead's `provider_id`, `model` and `max_tokens` only (its shipped
 /// line). A gpu plug's other request knobs (`temperature`, `top_p`, ...) are not written here:
@@ -205,9 +195,6 @@ async fn lead_chat(t: &TeamCtx) -> Result<()> {
     let mut f = chat_fields(t, &var(t, "model_name"));
     f.retain(|k, _| LEAD_FIELDS.contains(&k.as_str()));
     team::update(t.team(), LEAD, f).await?;
-    let mut l = Map::new();
-    l.insert(cli::PROVIDER.into(), team::call_line(&cli::PROVIDER_VERBS));
-    team::merge_can(t.team(), LEAD, l).await?;
     Ok(())
 }
 
@@ -272,7 +259,6 @@ async fn tree(t: &mut TeamCtx, nodes: &[(&str, &str, bool)]) -> Result<()> {
         let mut rec = chat_fields(t, &model);
         let mut can = obj(json!({
             "memory": {"call": ["append", "read", "search"]},
-            cli::PROVIDER: {"call": ["complete", "watch", "models"]},
             EXEC: {"call": ["run", "start", "status"]},
             "$parent": {"call": ["send"]},
         }));
@@ -296,10 +282,9 @@ async fn tree(t: &mut TeamCtx, nodes: &[(&str, &str, bool)]) -> Result<()> {
 }
 
 /// A dispatcher and a cadencer beside the lead (`groups` the dispatcher's, `settings` the
-/// cadencer's); with `tier`, the registry's `lead_t` tier on the run's provider, and the
-/// dispatcher's line on that provider.
+/// cadencer's); with `tier`, the registry's `lead_t` tier on the run's provider.
 async fn dispatch(t: &mut TeamCtx, groups: Value, settings: Value, tier: bool) -> Result<()> {
-    let mut can = obj(json!({
+    let can = obj(json!({
         "dispatcher": {"create": {"who": ["*"], "what": {cli::CHAT: {"*": "*"}}}},
         "memory": {"call": ["append", "read", "search"]},
         "bundles": {"call": ["fleet", "get_count", "reflect"]},
@@ -310,7 +295,6 @@ async fn dispatch(t: &mut TeamCtx, groups: Value, settings: Value, tier: bool) -
         let tiers = obj(json!({"lead_t": {"handler_module": cli::CHAT, "provider_id": cli::PROVIDER,
             "model": "scripted-model", "memory_store_id": "memory"}}));
         team::update(t.team(), "bundles", obj(json!({"tiers": tiers}))).await?;
-        can.insert(cli::PROVIDER.into(), team::call_line(&["complete", "watch", "models"]));
     }
     team::create(
         t.team(),

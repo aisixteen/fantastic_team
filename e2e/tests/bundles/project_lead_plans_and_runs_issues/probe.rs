@@ -9,7 +9,7 @@ use fantastic_team_e2e::team::Team;
 const TITLES: [&str; 4] = ["Add a greeting file", "Add a greeting file 2", "Add a greeting file 3", "Add a greeting file 4"];
 
 /// The verbs each admitted agent holds: the project lead's on the connector and the registry (the lead's own
-/// lines in the blueprint), the worker's on the connector (the line its bundle card is given above).
+/// lines in the blueprint), the worker's on the connector (the lead hands it at the admit).
 const PL_GITHUB: [&str; 11] = ["issues", "issue_view", "issue_edit", "issue_state", "comment", "label", "project_field_set", "pr_create", "pr_status", "staleness", "push"];
 const PL_TASKS: [&str; 8] = ["pull", "list", "get", "add", "assign", "reassign", "status", "report"];
 const WORKER_GITHUB: [&str; 3] = ["issue_view", "pr_create", "pr_status"];
@@ -54,9 +54,6 @@ fn holds(a: &Value, tool: &str) -> bool {
 async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     t.forge.set_extra_issues(3);
     cli::boot(t, Boot { cards: true }).await?;
-    let w = t.work.join(".fantastic").join("bundles").join("worker").join("bundle.yaml");
-    let text = std::fs::read_to_string(&w)?;
-    std::fs::write(&w, text.replacen("    worker_files: {call: [read, write]}\n", "    worker_files: {call: [read, write]}\n    github: {call: [issue_view, pr_create, pr_status]}\n", 1))?;
     let made = cli::spawn_project_lead(t).await?;
     let pl = made["id"].as_str().unwrap_or("").to_string();
     v.check("the registry spawned the project_lead", !pl.is_empty() && made["model"] == "scripted-model", made.to_string());

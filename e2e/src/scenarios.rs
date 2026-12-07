@@ -58,6 +58,9 @@ pub fn provider_there(t: &TeamCtx, parent: &str) -> Shape {
         ),
     );
     m.insert(PROVIDER_STORE.into(), hp("ram_store.tools", PROVIDER));
+    if cli::model_credentials(t).is_some() {
+        m.insert(cli::PROVIDER_KEYS.into(), hp("credential_store.tools", PROVIDER));
+    }
     m
 }
 
@@ -92,7 +95,7 @@ pub async fn single_by_hand(
         },
     )
     .await?;
-    let mut expect = provider_there(t, "user");
+    let mut expect = provider_there(t, LEAD);
     expect.insert(LEAD.into(), hp(LEAD_BUNDLE, "user"));
     expect.insert("cadencer".into(), hp("team_cadencer.tools", "user"));
     fleet_there(v, t, "A: the lead (and its provider with its store) and the cadencer are there, under their ids", &expect).await;
@@ -150,7 +153,7 @@ async fn registry_lead(
     )
     .await?;
     check_in_leads(t, &[LEAD]);
-    let mut expect = provider_there(t, "user");
+    let mut expect = provider_there(t, LEAD);
     expect.insert(LEAD.into(), hp(LEAD_BUNDLE, "user"));
     expect.insert("bundles".into(), hp("agentic_resources.tools", "user"));
     fleet_there(v, t, "the lead, its provider (and store) and the bundles registry beside it are there", &expect).await;
@@ -299,7 +302,7 @@ pub async fn precreate(t: &mut TeamCtx, v: &mut V, expect: &[(&str, &str)]) -> R
         .filter(|i| parents.contains(i))
         .collect();
     check_in_leads(t, &leads);
-    let mut shape = provider_there(t, "user");
+    let mut shape = provider_there(t, LEAD);
     for (i, p) in expect {
         let h = if *i == LEAD { LEAD_BUNDLE } else { CHAT };
         shape.insert((*i).into(), hp(h, p));

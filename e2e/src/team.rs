@@ -1,7 +1,7 @@
 //! THE TEAM BINARY as fantastic's command line, in a run folder (fantastic has no `--dir`: it
 //! works in the folder it is started in): `--headless` by default, `webui --port N` for the web.
 //!
-//! Everything it is told goes through the kernel's MCP channel (`.fantastic/cli/mcp.yaml`), the
+//! Everything it is told goes through the kernel's local MCP channel ([`channel`]), the
 //! way `fantastic_team send` speaks it, as the `mcp` leg — base's
 //! [`fantastic_e2e::mcp::session::call_settled`]: the `send` tool's ACK, then the call's settle
 //! (everything async, #795). A test starts on the shipped tree (the team's own first-run seed)
@@ -16,8 +16,11 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::OnceLock;
 
-/// The kernel's channel file, relative to the run folder.
-pub const ENDPOINT: &str = ".fantastic/cli/mcp.yaml";
+/// The kernel's local MCP channel for the run folder `dir` (base's address of it).
+#[must_use]
+pub fn channel(dir: &Path) -> PathBuf {
+    fantastic_e2e::mcp::session::channel(&dir.join(".fantastic"), "mcp.sock")
+}
 /// fantastic's root agent.
 pub const ROOT: &str = "kernel_state";
 
@@ -94,6 +97,10 @@ impl Team {
             ("GIT_CONFIG_NOSYSTEM".into(), "1".into()),
             ("GIT_TERMINAL_PROMPT".into(), "0".into()),
         ];
+        // the local channels' folder follows it: the kernel and this harness name the same one
+        if let Some(x) = crate::env("XDG_RUNTIME_DIR") {
+            env.push(("XDG_RUNTIME_DIR".into(), x));
+        }
         for (k, v) in extra {
             env.retain(|(x, _)| x != k);
             env.push((k.clone(), v.clone()));
@@ -130,10 +137,10 @@ impl Team {
             .position(|a| a == "--port")
             .and_then(|i| args.get(i + 1))
             .and_then(|p| p.parse().ok());
-        let ep = self.dir.join(ENDPOINT);
-        if ep.exists() {
-            let _ = std::fs::remove_file(&ep);
-        }
+        // a channel left by a stopped run is stale: the kernel's bind replaces it, so the wait
+        // below reads a fresh one only
+        let ep = channel(&self.dir);
+        let _ = std::fs::remove_file(&ep);
         let log = std::fs::File::create(&self.log_path)?;
         let child = tokio::process::Command::new(&self.bin)
             .args(args)
@@ -146,7 +153,7 @@ impl Team {
             .kill_on_drop(true)
             .spawn()?;
         self.child = Some(child);
-        // no event: the channel file is the team process's (base's `mcp::wait_for` reads it
+        // no event: the channel is the team process's (base's `mcp::wait_for` reads it
         // the same way); a short try, its exit ends the wait at once, 60 s a failure guard
         let end = crate::now() + 60.0;
         while crate::now() < end {
@@ -170,7 +177,8 @@ impl Team {
             crate::sleep(0.2).await;
         }
         Err(format!(
-            "team binary did not write {ENDPOINT} in 60s:\n{}",
+            "team binary opened no MCP channel ({}) in 60s:\n{}",
+            ep.display(),
             crate::tail(&self.log(), 3000)
         )
         .into())

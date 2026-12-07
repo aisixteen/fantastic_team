@@ -75,10 +75,10 @@ async fn seed(t: &TeamCtx, folder: &Path, probe: &Team, v: &mut V) -> Result<()>
     v.check("a first run seeds the directory", up, tail(&proc.log(), 600));
     // no event: the channel file is the team process's; a short try, 30 s a failure guard
     let end = fantastic_team_e2e::now() + 30.0;
-    while fantastic_team_e2e::now() < end && !folder.join(team::ENDPOINT).exists() {
+    while fantastic_team_e2e::now() < end && !team::channel(folder).exists() {
         fantastic_team_e2e::sleep(0.3).await;
     }
-    v.check("the first run writes its MCP channel", folder.join(team::ENDPOINT).exists(), tail(&proc.log(), 600));
+    v.check("the first run writes its MCP channel", team::channel(folder).exists(), tail(&proc.log(), 600));
     proc.p.term();
     let stopped = proc.p.wait(30.0).await.is_some();
     v.check("the seeding run stops", stopped, tail(&proc.log(), 600));
@@ -154,10 +154,9 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     };
     if drive {
         t.team = Some(probe);
-        // the person's provider beside the lead, under `user`: its key read (`credentials get`)
-        // is capped by its ancestors, and the lead holds no line on the stock `credentials`
-        // tree (blueprint); the lead's line on the provider is the one it hands its spawns
-        cli::add_provider(t, "user").await?;
+        // the person's provider in the lead's tree, its key on its own store under it: the lead
+        // calls it by position and hands its spawns their line on it
+        cli::add_provider(t, "lead").await?;
         let probe = t.team.take().expect("the probe's team");
         let before = cli::tree(&probe).await;
         let base = probe.result("bundles", json!({"type": "get_count"})).await;

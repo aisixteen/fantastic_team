@@ -14,7 +14,7 @@ use crate::scripted::Scripted;
 use crate::team::{self, Team};
 use crate::Result;
 use regex::Regex;
-use serde_json::{json, Map, Value};
+use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -276,12 +276,17 @@ pub async fn start(t: &mut TeamCtx, s: Start) -> Result<()> {
         }
     }
     team.start(&args).await?;
-    t.team = Some(team);
-    // a person's own bundle is a folder they write into the started team's `bundles/`: the
-    // kernel's bundle watch loads it
+    // a person's own bundle is a folder they write into the team's `bundles/`; the kernel
+    // reads those folders at its start only: the first run seeds, stops, and starts again
     if !s.bundles.is_empty() {
-        let names = lay_bundles(t, &s.bundles)?;
-        bundles_loaded(t.team(), &names).await?;
+        team.stop().await;
+        t.team = Some(team);
+        lay_bundles(t, &s.bundles)?;
+        let mut team = t.team.take().ok_or("no team")?;
+        team.start(&args).await?;
+        t.team = Some(team);
+    } else {
+        t.team = Some(team);
     }
     crate::setup::run(t, s.setup.as_deref().unwrap_or("setup")).await?;
     if let Plug::Real(r) = &t.plug {
@@ -325,16 +330,21 @@ pub async fn plant_provider_default(team: &Team, model: &str) -> Result<()> {
     Ok(())
 }
 
+/// The provider's own key store (under it: it reads it by position).
+pub const PROVIDER_KEYS: &str = "provider_keys";
+
 /// The `credentials` (its store and ref) an AI of this plug carries, or none for a keyless server.
 #[must_use]
 pub fn model_credentials(t: &TeamCtx) -> Option<Value> {
     t.plug
         .keyed()
-        .then(|| json!({"store": crate::setup::KEYS, "ref": format!("model/{}", t.plug.host())}))
+        .then(|| json!({"store": PROVIDER_KEYS, "ref": format!("model/{}", t.plug.host())}))
 }
 
-/// Make the provider under `parent` (once), its own store under it (the default model planted
-/// there), and give every chat that exists its line on it.
+/// Make the provider under `parent` (once), with its own stores under it: the model's key (an
+/// env ref, the run's model key by name) and its memory (the default model planted there). It
+/// gives no chat a line on it: a line on an agent the CLI's leg made is not one the leg can
+/// hand out, so the provider sits in the tree of the chats that use it (the lead's).
 ///
 /// # Errors
 /// A create or update the kernel refused.
@@ -357,11 +367,21 @@ pub async fn add_provider(t: &mut TeamCtx, parent: &str) -> Result<()> {
     rec.insert("parent_id".into(), json!(parent));
     rec.insert("models".into(), json!(models));
     rec.insert("memory_store_id".into(), json!(PROVIDER_STORE));
-    if let Some(c) = model_credentials(t) {
-        rec.insert("credentials".into(), c);
-        rec.insert("can".into(), json!({crate::setup::KEYS: {"call": ["get"]}}));
+    let creds = model_credentials(t);
+    if let Some(c) = &creds {
+        rec.insert("credentials".into(), c.clone());
     }
     team::create(t.team(), Value::Object(rec)).await?;
+    if creds.is_some() {
+        let host = t.plug.host();
+        team::create(
+            t.team(),
+            json!({"id": PROVIDER_KEYS, "parent_id": PROVIDER, "handler_module": "credential_store.tools",
+                   "backend": "env",
+                   "refs": {format!("model/{host}"): {"host": host, "env": {"api_key": "E2E_MODEL_KEY"}}}}),
+        )
+        .await?;
+    }
     team::create(
         t.team(),
         json!({"id": PROVIDER_STORE, "parent_id": PROVIDER, "handler_module": "ram_store.tools"}),
@@ -370,13 +390,6 @@ pub async fn add_provider(t: &mut TeamCtx, parent: &str) -> Result<()> {
     if let Some(m) = default {
         plant_provider_default(t.team(), &m).await?;
         t.team_mut().plant_default = Some(m);
-    }
-    for (id, a) in &have {
-        if a["handler_module"] == CHAT || a["provider_id"] == PROVIDER {
-            let mut l = Map::new();
-            l.insert(PROVIDER.into(), team::call_line(&PROVIDER_VERBS));
-            team::merge_can(t.team(), id, l).await?;
-        }
     }
     Ok(())
 }
@@ -672,7 +685,7 @@ pub fn repo_bundles() -> PathBuf {
 /// What [`boot`] takes.
 #[derive(Default, Clone)]
 pub struct Boot {
-    /// Copy the repo's bundles first and turn the registry on.
+    /// Turn the registry on (the repo's bundles are compiled in).
     pub cards: bool,
 }
 
@@ -696,64 +709,24 @@ pub async fn boot(t: &mut TeamCtx, b: Boot) -> Result<crate::ctx::Keys> {
     for d in ["work/wt", "work/tasks", "sandbox/home"] {
         std::fs::create_dir_all(t.work.join(d))?;
     }
+    // the repo's cards are compiled into the binary (`cards` turns the registry on)
     let mut team = Team::new(&t.binary, &t.work, &env);
     team.start_headless().await?;
     t.team = Some(team);
-    if b.cards {
-        let dst = t.work.join(".fantastic").join("bundles");
-        fantastic_e2e::oslayer::copy_tree(&repo_bundles(), &dst)?;
-        let names: Vec<String> = std::fs::read_dir(repo_bundles())?
-            .flatten()
-            .map(|e| e.file_name().to_string_lossy().to_string())
-            .collect();
-        bundles_loaded(t.team(), &names).await?;
-    }
     crate::setup::run(t, "setup").await?;
     t.lead = LEAD.into();
     Ok(keys)
 }
 
-/// The bundle names the filtered `reflect {bundles: "all"}` on `user` lists.
-async fn served_names(team: &Team) -> Vec<String> {
-    let r = team.send("user", json!({"type": "reflect", "bundles": "all", "tree": "none"})).await;
-    r["result"]["bundles"]
-        .as_array()
-        .cloned()
-        .unwrap_or_default()
-        .iter()
-        .filter_map(|b| b["name"].as_str().map(str::to_string))
-        .collect()
-}
-
-/// No event for a bundle folder the kernel's watch loaded: a short try until `user` lists
-/// every one of `names`; 30 s a failure guard.
-///
-/// # Errors
-/// A bundle not loaded within the guard.
-pub async fn bundles_loaded(team: &Team, names: &[String]) -> Result<()> {
-    let end = crate::now() + 30.0;
-    loop {
-        let have = served_names(team).await;
-        let missing: Vec<&String> = names.iter().filter(|n| !have.contains(n)).collect();
-        if missing.is_empty() {
-            return Ok(());
-        }
-        if crate::now() >= end {
-            return Err(format!("the kernel did not load the bundles {missing:?}").into());
-        }
-        crate::sleep(0.3).await;
-    }
-}
-
-/// Does the filtered `reflect {bundles: "all"}` on `user` list every one of the repo's bundles?
+/// Does the bundles registry's `reflect` list every one of the repo's bundles?
 pub async fn bundles_served(team: &Team) -> bool {
-    let r = team.send("user", json!({"type": "reflect", "bundles": "all", "tree": "none"})).await;
+    let r = team.send("bundles", json!({"type": "reflect"})).await;
     let mut names: Vec<String> = r["result"]["bundles"]
         .as_array()
         .cloned()
         .unwrap_or_default()
         .iter()
-        .filter_map(|b| b["name"].as_str().map(str::to_string))
+        .filter_map(|b| b.as_str().map(str::to_string))
         .collect();
     names.sort();
     let mut want: Vec<String> = std::fs::read_dir(repo_bundles())
