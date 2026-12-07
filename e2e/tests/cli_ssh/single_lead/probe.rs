@@ -20,7 +20,6 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     b.publish(t)?;
     b.bind(t, &folds::ROW_NAMES)?;
     let at = folds::at_of(&t.model().script());
-    folds::widen(t, v, &lead).await;
     let ok = ssh::hand(t, &lead, TASK, Some(at + 3), 240.0).await;
     v.check("A: the first message played the work and the large reply, up to its `done`", ok, format!("served {} of {}", t.model().served(), at + 3));
     let found = folds::bind_rows(t, v, &lead, "A: ").await;

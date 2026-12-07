@@ -137,9 +137,8 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
         if !team::completed(&r) {
             return Err(format!("set {r_ref}: {r}").into());
         }
-        // the only change to what the app made: a provider on the plug under the lead, the lead names it
+        // the only change to what the app made: the lead's model (it names the shipped provider)
         let mut f = Map::new();
-        f.insert("provider_id".into(), json!(PROVIDER));
         f.insert("model".into(), json!(fantastic_team_e2e::scripted::MODEL));
         team::update(&probe, "lead", f).await?;
         Ok(true)
@@ -154,9 +153,9 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     };
     if drive {
         t.team = Some(probe);
-        // the person's provider in the lead's tree, its key on its own store under it: the lead
-        // calls it by position and hands its spawns their line on it
-        cli::add_provider(t, "lead").await?;
+        // the person fills in the shipped provider, its key on its own store under it: the
+        // lead holds its line on it and hands it to its spawns
+        cli::add_provider(t).await?;
         let probe = t.team.take().expect("the probe's team");
         let before = cli::tree(&probe).await;
         let base = probe.result("bundles", json!({"type": "get_count"})).await;

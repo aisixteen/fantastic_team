@@ -98,8 +98,10 @@ mod tests {
     use std::collections::BTreeMap;
 
     /// The blueprint's ids with their parents, in order.
-    const TREE: [(&str, &str); 7] = [
+    const TREE: [(&str, &str); 9] = [
         (LEAD, "user"),
+        ("provider", "user"),
+        ("provider_store", "provider"),
         (GITHUB, "user"),
         (BUNDLES, "user"),
         (TASKS, "user"),
@@ -578,9 +580,9 @@ mod tests {
         disk_record(dir.path(), WS_ID)["can"].as_object().cloned().unwrap()
     }
 
-    /// The coding CLI's leg (the stock `mcp`) sets a team up by calls: it may make a provider
-    /// and its store under `user`, name the lead's provider, fill the tasks; it reflects, and
-    /// calls nothing else on, a stock tool, and makes no other kind of agent.
+    /// The coding CLI's leg (the stock `mcp`) sets a team up by calls: it fills in the shipped
+    /// provider (an update; until then the lead's pass on it is refused), fills the tasks; it
+    /// reflects, and calls nothing else on, a stock tool, and makes no other kind of agent.
     #[tokio::test(flavor = "multi_thread")]
     async fn the_cli_leg_sets_a_team_up_and_reaches_no_stock_tool() {
         let dir = tempfile::TempDir::new().unwrap();
@@ -593,12 +595,15 @@ mod tests {
         for (stock, verb) in [("exec", "run"), ("files", "read"), ("files", "write")] {
             assert!(!may(verb, stock), "{stock} {verb}");
         }
-        let made = as_caller(&k, "mcp", DEFAULT_ROOT_ID, json!({"type": "create_agent", "parent_id": "user",
-            "id": "provider", "handler_module": "anthropic_backend.tools", "endpoint": "http://127.0.0.1:9/v1/messages",
-            "memory_store_id": "memory"})).await;
-        assert_eq!(made["id"], "provider", "{made}");
-        let set = as_caller(&k, "mcp", DEFAULT_ROOT_ID, json!({"type": "update_agent", "id": LEAD, "provider_id": "provider"})).await;
+        let pass = json!({"type": "complete", "rid": "r1", "messages": [{"role": "user", "content": "hi"}]});
+        let unset = as_caller(&k, LEAD, "provider", pass).await;
+        assert!(unset.to_string().contains("endpoint"), "the shipped provider is unconfigured: {unset}");
+        let set = as_caller(&k, "mcp", DEFAULT_ROOT_ID, json!({"type": "update_agent", "id": "provider",
+            "endpoint": "http://127.0.0.1:9/v1/messages", "model": "m"})).await;
         assert!(set.get("error").is_none(), "{set}");
+        let made = as_caller(&k, "mcp", DEFAULT_ROOT_ID, json!({"type": "create_agent", "parent_id": "provider",
+            "id": "provider_keys", "handler_module": "credential_store.tools", "backend": "env"})).await;
+        assert_eq!(made["id"], "provider_keys", "its key store: {made}");
         let other = as_caller(&k, "mcp", DEFAULT_ROOT_ID, json!({"type": "create_agent", "parent_id": "user",
             "id": "shell", "handler_module": "exec_bridge.tools"})).await;
         assert!(other.get("error").is_some(), "no exec bridge: {other}");

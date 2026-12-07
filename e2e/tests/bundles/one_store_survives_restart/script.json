@@ -1,5 +1,61 @@
 [
  {
+  "calls": [
+   {
+    "target": "kernel",
+    "type": "create_agent",
+    "args": {
+     "id": "dispatcher",
+     "parent_id": "user",
+     "handler_module": "team_dispatcher.tools",
+     "groups": {},
+     "team": "lead",
+     "bundles": "bundles",
+     "can": {
+      "memory": {
+       "call": [
+        "append",
+        "read",
+        "search"
+       ]
+      },
+      "bundles": {
+       "call": [
+        "fleet",
+        "get_count",
+        "reflect"
+       ]
+      },
+      "tasks": {
+       "call": [
+        "list"
+       ]
+      },
+      "kernel_state": {
+       "call": [
+        "reflect"
+       ]
+      },
+      "provider": {
+       "call": [
+        "complete",
+        "watch",
+        "models"
+       ]
+      }
+     }
+    }
+   }
+  ]
+ },
+ {
+  "calls": [
+   {
+    "name": "done"
+   }
+  ]
+ },
+ {
   "say": "Starting a worker.",
   "calls": [
    {

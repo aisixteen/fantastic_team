@@ -1,8 +1,9 @@
 //! A TEST'S CASE, SET UP BY CALLS: every test starts on exactly the shipped team (its first run's
 //! own seed in an empty folder) and makes what it needs beyond it the way a person does, through
-//! the coding CLI's leg (`mcp`) and its lines (the team blueprint's `mcp` entry): the provider
-//! and its store, key refs, a git agent, a cadencer, the lead's provider and lines, the
-//! connector's forge, the worker's sandbox. `setup:` in a test's `test.yaml` names the steps, in
+//! the coding CLI's leg (`mcp`) and its lines (the team blueprint's `mcp` entry): the shipped
+//! provider's fields and its key store, key refs, a git agent, a cadencer, the lead's model and
+//! lines, the connector's forge, the worker's sandbox; and what the lead makes itself (a tree,
+//! a dispatcher), by its scripted turns. `setup:` in a test's `test.yaml` names the steps, in
 //! order; no record file is written.
 
 use crate::cli::{self, CHECK_INS, EXEC, LEAD};
@@ -57,21 +58,21 @@ pub async fn run(t: &mut TeamCtx, key: &str) -> Result<()> {
             "github_git" => github_git(t).await?,
             "github_personal" => github_personal(t).await?,
             "team_forge" => team_forge(t).await?,
-            "lead_single" | "lead_spawn_ssh" => lead(t, false).await?,
-            "lead_spawn" | "lead_spawn_gpu_ssh" => lead(t, true).await?,
+            "lead_single" | "lead_spawn_ssh" => lead(t, false, &[]).await?,
+            "lead_spawn" | "lead_spawn_gpu_ssh" => lead(t, true, &[]).await?,
             "verify_lead" => verify_lead(t).await?,
             "merge_lead" => merge_lead(t).await?,
             "lead_one_two" => {
-                lead(t, true).await?;
-                tree(t, &[("w1", LEAD, false), ("w2", LEAD, false)]).await?;
+                lead(t, true, &[cli::CHAT]).await?;
+                by_lead(t, "Make your two workers.", 3).await?;
             }
             "lead_tree" => {
-                lead(t, true).await?;
-                tree(t, &[("s1", LEAD, true), ("w1", "s1", false), ("w2", "s1", false)]).await?;
+                lead(t, true, &[cli::CHAT]).await?;
+                by_lead(t, "Make your sub-lead and its two workers.", 4).await?;
             }
-            "team_bundles" => dispatch(t, json!({}), json!({}), false).await?,
-            "team_dispatch" => dispatch(t, json!({"g": ["w1"]}), json!({"g": {"enabled": false}}), true).await?,
-            s if s.starts_with("provider_") => cli::add_provider(t, LEAD).await?,
+            "team_bundles" => dispatch(t, json!({}), false).await?,
+            "team_dispatch" => dispatch(t, json!({"g": {"enabled": false}}), true).await?,
+            s if s.starts_with("provider_") => cli::add_provider(t).await?,
             other => return Err(format!("setup: no step `{other}`").into()),
         }
     }
@@ -181,8 +182,7 @@ async fn team_forge(t: &mut TeamCtx) -> Result<()> {
     Ok(())
 }
 
-/// The lead on the run's provider and model (the provider is in its tree: it calls it by
-/// position).
+/// The lead on the run's provider and model (the shipped provider: the lead holds its line).
 ///
 /// The CLI's leg writes the lead's `provider_id`, `model` and `max_tokens` only (its shipped
 /// line). A gpu plug's other request knobs (`temperature`, `top_p`, ...) are not written here:
@@ -235,70 +235,49 @@ fn chat_fields(t: &TeamCtx, model: &str) -> Map<String, Value> {
 }
 
 /// The lead on the run's provider and model; `check_ins` its check-ins paragraph (a model test
-/// only); its create line on the test cards (it replaces the shipped one on `user`).
-async fn lead(t: &mut TeamCtx, check_ins: bool) -> Result<()> {
+/// only); its create line on the test cards and `more` kinds (it replaces the shipped one on
+/// `user`).
+async fn lead(t: &mut TeamCtx, check_ins: bool, more: &[&str]) -> Result<()> {
     lead_chat(t).await?;
     if check_ins && cli::check_ins_on(t) {
         team::update(t.team(), LEAD, obj(json!({"post_system_prompt": CHECK_INS}))).await?;
     }
-    let what: Map<String, Value> = LEAD_KINDS.iter().map(|k| ((*k).to_string(), json!({"*": "*"}))).collect();
+    let what: Map<String, Value> = LEAD_KINDS
+        .iter()
+        .chain(more)
+        .map(|k| ((*k).to_string(), json!({"*": "*"})))
+        .collect();
     let mut l = Map::new();
     l.insert("user".into(), json!({"create": {"who": ["*"], "what": what}}));
     team::merge_can(t.team(), LEAD, l).await?;
     Ok(())
 }
 
-/// A tree laid out by calls: each `(id, parent, lead)` an AI chat on the run's provider, a
-/// worker on the worker model, a sub-lead (`lead`) on the lead's and with its own create line.
-async fn tree(t: &mut TeamCtx, nodes: &[(&str, &str, bool)]) -> Result<()> {
-    for (id, parent, is_lead) in nodes {
-        let model = if *is_lead { var(t, "model_name") } else { var(t, "worker_model") };
-        let mut rec = chat_fields(t, &model);
-        let mut can = obj(json!({
-            "memory": {"call": ["append", "read", "search"]},
-            EXEC: {"call": ["run", "start", "status"]},
-            "$parent": {"call": ["send"]},
-        }));
-        if *is_lead {
-            can.insert(
-                (*id).to_string(),
-                json!({"call": ["send"], "create": {"who": ["*"], "what": {"scheduler.tools": {"*": "*"}}}}),
-            );
-            if cli::check_ins_on(t) {
-                rec.insert("post_system_prompt".into(), json!(CHECK_INS));
-            }
-        }
-        rec.insert("id".into(), json!(id));
-        rec.insert("parent_id".into(), json!(parent));
-        rec.insert("handler_module".into(), json!(cli::CHAT));
-        rec.insert("memory_store_id".into(), json!("memory"));
-        rec.insert("can".into(), Value::Object(can));
-        team::create(t.team(), Value::Object(rec)).await?;
+/// The lead makes agents itself, as the product's lead does: it holds the lines they need
+/// (its provider's among them) and hands them on. `what` is its message; its scripted turns
+/// (`turns` of them, a script's first) make the agents. A real model is not asked to.
+async fn by_lead(t: &TeamCtx, what: &str, turns: usize) -> Result<()> {
+    if !matches!(t.plug, crate::ctx::Plug::Scripted(_)) {
+        return Err(format!("setup: the lead makes its agents on a scripted plug only ({what})").into());
     }
-    Ok(())
+    let upto = t.model().served() + turns;
+    if cli::hand_over(t, what, 60.0, Some(LEAD), Some(upto)).await {
+        Ok(())
+    } else {
+        Err(format!("setup: the lead did not play \"{what}\": served {}", t.model().served()).into())
+    }
 }
 
-/// A dispatcher and a cadencer beside the lead (`groups` the dispatcher's, `settings` the
-/// cadencer's); with `tier`, the registry's `lead_t` tier on the run's provider.
-async fn dispatch(t: &mut TeamCtx, groups: Value, settings: Value, tier: bool) -> Result<()> {
-    let can = obj(json!({
-        "dispatcher": {"create": {"who": ["*"], "what": {cli::CHAT: {"*": "*"}}}},
-        "memory": {"call": ["append", "read", "search"]},
-        "bundles": {"call": ["fleet", "get_count", "reflect"]},
-        "tasks": {"call": ["list"]},
-        team::ROOT: {"call": ["reflect"]},
-    }));
+/// A dispatcher the lead makes (its script's first two turns: the create, then `done`) and a
+/// cadencer beside the lead (`settings` the cadencer's); with `tier`, the registry's `lead_t`
+/// tier on the run's provider.
+async fn dispatch(t: &mut TeamCtx, settings: Value, tier: bool) -> Result<()> {
     if tier {
         let tiers = obj(json!({"lead_t": {"handler_module": cli::CHAT, "provider_id": cli::PROVIDER,
             "model": "scripted-model", "memory_store_id": "memory"}}));
         team::update(t.team(), "bundles", obj(json!({"tiers": tiers}))).await?;
     }
-    team::create(
-        t.team(),
-        json!({"id": "dispatcher", "parent_id": "user", "handler_module": "team_dispatcher.tools",
-               "groups": groups, "team": LEAD, "bundles": "bundles", "can": can}),
-    )
-    .await?;
+    by_lead(t, "Make the dispatcher.", 2).await?;
     team::create(
         t.team(),
         json!({"id": "cadencer", "parent_id": "user", "handler_module": "team_cadencer.tools",

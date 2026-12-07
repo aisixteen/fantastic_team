@@ -1,6 +1,6 @@
 id: precreated_1_2
 group: cli
-title: 'a lead and two workers made by calls, then rehydrated by a restart; the lead tells each worker to fix one file, they solve'
+title: 'a lead and two workers the lead makes, then rehydrated by a restart; the lead tells each worker to fix one file, they solve'
 runner: probe.rs
 runtimes: [rust]
 costs: free

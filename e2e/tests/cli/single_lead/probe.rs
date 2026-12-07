@@ -20,7 +20,6 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     let per_run = t.model().turn_count() / 2;
     let at = folds::at_of(&t.model().script());
     let (lead, before) = scenarios::single_by_hand(t, v, "create_agent_run").await?;
-    folds::widen(t, v, &lead).await;
     let ok = cli::hand_over(t, TASK, 120.0, Some(&lead), Some(at + 3)).await;
     v.check("A: the first message played the fix and the large reply, up to its `done`", ok, format!("served {} of {}", t.model().served(), at + 3));
     let found = folds::bind_rows(t, v, &lead, "A: ").await;

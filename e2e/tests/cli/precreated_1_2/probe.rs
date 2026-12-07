@@ -1,4 +1,4 @@
-//! precreated_1_2: a lead and two workers made by calls, then rehydrated by a restart; the lead
+//! precreated_1_2: a lead and two workers the lead makes, then rehydrated by a restart; the lead
 //! tells each worker to fix one file, they solve. The tree after is the tree before. The steps
 //! and the outcome checks are `scenarios`' (the gpu twin uses them too).
 

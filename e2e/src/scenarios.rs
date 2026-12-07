@@ -45,16 +45,16 @@ pub async fn fleet_there(v: &mut V, t: &TeamCtx, label: &str, expect: &Shape) {
     );
 }
 
-/// The provider and its store, under `parent`, as `fleet_there` wants them (the store is the
+/// The shipped provider and its store, as `fleet_there` wants them (the store is the
 /// provider's own child, v9: reached by position).
 #[must_use]
-pub fn provider_there(t: &TeamCtx, parent: &str) -> Shape {
+pub fn provider_there(t: &TeamCtx) -> Shape {
     let mut m = Shape::new();
     m.insert(
         PROVIDER.into(),
         hp(
             t.plug.ai_record()["handler_module"].as_str().unwrap_or(""),
-            parent,
+            "user",
         ),
     );
     m.insert(PROVIDER_STORE.into(), hp("ram_store.tools", PROVIDER));
@@ -95,7 +95,7 @@ pub async fn single_by_hand(
         },
     )
     .await?;
-    let mut expect = provider_there(t, LEAD);
+    let mut expect = provider_there(t);
     expect.insert(LEAD.into(), hp(LEAD_BUNDLE, "user"));
     expect.insert("cadencer".into(), hp("team_cadencer.tools", "user"));
     fleet_there(v, t, "A: the lead (and its provider with its store) and the cadencer are there, under their ids", &expect).await;
@@ -153,7 +153,7 @@ async fn registry_lead(
     )
     .await?;
     check_in_leads(t, &[LEAD]);
-    let mut expect = provider_there(t, LEAD);
+    let mut expect = provider_there(t);
     expect.insert(LEAD.into(), hp(LEAD_BUNDLE, "user"));
     expect.insert("bundles".into(), hp("agentic_resources.tools", "user"));
     fleet_there(v, t, "the lead, its provider (and store) and the bundles registry beside it are there", &expect).await;
@@ -302,7 +302,7 @@ pub async fn precreate(t: &mut TeamCtx, v: &mut V, expect: &[(&str, &str)]) -> R
         .filter(|i| parents.contains(i))
         .collect();
     check_in_leads(t, &leads);
-    let mut shape = provider_there(t, LEAD);
+    let mut shape = provider_there(t);
     for (i, p) in expect {
         let h = if *i == LEAD { LEAD_BUNDLE } else { CHAT };
         shape.insert((*i).into(), hp(h, p));

@@ -341,19 +341,24 @@ pub fn model_credentials(t: &TeamCtx) -> Option<Value> {
         .then(|| json!({"store": PROVIDER_KEYS, "ref": format!("model/{}", t.plug.host())}))
 }
 
-/// Make the provider under `parent` (once), with its own stores under it: the model's key (an
-/// env ref, the run's model key by name) and its memory (the default model planted there). It
-/// gives no chat a line on it: a line on an agent the CLI's leg made is not one the leg can
-/// hand out, so the provider sits in the tree of the chats that use it (the lead's).
+/// Fill in the shipped provider (an update: it ships unconfigured, its settings store under
+/// it) on the run's plug, with its key store under it (an env ref, the run's model key by
+/// name) and the default model planted in its store. The lead holds the shipped line on it
+/// and hands it to the chats it spawns.
 ///
 /// # Errors
-/// A create or update the kernel refused.
-pub async fn add_provider(t: &mut TeamCtx, parent: &str) -> Result<()> {
+/// The plug's provider is another kind than the shipped one, or the kernel refused a call.
+pub async fn add_provider(t: &mut TeamCtx) -> Result<()> {
     let have = t.team().agents().await;
-    if have.contains_key(PROVIDER) {
+    if have.get(PROVIDER).is_some_and(|a| a.get("endpoint").is_some()) {
         return Ok(());
     }
     let (mut rec, _) = split_knobs(&t.plug.ai_record());
+    let kind = rec.remove("handler_module");
+    let shipped = have.get(PROVIDER).map(|a| a["handler_module"].clone());
+    if kind != shipped {
+        return Err(format!("the plug's provider is {kind:?}, the shipped one {shipped:?}").into());
+    }
     let default = rec
         .remove("model")
         .and_then(|m| m.as_str().map(str::to_string));
@@ -363,16 +368,9 @@ pub async fn add_provider(t: &mut TeamCtx, parent: &str) -> Result<()> {
             models.push(m);
         }
     }
-    rec.insert("id".into(), json!(PROVIDER));
-    rec.insert("parent_id".into(), json!(parent));
     rec.insert("models".into(), json!(models));
-    rec.insert("memory_store_id".into(), json!(PROVIDER_STORE));
     let creds = model_credentials(t);
     if let Some(c) = &creds {
-        rec.insert("credentials".into(), c.clone());
-    }
-    team::create(t.team(), Value::Object(rec)).await?;
-    if creds.is_some() {
         let host = t.plug.host();
         team::create(
             t.team(),
@@ -381,12 +379,9 @@ pub async fn add_provider(t: &mut TeamCtx, parent: &str) -> Result<()> {
                    "refs": {format!("model/{host}"): {"host": host, "env": {"api_key": "E2E_MODEL_KEY"}}}}),
         )
         .await?;
+        rec.insert("credentials".into(), c.clone());
     }
-    team::create(
-        t.team(),
-        json!({"id": PROVIDER_STORE, "parent_id": PROVIDER, "handler_module": "ram_store.tools"}),
-    )
-    .await?;
+    team::update(t.team(), PROVIDER, rec).await?;
     if let Some(m) = default {
         plant_provider_default(t.team(), &m).await?;
         t.team_mut().plant_default = Some(m);

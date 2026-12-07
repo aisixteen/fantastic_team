@@ -1,6 +1,6 @@
 id: precreated_tree
 group: cli
-title: 'a lead, a sub-lead and two workers under it (4 agents), all made by calls, then rehydrated by a restart'
+title: 'a lead, a sub-lead and two workers under it (4 agents), the tree made by the lead, then rehydrated by a restart'
 runner: probe.rs
 runtimes: [rust]
 costs: free

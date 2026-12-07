@@ -23,7 +23,6 @@ use std::sync::OnceLock;
 pub const BIG_FIRST: &str = "BIG0000 ";
 pub const BIG_LAST: &str = "BIG0399 ";
 pub const THOUGHT_MARK: &str = "THOUGHT-MARK-7f3a91";
-pub const WINDOW: u64 = 200_000;
 /// A body over this many characters folds once answered.
 pub const FOLD_CHARS: u64 = 64_000;
 pub const MORE: &str = "Now read back the large reply and the thought you folded, then finish.";
@@ -42,22 +41,6 @@ pub fn at_of(script: &[Value]) -> usize {
         .iter()
         .position(|t| t.get("thinking").is_some())
         .unwrap_or(0)
-}
-
-/// The lead's window, as the model's: a 70k-character reply is inlined whole.
-pub async fn widen(t: &TeamCtx, v: &mut V, lead: &str) {
-    let r = t
-        .team()
-        .send(
-            "kernel",
-            json!({"type": "update_agent", "id": lead, "context_window": WINDOW}),
-        )
-        .await;
-    v.check(
-        "the lead's context window is the model's, so a 70k-character reply is inlined whole",
-        r["status"] == "completed",
-        crate::cut(&r.to_string(), 300),
-    );
 }
 
 /// The ids the second message recalls: the user row over the fold, the assistant row with a thought.
