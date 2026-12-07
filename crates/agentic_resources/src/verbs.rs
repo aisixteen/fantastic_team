@@ -4,11 +4,6 @@
 use schemars::JsonSchema;
 use serde::Deserialize;
 
-/// Every spawnable bundle: each meta bundle (bundles/<name>/bundle.yaml) whose record carries a directive; `reflect` with bundles:'all' lists the same bundles. Read on each call. Returns {bundles:[{name, purpose}], errors:[...]}.
-#[derive(Debug, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct Bundles {}
-
 /// One spawnable bundle. Returns {name, purpose, grants, directive}; an unknown name is `not_found`.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -29,7 +24,7 @@ pub struct ForkFrom {
     pub at: i64,
 }
 
-const SPAWN_DOC: &str = "Creates an agent in one of two shapes. {bundle, name?, model?, provider?} creates it from the bundle (its directive after the default system block, its lines), an AI chat completing through `provider` on `model`, as a CHILD OF THE CALLER (who controls it by position), with `$parent: {call: [send]}`, so it tells its parent with a message when it is done, and lines on its provider and its memory store. The create is made FOR THE CALLER: every line the child gets must be one the caller holds, or the spawn is refused. Spawn sends nothing and takes no task: AFTER SPAWNING, send each child its work yourself (`send` with `text`), telling it you are its parent (your id, the one it reports to with `send` when done) and who its siblings are. {from:{agent, at}} makes a CLONE of `agent` at a fork point (ai_core `fork {at}`, made for the caller, same memory store, so it starts with that conversation up to `at`) and takes no other field: the clone keeps every setting of the chat (its bundle is the source's own, and its directive, model, name, provider and lines are the source's, none is applied or changed) and sits BESIDE its source; a call giving `from` with `bundle` is refused; a refusal from fork (the caller may not fork `agent`, cuts_turn, cuts_fold, no_such_row, parent_mid_turn, ...) passes through unchanged and nothing is left behind. Then the reply also has from:{agent, at} and copied. Returns {id, bundle, provider, model}.";
+const CREATE_DOC: &str = "Creates an agent in one of two shapes. {bundle, name?, model?, provider?} creates it from the bundle (its directive after the default system block, its lines), an AI chat completing through `provider` on `model`, as a CHILD OF THE CALLER (who controls it by position), with `$parent: {call: [send]}`, so it tells its parent with a message when it is done, and lines on its provider and its memory store. The create is made FOR THE CALLER: every line the child gets must be one the caller holds, or the spawn is refused. Spawn sends nothing and takes no task: AFTER SPAWNING, send each child its work yourself (`send` with `text`), telling it you are its parent (your id, the one it reports to with `send` when done) and who its siblings are. {from:{agent, at}} makes a CLONE of `agent` at a fork point (ai_core `fork {at}`, made for the caller, same memory store, so it starts with that conversation up to `at`) and takes no other field: the clone keeps every setting of the chat (its bundle is the source's own, and its directive, model, name, provider and lines are the source's, none is applied or changed) and sits BESIDE its source; a call giving `from` with `bundle` is refused; a refusal from fork (the caller may not fork `agent`, cuts_turn, cuts_fold, no_such_row, parent_mid_turn, ...) passes through unchanged and nothing is left behind. Then the reply also has from:{agent, at} and copied. Returns {id, bundle, provider, model}.";
 
 /// A new agent from a bundle.
 #[derive(Debug, Deserialize)]
@@ -53,28 +48,28 @@ pub struct Cloned {
     pub from: ForkFrom,
 }
 
-/// The two shapes of `spawn`: a new agent from a bundle, or a clone from a fork point.
+/// The two shapes of `create`: a new agent from a bundle, or a clone from a fork point.
 #[derive(Debug, Deserialize)]
 #[serde(untagged)]
-pub enum Spawn {
+pub enum Create {
     /// `{bundle, name?, model?, provider?}`.
     Fresh(Fresh),
     /// `{from:{agent, at}}`.
     Cloned(Cloned),
 }
 
-/// `spawn`'s declaration: the fields of both shapes and the engine's `oneOf` of
+/// `create`'s declaration: the fields of both shapes and the engine's `oneOf` of
 /// `required` lists, so a call naming both `bundle` and `from`, or neither, is refused.
-impl JsonSchema for Spawn {
+impl JsonSchema for Create {
     fn schema_name() -> String {
-        "Spawn".to_string()
+        "Create".to_string()
     }
 
     fn json_schema(gen: &mut schemars::gen::SchemaGenerator) -> schemars::schema::Schema {
         let from = serde_json::to_value(gen.subschema_for::<ForkFrom>()).expect("a from schema");
         serde_json::from_value(serde_json::json!({
             "type": "object",
-            "description": SPAWN_DOC,
+            "description": CREATE_DOC,
             "properties": {
                 "bundle": {"type": "string", "minLength": 1, "description": "The bundle to spawn."},
                 "provider": {"type": "string", "minLength": 1, "description": "The provider agent the child completes through; yours when omitted."},
@@ -85,7 +80,7 @@ impl JsonSchema for Spawn {
             "oneOf": [{"required": ["bundle"]}, {"required": ["from"]}],
             "additionalProperties": false,
         }))
-        .expect("a spawn schema")
+        .expect("a create schema")
     }
 }
 
@@ -108,11 +103,14 @@ pub struct GetCount {
 #[serde(deny_unknown_fields)]
 pub struct Boot {}
 
+/// The web side: its renderer's `agent.call(payload)`.
+pub use fantastic_kernel::declared::web::WebCall;
+
 fantastic_kernel::verbs! {
     "boot" => Boot,
-    "bundles" => Bundles,
     "bundle" => Bundle,
-    "spawn" => Spawn,
+    "create" => Create,
     "fleet" => Fleet,
     "get_count" => GetCount,
+    "web_call" => WebCall,
 }

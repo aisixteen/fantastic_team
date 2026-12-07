@@ -2,7 +2,7 @@
 # their lines (grant model v9). Compiled into the binary (like fantastic's own
 # `src/tui/blueprint.yaml`) and written ONCE, at the first run: `fantastic_tui::seed_dir_with`
 # writes it after fantastic's stock tree, ids as written. Disk position is the parent
-# (nesting under `agents:`); no entry carries `parent_id`. `user`, `credentials` and `web` are
+# (nesting under `agents:`); no entry carries `parent_id`. `user` and `credentials` are
 # PARENT entries (only `id` and `agents`): the stock blueprint wrote them, so the team goes
 # beneath them. `@root` in a line names the kernel's root. Every later run rehydrates from
 # disk (the fs loader is the root loader) and never reads this file again, exactly as for
@@ -24,29 +24,24 @@
 #
 #   <root>
 #   +-- user                 (stock; parent entry)
-#   |   +-- sidebar            the page's left column (base `sidebar.tools`)
 #   |   +-- lead               the main lead (the `lead` bundle), the agent the person chats with
 #   |       +-- github           the GitHub connector
 #   |       +-- bundles          the bundles registry
 #   |       +-- tasks            the task registry: the tasks, pulled from the tracker (`github`)
-#   |       +-- worker_exec      the worker's restricted exec
-#   |       +-- worker_files     the worker's file bridge on the work folder
+#   |   +-- worker_exec        the worker's restricted exec (under `user`, outside the lead's tree)
+#   |   +-- worker_files       the worker's file bridge on the work folder (the same)
 #   +-- user/credentials     (stock; parent entry)
 #   |   +-- github_credentials   the connector's GitHub credential (GH_TOKEN, env ref): a key
 #   |                            store stays out of the team's tree
-#   +-- user/web             (stock; parent entry)
-#       +-- team_page          the team page
-#       +-- team_ws            the page's socket leg
+#
+# The page is fantastic's own canvas page (`web/canvas_page`, `kernels | agents | canvas`), served by the
+# stock `web` host and its stock leg `canvas_ws`; the team has no page agent and no leg of its own. The
+# leg's lines on the team's agents are in `stock_lines.yaml` (the seed writer takes no line on a stock
+# entry).
 #
 agents:
 - id: user
   agents:
-  # THE PAGE'S LEFT COLUMN: the base sidebar agent (it follows the kernel and publishes the
-  # tree's changes); its own one call is the files agent's `reflect` (the project's name).
-  - id: sidebar
-    handler_module: sidebar.tools
-    can:
-      files: {call: [reflect]}
   - id: lead
     # the lead is an AI chat (the `lead` bundle, base `ai_chat.tools`). It names no provider: the
     # binary knows none. The user adds a provider agent (its record in the team's yaml, or
@@ -94,11 +89,11 @@ agents:
       # the root's reflect, the cap of a cadencer's tree read
       '@root': {call: [reflect]}
       # its tools, in writing: what the cards hand the agents it spawns
-      bundles: {call: [bundles, bundle, spawn, get_count, fleet]}
+      bundles: {call: [bundle, create, get_count, fleet]}
       tasks: {call: [pull, list, get, add, assign, reassign, status, report]}
       github: {call: [issues, issue_view, issue_edit, issue_state, comment, label, project_field_set, pr_create, pr_status, staleness, push]}
-      worker_exec: {call: ['*']}
-      worker_files: {call: ['*']}
+      worker_exec: {call: [run, start, status]}
+      worker_files: {call: [read, write]}
     agents:
     - id: github
       handler_module: team_github.tools
@@ -125,14 +120,17 @@ agents:
       can:
         memory: {call: [append, read]}
         github: {call: [reflect, issues]}
-    - id: worker_exec
-      handler_module: exec_bridge.tools
-      allowed: [".*"]
-    - id: worker_files
-      handler_module: file_bridge.tools
-      root: '@work'
-      allow:
-      - .
+  # the worker's tools are children of `user`, like the stock `exec` and `files`: the page's leg
+  # holds its line on the lead's tree (`canvas_ws: lead`), which must not reach them. The lead
+  # holds its own lines on them, and the bundles hand those down.
+  - id: worker_exec
+    handler_module: exec_bridge.tools
+    allowed: [".*"]
+  - id: worker_files
+    handler_module: file_bridge.tools
+    root: '@work'
+    allow:
+    - .
 - id: credentials
   agents:
   - id: github_credentials
@@ -147,34 +145,3 @@ agents:
         host: api.github.com
         env:
           token: GH_TOKEN
-- id: web
-  agents:
-  # THE TEAM PAGE. `web` reads its `read_stream` by position (a child).
-  - id: team_page
-    handler_module: team_page.tools
-    verbs:
-      read_stream: '@read_stream'
-  # THE PAGE'S LEG: the page's one principal. On each agent whose html view the page mounts,
-  # that agent's `reflect` and the view's calls; on the lead's tree the base chat view's
-  # calls (every chat the lead spawns is in that tree). `web` holds the same lines (the cap,
-  # `stock_lines.yaml`).
-  - id: team_ws
-    handler_module: web_ws.tools
-    ingress_rule: allow_all_ingress
-    # a literal route: the stock canvas leg holds the host's catch-all `/{host_id}/ws`
-    route: /team_ws/ws
-    can:
-      # the cadencer's html view (a lead makes the cadencer, under that id)
-      cadencer: {call: [reflect, watch, status, set]}
-      tasks: {call: [reflect, watch, list, get]}
-      github: {call: [reflect, watch, pr_status]}
-      bundles: {call: [reflect, watch, bundles, bundle, fleet, get_count]}
-      lead: {call: [watch, reflect, history, rows, status, send, stop, context_clear, unembed]}
-      # the base chat view's inquiry reads and answers (the waiting badge follows the sidebar)
-      user: {call: [inquiries, answer_inquiry]}
-      # the base sidebar view: it watches its own agent alone
-      sidebar: {call: [reflect, watch]}
-      '@root': {call: [reflect]}
-      # the files the sidebar lists, and a file's view agent the page opens (`open_view`
-      # makes it under `files`): its `reflect`, then the view's `read` and `watch`
-      files: {call: [list, watch_path, unwatch_path, open_view, reflect, read, watch]}

@@ -11,5 +11,5 @@ model: "{{worker_model}}"
 can:
   memory: {call: [append, read, search]}
   provider: {call: [complete, watch, models]}
-  worker_exec: {call: ['*']}
+  worker_exec: {call: [run, start, status]}
   $parent: {call: [send]}

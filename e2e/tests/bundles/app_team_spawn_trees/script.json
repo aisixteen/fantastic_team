@@ -3,7 +3,7 @@
   "calls": [
    {
     "target": "bundles",
-    "type": "spawn",
+    "type": "create",
     "args": {
      "bundle": "lead"
     }
@@ -25,7 +25,7 @@
   "calls": [
    {
     "target": "bundles",
-    "type": "spawn",
+    "type": "create",
     "args": {
      "bundle": "project_lead"
     }
@@ -82,7 +82,7 @@
   "calls": [
    {
     "target": "bundles",
-    "type": "spawn",
+    "type": "create",
     "args": {
      "bundle": "worker"
     }
@@ -133,7 +133,7 @@
   "calls": [
    {
     "target": "bundles",
-    "type": "spawn",
+    "type": "create",
     "args": {
      "bundle": "worker"
     }

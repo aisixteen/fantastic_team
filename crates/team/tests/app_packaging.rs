@@ -92,122 +92,6 @@ fn csp() -> std::collections::BTreeMap<String, Vec<String>> {
         .collect()
 }
 
-/// Every `<name ...>` start tag in `html` as its attribute text (no regex crate).
-fn tags<'a>(html: &'a str, name: &str) -> Vec<&'a str> {
-    let open = format!("<{name}");
-    let mut out = Vec::new();
-    let mut at = 0;
-    while let Some(i) = html[at..].find(&open) {
-        let s = at + i + open.len();
-        at = s;
-        if !html[s..].starts_with(|c: char| c.is_whitespace() || c == '>') {
-            continue;
-        }
-        let e = s + html[s..].find('>').expect("tag closes");
-        out.push(&html[s..e]);
-    }
-    out
-}
-
-fn attr<'a>(tag: &'a str, name: &str) -> Option<&'a str> {
-    let key = format!("{name}=\"");
-    let i = tag.find(&key)?;
-    let v = &tag[i + key.len()..];
-    Some(&v[..v.find('"')?])
-}
-
-#[test]
-fn csp_allows_every_source_the_served_page_uses() {
-    let csp = csp();
-    let style = csp.get("style-src").expect("style-src");
-    assert_eq!(style, &["'self'"]);
-    assert!(csp["default-src"] == ["'self'"]);
-    for bad in ["unsafe-inline", "unsafe-eval", "data:", "blob:", "https:"] {
-        assert!(
-            !csp.values().flatten().any(|s| s.contains(bad)),
-            "csp allows {bad}"
-        );
-    }
-    let html = fantastic_team::page::index_html();
-    assert!(!html.contains("<style"), "inline <style>");
-    for t in tags(&html, "script") {
-        assert!(attr(t, "src").is_some(), "script without src: {t}");
-    }
-    let mut at = 0;
-    while let Some(i) = html[at..].find("<script") {
-        let s = at + i;
-        let gt = s + html[s..].find('>').unwrap() + 1;
-        let end = gt + html[gt..].find("</script>").expect("script closes");
-        assert!(html[gt..end].trim().is_empty(), "inline script body");
-        at = end;
-    }
-    for tag in html.split('<').skip(1) {
-        let tag = tag.split('>').next().unwrap();
-        assert!(attr(tag, "style").is_none(), "style attribute: {tag}");
-        for a in tag.split_whitespace().skip(1) {
-            let n = a.split('=').next().unwrap();
-            assert!(
-                !(n.len() > 2 && n.starts_with("on") && a.contains('=')),
-                "handler {a}"
-            );
-        }
-    }
-    let files = fantastic_team::page::FILES;
-    let mut refs = Vec::new();
-    for t in tags(&html, "link") {
-        refs.push(attr(t, "href").expect("link href"));
-    }
-    for t in tags(&html, "script") {
-        refs.push(attr(t, "src").unwrap());
-    }
-    for t in tags(&html, "iframe") {
-        refs.push(attr(t, "src").expect("iframe src"));
-    }
-    assert!(refs.len() >= 3, "{refs:?}");
-    for r in refs {
-        assert!(
-            !r.contains("://") && !r.starts_with("//"),
-            "cross-origin {r}"
-        );
-        let name = r.strip_prefix("/team_page/file/").unwrap_or(r);
-        assert!(files.contains(&name), "{r} is not a served file");
-    }
-}
-
-#[test]
-fn served_css_and_js_have_no_csp_violations() {
-    let page = fantastic_team::page::file_bytes;
-    let text = |f: &str| String::from_utf8(page(f).unwrap()).unwrap();
-    for f in ["page.js", "shim.js", "view_relay.js"] {
-        let js = text(f);
-        for bad in [
-            "setAttribute('style'",
-            "setAttribute(\"style\"",
-            ".cssText",
-            "eval(",
-            "new Function(",
-        ] {
-            assert!(!js.contains(bad), "{f} uses {bad}");
-        }
-    }
-    let shim = text("shim.js");
-    assert!(shim.contains("location.host"));
-    assert!(shim.contains("/team_ws/ws"));
-    for lit in ["http://", "https://", "ws://", "wss://"] {
-        assert!(!shim.contains(lit), "shim has a {lit} literal");
-    }
-    // the relay carries no markup of its own to inject into the page, bar the one srcdoc line that
-    // builds the sandboxed view (its connector text is a script inside that document, not on this page)
-    let relay = text("view_relay.js");
-    let tags: Vec<&str> = relay.lines().filter(|l| l.contains("<script")).collect();
-    assert_eq!(
-        tags.len(),
-        1,
-        "view_relay.js has script tags beyond the srcdoc: {tags:?}"
-    );
-    assert!(tags[0].contains("srcdoc"), "{}", tags[0]);
-}
-
 #[test]
 fn csp_stays_limited_to_the_one_port() {
     let conf = load_conf();
@@ -290,6 +174,8 @@ fn window_url_and_frontend_dist_name_the_same_origin() {
     assert_eq!(dist, url, "window url and frontendDist must match");
 }
 
+/// The window shows the base canvas page (checked by the owner on the Mac, 2026-12-07: the page draws
+/// under this policy), so the policy stays as it is: no `unsafe-inline`, one port.
 #[test]
 fn csp_has_no_unsafe_inline_and_one_port() {
     let conf = load_conf();

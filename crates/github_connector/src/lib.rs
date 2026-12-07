@@ -46,27 +46,25 @@ use serde_json::{Map, Value};
 
 /// The handler module name this bundle registers under.
 pub const HANDLER_MODULE: &str = "team_github.tools";
-/// The connector's own html view (the design mock's github page): the team page draws it
-/// from `reflect`. `{{agent}}` and `{{verbs}}` are filled at reflect time.
+/// The connector's own view (the design mock's github page, `view.html`): its renderer fills
+/// `{{verbs}}` with the connector's own verbs.
 const VIEW: &str = include_str!("view.html");
-/// The verbs the view calls on the connector: `watch` (it follows the connector's own
-/// events), its state and the PR lookup. All read.
-pub const VIEW_CALLS: [&str; 3] = ["watch", "reflect", "pr_status"];
+
+/// The `payload.type`s its `web_call` answers: the renderer's calls, each the verb it names.
+pub const WEB_TYPES: [&str; 2] = ["reflect", "pr_status"];
 
 /// The event every logged call emits on the connector's own id once it is served: the
 /// recent calls (and the rate and auth state the call read) changed.
 pub const CALL_SERVED: &str = "call_served";
 
-/// The connector's `view` for `reflect`: the page of [`VIEW`] with the agent's id, and the
-/// connector's own verbs as the list the page shows.
-pub(crate) fn view_of(id: &str) -> Value {
+/// The connector's renderer: [`VIEW`] with the connector's own verbs as the list the page shows.
+fn renderer_source() -> String {
     let verbs: Vec<&str> = verbs::VERBS
         .iter()
         .map(|v| v.name)
-        .filter(|n| !matches!(*n, "reflect" | "docs"))
+        .filter(|n| !matches!(*n, "reflect" | "docs" | "web_call"))
         .collect();
-    let template = VIEW.replace("{{verbs}}", &serde_json::json!(verbs).to_string());
-    team_agent_view::view(&template, id, serde_json::json!({id: VIEW_CALLS}))
+    team_agent_view::renderer(VIEW, &[("{{verbs}}", &serde_json::json!(verbs).to_string())])
 }
 
 /// The bundle name.
@@ -240,12 +238,24 @@ impl Handler for GithubConnectorBundle {
         None
     }
 
+    /// The agent drawn (`view.html` as a renderer, an ES module the page mounts).
+    fn renderer(&self, _record: &serde_json::Map<String, Value>) -> Option<String> {
+        Some(renderer_source())
+    }
+
     async fn handle(
         &self,
         agent_id: &AgentId,
         call: Self::Call,
         kernel: &Arc<Kernel>,
     ) -> Result<Reply, BundleError> {
+        let call = match call {
+            verbs::Call::WebCall(w) => match team_agent_view::web_own::<verbs::Call>(agent_id.as_str(), w.payload.r#type, w.payload.rest, &WEB_TYPES) {
+                Ok(own) => return self.handle(agent_id, own, kernel).await,
+                Err(refused) => return Ok(Some(refused)),
+            },
+            other => other,
+        };
         let mut cfg = Self::cfg(&agent_meta(agent_id, kernel));
         // boot is kernel bookkeeping (no settle to defer) and directive reads no key
         let keyless = matches!(call, verbs::Call::Boot(_) | verbs::Call::Directive(_));

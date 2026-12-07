@@ -2,12 +2,12 @@
 //!
 //! A spawnable bundle is a META BUNDLE: a fantastic `bundles/<name>/bundle.yaml` with a
 //! `base`, its directive (`record.post_system_prompt`) and its lines
-//! (`record.can`, grant model v9), and no model. The registry lists them (`bundles`, `bundle`),
-//! creates an agent from one (`spawn`) and reports the agents that run on them (`fleet`,
+//! (`record.can`, grant model v9), and no model. The registry shows one card (`bundle`; the list comes from the base's filtered `reflect {bundles: "all"}` on the create target),
+//! creates an agent from one (`create`) and reports the agents that run on them (`fleet`,
 //! `get_count`).
 //!
 //! The child runs on its SPAWNER's backend (its handler and provider fields), with the
-//! `model` the spawner names in `spawn` (its own when it names none): the spawner says
+//! `model` the spawner names in `create` (its own when it names none): the spawner says
 //! which model, from its own job prompt.
 //!
 //! NOTHING is counted or marked. An agent is its name and its bundle (`handler_module`),
@@ -24,21 +24,21 @@
 //! NO CLEANUP: nothing is retired or deleted when a child is done;
 //! `delete_agent` is the only way out.
 //!
-//! `spawn` may branch `from` a fork point of an existing agent (`from:{agent, at}`):
+//! `create` may branch `from` a fork point of an existing agent (`from:{agent, at}`):
 //! the registry forks it (ai_core `fork {at}`). The result is a CLONE with every setting of
 //! the source chat (its bundle is the source's own), its record untouched, beside the
 //! source. That call takes only `from`: the declaration is a `oneOf` of the two
 //! shapes, so mixing them is refused by the engine. The caller gets control of it; nothing
-//! else is written. `spawn` sends nothing and has no task: the caller kick-starts the child
+//! else is written. `create` sends nothing and has no task: the caller kick-starts the child
 //! with a plain `send`.
 //!
-//! Verbs: `boot`, `reflect`, `bundles`, `bundle`, `spawn`, `fleet`, `get_count`.
+//! Verbs: `boot`, `reflect`, `bundle`, `create`, `fleet`, `get_count`.
 //!
 //! WHAT IT PUBLISHES. The fleet is the tree, so the registry follows the kernel's own
 //! lifecycle stream (`added` / `removed`) from its `boot` on (the kernel sends it when it
 //! creates or loads the registry), and emits
 //! [`FLEET_CHANGED`] `{type, change: "added"|"removed", agent, bundle}` on its own id
-//! whenever an agent on a spawnable bundle is made (a `spawn`, a clone, a
+//! whenever an agent on a spawnable bundle is made (a `create`, a clone, a
 //! `create_agent`) or deleted. Its view watches the registry and re-reads on each one.
 
 #![deny(missing_docs)]
@@ -64,14 +64,12 @@ pub const HANDLER_MODULE: &str = "agentic_resources.tools";
 
 /// What the bundle is for: its one short man text; how to call it is rendered from its
 /// declared verbs (`docs`, `reflect`).
-pub const MAN: &str = "A registry of spawnable bundles (meta bundles): list them, spawn one as a child of the caller and report the agents running on them. A spawnable bundle is a meta bundle whose record carries a directive and its grants; a child runs on its spawner's provider, and the caller controls it.";
+pub const MAN: &str = "A registry of spawnable bundles (meta bundles): list the card of a bundle, create an agent from one as a child of the caller and report the agents running on them. A spawnable bundle is a meta bundle whose record carries a directive and its grants; a child runs on its spawner's provider, and the caller controls it.";
 
-/// The registry's own html view (the design mock's agentic_resources page): the team page
-/// draws it from `reflect`. `{{agent}}` is the agent's id, filled at reflect time.
+/// The registry's own view (`view.html`): [`team_agent_view::renderer`] makes the module the page mounts.
 const VIEW: &str = include_str!("view.html");
-/// The verbs the view calls on the registry: `watch` (it follows the registry's own
-/// events), its kinds, one kind, the fleet and the count.
-pub const VIEW_CALLS: [&str; 5] = ["watch", "bundles", "bundle", "fleet", "get_count"];
+/// The `payload.type`s its `web_call` answers: the renderer's calls, each the verb it names.
+pub const WEB_TYPES: [&str; 4] = ["reflect", "bundle", "fleet", "get_count"];
 
 /// The event the registry emits on its own id when its fleet changed.
 pub const FLEET_CHANGED: &str = "fleet_changed";
@@ -201,15 +199,6 @@ fn cards_of(kernel: &Kernel) -> (Vec<Card>, Vec<String>) {
     (cards::of(kernel), errors)
 }
 
-fn bundles_list(cards: &[Card]) -> Value {
-    Value::Array(
-        cards
-            .iter()
-            .map(|c| json!({"name": c.name, "purpose": c.purpose}))
-            .collect(),
-    )
-}
-
 // ── the bundle ──────────────────────────────────────────────────────
 
 #[async_trait]
@@ -236,12 +225,24 @@ impl Handler for AgenticResourcesBundle {
         &record::RECORD
     }
 
+    /// The agent drawn (`view.html` as a renderer, an ES module the page mounts).
+    fn renderer(&self, _record: &serde_json::Map<String, Value>) -> Option<String> {
+        Some(team_agent_view::renderer(VIEW, &[]))
+    }
+
     async fn handle(
         &self,
         agent_id: &AgentId,
         call: Self::Call,
         kernel: &Arc<Kernel>,
     ) -> Result<Reply, BundleError> {
+        let call = match call {
+            verbs::Call::WebCall(w) => match team_agent_view::web_own::<verbs::Call>(agent_id.as_str(), w.payload.r#type, w.payload.rest, &WEB_TYPES) {
+                Ok(own) => return self.handle(agent_id, own, kernel).await,
+                Err(refused) => return Ok(Some(refused)),
+            },
+            other => other,
+        };
         if agent_of(kernel, agent_id).is_none() {
             return Ok(None);
         }
@@ -258,19 +259,12 @@ impl Handler for AgenticResourcesBundle {
                     "id": agent_id.as_str(),
                     "sentence": MAN,
                     "enabled": true, "bundles": names,
-                    "view": team_agent_view::view(
-                        VIEW,
-                        agent_id.as_str(),
-                        json!({agent_id.as_str(): VIEW_CALLS}),
-                    ),
                 })
             }
-            verbs::Call::Bundles(_) => {
-                let (cards, errors) = cards_of(kernel);
-                json!({"bundles": bundles_list(&cards), "errors": errors})
-            }
+            // answered above, as the verb it names
+            verbs::Call::WebCall(_) => unreachable!("a web_call is answered before the match"),
             verbs::Call::Bundle(a) => bundle_reply(kernel, &a.name),
-            verbs::Call::Spawn(a) => {
+            verbs::Call::Create(a) => {
                 // the create (or the fork) is a call made for the asker (#795): the verb
                 // defers its settle and the call's settle settles it
                 let d = match kernel.defer() {
@@ -281,7 +275,7 @@ impl Handler for AgenticResourcesBundle {
                 let done = move |reply: Value| async move {
                     k.settle_deferred(d.pid(), Outcome::of_reply(Some(d.pid()), reply));
                 };
-                spawn(agent_id, a, kernel, done).await;
+                make(agent_id, a, kernel, done).await;
                 return Ok(None);
             }
             verbs::Call::Fleet(_) => fleet_reply(kernel),
@@ -320,10 +314,10 @@ fn bundle_reply(kernel: &Kernel, name: &str) -> Value {
     }
 }
 
-/// `spawn`: a child of the asker, created FOR THE ASKER (`call_for`), so the kernel judges
+/// `create`: a child of the asker, created FOR THE ASKER (`call_for`), so the kernel judges
 /// the create and every line it writes as the asker's own (grant model v9: an agent hands
 /// out only what its written lines hold). `done` gets the reply.
-async fn spawn<F, Fut>(reg: &AgentId, a: verbs::Spawn, kernel: &Arc<Kernel>, done: F)
+async fn make<F, Fut>(reg: &AgentId, a: verbs::Create, kernel: &Arc<Kernel>, done: F)
 where
     F: FnOnce(Value) -> Fut + Send + 'static,
     Fut: std::future::Future<Output = ()> + Send + 'static,
@@ -333,12 +327,12 @@ where
     let Some(asker) = Asker::current() else {
         return done(refusal::refusal(
             refusal::BAD_ARG,
-            "spawn: no asker".to_string(),
+            "create: no asker".to_string(),
         ))
         .await;
     };
     let fresh = match a {
-        verbs::Spawn::Cloned(c) => {
+        verbs::Create::Cloned(c) => {
             // a clone is of the source's own bundle
             let src = AgentId::from(c.from.agent.as_str());
             let Some(source) = agent_of(kernel, &src) else {
@@ -356,9 +350,9 @@ where
                 ))
                 .await;
             }
-            return spawn_from(kernel, &asker, bundle, c.from.agent, c.from.at, done).await;
+            return create_from(kernel, &asker, bundle, c.from.agent, c.from.at, done).await;
         }
-        verbs::Spawn::Fresh(f) => f,
+        verbs::Create::Fresh(f) => f,
     };
     let bundle = fresh.bundle.clone();
     let Some(card) = cards.iter().find(|c| c.name == bundle) else {
@@ -434,7 +428,7 @@ const PROVIDER_VERBS: [&str; 3] = ["complete", "watch", "models"];
 const STORE_VERBS: [&str; 3] = ["append", "read", "search"];
 
 /// The child's chat record: an AI chat (its bundle's base, `ai_chat.tools`) that
-/// completes through `provider_id` on `model`. `provider` and `model` in the spawn name
+/// completes through `provider_id` on `model`. `provider` and `model` in the create name
 /// them; absent, the spawner's own (an AI spawner is a chat with a `provider_id`); no
 /// `model` anywhere, the provider's default. A caller that is no chat (the operator, a
 /// tool) names the `provider`.
@@ -469,7 +463,7 @@ fn chat_of(
         .or_else(|| own(fantastic_ai_core::remote_provider::PROVIDER_FIELD))
     else {
         return Err(refusal::missing(
-            "spawn",
+            "create",
             "provider (the provider agent the child completes through; a chat spawner's is its own)",
         ));
     };
@@ -519,10 +513,10 @@ pub fn tier_lines(mut can: Map<String, Value>, tier: &Map<String, Value>) -> Map
     can
 }
 
-/// `spawn {from:{agent, at}}`: `fork {at}` of `src`, made FOR THE ASKER, makes a CLONE
+/// `create {from:{agent, at}}`: `fork {at}` of `src`, made FOR THE ASKER, makes a CLONE
 /// of it — same bundle, same record, same level (beside its source, in the source's
 /// store). Nothing is written over the copy; whatever the fork refuses passes through.
-async fn spawn_from<F, Fut>(
+async fn create_from<F, Fut>(
     kernel: &Arc<Kernel>,
     asker: &Asker,
     bundle: String,

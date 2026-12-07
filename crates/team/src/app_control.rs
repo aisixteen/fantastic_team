@@ -16,8 +16,7 @@ pub fn free_port(host: &str) -> Result<u16, String> {
 #[cfg(test)]
 mod tests {
     use crate::test_boot::{boot_at, Seed};
-    use crate::{hydrate, page};
-    use fantastic_kernel::bootstrap::DEFAULT_ROOT_ID;
+    use crate::{hydrate, webui::PAGE_PATH};
     use serde_json::{json, Value};
     use std::path::Path;
 
@@ -63,7 +62,7 @@ mod tests {
         resp.split_whitespace().nth(1).unwrap().parse().unwrap()
     }
 
-    /// Open a raw websocket on `/team_ws/ws`; the handshake head and the stream.
+    /// Open a raw websocket on `/canvas_root/ws`; the handshake head and the stream.
     async fn ws_open(port: u16) -> (String, tokio::net::TcpStream) {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
         let mut c = loop {
@@ -73,7 +72,7 @@ mod tests {
             }
         };
         let hs = format!(
-            "GET /team_ws/ws HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n"
+            "GET /canvas_root/ws HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n"
         );
         c.write_all(hs.as_bytes()).await.unwrap();
         let mut head = Vec::new();
@@ -156,12 +155,13 @@ mod tests {
         let dir = tempfile::TempDir::new().unwrap();
         let port = free_port();
         let k = boot_at(dir.path(), Seed::Team, &[], Some(port)).await;
-        let resp = http_get(port, page::PAGE_PATH).await;
+        let resp = http_get(port, PAGE_PATH).await;
         assert_eq!(status_of(&resp), 200, "{resp}");
-        let js = http_get(port, "/team_page/file/page.js").await;
+        // the base thin client the page imports is the canvas page's own file
+        let js = http_get(port, "/canvas_page/file/client.min.js").await;
         assert_eq!(status_of(&js), 200, "{js}");
         assert_eq!(
-            status_of(&http_get(port, "/team_page/file/other.txt").await),
+            status_of(&http_get(port, "/canvas_page/file/other.txt").await),
             404
         );
         assert!(
@@ -171,46 +171,31 @@ mod tests {
         k.stop().await;
     }
 
-    /// The page leg's lines are the blueprint's: the seeded `team_ws` may call, on each mounted
-    /// html view's agent, its `reflect` and that view's calls; on the lead's tree the base chat
-    /// view's calls; the `user` verbs the page uses; the base sidebar view's read calls; the
-    /// root's `reflect`; the files the sidebar lists and a file's view. Nothing else and never
-    /// `*`. The stock `web` holds every one of them (the cap).
+    /// The page leg is the stock `canvas_ws`: its stock lines stay and the team adds its two (the
+    /// lead, whose tree holds every team agent, and the cadencer a lead makes under `user`): each
+    /// `reflect`, `watch` and `web_call`. Nothing else and never `*`. The stock `web` holds the cap
+    /// already (its line on `user`).
     #[tokio::test(flavor = "multi_thread")]
-    async fn the_seeded_page_leg_may_call_exactly_its_blueprint_verbs() {
+    async fn the_seeded_page_leg_may_call_exactly_its_stock_and_team_lines() {
         let dir = tempfile::TempDir::new().unwrap();
         hydrate::seed(dir.path()).unwrap();
-        let can = read_can(dir.path(), "web/agents/team_ws");
+        let can = read_can(dir.path(), "web/agents/canvas_ws");
+        let stock = json!({"call": ["web_call", "reflect", "watch"]});
+        let drawn = json!({"call": ["reflect", "watch", "web_call"]});
         let want = json!({
-            "cadencer": {"call": ["reflect", "watch", "status", "set"]},
-            "tasks": {"call": ["reflect", "watch", "list", "get"]},
-            "github": {"call": ["reflect", "watch", "pr_status"]},
-            "bundles": {"call": ["reflect", "watch", "bundles", "bundle", "fleet", "get_count"]},
-            "lead": {"call": ["watch", "reflect", "history", "rows", "status", "send", "stop", "context_clear", "unembed"]},
-            "user": {"call": ["inquiries", "answer_inquiry"]},
-            "sidebar": {"call": ["reflect", "watch"]},
-            (DEFAULT_ROOT_ID): {"call": ["reflect"]},
-            "files": {"call": ["list", "watch_path", "unwatch_path", "open_view", "reflect", "read", "watch"]},
+            "canvas_root": stock, "sidebar": stock, "kernels": stock, "agents": stock,
+            "cadencer": drawn, "lead": drawn,
         });
         assert_eq!(can, want, "{can}");
         assert!(!can.to_string().contains("\"*\""), "never `*`: {can}");
-        // the stock `web` holds each of the leg's lines, its own stock verbs kept
+        // the stock `web` holds a line on `user`, whose tree holds the lead and the cadencer
         let web = read_can(dir.path(), "web");
-        for (target, level) in want.as_object().unwrap() {
-            for v in level["call"].as_array().unwrap() {
-                assert!(
-                    web[target]["call"].as_array().unwrap().contains(v),
-                    "web {target} {v}: {web}"
-                );
-            }
+        for v in ["web_call", "reflect", "watch"] {
+            assert!(
+                web["user"]["call"].as_array().unwrap().contains(&json!(v)),
+                "web user {v}: {web}"
+            );
         }
-        assert!(
-            web["files"]["call"]
-                .as_array()
-                .unwrap()
-                .contains(&json!("write")),
-            "the stock verbs stay: {web}"
-        );
     }
 
     /// The seeded record at `rel` under `user`: its `can`, read from disk.
@@ -226,7 +211,7 @@ mod tests {
     }
 
     /// fantastic refuses a web boot in which two children declare the same literal route
-    /// (fantastic#446: "is already declared by"). The team's page and socket leg, mounted
+    /// (fantastic#446: "is already declared by"). The canvas page and the socket leg, mounted
     /// next to each other on the one host, must not clash.
     #[tokio::test(flavor = "multi_thread")]
     async fn team_web_routes_do_not_clash_at_boot() {
@@ -234,13 +219,13 @@ mod tests {
         let port = free_port();
         // the boot of the host is the clash check: it must succeed and serve both routes
         let k = boot_at(dir.path(), Seed::Team, &[], Some(port)).await;
-        let resp = http_get(port, page::PAGE_PATH).await;
+        let resp = http_get(port, PAGE_PATH).await;
         assert_eq!(status_of(&resp), 200, "{resp}");
         assert!(!resp.contains("is already declared by"), "{resp}");
         let (head, _c) = ws_open(port).await;
         assert!(head.starts_with("HTTP/1.1 101"), "{head}");
         let status = k
-            .resolve_target(page::WEB_ID)
+            .resolve_target("web")
             .and_then(|w| w.record().meta.get("status").cloned());
         assert!(
             !status

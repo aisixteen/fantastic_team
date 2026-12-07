@@ -8,7 +8,7 @@ through two sub-leads, each of which spawns one worker; whoever spawns an agent 
 answers; there is no script.
 
 Waits for the lead's `done` (or the test's `timeout`), then checks, as the cli test does: solved; 4
-`spawn` calls; no spawned agent left; no orphans; the records are the ones it started with; the registry
+`create` calls; no spawned agent left; no orphans; the records are the ones it started with; the registry
 counts none running. The model's own path is only reported.
 
 **Depends on aisixteen/fantastic#467 (reach race).** Until it merges, the workers this test spawns

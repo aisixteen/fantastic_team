@@ -1,6 +1,7 @@
 id: lead
 handler_module: ai_chat.tools
 provider_id: provider
+model: "{{model_name}}"
 max_tokens: {{max_tokens}}
 no_repeat_ngram_size: {{no_repeat_ngram_size}}
 repetition_penalty: {{repetition_penalty}}
@@ -10,8 +11,6 @@ memory_store_id: memory
 can:
   memory: {call: [append, read, copy, search]}
   provider: {call: [complete, watch, models]}
-  # the cap of a keyed provider's key read (the provider sits under it)
-  credentials: {call: [get]}
   # the written hold of the `$parent: {call: [send]}` each agent it makes gets
   lead: {call: [send]}
   # what it makes (its scheduler, the cards' agents), on its parent:
@@ -25,6 +24,6 @@ can:
         sublead: {'*': '*'}
         remote_sublead: {'*': '*'}
         scheduler.tools: {'*': '*'}
-  worker_exec: {call: ['*']}
-  bundles: {call: [bundles, bundle, spawn, get_count, fleet]}
+  worker_exec: {call: [run, start, status]}
+  bundles: {call: [bundle, create, get_count, fleet]}
   kernel_state: {call: [docs]}

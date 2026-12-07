@@ -34,10 +34,10 @@ fn fantastic_s_one_shot_words_run_here() {
     ]);
     assert_eq!(o.status.code(), Some(1));
     assert!(text(&o.stderr).contains("no kernel runs on this state folder"));
-    // `import` is fantastic's too: it wants a path and a parent
-    let o = run(&["import"]);
+    // `run` is fantastic's too: it wants the command to run
+    let o = run(&["run"]);
     assert_eq!(o.status.code(), Some(2));
-    assert!(text(&o.stderr).contains("no path"), "{}", text(&o.stderr));
+    assert!(text(&o.stderr).contains("needs the command"), "{}", text(&o.stderr));
 }
 
 /// The launcher passes the team's text to `main_with` as a `readme` section; fantastic

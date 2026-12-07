@@ -375,18 +375,8 @@ jobs:
         run: cargo test --manifest-path e2e/Cargo.toml --locked
       - name: scripted e2e tests
         if: runner.os != 'Windows'
-        run: cargo run --manifest-path e2e/Cargo.toml --locked -- --only-free --lanes 999
+        run: cargo run --manifest-path e2e/Cargo.toml --locked -- --free --no-model --lanes 999
       - uses: actions/download-artifact@v4
         with:
           name: fantastic_team-${{ matrix.os }}
           path: bin
-      - name: browser for the web wave's ui tests
-        if: runner.os != 'Windows'
-        run: |
-          python3 -m pip install --user playwright==1.55.0
-      # the web wave's ui/app tests, Python until they move to Rust with the new web UI
-      - name: web wave e2e tests
-        if: runner.os != 'Windows'
-        run: |
-          chmod +x bin/fantastic_team
-          python3 e2e/web/run.py --only-free --bin bin/fantastic_team

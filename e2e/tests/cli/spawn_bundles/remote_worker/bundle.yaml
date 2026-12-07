@@ -6,7 +6,7 @@ record:
   # grant model v9: the registry adds `$parent: {call: [send]}`, the provider's and the
   # store's at the spawn
   can:
-    worker_exec: {call: ['*']}
+    worker_exec: {call: [run, start, status]}
   post_system_prompt: |
     You are a worker whose workspace is a box reached over ssh. Your task gives the ssh line and the box's
     clone: run every command there through your exec agent as `ssh` with that line and `cd <clone> && <command>`,

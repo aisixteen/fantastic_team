@@ -4,9 +4,11 @@
 //! The word is cut out by [`split`] and its flags are passed to fantastic's
 //! `--headless --port --host`; the browser is the View.
 //!
-//! `webui` and `canvas` together are refused: both mount a `web_ws` leg on the one
-//! `/{host_id}/ws` route (`team_ws` and `canvas_ws`), and the second wins, so the
-//! other page would load and never connect.
+//! `webui` and `canvas` together are refused: both serve the one canvas page on the one web host.
+
+/// The page the web host serves: fantastic's own canvas page (its `kernels | agents | canvas` layout
+/// and the `fit | col | spatial` switch) on the stock `canvas_root`; the team has no page of its own.
+pub const PAGE_PATH: &str = "/canvas_page/file/index.html";
 
 /// What `webui` was given.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -29,7 +31,7 @@ pub fn page_url(host: &str, port: u16) -> String {
     } else {
         format!("{host}:{port}")
     };
-    format!("http://{authority}{}", crate::page::PAGE_PATH)
+    format!("http://{authority}{PAGE_PATH}")
 }
 
 fn port_of(v: &str) -> Result<u16, String> {
@@ -178,15 +180,15 @@ mod tests {
     fn the_page_url_names_a_dialable_host() {
         assert_eq!(
             page_url("127.0.0.1", 8123),
-            "http://127.0.0.1:8123/team_page/file/index.html"
+            "http://127.0.0.1:8123/canvas_page/file/index.html"
         );
         assert_eq!(
             page_url("0.0.0.0", 8123),
-            "http://localhost:8123/team_page/file/index.html"
+            "http://localhost:8123/canvas_page/file/index.html"
         );
         assert_eq!(
             page_url("::1", 8123),
-            "http://[::1]:8123/team_page/file/index.html"
+            "http://[::1]:8123/canvas_page/file/index.html"
         );
     }
 }

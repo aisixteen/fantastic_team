@@ -108,9 +108,9 @@ What the ssh twins measured at `a9b7a31` (#252: the backends and the key are on 
 - `memory.callable_by`: `roles` `*`, `tasks` `*`;
 - `credentials.callable_by`: `github` `*` (declared; fantastic applies it when it creates the store);
 - the root's `callable_by` (`@root`): `board` `[reflect]`;
-- `user.callable_by`: `team_ws` `[inquiries, answer_inquiry]` (on the existing `user` entry, which also carries `agents:`).
+- (Old note, first-run lines of the former page leg `team_ws`; the page is now the base canvas page and the leg is the stock `canvas_ws`: see `crates/team/stock_lines.yaml`.)
 
-The agents the person makes later (`dispatcher`, `cadencer`) still carry their own `callable_by: {team_ws: [...]}` on their records. Team chooses no key mode and makes no helper agent (`team_app::choose_key_mode` and `new_team::choose_key_mode` are gone): the key mode is the person's, through fantastic's set-up page. Without a mode there is no credential store, and the declared `github` grant waits in `.fantastic/cli/grants.yaml` until fantastic makes it.
+The agents the person makes later (`dispatcher`, `cadencer`) hold no line for the page: the cadencer's is in `stock_lines.yaml` on `canvas_ws`. Team chooses no key mode and makes no helper agent (`team_app::choose_key_mode` and `new_team::choose_key_mode` are gone): the key mode is the person's, through fantastic's set-up page. Without a mode there is no credential store, and the declared `github` grant waits in `.fantastic/cli/grants.yaml` until fantastic makes it.
 
 ## Pin at `8eca583`
 
@@ -186,7 +186,7 @@ The agents the person makes later (`dispatcher`, `cadencer`) still carry their o
 - The launcher seeds the folder before `main_with`; the kernel never seeds.
 - `BootstrapOptions::one_shot(state_dir, work_dir)` has two folders.
 - The `status` reply of an AI agent has `inquiry_from`: the cadencer holds `send` and `status` on its digest leads and reads an open inquiry from it.
-- Base's boot writes the way back, so `team_ws` and every agent may `send` to `user` and an AI agent holds `*`. This is base's behaviour and the team keeps it; the blueprint is unchanged.
+- Base's boot writes the way back, so every agent may `send` to `user` and an AI agent holds `*`. This is base's behaviour and the team keeps it; the blueprint is unchanged.
 - The team calls base's `error_text`, `Kernel::exists`, `grants::union` and `USAGE_KEYS` in place of its own copies.
 
 ## Pin at `c8c6ad7`
@@ -329,8 +329,8 @@ The agents the person makes later (`dispatcher`, `cadencer`) still carry their o
 
 `Cargo.lock` pins fantastic `9f11c12f` (base main after the grant model v9 #761/#762/#767, everything async #795–#809 and the Python removal #822). What changed on the team side:
 
-- **Grants are v9 `can` lines.** Every record holds one field, `can`: `{target: {call|update|create}}`. `can_call`, `callable_by`, `$self` and `$subtree` are gone, and nothing writes a line at run time (`tree::grant_*`, `declared_views`, the dispatcher's `open` and `worker_view` are deleted). The blueprint holds every line; the first run adds the cap of the team's lines to the stock `user` (root `reflect`) and `web` (every line of `team_ws`) records from `stock_lines.yaml` and the blueprint, because the seed writer takes no line on a parent entry.
-- **The stock tree moved.** `web` is under `user` and holds the canvas leg (`canvas_ws`, the host's catch-all WS route), so `team_ws` mounts a literal route, `/team_ws/ws`. `github_credentials` is under the stock `credentials` (a key store stays out of the team's tree); the team seeds its own `sidebar` under `user` (the base seeds none).
+- **Grants are v9 `can` lines.** Every record holds one field, `can`: `{target: {call|update|create}}`. `can_call`, `callable_by`, `$self` and `$subtree` are gone, and nothing writes a line at run time (`tree::grant_*`, `declared_views`, the dispatcher's `open` and `worker_view` are deleted). The blueprint holds every line; the first run adds the cap of the team's lines to the stock `user` (root `reflect`) and `web` (the lines of the page's leg `canvas_ws`) records from `stock_lines.yaml` and the blueprint, because the seed writer takes no line on a parent entry.
+- **The stock tree moved.** `web` is under `user` and holds the canvas leg (`canvas_ws`, the host's catch-all WS route), so the page's socket is the canvas's own route, `/canvas_root/ws`. `github_credentials` is under the stock `credentials` (a key store stays out of the team's tree); the team seeds its own `sidebar` under `user` (the base seeds none).
 - **Spawn creates for its asker.** The bundles registry creates each child with `call_for` (the kernel judges the create and every line as the spawner's): the spawner holds every line its card names, `send` on its own tree (the source of the child's `$parent` line) and its create line one level up, on `user` (a create line gives nothing on its own target).
 - **Every call is a continuation.** The connectors, the task registry, the dispatcher and the cadencer defer their settle and finish in the step that runs with the reply (`peers::Peers::ask` takes a `Then`); the cadencer's timer and the team notice run as the cadencer (`spawn_inherit`).
 
@@ -372,3 +372,16 @@ The ssh twins (`cli_ssh`, `gpu_cli_ssh`) no longer put a kernel on the box (the 
 ## Pin at `36a22b3`
 
 `Cargo.lock` pins fantastic `36a22b3` (#869): a large reply is folded, with its summary, before its first send, and a recall reply stays whole. The scripted plug answers summary tasks itself.
+
+## Pin at `9ed4f458`
+
+`Cargo.lock` and `e2e/Cargo.lock` pin fantastic `9ed4f458` (#904 the canvas page `kernels | agents | canvas`, #905 the `fit | col | spatial` switch with fit by default, #908 fit starts on the agents list's first agent when the canvas has no cell). The team serves the base canvas page (`/canvas_page/file/index.html`, on the stock `canvas_root`: fit starts on its first cell, the garage) through the stock `web` host and its stock leg `canvas_ws`; the team's own page agent, its renderer code and its `team_ws` leg are gone. The leg's lines on the lead and the cadencer are in `stock_lines.yaml`.
+
+## Pin at `e18f6f0a`
+
+`Cargo.lock` and `e2e/Cargo.lock` pin fantastic `e18f6f0a`. What the team met:
+- **Stock blueprint:** it writes the `sidebar` agent itself (at the root), so the team's blueprint no longer does.
+- **Page files:** `fantastic_tui::VIEW_SKINS` and `VIEW_RELAY_JS` are gone from the base with the thin canvas client. The team page keeps copies of them as team files until the owner decides (see the interim commit).
+- **Inbox items:** an item's payload is an `Arc<Value>`.
+- **Build:** the canvas page crate packs with a sha-pinned esbuild; a host without Go copies `linux-x64/esbuild` into the checkout.
+- **CLI:** `fantastic import` is gone with `export_subtree`/`import_subtree`.

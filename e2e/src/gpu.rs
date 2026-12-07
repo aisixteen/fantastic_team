@@ -36,7 +36,7 @@ pub fn task(name: &str) -> String {
     match name {
         "single_lead" => format!("{BROKEN}Find the bugs yourself, fix them and commit the fix. {}{END}", COMMIT.trim()),
         "lead_spawns_two" => format!(
-            "{BROKEN}Do not fix it yourself: spawn two workers with the bundle `worker` (`spawn` on `bundles`), one for adder.py and one for muler.py, each one then sent (`send`) its task naming its file. {COMMIT}Tell each worker to commit its fix this way, and: \"send your parent a message when you are done\".{TELL}{DELETE} Check that the test passes at the end.{END}"
+            "{BROKEN}Do not fix it yourself: spawn two workers with the bundle `worker` (`create` on `bundles`), one for adder.py and one for muler.py, each one then sent (`send`) its task naming its file. {COMMIT}Tell each worker to commit its fix this way, and: \"send your parent a message when you are done\".{TELL}{DELETE} Check that the test passes at the end.{END}"
         ),
         "precreated_1_2" => format!(
             "{BROKEN}Two workers already exist, `w1` and `w2`, and can run the exec agent. Do not fix it yourself: send `w1` a message to fix adder.py and `w2` one to fix muler.py (verb `send`). {COMMIT}Tell each worker to commit its fix this way. Wait for both answers, then check that the test passes.{END}"
@@ -45,7 +45,7 @@ pub fn task(name: &str) -> String {
             "{BROKEN}Your sub-lead `s1` already exists, with two workers under it, `w1` and `w2`. Do not fix it yourself: send `s1` a message to have adder.py fixed through `w1` and muler.py through `w2` (verb `send`). {COMMIT}Tell it to pass on that each fix is committed this way. Wait for its answer, then check that the test passes.{END}"
         ),
         "leads_spawn_leads" => format!(
-            "{BROKEN}Do not fix it yourself: spawn one sub-lead with the bundle `sublead` (`spawn` on `bundles`), then send (`send`) it its task naming both files, adder.py and muler.py. The sub-lead spawns one worker per file. {COMMIT}Tell it that each worker commits this way, and tell it: \"send your parent a message when you are done\".{TELL}{DELETE} Check that the test passes at the end.{END}"
+            "{BROKEN}Do not fix it yourself: spawn one sub-lead with the bundle `sublead` (`create` on `bundles`), then send (`send`) it its task naming both files, adder.py and muler.py. The sub-lead spawns one worker per file. {COMMIT}Tell it that each worker commits this way, and tell it: \"send your parent a message when you are done\".{TELL}{DELETE} Check that the test passes at the end.{END}"
         ),
         _ => String::new(),
     }
@@ -465,10 +465,10 @@ pub fn ssh_task(name: &str) -> String {
             "{BROKEN}Your sub-lead `s1` exists here, with its workers `w1` and `w2`. Make the box's clone first. Then have `s1` get adder.py fixed through `w1` (commit, push), and muler.py fixed on the box through `w2` (pull first, commit, push): {on_box}, for `s1` to pass on to `w2` word for word. Read `w2`'s `history`. {COMMIT}Tell it to pass it on."
         ),
         "lead_spawns_two" => format!(
-            "{BROKEN}Spawn two workers here (`spawn` on `bundles`): `w1` for adder.py, bundle `worker`, then `send` it that task; and one for the box, bundle `remote_worker`. Make the box's clone, then `send` the second its task: pull, fix muler.py, commit and push on the box, where {on_box}. Each commits and pushes. {COMMIT}{DELETE}"
+            "{BROKEN}Spawn two workers here (`create` on `bundles`): `w1` for adder.py, bundle `worker`, then `send` it that task; and one for the box, bundle `remote_worker`. Make the box's clone, then `send` the second its task: pull, fix muler.py, commit and push on the box, where {on_box}. Each commits and pushes. {COMMIT}{DELETE}"
         ),
         "leads_spawn_leads" => format!(
-            "{BROKEN}Make the box's clone, then spawn one sub-lead here (`spawn` on `bundles`, bundle `sublead`) and `send` it its task: one worker fixes adder.py here (bundle `worker`), and one pulls, fixes muler.py, commits and pushes on the box (bundle `remote_worker`), where {on_box}, for the sub-lead to pass on to that worker word for word. Each worker commits and pushes; the sub-lead deletes both when done. {COMMIT}{DELETE}"
+            "{BROKEN}Make the box's clone, then spawn one sub-lead here (`create` on `bundles`, bundle `sublead`) and `send` it its task: one worker fixes adder.py here (bundle `worker`), and one pulls, fixes muler.py, commits and pushes on the box (bundle `remote_worker`), where {on_box}, for the sub-lead to pass on to that worker word for word. Each worker commits and pushes; the sub-lead deletes both when done. {COMMIT}{DELETE}"
         ),
         _ => String::new(),
     }
@@ -494,7 +494,7 @@ pub async fn ssh_spawn_run(t: &mut TeamCtx, v: &mut V, name: &str) -> Result<()>
     )
     .await?;
     scenarios::check_in_leads(t, &[LEAD]);
-    let mut expect = scenarios::provider_there(t, LEAD);
+    let mut expect = scenarios::provider_there(t, "user");
     expect.insert(LEAD.into(), (cli::CHAT.into(), "user".into()));
     expect.insert(
         "bundles".into(),
@@ -539,7 +539,7 @@ pub async fn ssh_spawn_run(t: &mut TeamCtx, v: &mut V, name: &str) -> Result<()>
         "something was spawned",
         team::log_calls(&t.team().log())
             .iter()
-            .any(|(a, b)| a == "bundles" && b == "spawn"),
+            .any(|(a, b)| a == "bundles" && b == "create"),
         "",
     );
     b.end(t, v, "", true, true).await;

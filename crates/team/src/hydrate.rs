@@ -5,9 +5,9 @@
 //!   (`crates/team/blueprint.yaml`), before the kernel boots; ids as written, the grants and
 //!   the config as the yaml says (fantastic `src/tui/src/boot/seed.rs`, `seed_dir_with`
 //!   and `write_blueprint`).
-//!   The same first run adds the CAP of the team's lines to the stock `user` and `web`
-//!   records it just wrote ([`STOCK_LINES`], and every line of the page leg on `web`): the
-//!   seed writer takes no line on a parent entry.
+//!   The same first run adds the team's lines to the stock records it just wrote
+//!   ([`STOCK_LINES`]: the sidebar's lists and the page leg `canvas_ws`): the seed writer
+//!   takes no line on a stock entry.
 //! * EVERY RUN AFTER: the fs loader (`kernel_state`) is the root loader. It rehydrates
 //!   `.fantastic/agents/**/agent.yaml` and writes every change back, and fantastic's own
 //!   boot (`kern/host.rs`, `Host::boot`) does the rest (`bundle_watch` follows the
@@ -29,16 +29,9 @@ pub const BLUEPRINT: &str = include_str!("../blueprint.yaml");
 /// The lines the stock records hold as the cap of the team's own, compiled in.
 pub const STOCK_LINES: &str = include_str!("../stock_lines.yaml");
 
-/// The page's socket leg: the stock `web` holds every line it holds.
-const LEG: &str = "team_ws";
-
 /// The team folder's work dir, as a blueprint value: the one value that is not the same on
 /// every machine (an absolute path), so the first run fills it in.
 const WORK_PLACEHOLDER: &str = "@work";
-
-/// The page's `read_stream` as its record declares it: one source in code
-/// ([`crate::page::read_stream_declared`]), filled where the blueprint says so.
-const READ_STREAM_PLACEHOLDER: &str = "@read_stream";
 
 /// The blueprint with the first run's placeholders of `dir` filled in. `@root` stays: the
 /// seed writer resolves it.
@@ -54,9 +47,6 @@ fn fill(v: &mut Value, dir: &Path) {
             *s = crate::worker_exec::work_dir(dir)
                 .to_string_lossy()
                 .into_owned();
-        }
-        Value::String(s) if s == READ_STREAM_PLACEHOLDER => {
-            *v = crate::page::read_stream_declared()["read_stream"].clone();
         }
         Value::Array(a) => a.iter_mut().for_each(|x| fill(x, dir)),
         Value::Object(o) => {
@@ -93,7 +83,7 @@ pub fn seed_at(state: &Path, work: &Path) -> Result<bool, String> {
     }
     // the cap belongs to the same first run: a failed one leaves no half-seeded folder,
     // so the next run seeds again
-    let capped = stock_caps(&text).and_then(|caps| {
+    let capped = stock_caps().and_then(|caps| {
         caps.iter()
             .try_for_each(|(id, lines)| add_lines(&stock_record(state, id), lines))
     });
@@ -107,48 +97,41 @@ pub fn seed_at(state: &Path, work: &Path) -> Result<bool, String> {
 /// Lines by stock record id.
 type Caps = Vec<(String, serde_json::Map<String, Value>)>;
 
-/// The cap lines each stock record gets: [`STOCK_LINES`], and on `web` every line of the
-/// page leg [`LEG`] in `blueprint` (`web` holds every line its legs hold).
-fn stock_caps(blueprint: &str) -> Result<Caps, String> {
+/// The lines each stock record gets: [`STOCK_LINES`].
+fn stock_caps() -> Result<Caps, String> {
     let stock: Value =
         serde_yaml::from_str(STOCK_LINES).map_err(|e| format!("stock_lines: {e}"))?;
-    let mut out: Caps = stock
+    Ok(stock
         .as_object()
         .ok_or("stock_lines: top level must be a map of stock ids")?
         .iter()
         .map(|(id, l)| (id.clone(), l.as_object().cloned().unwrap_or_default()))
-        .collect();
-    let doc: Value = serde_yaml::from_str(blueprint).map_err(|e| format!("blueprint: {e}"))?;
-    let leg = find(&doc["agents"], LEG).ok_or("blueprint: no page leg")?;
-    out.push((
-        "web".to_string(),
-        leg["can"].as_object().cloned().unwrap_or_default(),
-    ));
-    Ok(out)
+        .collect())
 }
 
-/// The entry `id` anywhere in a blueprint's `agents` list.
-fn find<'a>(list: &'a Value, id: &str) -> Option<&'a Value> {
-    list.as_array()?.iter().find_map(|e| {
-        if e["id"] == id {
-            Some(e)
-        } else {
-            find(&e["agents"], id)
-        }
-    })
-}
-
-/// Where the stock record `id` sits: `user` at the top, every other one under it.
+/// Where the stock record `id` sits: `user` and `sidebar` at the top, `agents` under the
+/// sidebar, `canvas_ws` under the stock `web`, every other one under `user`.
 fn stock_record(state: &Path, id: &str) -> std::path::PathBuf {
     let agents = state.join("agents");
-    if id == "user" {
-        agents.join("user").join("agent.yaml")
-    } else {
-        agents
+    match id {
+        "user" | "sidebar" => agents.join(id).join("agent.yaml"),
+        "agents" => agents
+            .join("sidebar")
+            .join("agents")
+            .join(id)
+            .join("agent.yaml"),
+        "canvas_ws" => agents
+            .join("user")
+            .join("agents")
+            .join("web")
+            .join("agents")
+            .join(id)
+            .join("agent.yaml"),
+        _ => agents
             .join("user")
             .join("agents")
             .join(id)
-            .join("agent.yaml")
+            .join("agent.yaml"),
     }
 }
 
@@ -205,24 +188,23 @@ pub fn seed(dir: &Path) -> Result<bool, String> {
 mod tests {
     use super::*;
     use crate::new_team::{BUNDLES, GITHUB, LEAD, TASKS, WORKER_EXEC, WORKER_FILES};
-    use crate::page::{PAGE_ID, WEB_ID, WS_ID};
+    /// The stock web host and its leg: the page is fantastic's canvas page.
+    const WEB_ID: &str = "web";
+    const WS_ID: &str = "canvas_ws";
     use crate::test_boot::{as_caller, boot_at, Seed};
     use fantastic_kernel::bootstrap::DEFAULT_ROOT_ID;
     use serde_json::{json, Map};
     use std::collections::BTreeMap;
 
     /// The blueprint's ids with their parents, in order.
-    const TREE: [(&str, &str); 10] = [
-        ("sidebar", "user"),
+    const TREE: [(&str, &str); 7] = [
         (LEAD, "user"),
         (GITHUB, LEAD),
         (BUNDLES, LEAD),
         (TASKS, LEAD),
-        (WORKER_EXEC, LEAD),
-        (WORKER_FILES, LEAD),
+        (WORKER_EXEC, "user"),
+        (WORKER_FILES, "user"),
         ("github_credentials", "credentials"),
-        (PAGE_ID, WEB_ID),
-        (WS_ID, WEB_ID),
     ];
 
     /// The agents of `doc` with their parents and records, parents first.
@@ -261,7 +243,7 @@ mod tests {
         walk(&doc["agents"], DEFAULT_ROOT_ID, &mut out);
         let got: Vec<(&str, &str)> = out.iter().map(|(i, p, _)| (*i, *p)).collect();
         assert_eq!(got, TREE);
-        // disk position is the parent, and the stock tree wrote `user`, `credentials`, `web`
+        // disk position is the parent, and the stock tree wrote `user` and `credentials`
         assert!(out.iter().all(|(_, _, r)| !r.contains_key("parent_id")));
         let parents: Vec<&str> = doc["agents"]
             .as_array()
@@ -269,7 +251,7 @@ mod tests {
             .iter()
             .map(|e| e["id"].as_str().unwrap())
             .collect();
-        assert_eq!(parents, ["user", "credentials", "web"]);
+        assert_eq!(parents, ["user", "credentials"]);
         for e in doc["agents"].as_array().unwrap() {
             let keys: Vec<&String> = e.as_object().unwrap().keys().collect();
             assert_eq!(
@@ -317,18 +299,6 @@ mod tests {
         assert!(!blueprint_text(dir).unwrap().contains(WORK_PLACEHOLDER));
     }
 
-    /// The page's declared `read_stream` has one source in code
-    /// (`page::read_stream_declared`); the blueprint names it with a placeholder.
-    #[test]
-    fn the_blueprints_page_verb_is_the_pages_own() {
-        let doc = declared(Path::new("/team"));
-        assert_eq!(
-            rec_in(&doc, PAGE_ID)["verbs"],
-            crate::page::read_stream_declared()
-        );
-        assert!(BLUEPRINT.contains("@read_stream"));
-    }
-
     #[tokio::test(flavor = "multi_thread")]
     async fn every_declared_module_is_registered() {
         let folder = tempfile::TempDir::new().unwrap();
@@ -349,14 +319,6 @@ mod tests {
         }
         let missing: Vec<&String> = modules.iter().filter(|m| reg.get(m).is_none()).collect();
         assert!(missing.is_empty(), "not registered: {missing:?}");
-        assert_eq!(
-            rec_in(&doc, PAGE_ID)["handler_module"],
-            crate::page::HANDLER_MODULE
-        );
-        assert_eq!(
-            rec_in(&doc, WS_ID)["handler_module"],
-            fantastic_web_ws::HANDLER_MODULE
-        );
         booted.stop().await;
     }
 
@@ -381,7 +343,11 @@ mod tests {
 
     fn on_disk(dir: &Path, id: &str) -> std::path::PathBuf {
         let mut path = vec![id.to_string()];
-        let mut at = id;
+        // the stock leg sits under the stock web host
+        let mut at = if id == WS_ID { WEB_ID } else { id };
+        if id == WS_ID {
+            path.push(WEB_ID.to_string());
+        }
         while let Some((_, parent)) = TREE.iter().find(|(i, _)| *i == at) {
             path.push(parent.to_string());
             at = parent;
@@ -511,11 +477,12 @@ mod tests {
             json!({"call": ["get"]}),
             "the stock line stays"
         );
+        // the page leg (the stock `canvas_ws`) holds the team's lines on the lead and the cadencer
+        let leg = disk_record(dir.path(), WS_ID);
+        assert_eq!(leg["can"][LEAD], json!({"call": ["reflect", "watch", "web_call"]}));
+        assert_eq!(leg["can"]["cadencer"], leg["can"][LEAD]);
+        assert_eq!(leg["can"]["canvas_root"], json!({"call": ["web_call", "reflect", "watch"]}), "the stock line stays");
         let web = disk_record(dir.path(), WEB_ID);
-        assert_eq!(
-            web["can"][LEAD],
-            disk_record(dir.path(), WS_ID)["can"][LEAD]
-        );
         assert!(
             web["can"]["canvas_root"].is_object(),
             "the stock lines stay: {web}"
@@ -578,7 +545,7 @@ mod tests {
             "the team's worker_exec is not made again"
         );
         assert!(!live.contains_key("exec"), "nor fantastic's stock exec");
-        for id in [LEAD, GITHUB, BUNDLES, WORKER_FILES, WEB_ID, PAGE_ID, WS_ID] {
+        for id in [LEAD, GITHUB, BUNDLES, WORKER_FILES, WEB_ID, WS_ID] {
             assert!(live.contains_key(id), "{id}");
         }
     }
@@ -625,39 +592,6 @@ mod tests {
         );
     }
 
-    /// The team page's title bar asks `kernel` (fantastic's reserved address of the root) for
-    /// its `reflect` AS THE PAGE LEG and shows `display_name`, else `id`. The leg's line is
-    /// on the root (`@root`, resolved at the seed), capped by `web` and `user`, which hold it
-    /// too. Admitted at the first boot and after a restart; a kernel verb no line names stays
-    /// shut.
-    #[tokio::test(flavor = "multi_thread")]
-    async fn the_page_leg_reads_the_kernels_name_for_the_title_bar() {
-        let dir = tempfile::TempDir::new().unwrap();
-        let mut k = boot_at(dir.path(), Seed::Team, &[], None).await;
-        for run in ["first boot", "restart"] {
-            let root = k.root().expect("a root");
-            let r = as_caller(&k, WS_ID, "kernel", json!({"type": "reflect"})).await;
-            assert!(r.get("error").is_none(), "{run}: {r}");
-            assert_eq!(r["id"], root.id.as_str(), "{run}: {r}");
-            let shown = r["display_name"].as_str().unwrap_or("");
-            assert!(!shown.is_empty(), "{run}: {r}");
-            assert_eq!(shown, root.name_or_id(), "{run}");
-            let shut = as_caller(
-                &k,
-                WS_ID,
-                "kernel",
-                json!({"type": "delete_agent", "id": "x"}),
-            )
-            .await;
-            assert!(shut.get("error").is_some(), "{run}: {shut}");
-            if run == "first boot" {
-                k.flush_records().await;
-                k = k.restart().await;
-            }
-        }
-        k.stop().await;
-    }
-
     /// The lines on stock agents work from the records alone: the task registry's store
     /// line, the page leg's inquiry line on `user` and the connector's key line (through
     /// the lead's cap line on `github_credentials`). An agent with no line is refused.
@@ -674,8 +608,6 @@ mod tests {
         )
         .await;
         assert!(r.get("error").is_none(), "tasks -> memory read: {r}");
-        let r = as_caller(&k, WS_ID, "user", json!({"type": "inquiries"})).await;
-        assert!(r.get("error").is_none(), "team_ws -> user inquiries: {r}");
         for (who, target, verb) in [
             (WORKER_EXEC, "memory", "read"),
             (WS_ID, "memory", "read"),
@@ -686,6 +618,26 @@ mod tests {
         }
         // a boot made nothing of its own
         assert!(!k.exists("key_mode_setup"));
+        k.stop().await;
+    }
+
+    /// The worker's tools are children of `user`, outside the lead's tree: the page's leg holds a
+    /// `web_call` line on the lead (and so its whole tree), and it must not reach them. The lead
+    /// holds its own lines on them.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_page_leg_is_refused_web_call_on_the_workers_tools() {
+        let dir = tempfile::TempDir::new().unwrap();
+        assert!(seed(dir.path()).unwrap());
+        let k = boot_at(dir.path(), Seed::Team, &[], None).await;
+        for tool in [WORKER_EXEC, WORKER_FILES] {
+            assert!(k.exists(tool), "{tool} is made");
+            // a caller with no line reaches no agent: the refusal reads as an unknown agent
+            let r = as_caller(&k, WS_ID, tool, json!({"type": "web_call", "payload": {"type": "reflect"}})).await;
+            assert!(r.get("error").is_some(), "{WS_ID} -> {tool} web_call: {r}");
+            // the lead holds its own line on the tool
+            let ok = as_caller(&k, LEAD, tool, json!({"type": "reflect"})).await;
+            assert!(ok.get("error").is_none(), "{LEAD} -> {tool} reflect: {ok}");
+        }
         k.stop().await;
     }
 }

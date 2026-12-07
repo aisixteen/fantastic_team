@@ -1,4 +1,4 @@
-// THE TASK REGISTRY VIEW FOLLOWS ITS AGENT (team#351): run whole (fantastic's view harness), it
+// THE TASK REGISTRY VIEW FOLLOWS ITS AGENT (team#351): run whole (the team's renderer harness, `ctx.agent`), it
 // watches the registry and re-reads `list` on each `task_changed` the registry publishes,
 // and on nothing else: no timer, and a call mirrored to the watcher is not an event.
 // Run: `node --test crates/task_registry/tests`.

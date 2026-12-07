@@ -1,4 +1,4 @@
-// THE CADENCER VIEW FOLLOWS ITS AGENT (team#351): run whole (fantastic's view harness), it watches
+// THE CADENCER VIEW FOLLOWS ITS AGENT (team#351): run whole (the team's renderer harness, `ctx.agent`), it watches
 // the cadencer and re-reads `status` on each `settings_changed` and `ticked` the cadencer
 // publishes, and on nothing else: no timer. A number being typed is not redrawn under the
 // cursor: the read waits until the field is left. Run: `node --test crates/team/tests`.

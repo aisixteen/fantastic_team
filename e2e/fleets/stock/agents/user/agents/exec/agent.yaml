@@ -6,4 +6,3 @@ inherit_env: ["*"]
 ingress_rule: allow_all_ingress
 can:
   files: {call: ['*']}
-  user: {call: ['*']}

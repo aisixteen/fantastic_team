@@ -30,7 +30,6 @@ pub mod cadencer;
 pub mod dispatcher;
 pub mod hydrate;
 pub mod new_team;
-pub mod page;
 pub mod peers;
 pub mod plan;
 pub mod team_notice;
@@ -70,8 +69,6 @@ pub fn register_team(reg: &mut BundleRegistry) {
         team_task_registry::HANDLER_MODULE,
         team_task_registry::TaskRegistryBundle::default(),
     );
-    // The page bundle serves the team page.
-    reg.register(page::HANDLER_MODULE, page::PageBundle);
     reg.register(dispatcher::HANDLER_MODULE, dispatcher::DispatcherBundle);
     reg.register(
         cadencer::HANDLER_MODULE,
@@ -112,13 +109,5 @@ mod tests {
         assert!(names.contains(&"team_github.tools"));
         // An `fantastic_tui::Extra` is a plain fn over the registry.
         let _extra: fantastic_tui::Extra = register_team;
-    }
-
-    #[test]
-    fn register_team_registers_the_team_page_bundle() {
-        let mut reg = BundleRegistry::new();
-        register_team(&mut reg);
-        let names: Vec<&str> = reg.catalog().map(|(n, _)| n).collect();
-        assert!(names.contains(&"team_page.tools"));
     }
 }

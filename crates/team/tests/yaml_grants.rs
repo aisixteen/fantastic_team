@@ -163,35 +163,12 @@ impl Site {
 
 /// The lines the yaml declares, on the records a boot left.
 fn assert_the_declared_lines(site: &Site) {
-    let leg = site.record("web/agents/team_ws");
-    assert_eq!(
-        leg["can"]["lead"]["call"],
-        json!([
-            "watch",
-            "reflect",
-            "history",
-            "rows",
-            "status",
-            "send",
-            "stop",
-            "context_clear",
-            "unembed"
-        ])
-    );
-    assert_eq!(
-        leg["can"]["user"]["call"],
-        json!(["inquiries", "answer_inquiry"])
-    );
-    assert_eq!(leg["can"][ROOT_ID]["call"], json!(["reflect"]));
-    // the stock `web` holds every line of its leg (the cap), its own verbs kept
+    let leg = site.record("web/agents/canvas_ws");
+    assert_eq!(leg["can"]["lead"]["call"], json!(["reflect", "watch", "web_call"]));
+    // the stock `web` holds a line on `user`, whose tree holds every line of the team's
     let web = site.record("web");
-    for (target, level) in leg["can"].as_object().unwrap() {
-        for v in level["call"].as_array().unwrap() {
-            assert!(
-                web["can"][target]["call"].as_array().unwrap().contains(v),
-                "web {target} {v}: {web}"
-            );
-        }
+    for v in ["web_call", "reflect", "watch"] {
+        assert!(web["can"]["user"]["call"].as_array().unwrap().contains(&json!(v)), "web user {v}: {web}");
     }
     // the stock `user` holds the root's reflect (the root is outside its tree)
     assert_eq!(

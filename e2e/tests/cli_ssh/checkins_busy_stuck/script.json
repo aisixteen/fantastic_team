@@ -105,7 +105,7 @@
   "calls": [
    {
     "target": "bundles",
-    "type": "spawn",
+    "type": "create",
     "args": {
      "bundle": "sublead"
     }
@@ -116,7 +116,7 @@
   "calls": [
    {
     "target": "bundles",
-    "type": "spawn",
+    "type": "create",
     "args": {
      "bundle": "sublead"
     }

@@ -15,7 +15,7 @@ workers (the lead's `send` after each spawn carries `[lane:w1]`); w2 waits for w
 the lead, a plain `send` (#247: no `report` verb; it gives the parent a turn, which answers it) and the lead
 awaits (held until both lanes are served), then deletes both. The lead's kick-off `send` to a child is a plain one: the child's whole first answer reaches the lead later as its next turn, which the script takes as the next step; the lead's `git log` waits for both lanes; `{{id:1}}` / `{{id:2}}` in its delete calls are the minted ids from the spawn replies.
 
-Checks: solved; two `spawn` calls; both workers asked the model; each report reached the lead and gave it a turn; the record set after is the record
+Checks: solved; two `create` calls; both workers asked the model; each report reached the lead and gave it a turn; the record set after is the record
 set before (both workers deleted); the registry counts none running.
 
 Mutation: drop the lead's two `delete_agent` turns from `script.json` and the record set differs.

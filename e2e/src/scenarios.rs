@@ -92,7 +92,7 @@ pub async fn single_by_hand(
         },
     )
     .await?;
-    let mut expect = provider_there(t, LEAD);
+    let mut expect = provider_there(t, "user");
     expect.insert(LEAD.into(), hp(CHAT, "user"));
     expect.insert("cadencer".into(), hp("team_cadencer.tools", "user"));
     fleet_there(v, t, "A: the lead (and its provider with its store) and the cadencer are loaded, under the ids laid", &expect).await;
@@ -150,7 +150,7 @@ async fn registry_lead(
     )
     .await?;
     check_in_leads(t, &[LEAD]);
-    let mut expect = provider_there(t, LEAD);
+    let mut expect = provider_there(t, "user");
     expect.insert(LEAD.into(), hp(CHAT, "user"));
     expect.insert("bundles".into(), hp("agentic_resources.tools", LEAD));
     fleet_there(v, t, "the lead, its provider (and store) and its bundles registry are loaded, under the ids laid", &expect).await;
@@ -188,7 +188,7 @@ pub fn spawns_of(t: &TeamCtx) -> Vec<String> {
     let Some(bodies) = bodies else {
         return team::log_calls(&t.team().log())
             .into_iter()
-            .filter(|(a, b)| a == "bundles" && b == "spawn")
+            .filter(|(a, b)| a == "bundles" && b == "create")
             .map(|(a, b)| format!("{a} {b}"))
             .collect();
     };
@@ -206,7 +206,7 @@ pub fn spawned_ids(bodies: &[String]) -> Vec<String> {
             _ => {}
         }
     }
-    let reply = Regex::new(r#"\[reply to [^\]]*· bundles spawn\b[^\]]*\]\s*\{[^}]*?"id":\s*"(\w+)""#)
+    let reply = Regex::new(r#"\[reply to [^\]]*· bundles create\b[^\]]*\]\s*\{[^}]*?"id":\s*"(\w+)""#)
         .expect("a valid pattern");
     let mut ids: Vec<String> = Vec::new();
     for b in bodies {
@@ -294,7 +294,7 @@ pub async fn precreate(t: &mut TeamCtx, v: &mut V, expect: &[(&str, &str)]) -> R
         .filter(|i| parents.contains(i))
         .collect();
     check_in_leads(t, &leads);
-    let mut shape = provider_there(t, LEAD);
+    let mut shape = provider_there(t, "user");
     for (i, p) in expect {
         shape.insert((*i).into(), hp(CHAT, p));
     }
@@ -541,7 +541,7 @@ mod tests {
     fn spawned_ids_reads_each_spawn_reply_once_from_every_lane() {
         let reply = |n: u32, id: &str| {
             format!(
-                "[reply to {n} · bundles spawn · ↑{}]\n{{\"id\": \"{id}\", \"bundle\": \"w\"}}",
+                "[reply to {n} · bundles create · ↑{}]\n{{\"id\": \"{id}\", \"bundle\": \"w\"}}",
                 n - 1
             )
         };

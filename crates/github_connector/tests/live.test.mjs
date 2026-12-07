@@ -1,4 +1,4 @@
-// THE CONNECTOR VIEW FOLLOWS ITS AGENT (team#351): run whole (fantastic's view harness), it watches
+// THE CONNECTOR VIEW FOLLOWS ITS AGENT (team#351): run whole (the team's renderer harness, `ctx.agent`), it watches
 // the connector and re-reads `reflect` on each `call_served` the connector publishes, and on
 // nothing else: no timer. Run: `node --test crates/github_connector/tests`.
 import { test } from "node:test";

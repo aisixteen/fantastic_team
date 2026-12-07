@@ -12,7 +12,7 @@ Three lanes plus the lead's (`s1`, `w1`, `w2`): the lead's `send` after each spa
 delete turns wait for every lane (`after`), so a sub-lead is never deleted while it still has a
 turn to play; `{{id:N}}` in a delete call is the minted id from the Nth spawn reply the agent saw.
 
-Checks: solved; four `spawn` calls; every lane asked the model; no record with `spawned_by` is left;
+Checks: solved; four `create` calls; every lane asked the model; no record with `spawned_by` is left;
 every agent's parent exists; the agents and parents after are the ones before; the registry counts
 none running.
 

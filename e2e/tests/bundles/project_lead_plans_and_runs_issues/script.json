@@ -1,6 +1,6 @@
 [
  {
-  "say": "Reading the issues, the tasks and my room.",
+  "say": "Reading the issues.",
   "calls": [
    {
     "target": "github",
@@ -8,7 +8,12 @@
     "args": {
      "repo": "acme/widgets"
     }
-   },
+   }
+  ]
+ },
+ {
+  "say": "Reading my room.",
+  "calls": [
    {
     "target": "bundles",
     "type": "get_count"
@@ -28,7 +33,7 @@
   "calls": [
    {
     "target": "bundles",
-    "type": "spawn",
+    "type": "create",
     "args": {
      "bundle": "worker"
     }
@@ -54,7 +59,12 @@
      "title": "Add a greeting file",
      "body": "Work for issue 1."
     }
-   },
+   }
+  ],
+  "lane": "w1"
+ },
+ {
+  "calls": [
    {
     "target": "{{pl}}",
     "type": "send",
@@ -62,18 +72,11 @@
      "text": "Issue 1 is done: PR opened for issue 1."
     }
    }
-  ]
+  ],
+  "lane": "w1"
  },
  {
   "say": "Worker 1 says issue 1 is done.",
-  "calls": [
-   {
-    "name": "done"
-   }
-  ]
- },
- {
-  "say": "I told my parent that issue 1 is done.",
   "calls": [
    {
     "name": "done"
@@ -85,7 +88,7 @@
   "calls": [
    {
     "target": "bundles",
-    "type": "spawn",
+    "type": "create",
     "args": {
      "bundle": "worker"
     }
@@ -111,7 +114,12 @@
      "title": "Add a greeting file 2",
      "body": "Work for issue 2."
     }
-   },
+   }
+  ],
+  "lane": "w2"
+ },
+ {
+  "calls": [
    {
     "target": "{{pl}}",
     "type": "send",
@@ -119,18 +127,11 @@
      "text": "Issue 2 is done: PR opened for issue 2."
     }
    }
-  ]
+  ],
+  "lane": "w2"
  },
  {
   "say": "Worker 2 says issue 2 is done.",
-  "calls": [
-   {
-    "name": "done"
-   }
-  ]
- },
- {
-  "say": "I told my parent that issue 2 is done.",
   "calls": [
    {
     "name": "done"

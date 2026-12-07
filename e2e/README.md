@@ -6,9 +6,9 @@ fantastic commit as the team's crates, `scripts/update-fantastic.sh` moves both)
 session on a running kernel's channel and its loopback HTTP transport. Nothing of it is copied.
 
 ```
-cargo run --manifest-path e2e/Cargo.toml -- --only-free --lanes 999    every free test; no network, no key
-cargo run --manifest-path e2e/Cargo.toml -- --only-free --group cli    one group
-cargo run --manifest-path e2e/Cargo.toml -- --only-free --id single_lead --group cli_ssh
+cargo run --manifest-path e2e/Cargo.toml -- --free --no-model --lanes 999    every free test; no network, no key
+cargo run --manifest-path e2e/Cargo.toml -- --free --no-model --group cli    one group
+cargo run --manifest-path e2e/Cargo.toml -- --free --no-model --id single_lead --group cli_ssh
 cargo run --manifest-path e2e/Cargo.toml -- --list
 cargo run --manifest-path e2e/Cargo.toml -- probe e2e/tests/cli/single_lead   one probe, in this process
 ```
@@ -52,7 +52,7 @@ The launcher builds the team binary (and the app shell beside it) once per run
 
 | costs | what answers | runs |
 | --- | --- | --- |
-| `free` | the scripted plug and the fake forge | `--only-free`, CI |
+| `free` | the scripted plug and the fake forge | `--free --no-model`, CI |
 | `gpu` | a real model: `BACKEND=vllm` (`VLLM_ENDPOINT`, `FANTASTIC_AI_MODEL`, `VLLM_KV_SLOTS`, `VLLM_KV_OVERFLOW`), `BACKEND=anthropic` (`ANTHROPIC_ENDPOINT`, `ANTHROPIC_API_KEY`, `FANTASTIC_AI_MODEL`), `BACKEND=openai` (`OPENAI_ENDPOINT`, `FANTASTIC_AI_MODEL`; through `probe <dir>`, base's launcher lists no `openai` plug) | by hand only |
 | `turns` | a real model through the anthropic relay (`only_backend: anthropic`) | by hand only |
 
@@ -63,5 +63,5 @@ it holds no key. `E2E_WORKER_MODEL` names the workers' model.
 
 ## The web wave
 
-The `ui` and `app` groups (the team page in a browser, the app shell) are still Python, under
-`e2e/web/` (`python3 e2e/web/run.py --only-free`), until they move to Rust with the new web UI.
+The `app` group (the app shell) is still Python, under `e2e/web/` (`python3 e2e/web/run.py --only-free`),
+until it moves to Rust. The team page in a browser is the Rust test `web/team_page_draws_its_views`.

@@ -7,6 +7,5 @@ costs: free
 timeout: 300
 plug: scripted
 fleet: stock team_tools team_forge team_bundles provider_{{provider_shape}}
-muted: "#616: a spawned worker gets github grants at spawn, before the admit"
 duration: 19
 hard_stop_minutes: 7

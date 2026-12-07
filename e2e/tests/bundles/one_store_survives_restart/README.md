@@ -8,4 +8,4 @@ Asserts: the agent list holds exactly one `sqlite_store.tools` agent, `memory`, 
 
 The scripted model serves the lead only: the spawn carries no task, so the worker calls the model never.
 
-A free test: `cargo run --manifest-path e2e/Cargo.toml -- --only-free --group bundles --id one_store_survives_restart`; CI runs it with the other free tests.
+A free test: `cargo run --manifest-path e2e/Cargo.toml -- --free --no-model --group bundles --id one_store_survives_restart`; CI runs it with the other free tests.

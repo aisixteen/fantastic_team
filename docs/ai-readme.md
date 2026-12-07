@@ -7,7 +7,7 @@ You are reading the text of the `fantastic_team` binary, the team's start-up. Us
 - Build: `cargo build --workspace`. The binary is `fantastic_team`.
 - Check: `fantastic_team readme` prints fantastic's readme followed by this file (the command line is fantastic's).
 - Tests: `cargo test --workspace`.
-- e2e: `cargo run --manifest-path e2e/Cargo.toml -- --only-free` runs the binary on a scripted model and a fake forge (no network, no key). See `e2e/README.md`.
+- e2e: `cargo run --manifest-path e2e/Cargo.toml -- --free --no-model` runs the binary on a scripted model and a fake forge (no network, no key). See `e2e/README.md`.
 
 ## 2. Start the team
 

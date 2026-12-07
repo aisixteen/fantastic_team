@@ -214,7 +214,7 @@ pub fn web_url(target: &Target) -> String {
 
 /// The team page `webui --port` serves. The web host answers 404 at `/`, so this is what
 /// the launcher waits for; the window URL ([`web_url`]) is the same page.
-pub const READY_PATH: &str = fantastic_team::page::PAGE_PATH;
+pub const READY_PATH: &str = fantastic_team::webui::PAGE_PATH;
 
 async fn http_status(addr: &str, host: &str, path: &str) -> std::io::Result<u16> {
     let mut s = TcpStream::connect(addr).await?;
@@ -687,8 +687,8 @@ mod tests {
             port: 9123,
         };
         let u = web_url(&start);
-        assert_eq!(u, "http://127.0.0.1:9123/team_page/file/index.html");
-        assert!(u.ends_with("/team_page/file/index.html"));
+        assert_eq!(u, "http://127.0.0.1:9123/canvas_page/file/index.html");
+        assert!(u.ends_with("/canvas_page/file/index.html"));
         let tunnel = Target::Tunnel {
             ssh: "ssh".into(),
             host: "h".into(),
@@ -697,7 +697,7 @@ mod tests {
         };
         assert_eq!(
             web_url(&tunnel),
-            "http://127.0.0.1:9100/team_page/file/index.html"
+            "http://127.0.0.1:9100/canvas_page/file/index.html"
         );
     }
 

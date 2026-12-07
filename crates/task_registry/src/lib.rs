@@ -38,10 +38,10 @@
 //! Verbs: `reflect`, `add`, `assign`, `reassign`,
 //! `status`, `report`, `list`, `get`, `pull`.
 //!
-//! HOW IT IS DRAWN. `reflect` carries the registry's own html view (`view.html`,
+//! HOW IT IS DRAWN. The bundle's renderer (`view.html` wrapped by `team_agent_view`,
 //! compiled in, no record field): the tasks by state, the holders, the grouped table,
 //! one task's facts, history and last report. The view reads `list` and `get` on its
-//! own agent ([`VIEW_CALLS`]) and nothing else; a page mounts it the way it mounts
+//! own agent (`web_call` [`WEB_TYPES`]) and nothing else; a page mounts it the way it mounts
 //! the base sidebar and chat views.
 //!
 //! WHAT IT PUBLISHES. Every write that changed a task emits [`CHANGED`] on the
@@ -76,14 +76,12 @@ pub const MAN: &str = "The team's tasks: who holds each one and where it came fr
 /// How many rows one store read asks for.
 const PAGE: u64 = 500;
 
-/// The registry's own html view, compiled in: a template on the team's shared view look
-/// (`team_agent_view`: the one skin token block, the mock's parts, the shared helpers);
-/// `reflect` returns it with `{{agent}}` and `{{helpers}}` filled.
+/// The registry's own view (`view.html`), a template on the team's shared view look
+/// (`team_agent_view`): [`team_agent_view::renderer`] makes the module the page mounts.
 const VIEW: &str = include_str!("view.html");
 
-/// The verbs the view calls on its own agent: `watch` (it follows the agent's events)
-/// and the two reads, never a write.
-pub const VIEW_CALLS: [&str; 3] = ["watch", "list", "get"];
+/// The `payload.type`s its `web_call` answers: the renderer's calls, each the verb it names.
+pub const WEB_TYPES: [&str; 2] = ["list", "get"];
 
 /// The event a write that changed a task emits on the registry's own id.
 pub const CHANGED: &str = "task_changed";
@@ -103,13 +101,6 @@ fn changed_event(verb: &str, reply: &Value) -> Option<Value> {
     }
     let id = reply.get("id").and_then(Value::as_str)?;
     Some(json!({"type": CHANGED, "change": verb, "task": id}))
-}
-
-/// The `view` a registry's `reflect` carries: `{kind: "html", bytes, calls}`, the page of
-/// [`VIEW`] for `id` and the calls naming `id` with [`VIEW_CALLS`].
-#[must_use]
-pub fn view_of(id: &str) -> Value {
-    team_agent_view::view(VIEW, id, json!({id: VIEW_CALLS}))
 }
 
 /// The task_registry bundle. It holds no tasks: only one lock per registry agent, so
@@ -427,12 +418,24 @@ impl Handler for TaskRegistryBundle {
         &record::RECORD
     }
 
+    /// The agent drawn (`view.html` as a renderer, an ES module the page mounts).
+    fn renderer(&self, _record: &serde_json::Map<String, Value>) -> Option<String> {
+        Some(team_agent_view::renderer(VIEW, &[]))
+    }
+
     async fn handle(
         &self,
         agent_id: &AgentId,
         call: Self::Call,
         kernel: &Arc<Kernel>,
     ) -> Result<Reply, BundleError> {
+        let call = match call {
+            verbs::Call::WebCall(w) => match team_agent_view::web_own::<verbs::Call>(agent_id.as_str(), w.payload.r#type, w.payload.rest, &WEB_TYPES) {
+                Ok(own) => return self.handle(agent_id, own, kernel).await,
+                Err(refused) => return Ok(Some(refused)),
+            },
+            other => other,
+        };
         let Some(me) = agent_of(kernel, agent_id) else {
             return Ok(None);
         };
@@ -445,7 +448,6 @@ impl Handler for TaskRegistryBundle {
                 "sentence": MAN,
                 "enabled": store.is_some(),
                 "tracker": tracker,
-                "view": view_of(agent_id.as_str()),
             })));
         }
         let Some(store) = store else {

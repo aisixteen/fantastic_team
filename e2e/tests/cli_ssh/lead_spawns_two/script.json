@@ -20,7 +20,7 @@
   "calls": [
    {
     "target": "bundles",
-    "type": "spawn",
+    "type": "create",
     "args": {
      "bundle": "worker"
     }
@@ -42,7 +42,7 @@
   "calls": [
    {
     "target": "bundles",
-    "type": "spawn",
+    "type": "create",
     "args": {
      "bundle": "worker"
     }

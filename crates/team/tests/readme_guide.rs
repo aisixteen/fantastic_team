@@ -83,7 +83,7 @@ async fn every_record_field_the_readme_names_is_read_by_the_code() {
         );
     }
     // the bundles registry: made in a team whose kernel holds the stock bundles (embedded),
-    // it lists the six bundles
+    // it shows the card of each of them
     let dir = tempfile::TempDir::new().unwrap();
     let mut record = serde_json::Map::new();
     record.insert("type".into(), "create_agent".into());
@@ -99,14 +99,16 @@ async fn every_record_field_the_readme_names_is_read_by_the_code() {
         )
         .await;
         assert!(made[0].result.get("error").is_none(), "{}", made[0].result);
-        let bundles = fantastic_kernel::test_support::send_settled(
-            &kernel,
-            vec![Item::new("bundles", serde_json::json!({"type": "bundles"}))],
-        )
-        .await;
-        let names = bundles[0].result.to_string();
         for card in ["worker", "lead", "project_lead", "issue_keeper"] {
-            assert!(names.contains(card), "{card} not listed: {names}");
+            let got = fantastic_kernel::test_support::send_settled(
+                &kernel,
+                vec![Item::new(
+                    "bundles",
+                    serde_json::json!({"type": "bundle", "name": card}),
+                )],
+            )
+            .await;
+            assert_eq!(got[0].result["name"], card, "{card} has no card: {}", got[0].result);
         }
         kernel.stop().await;
     }
