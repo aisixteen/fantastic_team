@@ -97,10 +97,11 @@ agents:
       worker_exec: {call: [run, start, status]}
       worker_files: {call: [read, write]}
   - id: provider
-    # the model's provider, shipped UNCONFIGURED: before start the person fills its `endpoint`,
-    # `credentials` (the key's store and ref) and `model` (or `models`) with `update_agent`;
-    # until then a pass is refused naming the missing field. Its settings live in its own
-    # store beneath it.
+    # the model's provider, a TEMPLATE shipped unconfigured: before the first start the person
+    # edits its record: its bundle (`handler_module`, this one by default; no update changes
+    # it later), `endpoint`, `credentials` (the key's store and ref) and `model` (or `models`;
+    # these also by `update_agent`). Until then a pass is refused naming the missing field.
+    # Its settings live in its own store beneath it.
     handler_module: anthropic_backend.tools
     memory_store_id: provider_store
     agents:
