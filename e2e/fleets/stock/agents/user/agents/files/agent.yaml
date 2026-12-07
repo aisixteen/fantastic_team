@@ -3,5 +3,3 @@ handler_module: file_bridge.tools
 root: "."
 allow: ["."]
 ingress_rule: allow_all_ingress
-can:
-  user: {call: ['*']}

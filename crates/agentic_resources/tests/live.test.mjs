@@ -1,4 +1,4 @@
-// THE BUNDLES REGISTRY VIEW FOLLOWS ITS AGENT (team#351): run whole (fantastic's view harness), it
+// THE BUNDLES REGISTRY VIEW FOLLOWS ITS AGENT (team#351): run whole (the team's renderer harness, `ctx.agent`), it
 // watches the registry and re-reads its kinds, fleet and count on each `fleet_changed` the
 // registry publishes, and on nothing else: no timer. Run: `node --test crates/agentic_resources/tests`.
 import { test } from "node:test";
@@ -10,7 +10,7 @@ const VIEW = fileURLToPath(new URL("../src/view.html", import.meta.url));
 const ME = "bundles";
 let running = 0;
 const reply = (_t, p) => ({
-  bundles: { bundles: [{ name: "worker", purpose: "works" }], errors: [] },
+  reflect: { id: "bundles", bundles: ["worker"] },
   fleet: { bundles: { worker: Array.from({ length: running }, (_, i) => "w" + i) } },
   get_count: { running },
   bundle: { name: "worker", directive: "work" },
@@ -21,7 +21,7 @@ test("the view watches its own registry once and sets no timer", async () => {
   await v.settle();
   assert.deepEqual(watched(v), [[ME, 1]]);
   assert.deepEqual(v.intervals, [], "a view that sets a timer polls");
-  assert.deepEqual(verbsSince(v, 0, ME).sort(), ["bundle", "bundles", "fleet", "get_count"]);
+  assert.deepEqual(verbsSince(v, 0, ME).sort(), ["bundle", "bundle", "fleet", "get_count", "reflect"]);
 });
 
 test("a fleet_changed re-reads the kinds, the fleet, the count and the picked card", async () => {
@@ -32,7 +32,7 @@ test("a fleet_changed re-reads the kinds, the fleet, the count and the picked ca
   running = 2;
   const before = v.sends.length;
   await v.publish(ME, { type: "fleet_changed", change: "added", agent: "w1", bundle: "worker" });
-  assert.deepEqual(verbsSince(v, before, ME).sort(), ["bundle", "bundles", "fleet", "get_count"]);
+  assert.deepEqual(verbsSince(v, before, ME).sort(), ["bundle", "bundle", "fleet", "get_count", "reflect"]);
   assert.equal(v.document.getElementById("run").textContent, "2 running");
 });
 
@@ -48,7 +48,7 @@ test("a mirrored call (spawn among them) or a refusal reads nothing", async () =
 test("copies of its own calls, and another client's reads, read nothing (the kernel mirrors every call to a watcher)", async () => {
   const v = runView(VIEW, ME, reply);
   await v.settle();
-  assert.deepEqual(verbsSince(v, 0, ME).sort(), ["bundle", "bundles", "fleet", "get_count"], "its own reads' copies read nothing more");
+  assert.deepEqual(verbsSince(v, 0, ME).sort(), ["bundle", "bundle", "fleet", "get_count", "reflect"], "its own reads' copies read nothing more");
   await ownCopiesReadNothing(v);
   assert.equal(await sendsOnOthers(v, [[ME, { type: "status" }], [ME, { type: "fleet" }], [ME, { type: "bundle", name: "worker" }], [ME, { type: "create", bundle: "worker" }]]), 0);
   // a published event is one read, and that read's copy is no more

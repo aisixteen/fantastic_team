@@ -7,15 +7,21 @@ use fantastic_team_e2e::team::Team;
 
 const TITLES: [&str; 4] = ["Add a greeting file", "Add a greeting file 2", "Add a greeting file 3", "Add a greeting file 4"];
 
+/// The verbs each admitted agent holds: the project lead's on the connector and the registry (the lead's own
+/// lines in the blueprint), the worker's on the connector (the line its bundle card is given above).
+const PL_GITHUB: [&str; 11] = ["issues", "issue_view", "issue_edit", "issue_state", "comment", "label", "project_field_set", "pr_create", "pr_status", "staleness", "push"];
+const PL_TASKS: [&str; 8] = ["pull", "list", "get", "add", "assign", "reassign", "status", "report"];
+const WORKER_GITHUB: [&str; 3] = ["issue_view", "pr_create", "pr_status"];
+
 fantastic_team_e2e::probe!("project_lead_plans_and_runs_issues", body);
 
-/// The lead's admit step, as the operator: `who` holds every verb on each tool.
-async fn admit(team: &Team, who: &str, tools: &[&str]) -> Result<()> {
+/// The lead's admit step, as the operator: `who` holds on each tool exactly the verbs given.
+async fn admit(team: &Team, who: &str, tools: &[(&str, &[&str])]) -> Result<()> {
     let mut l = Map::new();
-    for tool in tools {
-        l.insert((*tool).to_string(), json!({"call": ["*"]}));
+    for (tool, verbs) in tools {
+        l.insert((*tool).to_string(), json!({"call": verbs}));
     }
-    team::merge_can(team, who, l).await.map(|_| ()).map_err(|e| format!("cannot admit {who} on {tools:?}: {e}").into())
+    team::merge_can(team, who, l).await.map(|_| ()).map_err(|e| format!("cannot admit {who} on {:?}: {e}", tools.iter().map(|t| t.0).collect::<Vec<_>>()).into())
 }
 
 async fn workers(team: &Team) -> Vec<Value> {
@@ -47,7 +53,7 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     let mut b = Map::new();
     b.insert("pl".into(), json!(pl));
     t.model().bind(&[], b)?;
-    admit(t.team(), &pl, &["github", "tasks"]).await?;
+    admit(t.team(), &pl, &[("github", &PL_GITHUB), ("tasks", &PL_TASKS)]).await?;
     t.team().send(&pl, json!({"type": "send", "text": "do your best choice"})).await;
     settle(t, 3, 60.0).await;
     v.check("it asked the model three times (read the issues, read its room, propose)", t.model().served() == 3, t.model().served().to_string());
@@ -82,7 +88,7 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
         v.check(format!("worker {n} asked the model nothing before it was admitted"), t.model().served() == started, t.model().served().to_string());
         let gated = t.team().agents().await;
         v.check(format!("worker {n} holds no line on the connector before the lead admits it"), !holds(&gated[&wid], "github"), gated[&wid]["can"].to_string());
-        admit(t.team(), &wid, &["github"]).await?;
+        admit(t.team(), &wid, &[("github", &WORKER_GITHUB)]).await?;
         let opened = t.team().agents().await;
         v.check(format!("worker {n} holds its line on the connector after the admit"), holds(&opened[&wid], "github"), opened[&wid]["can"].to_string());
         let task = format!("Your id is the id in your own reflect. Your task is acme/widgets#{n}. Work on issue {n}. [lane:w{n}]");

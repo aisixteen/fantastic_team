@@ -202,8 +202,8 @@ mod tests {
         (GITHUB, LEAD),
         (BUNDLES, LEAD),
         (TASKS, LEAD),
-        (WORKER_EXEC, LEAD),
-        (WORKER_FILES, LEAD),
+        (WORKER_EXEC, "user"),
+        (WORKER_FILES, "user"),
         ("github_credentials", "credentials"),
     ];
 
@@ -618,6 +618,26 @@ mod tests {
         }
         // a boot made nothing of its own
         assert!(!k.exists("key_mode_setup"));
+        k.stop().await;
+    }
+
+    /// The worker's tools are children of `user`, outside the lead's tree: the page's leg holds a
+    /// `web_call` line on the lead (and so its whole tree), and it must not reach them. The lead
+    /// holds its own lines on them.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_page_leg_is_refused_web_call_on_the_workers_tools() {
+        let dir = tempfile::TempDir::new().unwrap();
+        assert!(seed(dir.path()).unwrap());
+        let k = boot_at(dir.path(), Seed::Team, &[], None).await;
+        for tool in [WORKER_EXEC, WORKER_FILES] {
+            assert!(k.exists(tool), "{tool} is made");
+            // a caller with no line reaches no agent: the refusal reads as an unknown agent
+            let r = as_caller(&k, WS_ID, tool, json!({"type": "web_call", "payload": {"type": "reflect"}})).await;
+            assert!(r.get("error").is_some(), "{WS_ID} -> {tool} web_call: {r}");
+            // the lead holds its own line on the tool
+            let ok = as_caller(&k, LEAD, tool, json!({"type": "reflect"})).await;
+            assert!(ok.get("error").is_none(), "{LEAD} -> {tool} reflect: {ok}");
+        }
         k.stop().await;
     }
 }

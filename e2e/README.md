@@ -63,5 +63,5 @@ it holds no key. `E2E_WORKER_MODEL` names the workers' model.
 
 ## The web wave
 
-The `ui` and `app` groups (the team page in a browser, the app shell) are still Python, under
-`e2e/web/` (`python3 e2e/web/run.py --only-free`), until they move to Rust with the new web UI.
+The `app` group (the app shell) is still Python, under `e2e/web/` (`python3 e2e/web/run.py --only-free`),
+until it moves to Rust. The team page in a browser is the Rust test `web/team_page_draws_its_views`.

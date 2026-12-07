@@ -17,7 +17,6 @@ pub fn free_port(host: &str) -> Result<u16, String> {
 mod tests {
     use crate::test_boot::{boot_at, Seed};
     use crate::{hydrate, webui::PAGE_PATH};
-    use fantastic_kernel::bootstrap::DEFAULT_ROOT_ID;
     use serde_json::{json, Value};
     use std::path::Path;
 

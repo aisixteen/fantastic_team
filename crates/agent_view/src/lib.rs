@@ -5,6 +5,23 @@
 #![deny(missing_docs)]
 
 
+/// A renderer's `web_call` of type `ty` as the agent's own verb `C` (its crate's `verbs::Call`), parsed
+/// and checked as any call to it is; a type outside `allowed` is refused. One function for every
+/// agent that serves a view.
+pub fn web_own<C: fantastic_kernel::verbs::Parse>(
+    agent_id: &str,
+    ty: String,
+    rest: serde_json::Map<String, serde_json::Value>,
+    allowed: &[&str],
+) -> Result<C, serde_json::Value> {
+    if !allowed.contains(&ty.as_str()) {
+        return Err(fantastic_kernel::declared::web::unknown_web(agent_id, &ty, allowed));
+    }
+    let mut args = rest;
+    args.insert("type".to_string(), serde_json::Value::String(ty));
+    C::parse(agent_id, &serde_json::Value::Object(args), &[])
+}
+
 /// The parts every view draws with, all on the skin's tokens.
 pub const COMPONENTS: &str = include_str!("components.css");
 /// The shared script: a `// pure` block (tested in node) and the small DOM helpers.

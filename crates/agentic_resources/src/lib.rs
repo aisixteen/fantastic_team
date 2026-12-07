@@ -71,19 +71,6 @@ const VIEW: &str = include_str!("view.html");
 /// The `payload.type`s its `web_call` answers: the renderer's calls, each the verb it names.
 pub const WEB_TYPES: [&str; 4] = ["reflect", "bundle", "fleet", "get_count"];
 
-/// A renderer's `web_call` as the agent's own verb ([`WEB_TYPES`]), parsed and checked as any call
-/// to it is; any other type is refused.
-fn web_own(agent_id: &AgentId, w: verbs::WebCall) -> Result<verbs::Call, Value> {
-    use fantastic_kernel::verbs::Parse;
-    let ty = w.payload.r#type;
-    if !WEB_TYPES.contains(&ty.as_str()) {
-        return Err(fantastic_kernel::declared::web::unknown_web(agent_id.as_str(), &ty, &WEB_TYPES));
-    }
-    let mut args = w.payload.rest;
-    args.insert("type".to_string(), Value::String(ty));
-    <verbs::Call as Parse>::parse(agent_id.as_str(), &Value::Object(args), &[])
-}
-
 /// The event the registry emits on its own id when its fleet changed.
 pub const FLEET_CHANGED: &str = "fleet_changed";
 
@@ -250,7 +237,7 @@ impl Handler for AgenticResourcesBundle {
         kernel: &Arc<Kernel>,
     ) -> Result<Reply, BundleError> {
         let call = match call {
-            verbs::Call::WebCall(w) => match web_own(agent_id, w) {
+            verbs::Call::WebCall(w) => match team_agent_view::web_own::<verbs::Call>(agent_id.as_str(), w.payload.r#type, w.payload.rest, &WEB_TYPES) {
                 Ok(own) => return self.handle(agent_id, own, kernel).await,
                 Err(refused) => return Ok(Some(refused)),
             },

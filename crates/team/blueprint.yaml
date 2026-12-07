@@ -28,8 +28,8 @@
 #   |       +-- github           the GitHub connector
 #   |       +-- bundles          the bundles registry
 #   |       +-- tasks            the task registry: the tasks, pulled from the tracker (`github`)
-#   |       +-- worker_exec      the worker's restricted exec
-#   |       +-- worker_files     the worker's file bridge on the work folder
+#   |   +-- worker_exec        the worker's restricted exec (under `user`, outside the lead's tree)
+#   |   +-- worker_files       the worker's file bridge on the work folder (the same)
 #   +-- user/credentials     (stock; parent entry)
 #   |   +-- github_credentials   the connector's GitHub credential (GH_TOKEN, env ref): a key
 #   |                            store stays out of the team's tree
@@ -120,14 +120,17 @@ agents:
       can:
         memory: {call: [append, read]}
         github: {call: [reflect, issues]}
-    - id: worker_exec
-      handler_module: exec_bridge.tools
-      allowed: [".*"]
-    - id: worker_files
-      handler_module: file_bridge.tools
-      root: '@work'
-      allow:
-      - .
+  # the worker's tools are children of `user`, like the stock `exec` and `files`: the page's leg
+  # holds its line on the lead's tree (`canvas_ws: lead`), which must not reach them. The lead
+  # holds its own lines on them, and the bundles hand those down.
+  - id: worker_exec
+    handler_module: exec_bridge.tools
+    allowed: [".*"]
+  - id: worker_files
+    handler_module: file_bridge.tools
+    root: '@work'
+    allow:
+    - .
 - id: credentials
   agents:
   - id: github_credentials

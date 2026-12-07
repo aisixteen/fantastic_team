@@ -4,6 +4,15 @@ can:
   # the cap of its agents' lines outside its tree (grant model v9): the root's verbs (the
   # operator's `list_agents`, `reflect`, `reload_bundle`), and the agents a fleet lays at the
   # root (the dispatcher, the cadencer); its children by position
-  kernel_state: {call: ['*']}
-  dispatcher: {call: ['*']}
-  cadencer: {call: ['*']}
+  kernel_state: {call: [list_agents, reflect, create_agent, update_agent, delete_agent, reload_bundle]}
+  dispatcher: {call: [control, status]}
+  cadencer: {call: [set, configure, status, reflect, watch, web_call]}
+  # the tools the operator's `mcp` leg hands (its cap) the agents it creates (a writer hands out only what its own `can`
+  # holds): the project lead's lines and the workers'
+  bundles: {call: [bundle, create, get_count, fleet]}
+  tasks: {call: [pull, list, get, add, assign, reassign, status, report]}
+  github: {call: [issues, issue_view, issue_edit, issue_state, comment, label, project_field_set, pr_create, pr_status, staleness, push]}
+  git: {call: [fetch, worktree_add, commit, push]}
+  worker_exec: {call: [run, start, status]}
+  worker_files: {call: [read, write]}
+  prompt_file: {call: [read, watch]}

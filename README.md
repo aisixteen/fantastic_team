@@ -63,7 +63,7 @@ A child tells its parent with a message when it is done; the parent ends its pas
 
 In bundles mode the team page has two columns: an Agents list (the lead first, labelled Lead, then its tree indented by depth) beside the pane of the opened agent. The lead's pane shows the plan (the task registry's rows) above its chat and redraws it in place; any other agent shows its chat alone. Approval is the user's chat reply to the lead: its bundle says when it asks (a large plan, GitHub writes) and honours "show me the plan first". Not done yet (#185, #198, later): the e2e. A spawned agent that reads a key needs a line on the credential store.
 
-The team page's left column is fantastic's sidebar agent's html view (the agent tree, each chat's state, what waits for you, the files). Opening an agent asks its own `reflect`. The page's leg (`team_ws`) holds its lines in its own record: on each agent whose html view the page mounts, its `reflect` and the view's calls; on the lead's tree (every chat the lead spawns) the chat view's calls; on `files` the reads of a file's view agent. Nothing is granted at run time.
+The team serves fantastic's own canvas page (`/canvas_page/file/index.html`): the sidebar's kernels and agents lists beside the canvas (fit, column or spatial), each team agent drawn by its own renderer. The page's leg is the stock `canvas_ws`; the team adds its lines on the lead and the cadencer to the stock records on the first run (`crates/team/stock_lines.yaml`). Nothing is granted at run time.
 
 Two sets of fields are optional. `groups` (a field of the dispatcher's record) names the worker groups the dispatcher shows, each with its members, and the cadencer's `group_settings` its timing:
 
@@ -191,7 +191,7 @@ End to end (e2e/README.md): a Rust crate on fantastic's own e2e harness (`fantas
 - `cargo run --manifest-path e2e/Cargo.toml -- --free --no-model`: every free test. No network, no key; the launcher builds the binary with cargo.
 - `BACKEND=anthropic cargo run --manifest-path e2e/Cargo.toml -- --group turns`: the turns tests, with a real model, by hand. Never in CI.
 - `BACKEND=vllm cargo run --manifest-path e2e/Cargo.toml -- --group gpu_cli`: the five cli scenarios on a real model, by hand (the `gpu_cli_ssh` twins too). Never in CI. See `e2e/README.md`.
-- `python3 e2e/web/run.py --only-free`: the web wave's `ui` and `app` tests (Python until they move to Rust with the new web UI).
+- `python3 e2e/web/run.py --only-free`: the web wave's `app` tests (Python until they move to Rust).
 
 CI is manual: `.github/workflows/ci.yml` runs only on `workflow_dispatch`. `gh workflow run ci.yml` runs the unit tests on Linux, macOS and Windows; `gh workflow run ci.yml -f os=linux` runs them on Linux only (`os` picks the OS set of every job, full runs included). `gh workflow run ci.yml -f e2e=true` is the full run (release builds, the reproducible-build check and the model-free e2e), for a finished milestone or a release. `-f cleanup=true` also saves the build caches at the end of each job (off by default; run it on main to refresh the caches).
 

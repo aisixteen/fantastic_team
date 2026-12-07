@@ -1,4 +1,0 @@
-costs: free
-timeout: 420
-plug: scripted
-fleet: stock team_tools provider_{{provider_shape}} team_ui

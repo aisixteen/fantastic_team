@@ -12,6 +12,7 @@ path = "src/lib.rs"
 
 [dependencies]
 serde_json.workspace = true
+fantastic-kernel.workspace = true
 
 [dev-dependencies]
 fantastic-tui.workspace = true

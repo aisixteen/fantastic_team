@@ -174,6 +174,8 @@ fn window_url_and_frontend_dist_name_the_same_origin() {
     assert_eq!(dist, url, "window url and frontendDist must match");
 }
 
+/// The window shows the base canvas page (checked by the owner on the Mac, 2026-12-07: the page draws
+/// under this policy), so the policy stays as it is: no `unsafe-inline`, one port.
 #[test]
 fn csp_has_no_unsafe_inline_and_one_port() {
     let conf = load_conf();
