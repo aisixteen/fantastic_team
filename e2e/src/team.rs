@@ -19,8 +19,6 @@ use std::sync::OnceLock;
 
 /// The kernel's channel file, relative to the run folder.
 pub const ENDPOINT: &str = ".fantastic/cli/mcp.yaml";
-/// The default start: no screen, no port.
-pub const HEADLESS: &[&str] = &["--headless"];
 /// fantastic's root agent.
 pub const ROOT: &str = "kernel_state";
 

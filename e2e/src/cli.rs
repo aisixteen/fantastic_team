@@ -427,35 +427,6 @@ pub async fn add_provider(t: &mut TeamCtx, parent: &str) -> Result<()> {
     Ok(())
 }
 
-/// One AI agent: an AI chat under `parent` with the fixed id `id`, completing through the
-/// team's provider on the plug's model. `grants` are its lines beyond the shared `memory`
-/// store and the provider (target → verbs, `*` for every verb). Returns `id`.
-///
-/// # Errors
-/// A create the kernel refused.
-pub async fn make_agent(
-    t: &mut TeamCtx,
-    id: &str,
-    parent: &str,
-    grants: &[(&str, &[&str])],
-) -> Result<String> {
-    let mut can = Map::new();
-    can.insert("memory".into(), json!({"call": ["append", "read", "copy", "search"]}));
-    can.insert(PROVIDER.into(), team::call_line(&PROVIDER_VERBS));
-    for (target, verbs) in grants {
-        can.insert((*target).to_string(), team::call_line(verbs));
-    }
-    let mut rec = json!({"id": id, "parent_id": parent, "handler_module": CHAT, "provider_id": PROVIDER, "model": t.plug.model_name(), "memory_store_id": "memory", "can": can});
-    if let Some(m) = rec.as_object_mut() {
-        m.extend(split_knobs(&t.plug.ai_record()).1);
-    }
-    team::create(t.team(), rec).await?;
-    if !t.team().agents().await.contains_key(PROVIDER) {
-        add_provider(t, id).await?;
-    }
-    Ok(id.to_string())
-}
-
 // ---- the record set ---------------------------------------------------------------------
 
 /// Every agent's id with its handler.
@@ -591,12 +562,6 @@ pub async fn check_ins_played(t: &TeamCtx, v: &mut V, lanes: &[&str]) {
         timer.is_empty(),
         format!("{:?}", &timer[..timer.len().min(2)]),
     );
-}
-
-/// A worker's report to its parent: a plain `send`.
-#[must_use]
-pub fn report_call(text: &str, parent: &str) -> Value {
-    json!({"target": parent, "type": "send", "args": {"text": text}})
 }
 
 /// Each report reached the AI parent (`lane`) as a message it asked the model with, and the

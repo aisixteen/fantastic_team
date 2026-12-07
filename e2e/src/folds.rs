@@ -20,7 +20,6 @@ use serde_json::{json, Map, Value};
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
-pub const BIG_LINES: usize = 400;
 pub const BIG_FIRST: &str = "BIG0000 ";
 pub const BIG_LAST: &str = "BIG0399 ";
 pub const THOUGHT_MARK: &str = "THOUGHT-MARK-7f3a91";

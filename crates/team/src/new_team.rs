@@ -34,8 +34,6 @@ pub const PARENT: &str = "user";
 pub const MEMORY: &str = "memory";
 /// The home's file bridge.
 pub const FILES: &str = "files";
-/// The home's credential store.
-pub const CREDENTIALS: &str = "credentials";
 
 /// What the lead may call on the bundles registry (`reflect`: the tiers, the line it hands a
 /// dispatcher it makes).
