@@ -19,3 +19,5 @@ Needs `VLLM_ENDPOINT`, `FANTASTIC_AI_MODEL`, `VLLM_KV_SLOTS` (1 or 2) and `VLLM_
 one the test is `SKIP`. `VLLM_API_KEY` is optional. See `e2e/README.md`, "The gpu tier".
 
 Run: `BACKEND=vllm cargo run --manifest-path e2e/Cargo.toml -- --group gpu_cli --id single_lead`
+
+Request knobs: the CLI's leg sets the lead's `provider_id`, `model` and `max_tokens` only (its shipped line); the plug's other knobs come from the lead card or the backend's defaults, not from the setup.

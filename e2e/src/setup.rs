@@ -196,8 +196,15 @@ async fn team_forge(t: &mut TeamCtx) -> Result<()> {
 }
 
 /// The lead on the run's provider and model, with its line on that provider.
+///
+/// The CLI's leg writes the lead's `provider_id`, `model` and `max_tokens` only (its shipped
+/// line). A gpu plug's other request knobs (`temperature`, `top_p`, ...) are not written here:
+/// the shipped lead runs on the lead card's own knobs or the backend's defaults. Those are model
+/// runs; nothing runs them now.
 async fn lead_chat(t: &TeamCtx) -> Result<()> {
-    team::update(t.team(), LEAD, chat_fields(t, &var(t, "model_name"))).await?;
+    let mut f = chat_fields(t, &var(t, "model_name"));
+    f.retain(|k, _| LEAD_FIELDS.contains(&k.as_str()));
+    team::update(t.team(), LEAD, f).await?;
     let mut l = Map::new();
     l.insert(cli::PROVIDER.into(), team::call_line(&cli::PROVIDER_VERBS));
     team::merge_can(t.team(), LEAD, l).await?;
@@ -230,6 +237,9 @@ async fn merge_lead(t: &mut TeamCtx) -> Result<()> {
     team::merge_can(t.team(), LEAD, l).await?;
     Ok(())
 }
+
+/// The lead's chat fields the CLI's leg may write (its shipped `update` line on the lead).
+const LEAD_FIELDS: [&str; 3] = ["provider_id", "model", "max_tokens"];
 
 /// The chat fields of the run's plug: its provider, its model and its request knobs.
 fn chat_fields(t: &TeamCtx, model: &str) -> Map<String, Value> {

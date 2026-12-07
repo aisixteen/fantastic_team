@@ -20,6 +20,27 @@
   ]
  },
  {
+  "say": "Admitting the project lead.",
+  "calls": [
+   {
+    "target": "kernel_state",
+    "type": "update_agent",
+    "args": {
+     "id": "{{pl}}",
+     "can": "{{pl_can}}"
+    }
+   }
+  ]
+ },
+ {
+  "say": "The project lead is admitted.",
+  "calls": [
+   {
+    "name": "done"
+   }
+  ]
+ },
+ {
   "say": "Reading the issues.",
   "calls": [
    {
@@ -62,6 +83,27 @@
  },
  {
   "say": "Worker started. Waiting for it.",
+  "calls": [
+   {
+    "name": "done"
+   }
+  ]
+ },
+ {
+  "say": "Admitting worker 1.",
+  "calls": [
+   {
+    "target": "kernel_state",
+    "type": "update_agent",
+    "args": {
+     "id": "{{w1}}",
+     "can": "{{w1_can}}"
+    }
+   }
+  ]
+ },
+ {
+  "say": "Worker 1 is admitted.",
   "calls": [
    {
     "name": "done"
@@ -117,6 +159,27 @@
  },
  {
   "say": "Worker started. Waiting for it.",
+  "calls": [
+   {
+    "name": "done"
+   }
+  ]
+ },
+ {
+  "say": "Admitting worker 2.",
+  "calls": [
+   {
+    "target": "kernel_state",
+    "type": "update_agent",
+    "args": {
+     "id": "{{w2}}",
+     "can": "{{w2_can}}"
+    }
+   }
+  ]
+ },
+ {
+  "say": "Worker 2 is admitted.",
   "calls": [
    {
     "name": "done"

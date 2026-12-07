@@ -133,6 +133,13 @@ pub fn render_turn(turn: &Value) -> Result<String> {
 #[must_use]
 pub fn fill(v: &Value, vars: &Map<String, Value>) -> Value {
     match v {
+        // a string that is only `{{name}}` takes a map or list variable whole (an agent's `can`)
+        Value::String(s)
+            if placeholder().find(s).is_some_and(|m| m.range() == (0..s.len()))
+                && vars.get(&s[2..s.len() - 2]).is_some_and(|x| x.is_object() || x.is_array()) =>
+        {
+            vars[&s[2..s.len() - 2]].clone()
+        }
         Value::String(s) => Value::String(
             placeholder()
                 .replace_all(s, |c: &regex::Captures<'_>| match vars.get(&c[1]) {
@@ -1043,6 +1050,11 @@ mod tests {
         assert_eq!(
             fill(&json!("all done for {{who}} {{open}}"), &vars),
             json!("all done for me {{open}}")
+        );
+        vars.insert("lines".into(), json!({"github": {"call": ["issues"]}}));
+        assert_eq!(
+            fill(&json!({"can": "{{lines}}", "note": "for {{who}}: {{lines}}"}), &vars),
+            json!({"can": {"github": {"call": ["issues"]}}, "note": "for me: {\"github\":{\"call\":[\"issues\"]}}"})
         );
         let raw =
             r#"{"id": "lead"} {"id": "worker_7a308a"} {\"id\": \"worker_7a308a\"} {"id": "worker_aaaaaa"}"#;
