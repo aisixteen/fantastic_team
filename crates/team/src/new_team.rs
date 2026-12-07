@@ -440,6 +440,13 @@ mod tests {
         for f in ["endpoint", "credentials", "model", "models"] {
             assert!(shipped_prov.get(f).is_none(), "{f} is the person's: {shipped_prov}");
         }
+        // and the git key store empty beneath the lead, which holds the line on it it hands out
+        assert_eq!(shipped_lead["can"]["git_credentials"], json!({"call": ["get"]}));
+        // and writes a git agent's `can`, that line among them, by its create line
+        assert!(shipped_lead["can"]["user"]["create"]["what"].get("team_git.tools").is_some(), "{shipped_lead}");
+        let shipped_git = entry_mut(&mut shipped["agents"], "git_credentials").unwrap().clone();
+        assert_eq!(shipped_git["handler_module"], "credential_store.tools", "{shipped_git}");
+        assert!(shipped_git.get("refs").is_none(), "its refs are the person's: {shipped_git}");
         assert_eq!(lead["can"]["bundles"], json!({"call": LEAD_BUNDLES_VERBS}));
         assert_eq!(lead["can"]["files"], json!({"call": LEAD_FILES_VERBS}));
         assert!(

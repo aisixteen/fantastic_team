@@ -26,6 +26,7 @@
 #   <root>
 #   +-- user                 (stock; parent entry)
 #   |   +-- lead               the main lead (the `lead` bundle), the agent the person chats with
+#   |   |   +-- git_credentials  the git agent's key store, shipped empty (the person adds the ref)
 #   |   +-- provider           the model's provider, shipped unconfigured (the person fills it in)
 #   |   |   +-- provider_store   its settings store
 #   |   +-- github             the GitHub connector (beside the lead: the lead calls it only by its lines)
@@ -58,11 +59,16 @@ agents:
       # the verbs a chat calls on its provider: a written line, so the lead hands it to the
       # chats it spawns
       provider: {call: [complete, watch, models]}
+      # the git key store beneath it: a written line, so the lead hands it to a git agent it
+      # gives the store's key (its tree reaches the store by position, a git agent's does not)
+      git_credentials: {call: [get]}
       # its own tree, by a line: the `send` and `status` a cadencer it makes gets on the
       # lead's tree (a line on a literal id is handed out only from a tree-wide written line)
       lead: {call: [send, status]}
       # it makes agents of the team's bundles: its children (spawn), a cadencer, a
-      # dispatcher or its scheduler (its directive makes the last three). The line sits on
+      # dispatcher or its scheduler (its directive makes the last three), a git agent (and
+      # writes the `can` of one in its tree, as the git store's line: a `can` is written only
+      # from a written line that frees it, as this one does, never by position). The line sits on
       # the lead's PARENT, `user`, not on the lead: a create line gives nothing on its own
       # target (base `authz/solver.rs`, `create_policies`), a target holds one level, and
       # the `$parent: {call: [send]}` every spawned child gets is handed out only from a
@@ -81,6 +87,7 @@ agents:
             team_cadencer.tools: {'*': '*'}
             team_dispatcher.tools: {'*': '*'}
             scheduler.tools: {'*': '*'}
+            team_git.tools: {'*': '*'}
       # a chat's store verbs: its rows, `copy` of them to a fork it makes, `search` for its grep
       memory: {call: [append, read, copy, search]}
       files: {call: [read, read_stream, watch_path, unwatch_path, watch]}
@@ -96,6 +103,13 @@ agents:
       github: {call: [issues, issue_view, issue_edit, issue_state, comment, label, project_field_set, pr_create, pr_status, staleness, push]}
       worker_exec: {call: [run, start, status]}
       worker_files: {call: [read, write]}
+    agents:
+    - id: git_credentials
+      # the git agent's forge key, shipped EMPTY: the person adds its ref (`refs`: the host and
+      # the env var the token is read from at each call, no value at rest), by its record or
+      # `update_agent`. A git agent names it in its `credentials` and holds the lead's line on it.
+      handler_module: credential_store.tools
+      backend: env
   - id: provider
     # the model's provider, a TEMPLATE shipped unconfigured: before the first start the person
     # edits its record: its bundle (`handler_module`, this one by default; no update changes
@@ -214,7 +228,7 @@ agents:
     memory: {call: [append, read, search]}
 # THE CODING CLI'S LEG: the stock `mcp` (every `fantastic_team send` and every MCP client runs as
 # it) sets a team up by calls, as a person does: the shipped provider's fields and its key
-# store, the git agent with its key store in the lead's tree (the lead and what it spawns reach
+# store, the shipped git key store's refs, the git agent in the lead's tree (the lead and what it spawns reach
 # it by position: a create line hands out no line on the agents it makes), a cadencer or
 # dispatcher, the lead's lines, the connector's forge, the worker's sandbox, the registry's
 # tiers; and it reads and fills the tasks. Nothing on the stock `exec`, `files` or `store`.

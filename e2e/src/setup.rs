@@ -7,6 +7,7 @@
 //! order; no record file is written.
 
 use crate::cli::{self, CHECK_INS, EXEC, LEAD};
+use crate::ssh::{AUTHOR, GIT, GIT_ENV, GIT_REF, GIT_STORE};
 use crate::ctx::{split_knobs, TeamCtx};
 use crate::team;
 use crate::Result;
@@ -19,8 +20,9 @@ pub const GITHUB_KEYS: &str = "github_credentials";
 /// The ref of the connector's forge key on [`GITHUB_KEYS`].
 pub const GITHUB_REF: &str = "github";
 
-/// The create set a test lead holds on `user`: the test cards and a lead's scheduler.
-const LEAD_KINDS: [&str; 5] = ["worker", "remote_worker", "sublead", "remote_sublead", "scheduler.tools"];
+/// The create set a test lead holds on `user`: the test cards, a lead's scheduler and, as the
+/// shipped lead, the git agent (whose `can` it writes by this line).
+const LEAD_KINDS: [&str; 6] = ["worker", "remote_worker", "sublead", "remote_sublead", "scheduler.tools", "team_git.tools"];
 
 fn obj(v: Value) -> Map<String, Value> {
     v.as_object().cloned().unwrap_or_default()
@@ -119,14 +121,19 @@ async fn cadencer(t: &mut TeamCtx) -> Result<()> {
     Ok(())
 }
 
-/// A key store of its own for the git agent's forge token, in the lead's tree (the lead reads
-/// it by position: a line on an agent the CLI's leg made is not one it can hand out).
+/// The shipped git key store filled (its ref: the forge's host, the token by env), and the git
+/// agent here in the lead's tree, its `credentials` naming the store, with no line on it: the
+/// lead gives it that line (`update_agent`), from its own written one.
 async fn git_credentials(t: &mut TeamCtx) -> Result<()> {
+    add_refs(t, GIT_STORE, obj(json!({GIT_REF: {"host": var(t, "forge_host"), "env": {"api_key": GIT_ENV}}}))).await?;
+    let run = var(t, "run_dir");
     team::create(
         t.team(),
-        json!({"id": "git_credentials", "parent_id": LEAD, "handler_module": "credential_store.tools",
-               "backend": "env",
-               "refs": {"git/forge": {"host": var(t, "forge_host"), "env": {"api_key": "E2E_GIT_TOKEN"}}}}),
+        json!({"id": GIT, "parent_id": LEAD, "handler_module": "team_git.tools",
+               "repo_dir": format!("{run}/repo"), "workspace_root": format!("{run}/wt"),
+               "remote": "origin", "default_branch": "main",
+               "credentials": {"store": GIT_STORE, "ref": GIT_REF},
+               "author_name": AUTHOR.0, "author_email": AUTHOR.1}),
     )
     .await?;
     Ok(())
