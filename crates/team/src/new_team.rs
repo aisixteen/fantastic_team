@@ -37,8 +37,9 @@ pub const FILES: &str = "files";
 /// The home's credential store.
 pub const CREDENTIALS: &str = "credentials";
 
-/// What the lead may call on the bundles registry.
-pub const LEAD_BUNDLES_VERBS: [&str; 4] = ["bundle", "create", "get_count", "fleet"];
+/// What the lead may call on the bundles registry (`reflect`: the tiers, the line it hands a
+/// dispatcher it makes).
+pub const LEAD_BUNDLES_VERBS: [&str; 5] = ["bundle", "create", "get_count", "fleet", "reflect"];
 
 /// What the lead may call on the home's `files`: `read`,
 /// and the verbs its `system_prompt_file` is read and followed with through its

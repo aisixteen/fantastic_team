@@ -245,10 +245,16 @@ impl Handler for AgenticResourcesBundle {
             }
             verbs::Call::Reflect(_) => {
                 let names: Vec<String> = cards_of(kernel).0.into_iter().map(|c| c.name).collect();
+                // its own `tiers` (the worker records a team may make): a caller holding a line
+                // here reads them, as every reflect shows a record's keys to whoever holds a line
+                let tiers = kernel
+                    .resolve_target(agent_id.as_str())
+                    .and_then(|a| a.record().meta.get("tiers").cloned())
+                    .unwrap_or(Value::Null);
                 json!({
                     "id": agent_id.as_str(),
                     "sentence": MAN,
-                    "enabled": true, "bundles": names,
+                    "enabled": true, "bundles": names, "tiers": tiers,
                 })
             }
             // answered above, as the verb it names

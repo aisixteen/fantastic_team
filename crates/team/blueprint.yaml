@@ -88,7 +88,7 @@ agents:
       # its tools, beside it under `user` (an agent calls its own tree by position, so a tool
       # under the lead would be wholly the lead's): only these verbs, and never the connector's
       # `merge`. They are also what the cards hand the agents it spawns.
-      bundles: {call: [bundle, create, get_count, fleet]}
+      bundles: {call: [bundle, create, get_count, fleet, reflect]}
       tasks: {call: [pull, list, get, add, assign, reassign, status, report]}
       github: {call: [issues, issue_view, issue_edit, issue_state, comment, label, project_field_set, pr_create, pr_status, staleness, push]}
       worker_exec: {call: [run, start, status]}
