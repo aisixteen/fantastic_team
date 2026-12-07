@@ -199,11 +199,11 @@ agents:
     tasks: {call: [pull, add, list, get, reflect, watch, web_call]}
     memory: {call: [append, read, search]}
 # THE CODING CLI'S LEG: the stock `mcp` (every `fantastic_team send` and every MCP client runs as
-# it) sets a team up by calls, as a person does: the provider and its store, key refs, a git agent,
-# a cadencer or dispatcher, workers of a tree it lays out (each made under `user`, and reached
-# through the create line), the lead's provider and lines, the connector's forge, the worker's
-# sandbox, the registry's tiers; and it reads and fills the tasks, and hands the chats it makes
-# their store line. Nothing on the stock `exec`, `files` or `store`.
+# it) sets a team up by calls, as a person does: the provider and the git agent, each with its key
+# store, in the lead's tree (the lead and what it spawns reach them by position: a create line
+# hands out no line on the agents it makes), a cadencer or dispatcher, the lead's provider and
+# lines, the connector's forge, the worker's sandbox, the registry's tiers; and it reads and fills
+# the tasks. Nothing on the stock `exec`, `files` or `store`.
 - id: mcp
   can:
     '@root': {call: [reflect]}

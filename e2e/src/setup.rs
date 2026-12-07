@@ -139,12 +139,13 @@ async fn github_app(t: &mut TeamCtx) -> Result<()> {
     .await
 }
 
-/// The git agent on the fake forge's clone.
+/// The git agent on the fake forge's clone, in the lead's tree (the lead reaches it by
+/// position; the connector's push reads its record).
 async fn github_git(t: &mut TeamCtx) -> Result<()> {
     let work = t.work.display().to_string();
     team::create(
         t.team(),
-        json!({"id": "git", "parent_id": "user", "handler_module": "team_git.tools",
+        json!({"id": "git", "parent_id": LEAD, "handler_module": "team_git.tools",
                "repo_dir": format!("{}/clone", var(t, "run_dir")), "workspace_root": format!("{work}/work/wt"),
                "remote": format!("{}/acme/widgets.git", var(t, "forge_url")), "default_branch": "main",
                "author_name": "Team Bot", "author_email": "team-bot@example.invalid"}),
@@ -171,16 +172,12 @@ async fn forge_connector(t: &TeamCtx) -> Result<()> {
     Ok(())
 }
 
-/// The fake forge with an App key, the git agent, the connector on them, and the lead's lines on
-/// the git agent.
+/// The fake forge with an App key, the git agent (in the lead's tree), the connector on them.
 async fn team_forge(t: &mut TeamCtx) -> Result<()> {
     github_app(t).await?;
     github_git(t).await?;
     forge_connector(t).await?;
     lead_chat(t).await?;
-    let mut l = Map::new();
-    l.insert("git".into(), team::call_line(&["fetch", "worktree_add", "commit", "push"]));
-    team::merge_can(t.team(), LEAD, l).await?;
     Ok(())
 }
 
