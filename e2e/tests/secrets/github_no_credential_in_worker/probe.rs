@@ -17,7 +17,9 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     v.check("the worker's commands ran and printed their output", last.contains("HOME="), "");
     let r = Regex::new(r#""line":"(?:HOME|XDG_CONFIG_HOME)=([^"]*)""#)?;
     let homes: BTreeSet<String> = bodies.iter().flat_map(|b| r.captures_iter(b).map(|c| c[1].to_string()).collect::<Vec<_>>()).collect();
-    let want: BTreeSet<String> = ["./sandbox/home", "./sandbox/home/.config"].iter().map(|s| (*s).to_string()).collect();
+    // the shipped worker sandbox: HOME inside the team folder (`worker_exec_record`)
+    let home = t.work.join("sandbox").join("home");
+    let want: BTreeSet<String> = [home.clone(), home.join(".config")].iter().map(|p| p.display().to_string()).collect();
     v.check("the worker's HOME is the sandbox", homes == want, format!("{homes:?}"));
     let log = t.team().log();
     for (what, needle) in &needles {

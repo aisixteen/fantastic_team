@@ -5,7 +5,7 @@ The gpu twin of `cli/lead_spawns_two` (#237): a lead with a bundles registry (fa
 its model the lead's) is asked, in plain words, to fix the failing test with two workers (one file each),
 to commit, and to delete the workers it spawned. A real model answers; there is no script.
 
-Start: the lead and `bundles` laid as record files under the fixed ids
+Start: the shipped lead and `bundles`, set up by calls under the fixed ids
 `lead` and `bundles` before the first start of `--headless`. The tier carries the model's `credentials`, like any AI that needs a key.
 
 Waits for the lead's `done` (or the test's `timeout`), then checks, as the cli test does: solved; two
@@ -18,3 +18,5 @@ the open bug, not this test. A run is not a regression for the suite until #467 
 
 Needs `VLLM_ENDPOINT`, `FANTASTIC_AI_MODEL`, `VLLM_KV_SLOTS` (1 or 2) and `VLLM_KV_OVERFLOW`; without one
 the test is `SKIP`. See `e2e/README.md`, "The gpu tier".
+
+Request knobs: the CLI's leg sets the lead's `provider_id`, `model` and `max_tokens` only (its shipped line); the plug's other knobs come from the lead card or the backend's defaults, not from the setup.

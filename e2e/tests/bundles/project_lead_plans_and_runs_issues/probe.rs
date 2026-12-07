@@ -1,6 +1,7 @@
 //! The coder project_lead: reads, proposes, waits for "yes", grows the tree, two PRs, nothing
 //! cleaned up. (Muted: #616.) Grant model v9: the lead's admit step gives the admitted agent its
-//! own line on each tool (the tool keeps no list of callers).
+//! own line on each tool (the tool keeps no list of callers): the scripted lead writes it with
+//! `update_agent`, on the lines its own card holds.
 
 use fantastic_team_e2e::prelude::*;
 use fantastic_team_e2e::team::Team;
@@ -8,20 +9,33 @@ use fantastic_team_e2e::team::Team;
 const TITLES: [&str; 4] = ["Add a greeting file", "Add a greeting file 2", "Add a greeting file 3", "Add a greeting file 4"];
 
 /// The verbs each admitted agent holds: the project lead's on the connector and the registry (the lead's own
-/// lines in the blueprint), the worker's on the connector (the line its bundle card is given above).
+/// lines in the blueprint), the worker's on the connector (the lead hands it at the admit).
 const PL_GITHUB: [&str; 11] = ["issues", "issue_view", "issue_edit", "issue_state", "comment", "label", "project_field_set", "pr_create", "pr_status", "staleness", "push"];
 const PL_TASKS: [&str; 8] = ["pull", "list", "get", "add", "assign", "reassign", "status", "report"];
 const WORKER_GITHUB: [&str; 3] = ["issue_view", "pr_create", "pr_status"];
 
 fantastic_team_e2e::probe!("project_lead_plans_and_runs_issues", body);
 
-/// The lead's admit step, as the operator: `who` holds on each tool exactly the verbs given.
-async fn admit(team: &Team, who: &str, tools: &[(&str, &[&str])]) -> Result<()> {
-    let mut l = Map::new();
+/// The script's placeholders the admits fill later.
+const LATER: [&str; 4] = ["w1", "w1_can", "w2", "w2_can"];
+
+/// The lead's admit step: the scripted lead writes `who`'s `can` (its lines, and on each tool
+/// exactly the verbs given) with `update_agent`, as `{{var}}` / `{{var_can}}` in its turns.
+async fn admit(t: &TeamCtx, var: &str, who: &str, tools: &[(&str, &[&str])]) -> Result<()> {
+    let mut can = t.team().agents().await.get(who).and_then(|a| a["can"].as_object().cloned()).unwrap_or_default();
     for (tool, verbs) in tools {
-        l.insert((*tool).to_string(), json!({"call": verbs}));
+        can.insert((*tool).to_string(), json!({"call": verbs}));
     }
-    team::merge_can(team, who, l).await.map(|_| ()).map_err(|e| format!("cannot admit {who} on {:?}: {e}", tools.iter().map(|t| t.0).collect::<Vec<_>>()).into())
+    let mut b = Map::new();
+    b.insert(var.into(), json!(who));
+    b.insert(format!("{var}_can"), Value::Object(can));
+    t.model().bind(&LATER, b)?;
+    let upto = t.model().served() + 2;
+    if cli::hand_over(t, &format!("Admit {who}."), 60.0, None, Some(upto)).await {
+        Ok(())
+    } else {
+        Err(format!("the lead did not admit {who}: served {}", t.model().served()).into())
+    }
 }
 
 async fn workers(team: &Team) -> Vec<Value> {
@@ -39,34 +53,32 @@ fn holds(a: &Value, tool: &str) -> bool {
 
 async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     t.forge.set_extra_issues(3);
-    cli::boot(t, Boot { cards: true, ..Boot::default() }).await?;
-    let w = t.work.join(".fantastic").join("bundles").join("worker").join("bundle.yaml");
-    let text = std::fs::read_to_string(&w)?;
-    std::fs::write(&w, text.replacen("    worker_files: {call: [read, write]}\n", "    worker_files: {call: [read, write]}\n    github: {call: [issue_view, pr_create, pr_status]}\n", 1))?;
+    cli::boot(t, Boot { cards: true }).await?;
+    // the shipped lead runs on a card: the registry's count right after start is the baseline
+    let at_start = t.team().result("bundles", json!({"type": "get_count"})).await["running"].as_u64().unwrap_or(0);
     let made = cli::spawn_project_lead(t).await?;
     let pl = made["id"].as_str().unwrap_or("").to_string();
     v.check("the registry spawned the project_lead", !pl.is_empty() && made["model"] == "scripted-model", made.to_string());
     if pl.is_empty() {
         return Ok(());
     }
-    let mut b = Map::new();
-    b.insert("pl".into(), json!(pl));
-    t.model().bind(&[], b)?;
-    admit(t.team(), &pl, &[("github", &PL_GITHUB), ("tasks", &PL_TASKS)]).await?;
+    admit(t, "pl", &pl, &[("github", &PL_GITHUB), ("tasks", &PL_TASKS)]).await?;
+    // the lead's turns that spawned and admitted it come first in the script
+    let o = t.model().served();
     t.team().send(&pl, json!({"type": "send", "text": "do your best choice"})).await;
-    settle(t, 3, 60.0).await;
-    v.check("it asked the model three times (read the issues, read its room, propose)", t.model().served() == 3, t.model().served().to_string());
+    settle(t, o + 3, 60.0).await;
+    v.check("it asked the model three times (read the issues, read its room, propose)", t.model().served() == o + 3, t.model().served().to_string());
     let seen = log_calls(&t.team().log());
     for (a, verb) in [("github", "issues"), ("bundles", "get_count")] {
         v.check(format!("it called {a} {verb}"), seen.iter().any(|(x, y)| x == a && y == verb), format!("{:?}", &seen[seen.len().saturating_sub(20)..]));
     }
-    let proposal = t.model().turns()[2].clone();
+    let proposal = t.model().turns()[o + 2].clone();
     v.check("the proposal names the four issues", (0..4).all(|i| proposal.contains(&format!("#{} {}", i + 1, TITLES[i]))), cut(&proposal, 200));
     let count = t.team().result("bundles", json!({"type": "get_count"})).await;
-    v.check("before yes no worker exists", workers(t.team()).await.is_empty() && count["running"] == 1, count.to_string());
+    v.check("before yes no worker exists", workers(t.team()).await.is_empty() && count["running"] == at_start + 1, count.to_string());
     let mut handled: Vec<String> = Vec::new();
     for n in [1usize, 2] {
-        let before = if n == 1 { 3 } else { 8 };
+        let before = o + if n == 1 { 3 } else { 10 };
         t.team().send(&pl, json!({"type": "send", "text": if n == 1 { "yes" } else { "continue" }})).await;
         settle(t, before + 2, 60.0).await;
         let fresh: Vec<String> = workers(t.team()).await.iter().filter_map(|x| x["id"].as_str().map(str::to_string)).filter(|i| !handled.contains(i)).collect();
@@ -83,11 +95,11 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
         }
         // "asked nothing" is the absence of a request: the plug's quiet window (a request ends it at once)
         cli::wait_model_quiet(t.model(), 1.0, 1.0).await;
-        let started = before + 2;
-        v.check(format!("worker {n} asked the model nothing before it was admitted"), t.model().served() == started, t.model().served().to_string());
+        v.check(format!("worker {n} asked the model nothing before it was admitted"), t.model().served() == before + 2, t.model().served().to_string());
         let gated = t.team().agents().await;
         v.check(format!("worker {n} holds no line on the connector before the lead admits it"), !holds(&gated[&wid], "github"), gated[&wid]["can"].to_string());
-        admit(t.team(), &wid, &[("github", &WORKER_GITHUB)]).await?;
+        admit(t, &format!("w{n}"), &wid, &[("github", &WORKER_GITHUB)]).await?;
+        let started = t.model().served();
         let opened = t.team().agents().await;
         v.check(format!("worker {n} holds its line on the connector after the admit"), holds(&opened[&wid], "github"), opened[&wid]["can"].to_string());
         let task = format!("Your id is the id in your own reflect. Your task is acme/widgets#{n}. Work on issue {n}. [lane:w{n}]");
@@ -114,7 +126,7 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     let m = t.model().clone();
     v.check("the scripted model played every turn, none past the end", m.consumed(), format!("served {} of {total}", m.served()));
     let bodies = m.raw_bodies();
-    v.check("the proposal stayed in the project_lead's next request", bodies.len() > 3 && TITLES.iter().all(|x| bodies[3].contains(x)), "");
+    v.check("the proposal stayed in the project_lead's next request", bodies.len() > o + 3 && TITLES.iter().all(|x| bodies[o + 3].contains(x)), "");
     let pulls = t.forge.pulls();
     let mut heads: Vec<String> = pulls.iter().map(|(_, j)| j["head"].as_str().unwrap_or("").to_string()).collect();
     heads.sort();

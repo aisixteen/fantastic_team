@@ -165,8 +165,8 @@ mod tests {
         }
     }
 
-    /// The provider the stand-in lead names (it is never called).
-    const PROV: &str = "prov";
+    /// The shipped provider the lead names (the stand-ins never call it).
+    const PROV: &str = "provider";
 
     /// ai_core keeps process-wide state keyed by agent id (the in-flight passes, the
     /// backends, the prompt files), and every real lead is `lead`: the tests that run one
@@ -186,26 +186,18 @@ mod tests {
         None
     }
 
-    /// The blueprint these tests seed: the team's own, with the web host's entries left out
-    /// (these kernels serve nothing) and the lead on `caller.tools` naming the stand-in
-    /// provider `prov` (with its line on it), or on `real_lead`'s endpoint: a provider under
-    /// the lead with a file key store beside it, as a user sets one up after install.
+    /// The blueprint these tests seed: the team's own, with the lead and the shipped provider
+    /// on `caller.tools`, or the shipped provider filled in for `real_lead`'s endpoint with a
+    /// file key store under it, as a person fills it in before start.
     fn test_blueprint(dir: &Path, real_lead: Option<&str>) -> String {
         let mut doc: Value =
             serde_yaml::from_str(&crate::hydrate::blueprint_text(dir).unwrap()).unwrap();
         let list = &mut doc["agents"];
-        list.as_array_mut().unwrap().retain(|a| a["id"] != "web");
         let lead = entry_mut(list, LEAD).unwrap();
         match real_lead {
             None => {
                 lead["handler_module"] = json!("caller.tools");
-                // a configured team: the lead names its provider (the stand-ins never call it)
-                lead["provider_id"] = json!(PROV);
-                lead["can"][PROV] = json!({"call": ["complete", "watch", "models"]});
-                entry_mut(list, PARENT).unwrap()["agents"]
-                    .as_array_mut()
-                    .unwrap()
-                    .push(json!({"id": PROV, "handler_module": "caller.tools"}));
+                entry_mut(list, PROV).unwrap()["handler_module"] = json!("caller.tools");
             }
             Some(endpoint) => {
                 let host = endpoint
@@ -214,29 +206,18 @@ mod tests {
                     .next()
                     .unwrap()
                     .to_string();
-                lead["provider_id"] = json!("anthropic");
                 lead["model"] = json!("claude-test-5"); // the user's choice for this chat
                 lead["max_tokens"] = json!(1000); // a request knob: the chat's own (fantastic#632)
-                                                  // the lead hands its provider line to the chats it spawns
-                lead["can"]["anthropic"] = json!({"call": ["complete", "watch", "models"]});
                 // the sub-lead stand-in's bundle (made below) is one it may make
                 lead["can"]["user"]["create"]["what"]["lead_stand_in"] = json!({"*": "*"});
-                // the provider and its key store, the test's own, under the lead
-                let kids = lead
-                    .as_object_mut()
-                    .unwrap()
-                    .entry("agents")
-                    .or_insert_with(|| json!([]))
-                    .as_array_mut()
-                    .unwrap();
-                kids.insert(0, json!({
+                // the shipped provider filled in, its key store under it (reached by position)
+                let prov = entry_mut(list, PROV).unwrap();
+                prov["endpoint"] = json!(endpoint);
+                prov["credentials"] = json!({"store": "plugcreds", "ref": "plug"});
+                prov["context_window"] = json!(200000);
+                prov["agents"].as_array_mut().unwrap().push(json!({
                     "id": "plugcreds", "handler_module": "credential_store.tools", "backend": "file",
                     "file": dir.join("creds.yaml").to_string_lossy(), "refs": {"plug": {"host": host}}}));
-                kids.insert(0, json!({
-                    "id": "anthropic", "handler_module": "anthropic_backend.tools", "endpoint": endpoint,
-                    "credentials": {"store": "plugcreds", "ref": "plug"}, "memory_store_id": "memory",
-                    "context_window": 200000,
-                    "can": {"plugcreds": {"call": ["get"]}, "memory": {"call": ["append", "read"]}}}));
             }
         }
         serde_yaml::to_string(&doc).unwrap()
@@ -447,21 +428,18 @@ mod tests {
             lead.get("credentials").is_none() && lead.get("model").is_none(),
             "the lead is a chat: {lead:?}"
         );
-        // the compiled blueprint knows no provider: the lead names none and none is declared
+        // the compiled blueprint ships the provider unconfigured: the lead names it and holds
+        // its line, and it names no endpoint, key or model
         let mut shipped: Value =
             serde_yaml::from_str(&crate::hydrate::blueprint_text(Path::new("/team")).unwrap())
                 .unwrap();
         let shipped_lead = entry_mut(&mut shipped["agents"], LEAD).unwrap().clone();
-        assert!(
-            shipped_lead.get("provider_id").is_none(),
-            "the binary knows no provider: {shipped_lead}"
-        );
-        assert!(
-            !serde_yaml::to_string(&shipped)
-                .unwrap()
-                .contains("_backend.tools"),
-            "and ships none"
-        );
+        assert_eq!(shipped_lead["provider_id"], PROV, "{shipped_lead}");
+        assert_eq!(shipped_lead["can"][PROV], json!({"call": ["complete", "watch", "models"]}));
+        let shipped_prov = entry_mut(&mut shipped["agents"], PROV).unwrap().clone();
+        for f in ["endpoint", "credentials", "model", "models"] {
+            assert!(shipped_prov.get(f).is_none(), "{f} is the person's: {shipped_prov}");
+        }
         assert_eq!(lead["can"]["bundles"], json!({"call": LEAD_BUNDLES_VERBS}));
         assert_eq!(lead["can"]["files"], json!({"call": LEAD_FILES_VERBS}));
         assert!(

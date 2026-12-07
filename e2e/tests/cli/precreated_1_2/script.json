@@ -5,6 +5,101 @@
     "target": "kernel",
     "type": "create_agent",
     "args": {
+     "id": "w1",
+     "parent_id": "lead",
+     "handler_module": "ai_chat.tools",
+     "provider_id": "provider",
+     "model": "scripted-model",
+     "memory_store_id": "memory",
+     "can": {
+      "memory": {
+       "call": [
+        "append",
+        "read",
+        "search"
+       ]
+      },
+      "worker_exec": {
+       "call": [
+        "run",
+        "start",
+        "status"
+       ]
+      },
+      "$parent": {
+       "call": [
+        "send"
+       ]
+      },
+      "provider": {
+       "call": [
+        "complete",
+        "watch",
+        "models"
+       ]
+      }
+     }
+    }
+   }
+  ]
+ },
+ {
+  "calls": [
+   {
+    "target": "kernel",
+    "type": "create_agent",
+    "args": {
+     "id": "w2",
+     "parent_id": "lead",
+     "handler_module": "ai_chat.tools",
+     "provider_id": "provider",
+     "model": "scripted-model",
+     "memory_store_id": "memory",
+     "can": {
+      "memory": {
+       "call": [
+        "append",
+        "read",
+        "search"
+       ]
+      },
+      "worker_exec": {
+       "call": [
+        "run",
+        "start",
+        "status"
+       ]
+      },
+      "$parent": {
+       "call": [
+        "send"
+       ]
+      },
+      "provider": {
+       "call": [
+        "complete",
+        "watch",
+        "models"
+       ]
+      }
+     }
+    }
+   }
+  ]
+ },
+ {
+  "calls": [
+   {
+    "name": "done"
+   }
+  ]
+ },
+ {
+  "calls": [
+   {
+    "target": "kernel",
+    "type": "create_agent",
+    "args": {
      "id": "lead_checkins",
      "parent_id": "lead",
      "handler_module": "scheduler.tools",

@@ -16,6 +16,7 @@ path = "src/lib.rs"
 [dependencies]
 fantastic-tui.workspace = true
 fantastic-kernel.workspace = true
+fantastic-ai.workspace = true
 fantastic-ai-core.workspace = true
 team-agentic-resources = { path = "../agentic_resources" }
 team-task-registry = { path = "../task_registry" }

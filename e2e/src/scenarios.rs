@@ -5,13 +5,13 @@
 //! a `*_end` that checks the outcome.
 
 use crate::check::V;
-use crate::cli::{self, Start, CHAT, LEAD, PROVIDER, PROVIDER_STORE, SCHEDULER};
+use crate::cli::{self, Start, CHAT, LEAD, LEAD_BUNDLE, PROVIDER, PROVIDER_STORE, SCHEDULER};
 use crate::ctx::TeamCtx;
 use crate::scripted;
 use crate::team;
 use crate::Result;
 use regex::Regex;
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The precreated trees: (id, parent), parents first.
@@ -30,7 +30,7 @@ fn hp(h: &str, p: &str) -> (String, String) {
     (h.to_string(), p.to_string())
 }
 
-/// Every agent of `expect` is there, loaded from its record file.
+/// Every agent of `expect` is there, under its parent.
 pub async fn fleet_there(v: &mut V, t: &TeamCtx, label: &str, expect: &Shape) {
     let tree = cli::tree(t.team()).await;
     let wrong: BTreeMap<&String, Option<&(String, String)>> = expect
@@ -45,19 +45,22 @@ pub async fn fleet_there(v: &mut V, t: &TeamCtx, label: &str, expect: &Shape) {
     );
 }
 
-/// The provider and its store, under `parent`, as `fleet_there` wants them (the store is the
+/// The shipped provider and its store, as `fleet_there` wants them (the store is the
 /// provider's own child, v9: reached by position).
 #[must_use]
-pub fn provider_there(t: &TeamCtx, parent: &str) -> Shape {
+pub fn provider_there(t: &TeamCtx) -> Shape {
     let mut m = Shape::new();
     m.insert(
         PROVIDER.into(),
         hp(
             t.plug.ai_record()["handler_module"].as_str().unwrap_or(""),
-            parent,
+            "user",
         ),
     );
     m.insert(PROVIDER_STORE.into(), hp("ram_store.tools", PROVIDER));
+    if cli::model_credentials(t).is_some() {
+        m.insert(cli::PROVIDER_KEYS.into(), hp("credential_store.tools", PROVIDER));
+    }
     m
 }
 
@@ -74,8 +77,9 @@ fn keys<T>(m: &BTreeMap<String, T>) -> BTreeSet<String> {
 
 // ---- single_lead ------------------------------------------------------------------------------
 
-/// A: `--headless` on the fleet laid in the folder `sub`: the lead, its provider with its store,
-/// the cadencer. Returns (lead id, the records before the task).
+/// A: `--headless` in the folder `sub`, `records` laid on the seed before the start, set up by
+/// calls: the shipped lead on its provider (with its store), the cadencer. Returns (lead id,
+/// the records before the task).
 ///
 /// # Errors
 /// The start failed.
@@ -83,27 +87,29 @@ pub async fn single_by_hand(
     t: &mut TeamCtx,
     v: &mut V,
     sub: &str,
+    records: Vec<(String, Map<String, Value>)>,
 ) -> Result<(String, BTreeMap<String, String>)> {
     cli::start(
         t,
         Start {
             sub: Some(sub.into()),
+            records,
             ..Start::default()
         },
     )
     .await?;
-    let mut expect = provider_there(t, "user");
-    expect.insert(LEAD.into(), hp(CHAT, "user"));
+    let mut expect = provider_there(t);
+    expect.insert(LEAD.into(), hp(LEAD_BUNDLE, "user"));
     expect.insert("cadencer".into(), hp("team_cadencer.tools", "user"));
-    fleet_there(v, t, "A: the lead (and its provider with its store) and the cadencer are loaded, under the ids laid", &expect).await;
+    fleet_there(v, t, "A: the lead (and its provider with its store) and the cadencer are there, under their ids", &expect).await;
     let before = cli::ids(t.team()).await;
     let handler = t.plug.ai_record()["handler_module"]
         .as_str()
         .unwrap_or("")
         .to_string();
     v.check(
-        format!("A: the lead is an AI chat ({CHAT}) on the team's provider"),
-        before.get(LEAD).map(String::as_str) == Some(CHAT)
+        format!("A: the lead is the shipped `{LEAD_BUNDLE}` on the team's provider"),
+        before.get(LEAD).map(String::as_str) == Some(LEAD_BUNDLE)
             && before.get(PROVIDER) == Some(&handler),
         format!("{before:?}"),
     );
@@ -135,6 +141,19 @@ pub async fn single_end(
 
 // ---- lead_spawns_two -----------------------------------------------------------------------
 
+/// The `t.vars` key of the registry's count right after start: the shipped lead runs on a card,
+/// so a test's count returns to it, not to zero.
+pub const RUNNING_AT_START: &str = "running_at_start";
+
+/// The registry's count right after start ([`RUNNING_AT_START`]).
+#[must_use]
+pub fn running_at_start(t: &TeamCtx) -> Value {
+    t.vars
+        .get(RUNNING_AT_START)
+        .and_then(|n| serde_json::from_str(n).ok())
+        .unwrap_or(Value::Null)
+}
+
 async fn registry_lead(
     t: &mut TeamCtx,
     v: &mut V,
@@ -150,10 +169,12 @@ async fn registry_lead(
     )
     .await?;
     check_in_leads(t, &[LEAD]);
-    let mut expect = provider_there(t, "user");
-    expect.insert(LEAD.into(), hp(CHAT, "user"));
-    expect.insert("bundles".into(), hp("agentic_resources.tools", LEAD));
-    fleet_there(v, t, "the lead, its provider (and store) and its bundles registry are loaded, under the ids laid", &expect).await;
+    let start = t.team().result("bundles", json!({"type": "get_count"})).await;
+    t.vars.insert(RUNNING_AT_START.into(), start["running"].to_string());
+    let mut expect = provider_there(t);
+    expect.insert(LEAD.into(), hp(LEAD_BUNDLE, "user"));
+    expect.insert("bundles".into(), hp("agentic_resources.tools", "user"));
+    fleet_there(v, t, "the lead, its provider (and store) and the bundles registry beside it are there", &expect).await;
     Ok(cli::tree(t.team()).await)
 }
 
@@ -168,8 +189,8 @@ pub async fn spawn_two_start(t: &mut TeamCtx, v: &mut V) -> Result<Shape> {
         .result("bundles", json!({"type": "get_count"}))
         .await;
     v.check(
-        "the registry is on and counts nothing running",
-        count == json!({"running": 0}),
+        "the registry is on and counts what ran at start",
+        count == json!({"running": running_at_start(t)}),
         count.to_string(),
     );
     Ok(before)
@@ -246,8 +267,8 @@ pub async fn spawn_two_end(t: &TeamCtx, v: &mut V, before: &Shape) {
         .result("bundles", json!({"type": "get_count"}))
         .await;
     v.check(
-        "the registry counts nothing running",
-        count["running"] == 0,
+        "the registry counts only what ran at start",
+        count["running"] == running_at_start(t),
         count.to_string(),
     );
     // the cadencer's word comes on its own clock, after the team changed: it wakes the lead, a
@@ -281,12 +302,17 @@ pub async fn spawn_two_end(t: &TeamCtx, v: &mut V, before: &Shape) {
 
 // ---- precreated_1_2 and precreated_tree ---------------------------------------------------
 
-/// Start on the fleet of `expect`: each agent an AI chat under its parent. The tree before.
+/// The tree of `expect` made by calls (each agent under its parent; the lead the shipped one,
+/// every other an AI chat), then the team stopped and started again: it rehydrates the tree
+/// from disk. The tree before the task.
 ///
 /// # Errors
-/// The start failed.
+/// The start or the restart failed.
 pub async fn precreate(t: &mut TeamCtx, v: &mut V, expect: &[(&str, &str)]) -> Result<Shape> {
     cli::start(t, Start::default()).await?;
+    let made = cli::tree(t.team()).await;
+    t.team_mut().stop().await;
+    t.team_mut().start_headless().await?;
     let parents: BTreeSet<&str> = expect.iter().map(|(_, p)| *p).collect();
     let leads: Vec<&str> = expect
         .iter()
@@ -294,19 +320,26 @@ pub async fn precreate(t: &mut TeamCtx, v: &mut V, expect: &[(&str, &str)]) -> R
         .filter(|i| parents.contains(i))
         .collect();
     check_in_leads(t, &leads);
-    let mut shape = provider_there(t, "user");
+    let mut shape = provider_there(t);
     for (i, p) in expect {
-        shape.insert((*i).into(), hp(CHAT, p));
+        let h = if *i == LEAD { LEAD_BUNDLE } else { CHAT };
+        shape.insert((*i).into(), hp(h, p));
     }
     shape.insert("cadencer".into(), hp("team_cadencer.tools", "user"));
     fleet_there(
         v,
         t,
-        "the tree is the one laid: each agent an AI chat under the parent it was laid under",
+        "after a restart the tree is the one made: each agent under the parent it was made under",
         &shape,
     )
     .await;
-    Ok(cli::tree(t.team()).await)
+    let back = cli::tree(t.team()).await;
+    v.check(
+        "the restart rehydrated every agent, and nothing else",
+        back == made,
+        format!("made {:?} back {:?}", keys(&made), keys(&back)),
+    );
+    Ok(back)
 }
 
 /// The outcome of a precreated tree: solved, the same agents under the same parents.
@@ -400,8 +433,8 @@ pub async fn spawn_leads_end(t: &TeamCtx, v: &mut V, before: &Shape) {
     );
     let count = team.result("bundles", json!({"type": "get_count"})).await;
     v.check(
-        "the registry counts nothing running",
-        count["running"] == 0,
+        "the registry counts only what ran at start",
+        count["running"] == running_at_start(t),
         count.to_string(),
     );
 }
@@ -526,8 +559,8 @@ pub async fn busy_stuck_end(t: &TeamCtx, v: &mut V, before: &Shape, report: &str
     );
     let count = team.result("bundles", json!({"type": "get_count"})).await;
     v.check(
-        "the registry counts nothing running",
-        count["running"] == 0,
+        "the registry counts only what ran at start",
+        count["running"] == running_at_start(t),
         count.to_string(),
     );
 }

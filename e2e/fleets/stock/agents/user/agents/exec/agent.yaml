@@ -1,6 +1,0 @@
-id: exec
-handler_module: exec_bridge.tools
-allowed: [".*"]
-cwd: "."
-inherit_env: ["*"]
-ingress_rule: allow_all_ingress

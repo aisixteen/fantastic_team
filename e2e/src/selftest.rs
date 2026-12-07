@@ -1,11 +1,11 @@
 //! THE HARNESS'S OWN UNITS (the parts that are pure): the ssh
 //! twins' scripts put nothing of the team on the box and leave no placeholder unbound, the box's
-//! ssh config, fleets laid as layers, and the kernel log's call lines.
+//! ssh config, the setup steps the tests name, and the kernel log's call lines.
 //! `cargo test --manifest-path e2e/Cargo.toml` runs them.
 
 use crate::team;
 use serde_json::Value;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 fn tests_dir() -> PathBuf {
@@ -110,63 +110,9 @@ fn the_box_is_reached_by_its_config_only() {
     );
 }
 
-fn put(root: &Path, rel: &str, text: &str) {
-    let p = root.join(rel);
-    std::fs::create_dir_all(p.parent().expect("a parent")).expect("a folder");
-    std::fs::write(p, text).expect("a write");
-}
-
 #[test]
-fn fleets_lay_in_layers() {
-    let tmp = fantastic_e2e::oslayer::mkdtemp("team-e2e-selftest-fleet-").expect("a temp dir");
-    put(&tmp, "one/agents/user/agent.yaml", "id: user\nfrom: one\n");
-    put(
-        &tmp,
-        "one/agents/user/agents/lead/agent.yaml",
-        "id: lead\nhost: \"{{host}}\"\n",
-    );
-    put(&tmp, "two/agents/user/agent.yaml", "id: user\nfrom: two\n");
-    put(&tmp, "own/agents/user/agents/w1/agent.yaml", "id: w1\n");
-    let layers = vec![tmp.join("one"), tmp.join("two")];
-    let mut vars = BTreeMap::new();
-    vars.insert("host".to_string(), "h:1".to_string());
-    let files: BTreeMap<String, String> = team::fleet_files(&layers, &vars, Some(&tmp.join("own")))
-        .expect("the layers lay")
-        .into_iter()
-        .collect();
-    assert_eq!(
-        files["agents/user/agent.yaml"], "id: user\nfrom: two\n",
-        "a later layer replaces a file whole"
-    );
-    assert_eq!(
-        files["agents/user/agents/lead/agent.yaml"], "id: lead\nhost: \"h:1\"\n",
-        "a mark is filled"
-    );
-    assert!(
-        files.contains_key("agents/user/agents/w1/agent.yaml"),
-        "the own folder lays last"
-    );
-    assert!(
-        team::fleet_files(&layers, &BTreeMap::new(), None).is_err(),
-        "an unknown mark is an error"
-    );
-    assert!(
-        team::fleet_files(&[tmp.join("none")], &vars, None).is_err(),
-        "a missing layer is an error"
-    );
-    let _ = std::fs::remove_dir_all(&tmp);
-}
-
-#[test]
-fn every_fleet_layer_a_test_names_exists() {
-    let fleets = crate::e2e_dir().join("fleets");
-    let have: Vec<String> = std::fs::read_dir(&fleets)
-        .expect("e2e/fleets")
-        .flatten()
-        .filter(|e| e.path().is_dir())
-        .map(|e| e.file_name().to_string_lossy().to_string())
-        .collect();
-    let mut missing = Vec::new();
+fn every_setup_step_a_test_names_is_a_step() {
+    let mut unknown = Vec::new();
     for path in fantastic_e2e::oslayer::walk(&tests_dir()) {
         if path.file_name().is_none_or(|n| n != "test.yaml") {
             continue;
@@ -175,24 +121,17 @@ fn every_fleet_layer_a_test_names_exists() {
             serde_yaml::from_str(&std::fs::read_to_string(&path).expect("a test.yaml"))
                 .expect("YAML");
         for (k, v) in doc.as_object().into_iter().flatten() {
-            if k != "fleet" && !k.starts_with("fleet_") {
+            if k != "setup" && !k.starts_with("setup_") {
                 continue;
             }
-            for layer in v.as_str().unwrap_or("").split_whitespace() {
-                let ok = match layer.split_once("{{") {
-                    Some((head, _)) => have.iter().any(|h| h.starts_with(head)),
-                    None => have.iter().any(|h| h == layer),
-                };
-                if !ok {
-                    missing.push(format!("{}: {layer}", path.display()));
+            for step in v.as_str().unwrap_or("").split_whitespace() {
+                if !crate::setup::is_step(step) {
+                    unknown.push(format!("{}: {step}", path.display()));
                 }
             }
         }
     }
-    assert!(
-        missing.is_empty(),
-        "fleet layers with no folder under e2e/fleets: {missing:?}"
-    );
+    assert!(unknown.is_empty(), "setup steps no code runs: {unknown:?}");
 }
 
 #[test]

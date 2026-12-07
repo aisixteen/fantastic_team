@@ -1,12 +1,11 @@
 //! THE TEAM BINARY as fantastic's command line, in a run folder (fantastic has no `--dir`: it
 //! works in the folder it is started in): `--headless` by default, `webui --port N` for the web.
 //!
-//! Everything it is told goes through the kernel's MCP channel (`.fantastic/cli/mcp.yaml`), the
+//! Everything it is told goes through the kernel's local MCP channel ([`channel`]), the
 //! way `fantastic_team send` speaks it, as the `mcp` leg — base's
 //! [`fantastic_e2e::mcp::session::call_settled`]: the `send` tool's ACK, then the call's settle
-//! (everything async, #795). A test's agents are record files under `e2e/fleets/` (named by
-//! `fleet:` in its `test.yaml`), laid into `<run>/.fantastic/` before the first start
-//! ([`lay_fleet`]).
+//! (everything async, #795). A test starts on the shipped tree (the team's own first-run seed)
+//! and sets its case up by calls ([`crate::setup`]).
 
 use crate::Result;
 use fantastic_e2e::mcp::client::exit_code;
@@ -17,8 +16,11 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::OnceLock;
 
-/// The kernel's channel file, relative to the run folder.
-pub const ENDPOINT: &str = ".fantastic/cli/mcp.yaml";
+/// The kernel's local MCP channel for the run folder `dir` (base's address of it).
+#[must_use]
+pub fn channel(dir: &Path) -> PathBuf {
+    fantastic_e2e::mcp::session::channel(&dir.join(".fantastic"), "mcp.sock")
+}
 /// fantastic's root agent.
 pub const ROOT: &str = "kernel_state";
 
@@ -43,80 +45,6 @@ pub fn fill_text(text: &str, vars: &BTreeMap<String, String>) -> Result<String> 
         return Err(format!("no value for the marks {missing:?}").into());
     }
     Ok(out)
-}
-
-/// `(path relative to .fantastic/, text with its marks filled)` for every file of the layer
-/// folders, in order, the `own` folder last; a later layer's file of the same path replaces the
-/// earlier one whole.
-///
-/// # Errors
-/// A missing layer folder, an unknown mark, an unreadable file.
-pub fn fleet_files(
-    layers: &[PathBuf],
-    vars: &BTreeMap<String, String>,
-    own: Option<&Path>,
-) -> Result<Vec<(String, String)>> {
-    let mut files: BTreeMap<String, String> = BTreeMap::new();
-    let mut order: Vec<String> = Vec::new();
-    let mut folders: Vec<&Path> = layers.iter().map(PathBuf::as_path).collect();
-    if let Some(o) = own {
-        folders.push(o);
-    }
-    for folder in folders {
-        if !folder.is_dir() {
-            return Err(format!("fleet layer folder {} does not exist", folder.display()).into());
-        }
-        let mut all = fantastic_e2e::oslayer::walk(folder);
-        all.sort();
-        for path in all.into_iter().filter(|p| p.is_file()) {
-            let rel = path
-                .strip_prefix(folder)
-                .unwrap_or(&path)
-                .to_string_lossy()
-                .replace('\\', "/");
-            let text = fill_text(&std::fs::read_to_string(&path)?, vars)
-                .map_err(|e| format!("{}: {e}", path.display()))?;
-            if !files.contains_key(&rel) {
-                order.push(rel.clone());
-            }
-            files.insert(rel, text);
-        }
-    }
-    Ok(order
-        .into_iter()
-        .map(|r| {
-            let t = files[&r].clone();
-            (r, t)
-        })
-        .collect())
-}
-
-/// Write the fleet's files under `<dest>/.fantastic/` and return the ids (the folders that hold
-/// an `agent.yaml`, the root's own file excluded).
-///
-/// # Errors
-/// As [`fleet_files`], or a write that fails.
-pub fn lay_fleet(
-    dest: &Path,
-    layers: &[PathBuf],
-    vars: &BTreeMap<String, String>,
-    own: Option<&Path>,
-) -> Result<Vec<String>> {
-    let mut ids = Vec::new();
-    for (rel, text) in fleet_files(layers, vars, own)? {
-        let path = dest.join(".fantastic").join(&rel);
-        std::fs::create_dir_all(path.parent().unwrap_or(dest))?;
-        std::fs::write(&path, text)?;
-        let p = Path::new(&rel);
-        if p.file_name().is_some_and(|n| n == "agent.yaml") {
-            if let Some(dir) = p.parent().filter(|d| !d.as_os_str().is_empty()) {
-                if let Some(id) = dir.file_name() {
-                    ids.push(id.to_string_lossy().to_string());
-                }
-            }
-        }
-    }
-    Ok(ids)
 }
 
 /// `(agent, verb)` of every `[n] <agent> call <verb>` line the team printed.
@@ -169,6 +97,10 @@ impl Team {
             ("GIT_CONFIG_NOSYSTEM".into(), "1".into()),
             ("GIT_TERMINAL_PROMPT".into(), "0".into()),
         ];
+        // the local channels' folder follows it: the kernel and this harness name the same one
+        if let Some(x) = crate::env("XDG_RUNTIME_DIR") {
+            env.push(("XDG_RUNTIME_DIR".into(), x));
+        }
         for (k, v) in extra {
             env.retain(|(x, _)| x != k);
             env.push((k.clone(), v.clone()));
@@ -205,10 +137,10 @@ impl Team {
             .position(|a| a == "--port")
             .and_then(|i| args.get(i + 1))
             .and_then(|p| p.parse().ok());
-        let ep = self.dir.join(ENDPOINT);
-        if ep.exists() {
-            let _ = std::fs::remove_file(&ep);
-        }
+        // a channel left by a stopped run is stale: the kernel's bind replaces it, so the wait
+        // below reads a fresh one only
+        let ep = channel(&self.dir);
+        let _ = std::fs::remove_file(&ep);
         let log = std::fs::File::create(&self.log_path)?;
         let child = tokio::process::Command::new(&self.bin)
             .args(args)
@@ -221,7 +153,7 @@ impl Team {
             .kill_on_drop(true)
             .spawn()?;
         self.child = Some(child);
-        // no event: the channel file is the team process's (base's `mcp::wait_for` reads it
+        // no event: the channel is the team process's (base's `mcp::wait_for` reads it
         // the same way); a short try, its exit ends the wait at once, 60 s a failure guard
         let end = crate::now() + 60.0;
         while crate::now() < end {
@@ -245,7 +177,8 @@ impl Team {
             crate::sleep(0.2).await;
         }
         Err(format!(
-            "team binary did not write {ENDPOINT} in 60s:\n{}",
+            "team binary opened no MCP channel ({}) in 60s:\n{}",
+            ep.display(),
             crate::tail(&self.log(), 3000)
         )
         .into())
@@ -390,6 +323,37 @@ impl Team {
             }
         }
         ids
+    }
+
+    /// THE PRE-START HOOK: lay `fields` over the record `id` keeps on disk, while the team is
+    /// stopped between its first seed and its next start (the kernel reads it at that start).
+    ///
+    /// # Errors
+    /// No record of `id` on disk, or one that does not read or write.
+    pub fn lay_record(&self, id: &str, fields: &Map<String, Value>) -> Result<()> {
+        for p in fantastic_e2e::oslayer::walk(&self.state().join("agents")) {
+            if p.file_name().is_none_or(|n| n != "agent.yaml") {
+                continue;
+            }
+            let text = std::fs::read_to_string(&p)?;
+            let mut rec: Value = serde_yaml::from_str(&text)?;
+            let named = rec["id"].as_str().map(str::to_string).or_else(|| {
+                p.parent()
+                    .and_then(Path::file_name)
+                    .map(|n| n.to_string_lossy().to_string())
+            });
+            if named.as_deref() != Some(id) {
+                continue;
+            }
+            if let Some(m) = rec.as_object_mut() {
+                for (k, v) in fields {
+                    m.insert(k.clone(), v.clone());
+                }
+            }
+            std::fs::write(&p, serde_yaml::to_string(&rec)?)?;
+            return Ok(());
+        }
+        Err(format!("lay a record: no agent {id} on disk").into())
     }
 
     /// The records the kernel keeps on disk (`.fantastic/agents/**/agent.yaml`), by id, each

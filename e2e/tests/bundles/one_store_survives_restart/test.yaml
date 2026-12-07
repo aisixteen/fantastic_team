@@ -6,5 +6,5 @@ runtimes: [rust]
 costs: free
 timeout: 300
 plug: scripted
-fleet: stock team_tools team_forge team_bundles provider_{{provider_shape}}
+setup: provider_{{provider_shape}} team_forge team_bundles
 hard_stop_minutes: 7

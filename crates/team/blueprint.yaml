@@ -2,9 +2,9 @@
 # their lines (grant model v9). Compiled into the binary (like fantastic's own
 # `src/tui/blueprint.yaml`) and written ONCE, at the first run: `fantastic_tui::seed_dir_with`
 # writes it after fantastic's stock tree, ids as written. Disk position is the parent
-# (nesting under `agents:`); no entry carries `parent_id`. `user` and `credentials` are
-# PARENT entries (only `id` and `agents`): the stock blueprint wrote them, so the team goes
-# beneath them. `@root` in a line names the kernel's root. Every later run rehydrates from
+# (nesting under `agents:`); no entry carries `parent_id`. `user` and `cli_credentials` are
+# PARENT entries: the stock blueprint wrote them, so the team goes beneath them (`agents`)
+# and adds lines to them (`can`). `@root` in a line names the kernel's root. Every later run rehydrates from
 # disk (the fs loader is the root loader) and never reads this file again, exactly as for
 # fantastic's own: editing it does not touch a folder that already has its `.fantastic`.
 #
@@ -12,9 +12,10 @@
 # agent calls its own tree by position, with no line. A line on an agent reaches that agent's
 # whole tree, and every ancestor whose tree does not hold the target must allow the call too
 # (the cap). An agent hands out (to a child it makes) only what its own written lines hold.
-# Nothing in the team's code writes a line. The lines the stock `user` and `web` records need
-# as the cap of the team's lines are in `stock_lines.yaml` (the seed writer takes no line on a
-# parent entry), added to those records by the same first run.
+# Nothing in the team's code writes a line. A line a parent entry adds to a stock record is
+# checked by the seed writer as the kernel checks a line handed out: each ancestor of that
+# record whose tree does not hold the target holds the line too (the stock `web` holds
+# `web_call`, `reflect` and `watch` on `user`'s tree).
 #
 # ONE PLACEHOLDER is filled by the first run: `@work` is the team folder's work dir (an
 # absolute path, not the same on every machine). The worker's exec record (`cwd`,
@@ -25,36 +26,38 @@
 #   <root>
 #   +-- user                 (stock; parent entry)
 #   |   +-- lead               the main lead (the `lead` bundle), the agent the person chats with
+#   |   +-- provider           the model's provider, shipped unconfigured (the person fills it in)
+#   |   |   +-- provider_store   its settings store
 #   |   +-- github             the GitHub connector (beside the lead: the lead calls it only by its lines)
 #   |   +-- bundles            the bundles registry (the same)
 #   |   +-- tasks              the task registry: the tasks, pulled from the tracker (`github`)
 #   |   +-- worker_exec        the worker's restricted exec (under `user`, outside the lead's tree)
 #   |   +-- worker_files       the worker's file bridge on the work folder (the same)
-#   +-- user/credentials     (stock; parent entry)
+#   +-- user/cli_credentials (stock; parent entry)
 #   |   +-- github_credentials   the connector's GitHub credential (GH_TOKEN, env ref): a key
 #   |                            store stays out of the team's tree
 #
 # The page is fantastic's own canvas page (`web/canvas_page`, `kernels | agents | canvas`), served by the
 # stock `web` host and its stock leg `canvas_ws`; the team has no page agent and no leg of its own. The
-# leg's lines on the team's agents are in `stock_lines.yaml` (the seed writer takes no line on a stock
-# entry).
+# leg's lines on the team's agents are the `canvas_ws` parent entry below.
 #
 agents:
 - id: user
   agents:
   - id: lead
-    # the lead is an AI chat (the `lead` bundle, base `ai_chat.tools`). It names no provider: the
-    # binary knows none. The user adds a provider agent (its record in the team's yaml, or
-    # `create_agent`), gives the lead a line on it (`call: [complete, watch, models]`) and sets the
-    # lead's `provider_id` (and `model`, or the provider's default); until then a pass is
-    # refused naming `provider_id`. Every chat the lead spawns takes its provider unless the
-    # spawn names another, on the model the spawn names.
+    # the lead is an AI chat (the `lead` bundle, base `ai_chat.tools`) on the shipped `provider`
+    # (its written line below). Every chat the lead spawns takes that provider and the lead's
+    # line on it unless the spawn names another, on the model the spawn names.
     handler_module: lead
+    provider_id: provider
     caching: provider_cache
     context_window: 1000000
     memory_store_id: memory
     file_bridge_id: files
     can:
+      # the verbs a chat calls on its provider: a written line, so the lead hands it to the
+      # chats it spawns
+      provider: {call: [complete, watch, models]}
       # its own tree, by a line: the `send` and `status` a cadencer it makes gets on the
       # lead's tree (a line on a literal id is handed out only from a tree-wide written line)
       lead: {call: [send, status]}
@@ -93,6 +96,17 @@ agents:
       github: {call: [issues, issue_view, issue_edit, issue_state, comment, label, project_field_set, pr_create, pr_status, staleness, push]}
       worker_exec: {call: [run, start, status]}
       worker_files: {call: [read, write]}
+  - id: provider
+    # the model's provider, a TEMPLATE shipped unconfigured: before the first start the person
+    # edits its record: its bundle (`handler_module`, this one by default; no update changes
+    # it later), `endpoint`, `credentials` (the key's store and ref) and `model` (or `models`;
+    # these also by `update_agent`). Until then a pass is refused naming the missing field.
+    # Its settings live in its own store beneath it.
+    handler_module: anthropic_backend.tools
+    memory_store_id: provider_store
+    agents:
+    - id: provider_store
+      handler_module: ram_store.tools
   - id: github
     handler_module: team_github.tools
     app:
@@ -119,8 +133,8 @@ agents:
       memory: {call: [append, read]}
       github: {call: [reflect, issues]}
   # the worker's tools are children of `user`, like the stock `exec` and `files`: the page's leg
-  # holds its lines on the lead's tree and the lead's tools (`stock_lines.yaml`), which must not
-  # reach them. The lead holds its own lines on them, and the bundles hand those down.
+  # holds its lines on the lead's tree and the lead's tools (the `canvas_ws` entry), which must
+  # not reach them. The lead holds its own lines on them, and the bundles hand those down.
   - id: worker_exec
     handler_module: exec_bridge.tools
     allowed: [".*"]
@@ -129,7 +143,7 @@ agents:
     root: '@work'
     allow:
     - .
-- id: credentials
+- id: cli_credentials
   agents:
   - id: github_credentials
     # the github connector's credential by env ref (#303): a personal token read from GH_TOKEN
@@ -143,3 +157,93 @@ agents:
         host: api.github.com
         env:
           token: GH_TOKEN
+# THE STOCK SIDEBAR'S agent list reads, as itself (its renderer's `web_call` types `tree`, `chats`,
+# `inquiries`, `list`, `watch_path`, `unwatch_path`): the root's reflect, the person's questions and
+# the files agent's listing and watches. The sidebar caps its child `agents`.
+- id: sidebar
+  can:
+    '@root': {call: [reflect]}
+    user: {call: [inquiries]}
+    files: {call: [list, watch_path, unwatch_path]}
+- id: agents
+  can:
+    '@root': {call: [reflect]}
+    user: {call: [inquiries]}
+    files: {call: [list, watch_path, unwatch_path]}
+# THE PAGE'S LEG: the stock `canvas_ws`, every socket of the canvas page runs as it. Its lines on the
+# lead (its tree: every chat it spawns, and the cadencer, dispatcher and scheduler a lead makes under
+# itself) and the lead's tools beside it: what a renderer of those agents reads (`reflect`, `watch`)
+# and what the canvas's `renderer {id}` and the views' own `web_call` need.
+- id: canvas_ws
+  can:
+    lead: {call: [reflect, watch, web_call]}
+    tasks: {call: [reflect, watch, web_call]}
+    github: {call: [reflect, watch, web_call]}
+    bundles: {call: [reflect, watch, web_call]}
+# THE STOCK `web`, above `mcp` and `canvas_ws`, holds the cap of their lines (its tree holds
+# none of the targets): the CLI leg's, and with its `tasks` verbs (its update lines cover the
+# rest) the page leg's. It calls nothing with them.
+- id: web
+  can:
+    '@root': {call: [reflect]}
+    user:
+      create:
+        who: ['*']
+        what:
+          anthropic_backend.tools: {'*': '*'}
+          openai_backend.tools: {'*': '*'}
+          vllm_backend.tools: {'*': '*'}
+          ram_store.tools: {'*': '*'}
+          credential_store.tools: {'*': '*'}
+          team_git.tools: {'*': '*'}
+          team_cadencer.tools: {'*': '*'}
+          team_dispatcher.tools: {'*': '*'}
+          ai_chat.tools: {'*': '*'}
+          setup.tools: {'*': '*'}
+          worker: {'*': '*'}
+          remote_worker: {'*': '*'}
+          sublead: {'*': '*'}
+          remote_sublead: {'*': '*'}
+          scheduler.tools: {'*': '*'}
+    lead: {update: [provider_id, model, max_tokens, post_system_prompt, can]}
+    github: {update: [api_url, git, repos, directive, can]}
+    cli_credentials: {update: [refs]}
+    worker_exec: {update: [cwd, env, inherit_env]}
+    bundles: {update: [tiers]}
+    tasks: {call: [pull, add, list, get, reflect, watch, web_call]}
+    memory: {call: [append, read, search]}
+# THE CODING CLI'S LEG: the stock `mcp` (every `fantastic_team send` and every MCP client runs as
+# it) sets a team up by calls, as a person does: the shipped provider's fields and its key
+# store, the git agent with its key store in the lead's tree (the lead and what it spawns reach
+# it by position: a create line hands out no line on the agents it makes), a cadencer or
+# dispatcher, the lead's lines, the connector's forge, the worker's sandbox, the registry's
+# tiers; and it reads and fills the tasks. Nothing on the stock `exec`, `files` or `store`.
+- id: mcp
+  can:
+    '@root': {call: [reflect]}
+    user:
+      create:
+        who: ['*']
+        what:
+          anthropic_backend.tools: {'*': '*'}
+          openai_backend.tools: {'*': '*'}
+          vllm_backend.tools: {'*': '*'}
+          ram_store.tools: {'*': '*'}
+          credential_store.tools: {'*': '*'}
+          team_git.tools: {'*': '*'}
+          team_cadencer.tools: {'*': '*'}
+          team_dispatcher.tools: {'*': '*'}
+          ai_chat.tools: {'*': '*'}
+          setup.tools: {'*': '*'}
+          worker: {'*': '*'}
+          remote_worker: {'*': '*'}
+          sublead: {'*': '*'}
+          remote_sublead: {'*': '*'}
+          scheduler.tools: {'*': '*'}
+    lead: {update: [provider_id, model, max_tokens, post_system_prompt, can]}
+    github: {update: [api_url, git, repos, directive, can]}
+    cli_credentials: {update: [refs]}
+    worker_exec: {update: [cwd, env, inherit_env]}
+    bundles: {update: [tiers]}
+    tasks: {call: [pull, add, list, get]}
+    memory: {call: [append, read, search]}

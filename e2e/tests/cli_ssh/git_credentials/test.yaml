@@ -6,6 +6,6 @@ runtimes: [rust]
 costs: free
 timeout: 600
 plug: scripted
-fleet: stock cli_base lead_single provider_{{provider_shape}} git_credentials
+setup: cli_base provider_{{provider_shape}} lead_single git_credentials
 duration: 14
 hard_stop_minutes: 12

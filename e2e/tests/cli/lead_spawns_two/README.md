@@ -5,7 +5,7 @@ A lead with a bundles registry (`agentic_resources`, switched on by
 They solve the shared fixture, one bug each (`adder.py`, `muler.py`) with a commit apiece, and the
 lead deletes each with `delete_agent` as soon as it has reported (#264, lead-side: the registry frees nothing on its own).
 
-Start: the lead and its bundles registry laid as record files before the first start of `--headless`,
+Start: the lead and its bundles registry made by calls, then rehydrated by a restart of `--headless`,
 under the fixed ids `lead` and `bundles`. The probe writes the test's bundles under the team's
 `.fantastic/bundles/`, which the kernel's bundle watch loads. A spawned worker runs on the lead's backend (its
 handler and provider fields) with the lead's model: the spawn names none.

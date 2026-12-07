@@ -28,7 +28,7 @@ fn n(v: &Value) -> f64 {
 }
 
 async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
-    let (lead, _before) = scenarios::single_by_hand(t, v, "create_agent_run").await?;
+    let (lead, _before) = scenarios::single_by_hand(t, v, "create_agent_run", Vec::new()).await?;
     let r = t.team().send(&lead, json!({"type": "send", "text": TASK})).await;
     // the plug's events, then the last reply settled (its usage is counted before the lead acts on it)
     cli::wait_served(t, 120.0, Some(TURNS)).await;

@@ -6,6 +6,6 @@ runtimes: [rust]
 costs: free
 timeout: 600
 plug: scripted
-fleet: stock cli_base lead_single provider_{{provider_shape}} cadencer
+setup: cli_base provider_{{provider_shape}} lead_single cadencer
 duration: 13
 hard_stop_minutes: 12

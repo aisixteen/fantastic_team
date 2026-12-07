@@ -8,7 +8,8 @@
 //! * [`check`] — named checks over base's [`fantastic_e2e::verdict::Checks`];
 //! * [`scripted`] — the scripted Messages plug with lanes (a script per agent);
 //! * [`forge`] — a fake GitHub (its API and git over smart HTTP);
-//! * [`team`] — the team binary as fantastic's CLI: fleets laid as record files, `send`;
+//! * [`team`] — the team binary as fantastic's CLI on its shipped tree, `send`;
+//! * [`setup`] — a test's case set up by calls, as a person does;
 //! * [`cli`] — the fixture repo and the cli scenarios' shared steps;
 //! * [`scenarios`] — the five cli scenarios, defined once (scripted and real-model twins);
 //! * [`folds`] — the three atomic folds of the coding scenarios;
@@ -28,6 +29,7 @@ pub mod gpu;
 pub mod real;
 pub mod remote;
 pub mod scenarios;
+pub mod setup;
 pub mod scripted;
 pub mod ssh;
 pub mod team;

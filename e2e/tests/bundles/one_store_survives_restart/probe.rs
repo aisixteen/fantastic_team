@@ -17,7 +17,7 @@ fn holds_memory(a: &Value) -> bool {
 }
 
 async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
-    cli::boot(t, Boot { cards: true, ..Boot::default() }).await?;
+    cli::boot(t, Boot { cards: true }).await?;
     let lead = t.lead.clone();
     let live = t.team().agents().await;
     let stores: Vec<&String> = live.iter().filter(|(_, a)| a["handler_module"] == "sqlite_store.tools").map(|(i, _)| i).collect();
@@ -51,14 +51,13 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     v.check("the spawn made no *_memory agent", !live.keys().any(|i| i.ends_with("_memory") && i != "kernel_memory"), "");
     let db = t.run_dir.join(".fantastic").join("memory.db");
     v.check(".fantastic/memory.db exists in the team directory", db.is_file(), db.display().to_string());
-    // grant model v9: an agent never writes its own lines; the operator's `user` line already
-    // covers the lead's tree, `tasks` included
+    // grant model v9: an agent never writes its own lines; the CLI's leg holds the shipped
+    // line on `tasks`
     let mcp = live.get("mcp").cloned().unwrap_or(json!({}));
-    let line = &mcp["can"]["user"];
     let has = |v: &Value, x: &str| v.as_array().is_some_and(|l| l.iter().any(|i| i == x));
     v.check(
-        "the operator may call `list` on tasks (its line on `user`, `list` or `*`, or a create line on every agent under it)",
-        has(&line["call"], "list") || has(&line["call"], "*") || has(&line["create"]["who"], "*"),
+        "the CLI's leg may call `list` on tasks (its shipped line)",
+        has(&mcp["can"]["tasks"]["call"], "list"),
         mcp["can"].to_string(),
     );
     let t1 = task_rows(t.team()).await;

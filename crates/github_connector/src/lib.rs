@@ -38,7 +38,7 @@ mod tests_staleness;
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use fantastic_ai_core::helpers::agent_meta;
+use fantastic_ai::helpers::agent_meta;
 use fantastic_kernel::bundle::{BundleError, Handler, Reply};
 use fantastic_kernel::refusal::{refusal, with, BAD_ARG};
 use fantastic_kernel::{AgentId, Kernel};
@@ -208,10 +208,6 @@ impl Handler for GithubConnectorBundle {
 
     fn verbs(&self) -> &'static [fantastic_kernel::Verb] {
         verbs::VERBS
-    }
-
-    fn dynamic_verbs(&self, agent: &fantastic_kernel::Agent) -> Vec<fantastic_kernel::DynVerb> {
-        verbs::dynamic_verbs(agent)
     }
 
     fn record(&self) -> &'static fantastic_kernel::RecordDecl {

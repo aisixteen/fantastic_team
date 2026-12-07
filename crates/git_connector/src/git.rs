@@ -7,7 +7,7 @@ use std::process::Stdio;
 use std::sync::Arc;
 use std::time::Duration;
 
-use fantastic_ai_core::credentials::key_reader;
+use fantastic_ai::credentials::key_reader;
 use fantastic_kernel::secret::SHOWN;
 use fantastic_kernel::{AgentId, Kernel};
 use serde_json::{json, Value};

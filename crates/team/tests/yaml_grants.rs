@@ -165,10 +165,11 @@ impl Site {
 fn assert_the_declared_lines(site: &Site) {
     let leg = site.record("web/agents/canvas_ws");
     assert_eq!(leg["can"]["lead"]["call"], json!(["reflect", "watch", "web_call"]));
-    // the stock `web` holds a line on `user`, whose tree holds every line of the team's
+    // the stock `web` above it holds the cap: the team's `tasks` line is the one its update
+    // lines do not cover
     let web = site.record("web");
-    for v in ["web_call", "reflect", "watch"] {
-        assert!(web["can"]["user"]["call"].as_array().unwrap().contains(&json!(v)), "web user {v}: {web}");
+    for v in ["reflect", "watch", "web_call"] {
+        assert!(web["can"]["tasks"]["call"].as_array().unwrap().contains(&json!(v)), "web tasks {v}: {web}");
     }
     // the stock `user` holds the root's reflect (the root is outside its tree)
     assert_eq!(
@@ -184,7 +185,7 @@ fn assert_the_declared_lines(site: &Site) {
     );
     // the key store sits under the stock credential store, out of the team's tree
     assert_eq!(
-        site.record("credentials/agents/github_credentials")["handler_module"],
+        site.record("cli_credentials/agents/github_credentials")["handler_module"],
         "credential_store.tools"
     );
 }

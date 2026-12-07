@@ -1,11 +1,11 @@
 id: precreated_1_2
 group: gpu_cli
-title: 'a lead and two workers laid as record files before the first start; the lead tells each worker to fix one file, they solve'
+title: 'a lead and two workers made by calls, then rehydrated by a restart; the lead tells each worker to fix one file, they solve'
 runner: probe.rs
 runtimes: [rust]
 costs: gpu
 timeout: 1800
 plug: vllm
-fleet: stock cli_base lead_one_two provider_{{provider_shape}} cadencer
+setup: cli_base provider_{{provider_shape}} lead_one_two cadencer
 exclusive: true  # the one shared vLLM server (the RTX 6000): its capacity is the limit, not the cores; runs alone after the lanes
 hard_stop_minutes: 32

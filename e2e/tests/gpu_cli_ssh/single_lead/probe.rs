@@ -12,7 +12,7 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
         return Err(format!("SKIP: {why}").into());
     }
     let mut b = BoxRun::start(t, "box_a", true).await?;
-    let (lead, before) = scenarios::single_by_hand(t, v, "create_agent_run").await?;
+    let (lead, before) = scenarios::single_by_hand(t, v, "create_agent_run", Vec::new()).await?;
     b.publish(t)?;
     let text = format!("{}{}{}", ssh::wiring(t, &b), gpu::ssh_task("single_lead"), gpu::END);
     let mut w = gpu::play_text(t, v, &lead, &text, "A: ").await;

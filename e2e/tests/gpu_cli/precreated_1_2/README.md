@@ -1,7 +1,7 @@
 # gpu_cli/precreated_1_2
 
-The gpu twin of `cli/precreated_1_2` (#237): a lead and two workers (`w1`, `w2` under `lead`) laid as record
-files under fixed ids before the first start, each worker able to call the exec agent. The lead is asked, in plain words,
+The gpu twin of `cli/precreated_1_2` (#237): a lead and two workers (`w1`, `w2` under `lead`) made by calls
+under fixed ids, then rehydrated by a restart, each worker able to call the exec agent. The lead is asked, in plain words,
 to have `w1` fix adder.py and `w2` muler.py, committed, and to check the test. A real model answers; there
 is no script.
 
@@ -11,3 +11,5 @@ aisixteen/fantastic#467.
 
 Needs `VLLM_ENDPOINT`, `FANTASTIC_AI_MODEL`, `VLLM_KV_SLOTS` (1 or 2) and `VLLM_KV_OVERFLOW`; without one
 the test is `SKIP`. See `e2e/README.md`, "The gpu tier".
+
+Request knobs: the CLI's leg sets the lead's `provider_id`, `model` and `max_tokens` only (its shipped line); the plug's other knobs come from the lead card or the backend's defaults, not from the setup.
