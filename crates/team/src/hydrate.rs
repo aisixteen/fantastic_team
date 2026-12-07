@@ -5,9 +5,8 @@
 //!   (`crates/team/blueprint.yaml`), before the kernel boots; ids as written, the grants and
 //!   the config as the yaml says (fantastic `src/tui/src/boot/seed.rs`, `seed_dir_with`
 //!   and `write_blueprint`).
-//!   The same first run adds the team's lines to the stock records it just wrote
-//!   ([`STOCK_LINES`]: the sidebar's lists and the page leg `canvas_ws`): the seed writer
-//!   takes no line on a stock entry.
+//!   The team's lines on stock records (the sidebar's lists and the page leg `canvas_ws`)
+//!   are the blueprint's parent entries, which the same writer adds and checks.
 //! * EVERY RUN AFTER: the fs loader (`kernel_state`) is the root loader. It rehydrates
 //!   `.fantastic/agents/**/agent.yaml` and writes every change back, and fantastic's own
 //!   boot (`kern/host.rs`, `Host::boot`) does the rest (`bundle_watch` follows the
@@ -26,8 +25,6 @@ use serde_json::Value;
 /// The team's fixed agents, compiled in.
 pub const BLUEPRINT: &str = include_str!("../blueprint.yaml");
 
-/// The lines the stock records hold as the cap of the team's own, compiled in.
-pub const STOCK_LINES: &str = include_str!("../stock_lines.yaml");
 
 /// The team folder's work dir, as a blueprint value: the one value that is not the same on
 /// every machine (an absolute path), so the first run fills it in.
@@ -78,105 +75,7 @@ pub fn seed_at(state: &Path, work: &Path) -> Result<bool, String> {
     // the stock bundles are the kernel's own (embedded, `crate::bundles::register`): nothing
     // of them is written here
     let text = blueprint_text(work)?;
-    if !fantastic_tui::seed_dir_with(state, &[&text])? {
-        return Ok(false);
-    }
-    // the cap belongs to the same first run: a failed one leaves no half-seeded folder,
-    // so the next run seeds again
-    let capped = stock_caps().and_then(|caps| {
-        caps.iter()
-            .try_for_each(|(id, lines)| add_lines(&stock_record(state, id), lines))
-    });
-    if let Err(e) = capped {
-        let _ = std::fs::remove_dir_all(state);
-        return Err(e);
-    }
-    Ok(true)
-}
-
-/// Lines by stock record id.
-type Caps = Vec<(String, serde_json::Map<String, Value>)>;
-
-/// The lines each stock record gets: [`STOCK_LINES`].
-fn stock_caps() -> Result<Caps, String> {
-    let stock: Value =
-        serde_yaml::from_str(STOCK_LINES).map_err(|e| format!("stock_lines: {e}"))?;
-    Ok(stock
-        .as_object()
-        .ok_or("stock_lines: top level must be a map of stock ids")?
-        .iter()
-        .map(|(id, l)| (id.clone(), l.as_object().cloned().unwrap_or_default()))
-        .collect())
-}
-
-/// Where the stock record `id` sits: `user` and `sidebar` at the top, `agents` under the
-/// sidebar, `canvas_ws` under the stock `web`, every other one under `user`.
-fn stock_record(state: &Path, id: &str) -> std::path::PathBuf {
-    let agents = state.join("agents");
-    match id {
-        "user" | "sidebar" => agents.join(id).join("agent.yaml"),
-        "agents" => agents
-            .join("sidebar")
-            .join("agents")
-            .join(id)
-            .join("agent.yaml"),
-        "canvas_ws" => agents
-            .join("user")
-            .join("agents")
-            .join("web")
-            .join("agents")
-            .join(id)
-            .join("agent.yaml"),
-        _ => agents
-            .join("user")
-            .join("agents")
-            .join(id)
-            .join("agent.yaml"),
-    }
-}
-
-/// Add `lines` to the record at `path`: a `call` line on a target it already holds a
-/// `call` line on gets the verbs it lacks; a line on a target the record holds no line on
-/// is written as given; any other pair (a level other than `call` on either side) is
-/// refused, so no stock line is ever narrowed or replaced. `@root` is the kernel's root.
-fn add_lines(path: &Path, lines: &serde_json::Map<String, Value>) -> Result<(), String> {
-    let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let mut rec: Value =
-        serde_yaml::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?;
-    let can = rec
-        .as_object_mut()
-        .ok_or_else(|| format!("{}: not a record", path.display()))?
-        .entry("can")
-        .or_insert_with(|| Value::Object(serde_json::Map::new()));
-    let can = can
-        .as_object_mut()
-        .ok_or_else(|| format!("{}: `can` is not a map", path.display()))?;
-    for (target, level) in lines {
-        let target = if target == "@root" {
-            fantastic_kernel::bootstrap::DEFAULT_ROOT_ID.to_string()
-        } else {
-            target.clone()
-        };
-        let merged = match can.get(&target) {
-            None => level.clone(),
-            Some(held) => match (held["call"].as_array(), level["call"].as_array()) {
-                (Some(held), Some(more)) => {
-                    let mut verbs = held.clone();
-                    verbs.extend(more.iter().filter(|v| !held.contains(v)).cloned());
-                    serde_json::json!({"call": verbs})
-                }
-                _ => {
-                    return Err(format!(
-                        "{}: the stock line on {target} is {held}; the team's {level} does not merge into it",
-                        path.display()
-                    ))
-                }
-            },
-        };
-        can.insert(target, merged);
-    }
-    let out = serde_yaml::to_string(&rec).map_err(|e| format!("{}: {e}", path.display()))?;
-    std::fs::write(path, out).map_err(|e| format!("{}: {e}", path.display()))
+    fantastic_tui::seed_dir_with(state, &[&text])
 }
 
 /// [`seed_at`] for a team folder `dir`: its state folder is `dir/.fantastic`.
@@ -206,7 +105,7 @@ mod tests {
         (TASKS, "user"),
         (WORKER_EXEC, "user"),
         (WORKER_FILES, "user"),
-        ("github_credentials", "credentials"),
+        ("github_credentials", "cli_credentials"),
     ];
 
     /// The agents of `doc` with their parents and records, parents first.
@@ -245,7 +144,8 @@ mod tests {
         walk(&doc["agents"], DEFAULT_ROOT_ID, &mut out);
         let got: Vec<(&str, &str)> = out.iter().map(|(i, p, _)| (*i, *p)).collect();
         assert_eq!(got, TREE);
-        // disk position is the parent, and the stock tree wrote `user` and `credentials`
+        // disk position is the parent; every top entry names a stock agent: it places the team's
+        // agents beneath it (`user`, `cli_credentials`) or adds the team's lines to it
         assert!(out.iter().all(|(_, _, r)| !r.contains_key("parent_id")));
         let parents: Vec<&str> = doc["agents"]
             .as_array()
@@ -253,13 +153,12 @@ mod tests {
             .iter()
             .map(|e| e["id"].as_str().unwrap())
             .collect();
-        assert_eq!(parents, ["user", "credentials"]);
+        assert_eq!(parents, ["user", "cli_credentials", "sidebar", "agents", "canvas_ws", "web", "mcp"]);
         for e in doc["agents"].as_array().unwrap() {
             let keys: Vec<&String> = e.as_object().unwrap().keys().collect();
-            assert_eq!(
-                keys,
-                ["id", "agents"],
-                "a parent entry carries only its id and agents"
+            assert!(
+                keys == ["id", "agents"] || keys == ["id", "can"],
+                "a parent entry carries its id and its agents or its lines: {keys:?}"
             );
         }
     }
@@ -466,11 +365,6 @@ mod tests {
         let user = disk_record(dir.path(), "user");
         assert_eq!(user["handler_module"], "user.tools");
         assert_eq!(user["can"][DEFAULT_ROOT_ID], json!({"call": ["reflect"]}));
-        assert_eq!(
-            user["can"]["credentials"],
-            json!({"call": ["get"]}),
-            "the stock line stays"
-        );
         // the page leg (the stock `canvas_ws`) holds the team's lines on the lead and its tools
         let leg = disk_record(dir.path(), WS_ID);
         assert_eq!(leg["can"][LEAD], json!({"call": ["reflect", "watch", "web_call"]}));
@@ -668,6 +562,32 @@ mod tests {
                 "web user {v}: {web}"
             );
         }
+    }
+
+    /// The coding CLI's leg (the stock `mcp`) sets a team up by calls: it may make a provider
+    /// and its store under `user`, name the lead's provider, fill the tasks; it reaches no stock
+    /// tool, and makes no other kind of agent.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_cli_leg_sets_a_team_up_and_reaches_no_stock_tool() {
+        let dir = tempfile::TempDir::new().unwrap();
+        assert!(seed(dir.path()).unwrap());
+        let k = boot_at(dir.path(), Seed::Team, &[], None).await;
+        let may = |verb: &str, target: &str| k.may_call(&AgentId::from("mcp"), verb, &AgentId::from(target));
+        assert!(may("pull", TASKS) && may("add", TASKS));
+        assert!(may("reflect", DEFAULT_ROOT_ID));
+        assert!(!may("create_agent", DEFAULT_ROOT_ID), "the root: reflect only");
+        for stock in ["exec", "files", "store"] {
+            assert!(!may("reflect", stock), "{stock}");
+        }
+        let made = as_caller(&k, "mcp", DEFAULT_ROOT_ID, json!({"type": "create_agent", "parent_id": "user",
+            "id": "provider", "handler_module": "anthropic_backend.tools", "endpoint": "http://127.0.0.1:9/"})).await;
+        assert_eq!(made["id"], "provider", "{made}");
+        let set = as_caller(&k, "mcp", DEFAULT_ROOT_ID, json!({"type": "update_agent", "id": LEAD, "provider_id": "provider"})).await;
+        assert!(set.get("error").is_none(), "{set}");
+        let other = as_caller(&k, "mcp", DEFAULT_ROOT_ID, json!({"type": "create_agent", "parent_id": "user",
+            "id": "shell", "handler_module": "exec_bridge.tools"})).await;
+        assert!(other.get("error").is_some(), "no exec bridge: {other}");
+        k.stop().await;
     }
 
     /// The worker's tools are children of `user`, outside the lead's tree: the page's leg holds a

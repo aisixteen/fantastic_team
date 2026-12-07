@@ -63,7 +63,7 @@ A child tells its parent with a message when it is done; the parent ends its pas
 
 In bundles mode the team page has two columns: an Agents list (the lead first, labelled Lead, then its tree indented by depth) beside the pane of the opened agent. The lead's pane shows the plan (the task registry's rows) above its chat and redraws it in place; any other agent shows its chat alone. Approval is the user's chat reply to the lead: its bundle says when it asks (a large plan, GitHub writes) and honours "show me the plan first". Not done yet (#185, #198, later): the e2e. A spawned agent that reads a key needs a line on the credential store.
 
-The team serves fantastic's own canvas page (`/canvas_page/file/index.html`): the sidebar's kernels and agents lists beside the canvas (fit, column or spatial), each team agent drawn by its own renderer. The page's leg is the stock `canvas_ws`; the team adds its lines on the lead and the cadencer to the stock records on the first run (`crates/team/stock_lines.yaml`). Nothing is granted at run time.
+The team serves fantastic's own canvas page (`/canvas_page/file/index.html`): the sidebar's kernels and agents lists beside the canvas (fit, column or spatial), each team agent drawn by its own renderer. The page's leg is the stock `canvas_ws`; the team's blueprint adds its lines on the lead and the lead's tools to that stock record on the first run (`crates/team/blueprint.yaml`, its parent entries). Nothing is granted at run time.
 
 Two sets of fields are optional. `groups` (a field of the dispatcher's record) names the worker groups the dispatcher shows, each with its members, and the cadencer's `group_settings` its timing:
 

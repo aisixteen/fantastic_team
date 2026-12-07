@@ -184,7 +184,7 @@ fn assert_the_declared_lines(site: &Site) {
     );
     // the key store sits under the stock credential store, out of the team's tree
     assert_eq!(
-        site.record("credentials/agents/github_credentials")["handler_module"],
+        site.record("cli_credentials/agents/github_credentials")["handler_module"],
         "credential_store.tools"
     );
 }

@@ -194,7 +194,6 @@ mod tests {
         let mut doc: Value =
             serde_yaml::from_str(&crate::hydrate::blueprint_text(dir).unwrap()).unwrap();
         let list = &mut doc["agents"];
-        list.as_array_mut().unwrap().retain(|a| a["id"] != "web");
         let lead = entry_mut(list, LEAD).unwrap();
         match real_lead {
             None => {
