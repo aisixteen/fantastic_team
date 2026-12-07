@@ -63,5 +63,7 @@ it holds no key. `E2E_WORKER_MODEL` names the workers' model.
 
 ## The web wave
 
-The `app` group (the app shell) is still Python, under `e2e/web/` (`python3 e2e/web/run.py --only-free`),
-until it moves to Rust. The team page in a browser is the Rust test `web/team_page_draws_its_views`.
+The `app` group drives the app shell (`fantastic_team_app`, built beside the team binary; a Skip
+without it): `app/attach_remote` (a tunnel over the user's own ssh) and `app/window_per_platform` (the
+packaged window; a Skip without `E2E_APP_TAURI_BIN`, a display and xdotool). The team page in a browser
+is the Rust test `web/team_page_draws_its_views`.

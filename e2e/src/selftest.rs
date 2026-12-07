@@ -1,4 +1,4 @@
-//! THE HARNESS'S OWN UNITS (the old `run.py --selftest`, the parts that are pure): the ssh
+//! THE HARNESS'S OWN UNITS (the parts that are pure): the ssh
 //! twins' scripts put nothing of the team on the box and leave no placeholder unbound, the box's
 //! ssh config, fleets laid as layers, and the kernel log's call lines.
 //! `cargo test --manifest-path e2e/Cargo.toml` runs them.
