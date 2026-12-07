@@ -68,7 +68,9 @@ pub async fn run(t: &mut TeamCtx, key: &str) -> Result<()> {
             }
             "lead_tree" => {
                 lead(t, true, &[cli::CHAT]).await?;
-                by_lead(t, "Make your sub-lead and its two workers.", 4).await?;
+                // the sub-lead's line on itself comes once it exists (a line on an id not made yet is
+                // refused), as the registry gives a spawned lead its own: an update by the lead
+                by_lead(t, "Make your sub-lead and its two workers.", 5).await?;
             }
             "team_bundles" => dispatch(t, json!({}), false).await?,
             "team_dispatch" => dispatch(t, json!({"g": {"enabled": false}}), true).await?,

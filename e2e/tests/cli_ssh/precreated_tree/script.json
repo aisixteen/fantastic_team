@@ -47,6 +47,50 @@
   "calls": [
    {
     "target": "kernel",
+    "type": "update_agent",
+    "args": {
+     "id": "s1",
+     "can": {
+      "memory": {
+       "call": [
+        "append",
+        "read",
+        "search"
+       ]
+      },
+      "worker_exec": {
+       "call": [
+        "run",
+        "start",
+        "status"
+       ]
+      },
+      "$parent": {
+       "call": [
+        "send"
+       ]
+      },
+      "provider": {
+       "call": [
+        "complete",
+        "watch",
+        "models"
+       ]
+      },
+      "s1": {
+       "call": [
+        "send"
+       ]
+      }
+     }
+    }
+   }
+  ]
+ },
+ {
+  "calls": [
+   {
+    "target": "kernel",
     "type": "create_agent",
     "args": {
      "id": "w1",
