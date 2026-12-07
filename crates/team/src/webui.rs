@@ -22,29 +22,12 @@ pub struct WebUi {
 /// Why the two are refused together.
 pub const WITH_CANVAS: &str = "`webui` and `canvas` cannot run together: both put a socket leg on the web host's one /{host_id}/ws route and the second would win; run one of them";
 
-/// The page the web host serves for `webui`.
+/// The page the web host serves for `webui`, at the authority a browser dials for `host`.
 pub fn page_url(host: &str, port: u16) -> String {
-    let authority = if crate::app_control::is_wildcard(host) {
-        format!("localhost:{port}")
-    } else if host.contains(':') {
-        format!("[{host}]:{port}")
-    } else {
-        format!("{host}:{port}")
-    };
-    format!("http://{authority}{PAGE_PATH}")
-}
-
-fn port_of(v: &str) -> Result<u16, String> {
-    v.parse::<u16>()
-        .ok()
-        .filter(|p| *p > 0)
-        .ok_or_else(|| format!("--port must be 1..65535, got `{v}`"))
-}
-
-fn bind_of(v: &str) -> Result<String, String> {
-    v.parse::<std::net::IpAddr>()
-        .map(|_| v.to_string())
-        .map_err(|_| format!("--host must be an IP address, got `{v}`"))
+    format!(
+        "http://{}{PAGE_PATH}",
+        fantastic_tui::canvas_authority(host, port)
+    )
 }
 
 /// Cut `webui [--port N] [--host ADDR]` out of `argv`. Returns what it was given (none
@@ -65,8 +48,8 @@ pub fn split(argv: &[String]) -> Result<(Option<WebUi>, Vec<String>), String> {
                 .ok_or_else(|| what.to_string())
         };
         match flag {
-            "--port" => w.port = Some(port_of(value("--port needs a number")?)?),
-            "--host" => w.bind = Some(bind_of(value("--host needs an IP address")?)?),
+            "--port" => w.port = Some(fantastic_tui::port_of(value("--port needs a number")?, "--port")?),
+            "--host" => w.bind = Some(fantastic_tui::bind_of(value("--host needs an IP address")?)?),
             _ => break,
         }
         i += 2;

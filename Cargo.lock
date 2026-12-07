@@ -1728,6 +1728,7 @@ name = "fantastic-team-app"
 version = "0.1.0"
 dependencies = [
  "fantastic-team",
+ "fantastic-tui",
  "serde_json",
  "tauri",
  "tauri-build",

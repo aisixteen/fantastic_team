@@ -192,6 +192,7 @@ mod tests {
     const WEB_ID: &str = "web";
     const WS_ID: &str = "canvas_ws";
     use crate::test_boot::{as_caller, boot_at, Seed};
+    use crate::test_common::free_port;
     use fantastic_kernel::bootstrap::DEFAULT_ROOT_ID;
     use serde_json::{json, Map};
     use std::collections::BTreeMap;
@@ -417,14 +418,6 @@ mod tests {
         boot_at(dir, Seed::Team, &[], Some(port)).await.stop().await;
     }
 
-    fn free_port() -> u16 {
-        std::net::TcpListener::bind("127.0.0.1:0")
-            .unwrap()
-            .local_addr()
-            .unwrap()
-            .port()
-    }
-
     /// FIRST RUN: a fresh directory gets every blueprint id on disk, under its parent, as
     /// written, with the lines and the config the yaml says; the stock `user` and `web` get
     /// the cap of the team's lines; a directory that has a kernel is not seeded again.
@@ -619,6 +612,32 @@ mod tests {
         // a boot made nothing of its own
         assert!(!k.exists("key_mode_setup"));
         k.stop().await;
+    }
+
+    /// The page leg is the stock `canvas_ws`: its stock lines stay and the team adds its two (the
+    /// lead, whose tree holds every team agent, and the cadencer a lead makes under `user`): each
+    /// `reflect`, `watch` and `web_call`. Nothing else and never
+    /// `*`. The stock `web` holds the cap already (its line on `user`).
+    #[test]
+    fn the_seeded_page_leg_holds_exactly_its_stock_and_team_lines() {
+        let dir = tempfile::TempDir::new().unwrap();
+        seed(dir.path()).unwrap();
+        let can = &disk_record(dir.path(), WS_ID)["can"];
+        let stock = json!({"call": ["web_call", "reflect", "watch"]});
+        let drawn = json!({"call": ["reflect", "watch", "web_call"]});
+        let want = json!({
+            "canvas_root": stock, "sidebar": stock, "kernels": stock, "agents": stock,
+            "cadencer": drawn, LEAD: drawn,
+        });
+        assert_eq!(can, &want, "{can}");
+        assert!(!can.to_string().contains("\"*\""), "never `*`: {can}");
+        let web = &disk_record(dir.path(), WEB_ID)["can"];
+        for v in ["web_call", "reflect", "watch"] {
+            assert!(
+                web["user"]["call"].as_array().unwrap().contains(&json!(v)),
+                "web user {v}: {web}"
+            );
+        }
     }
 
     /// The worker's tools are children of `user`, outside the lead's tree: the page's leg holds a

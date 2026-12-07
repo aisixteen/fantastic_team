@@ -119,8 +119,8 @@ impl Handler for ForkBundle {
         if at == 98 {
             return refuse("no_such_row");
         }
-        let src = agent_of(kernel, agent_id).unwrap();
-        let mut meta = meta_of(&src);
+        let src = kernel.resolve_target(agent_id.as_str()).unwrap();
+        let mut meta = src.record().meta;
         meta.remove("delete_lock");
         meta.insert("forked_from".into(), json!(agent_id.as_str()));
         meta.insert("type".into(), json!("create_agent"));
@@ -337,10 +337,10 @@ impl Rig {
         self.call(who, &self.reg, p).await
     }
     fn meta(&self, id: &str) -> Map<String, Value> {
-        meta_of(&agent_of(&self.kernel, &AgentId::from(id)).unwrap())
+        self.kernel.resolve_target(id).unwrap().record().meta
     }
     fn parent(&self, id: &str) -> Option<String> {
-        agent_of(&self.kernel, &AgentId::from(id))
+        self.kernel.resolve_target(id)
             .unwrap()
             .parent_id
             .as_ref()
@@ -482,13 +482,13 @@ async fn spawn_creates_a_child_of_the_caller_with_the_cards_lines_on_its_provide
         Some(lead.as_str()),
         "a child of the caller"
     );
-    let a = agent_of(&r.kernel, &AgentId::from(id.as_str())).unwrap();
+    let a = r.kernel.resolve_target(&id).unwrap();
     assert_eq!(
         a.handler_module.as_deref(),
         Some("writer"),
         "an instance of the bundle"
     );
-    let m = meta_of(&a);
+    let m = a.record().meta;
     assert_eq!(m["post_system_prompt"], "You write clearly and briefly.");
     assert_eq!(m["model"], "m1", "the spawner's model; a bundle names none");
     assert_eq!(m["provider_id"], PROV, "the spawner's provider");
