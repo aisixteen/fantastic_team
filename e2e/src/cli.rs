@@ -371,7 +371,7 @@ pub fn model_credentials(t: &TeamCtx) -> Option<Value> {
 /// call.
 pub async fn add_provider(t: &mut TeamCtx) -> Result<()> {
     let have = t.team().agents().await;
-    if have.get(PROVIDER).is_some_and(|a| a.get("endpoint").is_some()) {
+    if have.get(PROVIDER).is_some_and(|a| a["endpoint"].as_str().is_some_and(|e| !e.is_empty())) {
         return Ok(());
     }
     let (mut rec, _) = split_knobs(&t.plug.ai_record());
