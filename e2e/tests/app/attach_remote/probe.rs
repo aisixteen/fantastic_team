@@ -107,6 +107,8 @@ async fn wait_refused(port: u16, timeout: f64) -> bool {
 }
 
 /// The forward ssh -L would make: 127.0.0.1:`local` to 127.0.0.1:`remote`, while `ssh` lives.
+/// The request's `Host` names the team's own port on its box (the old Python probe's "remote
+/// box" re-sent each request to that port too): the team's web host answers 403 to another.
 fn forward(local: u16, remote: u16, ssh: u32) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         let Ok(l) = tokio::net::TcpListener::bind(("127.0.0.1", local)).await else { return };
@@ -114,9 +116,15 @@ fn forward(local: u16, remote: u16, ssh: u32) -> tokio::task::JoinHandle<()> {
             // the accept is the event; the timeout only lets the ssh's exit close the port
             let Ok(Ok((mut c, _))) = tokio::time::timeout(Duration::from_millis(200), l.accept()).await else { continue };
             tokio::spawn(async move {
-                if let Ok(mut r) = tokio::net::TcpStream::connect(("127.0.0.1", remote)).await {
-                    let _ = tokio::io::copy_bidirectional(&mut c, &mut r).await;
+                use tokio::io::{AsyncReadExt, AsyncWriteExt};
+                let Ok(mut r) = tokio::net::TcpStream::connect(("127.0.0.1", remote)).await else { return };
+                let mut head = vec![0u8; 8192];
+                let Ok(n) = c.read(&mut head).await else { return };
+                let text = String::from_utf8_lossy(&head[..n]).replace(&format!("127.0.0.1:{local}"), &format!("127.0.0.1:{remote}"));
+                if r.write_all(text.as_bytes()).await.is_err() {
+                    return;
                 }
+                let _ = tokio::io::copy_bidirectional(&mut c, &mut r).await;
             });
         }
     })
@@ -159,6 +167,7 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     let argv_path = t.run_dir.join("ssh_argv.txt");
     let pid_path = t.run_dir.join("ssh_pid.txt");
     let mut tunnel = Proc::spawn(&[app.display().to_string(), "--tunnel".into(), format!("fakehost:{remote}"), "--ssh".into(), ssh.display().to_string()], &app_env, &t.run_dir, t.run_dir.join("tunnel.log"))?;
+    let app_pid = tunnel.p.pid();
     // the fake ssh is up once it wrote its pid; then the probe plays its forward
     let end = fantastic_team_e2e::now() + 30.0;
     while fantastic_team_e2e::now() < end && !pid_path.is_file() {
@@ -179,7 +188,7 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     v.check("ssh got the forward bound to 127.0.0.1 only, and nothing else", argv == want, format!("{argv:?}"));
     let secretish = regex::Regex::new(r"(?i)://|@|-i$|token|key|pem|password").expect("a valid pattern");
     v.check("no key, token, URL or user info in ssh's argv", !argv.iter().any(|a| secretish.is_match(a)), format!("{argv:?}"));
-    v.check("ssh is the app's child process", ssh_pid > 0 && children_of(tunnel.p.pid()).contains(&ssh_pid), format!("{ssh_pid} {:?}", children_of(tunnel.p.pid())));
+    v.check("ssh is the app's child process", ssh_pid > 0 && children_of(app_pid).contains(&ssh_pid), format!("{ssh_pid} {:?}", children_of(app_pid)));
 
     let out = tunnel.log();
     for (what, needle) in [("model key", keys.model_key.as_str()), ("app key text", keys.pem_chunk.as_str())] {
@@ -200,8 +209,10 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     // a URL with user info is refused, and its password is never echoed
     let secret = "s3cr3tpw-9157";
     let mut b = Proc::spawn(&[app.display().to_string(), "--attach".into(), format!("http://bob:{secret}@127.0.0.1:{remote}/")], &app_env, &t.run_dir, t.run_dir.join("userinfo.log"))?;
+    let b_pid = b.p.pid();
+    let started = children_of(b_pid);
     let code = b.p.wait(20.0).await;
-    v.check("--attach with user info exits 2, starts nothing, and does not echo the password", code == Some(2) && children_of(b.p.pid()).is_empty() && !b.log().contains(secret), b.log());
+    v.check("--attach with user info exits 2, starts nothing, and does not echo the password", code == Some(2) && started.is_empty() && !b.log().contains(secret), format!("{started:?} {}", b.log()));
     // a host that ssh would read as an option is refused before ssh runs
     std::fs::remove_file(&argv_path).ok();
     let mut c = Proc::spawn(&[app.display().to_string(), "--tunnel".into(), "-oProxyCommand=touch_x".into(), "--ssh".into(), ssh.display().to_string()], &app_env, &t.run_dir, t.run_dir.join("optionhost.log"))?;
