@@ -6,6 +6,6 @@ runtimes: [rust]
 costs: free
 timeout: 240
 plug: scripted
-fleet_personal: stock github_git github_personal
-fleet_local: stock github_git github_personal
+setup_personal: github_git github_personal
+setup_local: github_git github_personal
 hard_stop_minutes: 6

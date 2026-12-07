@@ -1,6 +1,7 @@
 //! cli_ssh/git_credentials (#253): the box never holds the git server's token. The git connector
-//! runs HERE, its credentials naming this host's store, read per operation; the box does the work
-//! and its commit comes back over ssh. One lead, three messages: 1 the box's repository and the
+//! runs HERE, its credentials naming this host's store (shipped empty, its ref added by the
+//! setup, as the connector), read per operation; the box does the work and its commit comes back
+//! over ssh. One lead, three messages: 1 the box's repository and the store's line given to the
 //! connector; 2 fetch, worktree, the work on the box (pushed there and pulled back over ssh),
 //! fetch, push; 3 the store's line revoked (a push refused), given back (the push lands), and the
 //! box's own push to the git server refused (it has no credential).
@@ -10,7 +11,7 @@ use fantastic_team_e2e::ssh::{self, BoxRun};
 use std::collections::BTreeMap;
 use std::process::Command;
 
-const SETUP: &str = "Set up the box's repository and a git connector here that reads its token from our store.";
+const SETUP: &str = "Set up the box's repository and give the git connector here the line on our store it reads its token from.";
 const TASK: &str = "Fix muler.py on the box: a work branch from the connector, the work done there, its commit brought back and pushed by the connector.";
 const CLOSE: &str = "Check the grants: push again with the store's grant revoked and given back, try a push from the box itself, then delete the connector.";
 
@@ -62,7 +63,7 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     let config = b.box_out("cat ~/.gitconfig 2>/dev/null");
     v.check("1: the box holds no credential at start (no git config, the token in no file and not in its environment)", files.is_empty() && !env && config.trim().is_empty(), format!("files {files:?} env {env} config {config:?}"));
     let ok = ssh::hand(t, LEAD, SETUP, Some(setup), 240.0).await;
-    v.check("2: the scripted lead played message 1 (the box's repository, the git connector here)", ok, format!("served {} of {setup}", t.model().served()));
+    v.check("2: the scripted lead played message 1 (the box's repository, the store's line given to the git connector here)", ok, format!("served {} of {setup}", t.model().served()));
     let ok = ssh::hand(t, LEAD, TASK, Some(work), 240.0).await;
     v.check("3: the scripted lead played message 2 (fetch, worktree, the work on the box, its commit brought back, fetch, push)", ok, format!("served {} of {work}", t.model().served()));
     // the record on disk, not the agent's reflect: its reflect says only whether it holds credentials
@@ -144,6 +145,8 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     v.check("5: the git server saw two authorized pushes, none for the refused ones", pushes == 2, pushes.to_string());
     v.check("the scripted model played exactly its turns, none past the end", m.consumed(), format!("served {} of {}", m.served(), m.turn_count()));
     let now = cli::ids(t.team()).await;
+    let mut before = before;
+    before.remove(ssh::GIT);
     v.check("the records here are the ones it started with (the connector deleted)", now == before, format!("{:?} vs {:?}", now.keys(), before.keys()));
     b.end(t, v, "", false, false).await;
     let (files, env) = b.holding(&token);

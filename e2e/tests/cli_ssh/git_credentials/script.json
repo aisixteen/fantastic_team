@@ -35,21 +35,9 @@
   "calls": [
    {
     "target": "kernel",
-    "type": "create_agent",
+    "type": "update_agent",
     "args": {
      "id": "git",
-     "parent_id": "user",
-     "handler_module": "team_git.tools",
-     "repo_dir": "{{run_dir}}/repo",
-     "workspace_root": "{{run_dir}}/wt",
-     "remote": "origin",
-     "default_branch": "main",
-     "credentials": {
-      "store": "git_credentials",
-      "ref": "git/forge"
-     },
-     "author_name": "Remote Worker",
-     "author_email": "remote@example.invalid",
      "can": {
       "git_credentials": {
        "call": [

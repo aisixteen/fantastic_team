@@ -8,14 +8,15 @@ const HEARTBEAT: &str = "heartbeat: 2 idle, 1 queued";
 fantastic_team_e2e::probe!("quiet_heartbeat", body);
 
 async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
-    cli::boot(t, Boot { cards: true, ..Boot::default() }).await?;
+    cli::boot(t, Boot { cards: true }).await?;
     let made = cli::spawn_project_lead(t).await?;
     let pl = made["id"].as_str().unwrap_or("").to_string();
     v.check("the registry spawned the project_lead", !pl.is_empty(), made.to_string());
     if pl.is_empty() {
         return Ok(());
     }
-    let played = cli::hand_over(t, "Start two workers.", 120.0, Some(&pl), Some(3)).await;
+    let upto = t.model().served() + 3;
+    let played = cli::hand_over(t, "Start two workers.", 120.0, Some(&pl), Some(upto)).await;
     v.check("the scripted lead spawned its two workers", played, format!("served {}", t.model().served()));
     let fleet = t.team().result("bundles", json!({"type": "fleet"})).await;
     let workers: Vec<String> = fleet["bundles"]["worker"].as_array().cloned().unwrap_or_default().iter().filter_map(|w| w["id"].as_str().map(str::to_string)).collect();

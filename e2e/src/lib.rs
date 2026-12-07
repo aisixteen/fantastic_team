@@ -8,7 +8,8 @@
 //! * [`check`] — named checks over base's [`fantastic_e2e::verdict::Checks`];
 //! * [`scripted`] — the scripted Messages plug with lanes (a script per agent);
 //! * [`forge`] — a fake GitHub (its API and git over smart HTTP);
-//! * [`team`] — the team binary as fantastic's CLI: fleets laid as record files, `send`;
+//! * [`team`] — the team binary as fantastic's CLI on its shipped tree, `send`;
+//! * [`setup`] — a test's case set up by calls, as a person does;
 //! * [`cli`] — the fixture repo and the cli scenarios' shared steps;
 //! * [`scenarios`] — the five cli scenarios, defined once (scripted and real-model twins);
 //! * [`folds`] — the three atomic folds of the coding scenarios;
@@ -28,6 +29,7 @@ pub mod gpu;
 pub mod real;
 pub mod remote;
 pub mod scenarios;
+pub mod setup;
 pub mod scripted;
 pub mod ssh;
 pub mod team;
@@ -106,6 +108,25 @@ pub(crate) fn env(k: &str) -> Option<String> {
 #[must_use]
 pub fn user_home() -> Option<String> {
     env("HOME")
+}
+
+/// The app built with its window (`--features tauri`), named absolute by `E2E_APP_TAURI_BIN`; none
+/// when it is not set, not absolute or not a file.
+#[must_use]
+pub fn tauri_app() -> Option<PathBuf> {
+    env("E2E_APP_TAURI_BIN")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute() && p.is_file())
+}
+
+/// The display a window opens on: `DISPLAY`, `XAUTHORITY` and `XDG_RUNTIME_DIR` of this process,
+/// those that are set.
+#[must_use]
+pub fn display_env() -> Vec<(String, String)> {
+    ["DISPLAY", "XAUTHORITY", "XDG_RUNTIME_DIR"]
+        .iter()
+        .filter_map(|k| env(k).map(|v| ((*k).to_string(), v)))
+        .collect()
 }
 
 /// The PATH of this process (the team's own environment starts from it).

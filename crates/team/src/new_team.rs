@@ -4,7 +4,7 @@
 //! name the tool agents by id in their grants (fantastic's import would give every agent a
 //! fresh id: `github` becomes `github_1`).
 //!
-//! The ids: the main lead [`LEAD`]; under it the bundles registry [`BUNDLES`], the GitHub
+//! The ids: the main lead [`LEAD`]; beside it, under `user`, the bundles registry [`BUNDLES`], the GitHub
 //! connector [`GITHUB`], the task registry [`TASKS`] (its tracker is the connector) and the
 //! worker's tools [`WORKER_EXEC`] and [`WORKER_FILES`]. The cards (the
 //! stock bundles, embedded meta bundles in [`crate::bundles`]) are the kernel's own: registered
@@ -34,11 +34,10 @@ pub const PARENT: &str = "user";
 pub const MEMORY: &str = "memory";
 /// The home's file bridge.
 pub const FILES: &str = "files";
-/// The home's credential store.
-pub const CREDENTIALS: &str = "credentials";
 
-/// What the lead may call on the bundles registry.
-pub const LEAD_BUNDLES_VERBS: [&str; 4] = ["bundle", "create", "get_count", "fleet"];
+/// What the lead may call on the bundles registry (`reflect`: the tiers, the line it hands a
+/// dispatcher it makes).
+pub const LEAD_BUNDLES_VERBS: [&str; 5] = ["bundle", "create", "get_count", "fleet", "reflect"];
 
 /// What the lead may call on the home's `files`: `read`,
 /// and the verbs its `system_prompt_file` is read and followed with through its
@@ -166,8 +165,8 @@ mod tests {
         }
     }
 
-    /// The provider the stand-in lead names (it is never called).
-    const PROV: &str = "prov";
+    /// The shipped provider the lead names (the stand-ins never call it).
+    const PROV: &str = "provider";
 
     /// ai_core keeps process-wide state keyed by agent id (the in-flight passes, the
     /// backends, the prompt files), and every real lead is `lead`: the tests that run one
@@ -187,26 +186,18 @@ mod tests {
         None
     }
 
-    /// The blueprint these tests seed: the team's own, with the web host's entries left out
-    /// (these kernels serve nothing) and the lead on `caller.tools` naming the stand-in
-    /// provider `prov` (with its line on it), or on `real_lead`'s endpoint: a provider under
-    /// the lead with a file key store beside it, as a user sets one up after install.
+    /// The blueprint these tests seed: the team's own, with the lead and the shipped provider
+    /// on `caller.tools`, or the shipped provider filled in for `real_lead`'s endpoint with a
+    /// file key store under it, as a person fills it in before start.
     fn test_blueprint(dir: &Path, real_lead: Option<&str>) -> String {
         let mut doc: Value =
             serde_yaml::from_str(&crate::hydrate::blueprint_text(dir).unwrap()).unwrap();
         let list = &mut doc["agents"];
-        list.as_array_mut().unwrap().retain(|a| a["id"] != "web");
         let lead = entry_mut(list, LEAD).unwrap();
         match real_lead {
             None => {
                 lead["handler_module"] = json!("caller.tools");
-                // a configured team: the lead names its provider (the stand-ins never call it)
-                lead["provider_id"] = json!(PROV);
-                lead["can"][PROV] = json!({"call": ["complete", "watch", "models"]});
-                entry_mut(list, PARENT).unwrap()["agents"]
-                    .as_array_mut()
-                    .unwrap()
-                    .push(json!({"id": PROV, "handler_module": "caller.tools"}));
+                entry_mut(list, PROV).unwrap()["handler_module"] = json!("caller.tools");
             }
             Some(endpoint) => {
                 let host = endpoint
@@ -215,22 +206,18 @@ mod tests {
                     .next()
                     .unwrap()
                     .to_string();
-                lead["provider_id"] = json!("anthropic");
                 lead["model"] = json!("claude-test-5"); // the user's choice for this chat
                 lead["max_tokens"] = json!(1000); // a request knob: the chat's own (fantastic#632)
-                                                  // the lead hands its provider line to the chats it spawns
-                lead["can"]["anthropic"] = json!({"call": ["complete", "watch", "models"]});
                 // the sub-lead stand-in's bundle (made below) is one it may make
                 lead["can"]["user"]["create"]["what"]["lead_stand_in"] = json!({"*": "*"});
-                let kids = lead["agents"].as_array_mut().unwrap();
-                kids.insert(0, json!({
+                // the shipped provider filled in, its key store under it (reached by position)
+                let prov = entry_mut(list, PROV).unwrap();
+                prov["endpoint"] = json!(endpoint);
+                prov["credentials"] = json!({"store": "plugcreds", "ref": "plug"});
+                prov["context_window"] = json!(200000);
+                prov["agents"].as_array_mut().unwrap().push(json!({
                     "id": "plugcreds", "handler_module": "credential_store.tools", "backend": "file",
                     "file": dir.join("creds.yaml").to_string_lossy(), "refs": {"plug": {"host": host}}}));
-                kids.insert(0, json!({
-                    "id": "anthropic", "handler_module": "anthropic_backend.tools", "endpoint": endpoint,
-                    "credentials": {"store": "plugcreds", "ref": "plug"}, "memory_store_id": "memory",
-                    "context_window": 200000,
-                    "can": {"plugcreds": {"call": ["get"]}, "memory": {"call": ["append", "read"]}}}));
             }
         }
         serde_yaml::to_string(&doc).unwrap()
@@ -441,21 +428,25 @@ mod tests {
             lead.get("credentials").is_none() && lead.get("model").is_none(),
             "the lead is a chat: {lead:?}"
         );
-        // the compiled blueprint knows no provider: the lead names none and none is declared
+        // the compiled blueprint ships the provider unconfigured: the lead names it and holds
+        // its line, and it names no endpoint, key or model
         let mut shipped: Value =
             serde_yaml::from_str(&crate::hydrate::blueprint_text(Path::new("/team")).unwrap())
                 .unwrap();
         let shipped_lead = entry_mut(&mut shipped["agents"], LEAD).unwrap().clone();
-        assert!(
-            shipped_lead.get("provider_id").is_none(),
-            "the binary knows no provider: {shipped_lead}"
-        );
-        assert!(
-            !serde_yaml::to_string(&shipped)
-                .unwrap()
-                .contains("_backend.tools"),
-            "and ships none"
-        );
+        assert_eq!(shipped_lead["provider_id"], PROV, "{shipped_lead}");
+        assert_eq!(shipped_lead["can"][PROV], json!({"call": ["complete", "watch", "models"]}));
+        let shipped_prov = entry_mut(&mut shipped["agents"], PROV).unwrap().clone();
+        for f in ["endpoint", "credentials", "model", "models"] {
+            assert!(shipped_prov.get(f).is_none(), "{f} is the person's: {shipped_prov}");
+        }
+        // and the git key store empty beneath the lead, which holds the line on it it hands out
+        assert_eq!(shipped_lead["can"]["git_credentials"], json!({"call": ["get"]}));
+        // and writes a git agent's `can`, that line among them, by its create line
+        assert!(shipped_lead["can"]["user"]["create"]["what"].get("team_git.tools").is_some(), "{shipped_lead}");
+        let shipped_git = entry_mut(&mut shipped["agents"], "git_credentials").unwrap().clone();
+        assert_eq!(shipped_git["handler_module"], "credential_store.tools", "{shipped_git}");
+        assert!(shipped_git.get("refs").is_none(), "its refs are the person's: {shipped_git}");
         assert_eq!(lead["can"]["bundles"], json!({"call": LEAD_BUNDLES_VERBS}));
         assert_eq!(lead["can"]["files"], json!({"call": LEAD_FILES_VERBS}));
         assert!(

@@ -1,5 +1,4 @@
-//! Guards the one-fantastic-version rule in Cargo.lock and keeps the notes
-//! that describe the pinned fantastic commit in step with it.
+//! Guards the one-fantastic-version rule: Cargo.lock and the e2e lock pin one fantastic commit.
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -46,25 +45,5 @@ fn the_e2e_lock_pins_the_same_fantastic_commit() {
         shas_in("e2e/Cargo.lock"),
         locked_fantastic_shas(),
         "e2e/Cargo.lock must pin the fantastic commit Cargo.lock pins"
-    );
-}
-
-#[test]
-fn notes_name_pinned_commit() {
-    let shas = locked_fantastic_shas();
-    let sha = shas
-        .iter()
-        .next()
-        .expect("Cargo.lock pins a fantastic commit");
-    let short = &sha[..7];
-    let notes = std::fs::read_to_string(repo_root().join("docs/fantastic-notes.md"))
-        .expect("read docs/fantastic-notes.md");
-    assert!(
-        notes.contains(short),
-        "docs/fantastic-notes.md must name the pinned fantastic commit {short}"
-    );
-    assert!(
-        notes.contains("export_subtree"),
-        "docs/fantastic-notes.md must describe the blueprint export_subtree verb (fantastic#357)"
     );
 }

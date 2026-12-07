@@ -1,0 +1,10 @@
+id: window_per_platform
+group: app
+title: 'the packaged window opens on the web UI, and closing it stops the headless child (#37)'
+runner: probe.rs
+runtimes: [rust]
+costs: free
+timeout: 180
+plug: scripted
+exclusive: true  # the window needs the one DISPLAY (Xvfb or a screen) and xdotool searches it
+hard_stop_minutes: 5

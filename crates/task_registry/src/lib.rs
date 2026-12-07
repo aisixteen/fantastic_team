@@ -60,7 +60,7 @@ use async_trait::async_trait;
 use fantastic_bundle::py_repr;
 use fantastic_kernel::bundle::{BundleError, Handler, Reply};
 use fantastic_kernel::refusal::{self, missing};
-use fantastic_kernel::{current_origin, Agent, AgentId, Item, Kernel};
+use fantastic_kernel::{current_origin, AgentId, Item, Kernel};
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
@@ -112,14 +112,6 @@ pub struct TaskRegistryBundle {
 
 // ── helpers ─────────────────────────────────────────────────────────
 
-fn meta_of(a: &Agent) -> Map<String, Value> {
-    a.record().meta
-}
-
-fn agent_of(kernel: &Kernel, id: &AgentId) -> Option<Arc<Agent>> {
-    kernel.resolve_target(id.as_str())
-}
-
 /// The three recorded facts of a write verb: (versions, source_version, fork_from).
 type Facts = (Option<Value>, Option<String>, Option<Value>);
 
@@ -135,7 +127,7 @@ fn facts_of(
     )
 }
 
-/// A `usage`, stored with all four keys ([`fantastic_ai_core::USAGE_KEYS`]).
+/// A `usage`, stored with all four keys ([`fantastic_ai::USAGE_KEYS`]).
 fn usage_value(u: &Usage) -> Value {
     json!({
         "input_tokens": u.input_tokens,
@@ -150,7 +142,7 @@ fn holder_arg(kernel: &Kernel, verb: &str, h: &Holder) -> Result<Value, Value> {
     let id = match h {
         Holder::Agent(s) | Holder::Subtree { subtree: s } => s.as_str(),
     };
-    if agent_of(kernel, &AgentId::from(id)).is_none() {
+    if kernel.resolve_target(id).is_none() {
         return Err(refusal::refusal(
             refusal::NOT_FOUND,
             format!("{verb}: holder {} is not an agent", py_repr(id)),
@@ -360,7 +352,7 @@ fn save(kernel: Arc<Kernel>, store: String, entry: Value, next: Then<Result<Valu
 
 /// One history step; it carries the entry's recorded facts only when it has any.
 fn history_item(from: &Value, to: &Value, by: &Option<AgentId>, entry: &Value) -> Value {
-    let mut item = json!({"from": from, "to": to, "by": by.as_ref().map(AgentId::as_str), "at": fantastic_ai_core::helpers::now_secs()});
+    let mut item = json!({"from": from, "to": to, "by": by.as_ref().map(AgentId::as_str), "at": fantastic_ai::helpers::now_secs()});
     for k in ["versions", "source_version", "fork_from"] {
         let v = &entry[k];
         let empty = v.is_null() || v.as_array().is_some_and(Vec::is_empty);
@@ -410,10 +402,6 @@ impl Handler for TaskRegistryBundle {
         verbs::VERBS
     }
 
-    fn dynamic_verbs(&self, agent: &fantastic_kernel::Agent) -> Vec<fantastic_kernel::DynVerb> {
-        verbs::dynamic_verbs(agent)
-    }
-
     fn record(&self) -> &'static fantastic_kernel::RecordDecl {
         &record::RECORD
     }
@@ -436,10 +424,10 @@ impl Handler for TaskRegistryBundle {
             },
             other => other,
         };
-        let Some(me) = agent_of(kernel, agent_id) else {
+        let Some(me) = kernel.resolve_target(agent_id.as_str()) else {
             return Ok(None);
         };
-        let meta = meta_of(&me);
+        let meta = me.record().meta;
         let store = store_id(&meta);
         let tracker = tracker_id(&meta);
         if let verbs::Call::Reflect(_) = call {
@@ -829,12 +817,12 @@ fn status(
 
 /// Is `who` strictly below `anc` in the tree?
 fn is_below(kernel: &Kernel, who: &AgentId, anc: &AgentId) -> bool {
-    let mut at = agent_of(kernel, who).and_then(|a| a.parent_id.clone());
+    let mut at = kernel.resolve_target(who.as_str()).and_then(|a| a.parent_id.clone());
     while let Some(p) = at {
         if &p == anc {
             return true;
         }
-        at = agent_of(kernel, &p).and_then(|a| a.parent_id.clone());
+        at = kernel.resolve_target(p.as_str()).and_then(|a| a.parent_id.clone());
     }
     false
 }
@@ -856,7 +844,7 @@ fn report(
         };
         // the reporter is the caller or below it; the operator may report for anyone
         if let Some(who) = from.as_ref() {
-            if agent_of(&kernel, who).is_none() {
+            if kernel.resolve_target(who.as_str()).is_none() {
                 return done(Err(refusal::refusal(
                     refusal::NOT_FOUND,
                     format!("report: {} is not an agent", py_repr(who.as_str())),
@@ -889,7 +877,7 @@ fn report(
                 };
                 entry["report"] = json!({
                     "from": from.as_ref().map(AgentId::as_str), "state": state,
-                    "result": result, "at": fantastic_ai_core::helpers::now_secs(), "usage": usage,
+                    "result": result, "at": fantastic_ai::helpers::now_secs(), "usage": usage,
                 });
                 if usage.is_some() {
                     entry["usage"] = entry["report"]["usage"].clone();
@@ -943,7 +931,7 @@ fn list_of(tasks: Tasks, a: &verbs::List) -> Result<Value, Value> {
         .filter(|t| holder.is_none_or(|h| &t["holder"] == h))
         .collect();
     let mut sum = Map::new();
-    for k in fantastic_ai_core::USAGE_KEYS {
+    for k in fantastic_ai::USAGE_KEYS {
         let n: u64 = out
             .iter()
             .map(|t| t["usage"].get(k).and_then(Value::as_u64).unwrap_or(0))

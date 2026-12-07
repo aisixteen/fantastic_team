@@ -247,6 +247,14 @@
   ]
  },
  {
+  "say": "Stopped it; I wait for the busy one's report.",
+  "calls": [
+   {
+    "name": "done"
+   }
+  ]
+ },
+ {
   "calls": [
    {
     "target": "kernel",
@@ -255,9 +263,6 @@
      "id": "{{minted:1}}"
     }
    }
-  ],
-  "after": [
-   "s1"
   ]
  },
  {

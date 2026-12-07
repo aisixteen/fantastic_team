@@ -20,7 +20,6 @@ use serde_json::{json, Map, Value};
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
-pub const BIG_LINES: usize = 400;
 pub const BIG_FIRST: &str = "BIG0000 ";
 pub const BIG_LAST: &str = "BIG0399 ";
 pub const THOUGHT_MARK: &str = "THOUGHT-MARK-7f3a91";
@@ -45,19 +44,22 @@ pub fn at_of(script: &[Value]) -> usize {
         .unwrap_or(0)
 }
 
-/// The lead's window, as the model's: a 70k-character reply is inlined whole.
-pub async fn widen(t: &TeamCtx, v: &mut V, lead: &str) {
-    let r = t
-        .team()
-        .send(
-            "kernel",
-            json!({"type": "update_agent", "id": lead, "context_window": WINDOW}),
-        )
-        .await;
+/// The lead's window, as the model's, laid on its seeded record before the start
+/// ([`crate::cli::Start::records`]): a 70k-character reply is inlined whole.
+#[must_use]
+pub fn window() -> (String, Map<String, Value>) {
+    let mut m = Map::new();
+    m.insert("context_window".into(), json!(WINDOW));
+    (LEAD.to_string(), m)
+}
+
+/// The lead runs on the window laid before the start.
+pub async fn widened(t: &TeamCtx, v: &mut V, lead: &str) {
+    let rec = t.team().agents().await.get(lead).cloned().unwrap_or_default();
     v.check(
         "the lead's context window is the model's, so a 70k-character reply is inlined whole",
-        r["status"] == "completed",
-        crate::cut(&r.to_string(), 300),
+        rec["context_window"] == json!(WINDOW),
+        crate::cut(&rec["context_window"].to_string(), 300),
     );
 }
 

@@ -6,10 +6,10 @@ record:
   # grant model v9: the agent's own lines. The registry adds `$parent: {call: [send]}`, the
   # provider's and the store's at the spawn.
   can:
-    # it makes agents of the team's bundles (its children, a dispatcher, its scheduler)
-    # inside the main lead's tree only. The line sits on the main lead, an ancestor: a
-    # create line gives nothing on its own target, and it selects this agent too, which
-    # is the written hold the `$parent: {call: [send]}` of each child it spawns needs.
+    # it makes agents of the team's bundles (its children, a dispatcher, its scheduler) in
+    # its own subtree only: the registry moves this create line onto the agent it makes,
+    # beside `send` on itself (the written hold the `$parent: {call: [send]}` of each child
+    # it spawns needs).
     lead:
       create:
         who: ['*']
@@ -23,7 +23,7 @@ record:
           team_cadencer.tools: {'*': '*'}
           team_dispatcher.tools: {'*': '*'}
           scheduler.tools: {'*': '*'}
-    bundles: {call: [bundle, create, get_count, fleet]}
+    bundles: {call: [bundle, create, get_count, fleet, reflect]}
     tasks: {call: [pull, list, get, add, assign, reassign, status, report]}
     github: {call: [issues, issue_view, comment, label, issue_state]}
     worker_exec: {call: [run, start, status]}

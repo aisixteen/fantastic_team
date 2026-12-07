@@ -1,7 +1,0 @@
-id: cadencer
-handler_module: team_cadencer.tools
-group_settings:
-  g:
-    enabled: false
-can:
-  lead: {call: [send, status]}

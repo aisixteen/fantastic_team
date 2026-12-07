@@ -340,7 +340,7 @@ mod tests {
         let g = card("lead.md").grants;
         assert_eq!(
             g["bundles"],
-            serde_json::json!({"call": ["bundle", "create", "get_count", "fleet"]})
+            serde_json::json!({"call": ["bundle", "create", "get_count", "fleet", "reflect"]})
         );
         // the main lead holds nothing on `kernel`, so a card granting it cannot be spawned (#227)
         assert!(!g.contains_key("kernel"));

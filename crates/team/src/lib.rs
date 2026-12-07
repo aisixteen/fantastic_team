@@ -15,16 +15,12 @@ macro_rules! stand_in_body {
         fn verbs(&self) -> &'static [fantastic_kernel::Verb] {
             $verbs::VERBS
         }
-        fn dynamic_verbs(&self, agent: &fantastic_kernel::Agent) -> Vec<fantastic_kernel::DynVerb> {
-            $verbs::dynamic_verbs(agent)
-        }
         fn record(&self) -> &'static fantastic_kernel::RecordDecl {
             fantastic_kernel::fixture_record!()
         }
     };
 }
 
-pub mod app_control;
 pub mod cadence_feed;
 pub mod cadencer;
 pub mod dispatcher;
@@ -86,8 +82,10 @@ pub mod bundles;
 extern crate self as fantastic_team;
 
 #[cfg(test)]
-#[path = "../tests/common/boot.rs"]
-mod test_boot;
+#[path = "../tests/common/mod.rs"]
+mod test_common;
+#[cfg(test)]
+use test_common::boot as test_boot;
 
 #[cfg(test)]
 mod tests {

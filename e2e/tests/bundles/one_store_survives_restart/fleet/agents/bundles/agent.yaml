@@ -1,4 +1,0 @@
-id: bundles
-handler_module: agentic_resources.tools
-can:
-  memory: {call: [append, read, search]}

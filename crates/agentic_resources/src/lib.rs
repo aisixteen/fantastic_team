@@ -53,7 +53,7 @@ use fantastic_bundle::py_repr;
 use fantastic_kernel::bundle::{BundleError, Handler, Reply};
 use fantastic_kernel::refusal;
 use fantastic_kernel::{
-    current_origin, Agent, AgentId, Asker, Item, Kernel, Outcome, SubscriberToken,
+    current_origin, AgentId, Asker, Item, Kernel, Outcome, SubscriberToken,
 };
 use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
@@ -156,16 +156,6 @@ fn follow_fleet(kernel: &Arc<Kernel>, me: AgentId) -> SubscriberToken {
     })
 }
 
-// ── record helpers ──────────────────────────────────────────────────
-
-fn meta_of(a: &Agent) -> Map<String, Value> {
-    a.record().meta
-}
-
-fn agent_of(kernel: &Kernel, id: &AgentId) -> Option<Arc<Agent>> {
-    kernel.resolve_target(id.as_str())
-}
-
 /// One agent running on a spawnable bundle.
 struct Spawned {
     id: AgentId,
@@ -217,10 +207,6 @@ impl Handler for AgenticResourcesBundle {
         verbs::VERBS
     }
 
-    fn dynamic_verbs(&self, agent: &fantastic_kernel::Agent) -> Vec<fantastic_kernel::DynVerb> {
-        verbs::dynamic_verbs(agent)
-    }
-
     fn record(&self) -> &'static fantastic_kernel::RecordDecl {
         &record::RECORD
     }
@@ -243,7 +229,7 @@ impl Handler for AgenticResourcesBundle {
             },
             other => other,
         };
-        if agent_of(kernel, agent_id).is_none() {
+        if kernel.resolve_target(agent_id.as_str()).is_none() {
             return Ok(None);
         }
         let reply = match call {
@@ -255,10 +241,16 @@ impl Handler for AgenticResourcesBundle {
             }
             verbs::Call::Reflect(_) => {
                 let names: Vec<String> = cards_of(kernel).0.into_iter().map(|c| c.name).collect();
+                // its own `tiers` (the worker records a team may make): a caller holding a line
+                // here reads them, as every reflect shows a record's keys to whoever holds a line
+                let tiers = kernel
+                    .resolve_target(agent_id.as_str())
+                    .and_then(|a| a.record().meta.get("tiers").cloned())
+                    .unwrap_or(Value::Null);
                 json!({
                     "id": agent_id.as_str(),
                     "sentence": MAN,
-                    "enabled": true, "bundles": names,
+                    "enabled": true, "bundles": names, "tiers": tiers,
                 })
             }
             // answered above, as the verb it names
@@ -335,7 +327,7 @@ where
         verbs::Create::Cloned(c) => {
             // a clone is of the source's own bundle
             let src = AgentId::from(c.from.agent.as_str());
-            let Some(source) = agent_of(kernel, &src) else {
+            let Some(source) = kernel.resolve_target(src.as_str()) else {
                 return done(refusal::refusal(
                     refusal::NOT_FOUND,
                     format!("agent {} not found", py_repr(&c.from.agent)),
@@ -381,29 +373,43 @@ where
     if let Some(n) = &fresh.name {
         spec.insert("display_name".to_string(), json!(n));
     }
-    spec.insert(
-        "can".to_string(),
-        Value::Object(child_can(card.grants.clone(), &tier_fields)),
-    );
+    let (can, own) = child_can(card.grants.clone(), &tier_fields);
+    spec.insert("can".to_string(), Value::Object(can.clone()));
     spec.insert("type".to_string(), json!("create_agent"));
     spec.insert("parent_id".to_string(), json!(parent.as_str()));
     spec.insert("id".to_string(), json!(child));
     spec.insert("handler_module".to_string(), json!(bundle));
     let provider = provider_of(&tier_fields);
     let model = tier_fields.get("model").cloned().unwrap_or(Value::Null);
+    let (k, me) = (kernel.clone(), asker.clone());
     kernel
         .call_for_then(
             &asker,
             Item::new("kernel", Value::Object(spec)),
             move |out| async move {
                 let made = out.result;
-                let reply = match made.get("id").and_then(Value::as_str) {
-                    Some(id) => {
-                        json!({"id": id, "bundle": bundle, "provider": provider, "model": model})
-                    }
-                    None => made,
+                let Some(id) = made.get("id").and_then(Value::as_str).map(String::from) else {
+                    return done(made).await;
                 };
-                done(reply).await;
+                let reply = json!({"id": id, "bundle": bundle, "provider": provider, "model": model});
+                let Some(own) = own else {
+                    return done(reply).await;
+                };
+                // its line on itself is written once it exists (a line names a live agent),
+                // by the asker again
+                let mut can = can;
+                can.insert(id.clone(), own);
+                k.call_for_then(
+                    &me,
+                    Item::new("kernel", json!({"type": "update_agent", "id": id, "can": can})),
+                    move |out| async move {
+                        if out.result.get("error").is_some() {
+                            return done(out.result).await;
+                        }
+                        done(reply).await;
+                    },
+                )
+                .await;
             },
         )
         .await;
@@ -440,8 +446,8 @@ fn chat_of(
     let mut out = Map::new();
     let spawner = caller
         .as_ref()
-        .and_then(|c| agent_of(kernel, c))
-        .map(|a| meta_of(&a));
+        .and_then(|c| kernel.resolve_target(c.as_str()))
+        .map(|a| a.record().meta);
     if let Some(meta) = &spawner {
         for k in CHAT_FIELDS {
             if let Some(v) = meta.get(k) {
@@ -460,7 +466,7 @@ fn chat_of(
     let Some(provider) = a
         .provider
         .clone()
-        .or_else(|| own(fantastic_ai_core::remote_provider::PROVIDER_FIELD))
+        .or_else(|| own(fantastic_ai::remote_provider::PROVIDER_FIELD))
     else {
         return Err(refusal::missing(
             "create",
@@ -468,7 +474,7 @@ fn chat_of(
         ));
     };
     out.insert(
-        fantastic_ai_core::remote_provider::PROVIDER_FIELD.into(),
+        fantastic_ai::remote_provider::PROVIDER_FIELD.into(),
         json!(provider),
     );
     if let Some(m) = a.model.clone().or_else(|| own("model")) {
@@ -480,18 +486,36 @@ fn chat_of(
 /// The provider a child completes through, from its chat record.
 fn provider_of(fields: &Map<String, Value>) -> Option<String> {
     fields
-        .get(fantastic_ai_core::remote_provider::PROVIDER_FIELD)
+        .get(fantastic_ai::remote_provider::PROVIDER_FIELD)
         .and_then(Value::as_str)
         .map(String::from)
 }
 
-/// The child's whole `can`: the card's lines (the asker holds each one), plus what the
-/// registry hands out itself —
-/// its line on its parent (`send`), and the tier's lines (`tier_lines`).
-fn child_can(mut can: Map<String, Value>, tier: &Map<String, Value>) -> Map<String, Value> {
-    can.entry("$parent")
+/// The child's `can` at its create: the card's lines (the asker holds each one), plus what
+/// the registry hands out itself —
+/// its line on its parent (`send`), and the tier's lines (`tier_lines`); and apart, the line
+/// it gets on itself once it exists.
+///
+/// A card's `create` line moves onto the child's own id, beside `send` on itself: the child
+/// makes agents in its own subtree only (a create line gives nothing on its target), and
+/// its own `send` is the written hold the `$parent` line of each child it makes needs. A
+/// card names no id of the agent made from it, so its create line names whatever id the
+/// card's author wrote (the main lead's).
+fn child_can(can: Map<String, Value>, tier: &Map<String, Value>) -> (Map<String, Value>, Option<Value>) {
+    let mut out = Map::new();
+    let mut create: Option<Value> = None;
+    for (target, line) in can {
+        match line.get("create") {
+            Some(c) => create = Some(c.clone()),
+            None => {
+                out.insert(target, line);
+            }
+        }
+    }
+    out.entry("$parent")
         .or_insert_with(|| json!({"call": CHILD_VERBS}));
-    tier_lines(can, tier)
+    let own = create.map(|c| json!({"call": CHILD_VERBS, "create": c}));
+    (tier_lines(out, tier), own)
 }
 
 /// The lines a chat made from `tier` needs to run: on its provider (`complete`, `watch`)
@@ -539,8 +563,8 @@ async fn create_from<F, Fut>(
                 return done(out).await;
             };
             let copied = out.get("copied").cloned().unwrap_or(Value::Null);
-            let model = agent_of(&k, &AgentId::from(child.as_str()))
-                .and_then(|f| meta_of(&f).get("model").cloned())
+            let model = k.resolve_target(&child)
+                .and_then(|f| f.record().meta.get("model").cloned())
                 .unwrap_or(Value::Null);
             done(json!({
                 "id": child, "bundle": bundle, "model": model,

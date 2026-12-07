@@ -1,11 +1,11 @@
 id: precreated_1_2
 group: cli
-title: 'a lead and two workers laid as record files before the first start; the lead tells each worker to fix one file, they solve'
+title: 'a lead and two workers the lead makes, then rehydrated by a restart; the lead tells each worker to fix one file, they solve'
 runner: probe.rs
 runtimes: [rust]
 costs: free
 timeout: 240
 plug: scripted
-fleet: stock cli_base lead_one_two provider_{{provider_shape}} cadencer
+setup: cli_base provider_{{provider_shape}} lead_one_two cadencer
 duration: 8
 hard_stop_minutes: 6

@@ -35,9 +35,6 @@ macro_rules! stand_in {
         fn verbs(&self) -> &'static [fantastic_kernel::Verb] {
             $verbs::VERBS
         }
-        fn dynamic_verbs(&self, agent: &fantastic_kernel::Agent) -> Vec<fantastic_kernel::DynVerb> {
-            $verbs::dynamic_verbs(agent)
-        }
         fn record(&self) -> &'static fantastic_kernel::RecordDecl {
             fantastic_kernel::fixture_record!()
         }
@@ -119,8 +116,8 @@ impl Handler for ForkBundle {
         if at == 98 {
             return refuse("no_such_row");
         }
-        let src = agent_of(kernel, agent_id).unwrap();
-        let mut meta = meta_of(&src);
+        let src = kernel.resolve_target(agent_id.as_str()).unwrap();
+        let mut meta = src.record().meta;
         meta.remove("delete_lock");
         meta.insert("forked_from".into(), json!(agent_id.as_str()));
         meta.insert("type".into(), json!("create_agent"));
@@ -158,10 +155,9 @@ const REVIEWER: &str =
     "---\nname: reviewer\npurpose: Reads a draft and says what to fix.\n---\nYou review drafts.\n";
 /// fantastic's generic lead card, as a folder card (the registry ships none).
 const PROJECT_LEAD: &str = include_str!("../testdata/project_lead.md");
-/// A card that may spawn in its turn: a create line one level above its spawner (the
-/// root here) and `send` on its spawner's tree (`$lead`), the source of its own
-/// children's `$parent` line.
-const SUBLEAD: &str = "---\nname: sublead\npurpose: Runs a branch of the work.\ngrants:\n  $registry: [bundle, create, get_count]\n  notes: [read]\n  $lead: [send]\n  kernel_state: {create: {who: ['*'], what: {writer: {'*': '*'}, sublead: {'*': '*'}}}}\n---\nYou run one branch.\n";
+/// A card that may spawn in its turn: a create line (the registry moves it onto the agent
+/// made, beside `send` on itself: the source of its own children's `$parent` line).
+const SUBLEAD: &str = "---\nname: sublead\npurpose: Runs a branch of the work.\ngrants:\n  $registry: [bundle, create, get_count]\n  notes: [read]\n  kernel_state: {create: {who: ['*'], what: {writer: {'*': '*'}, sublead: {'*': '*'}}}}\n---\nYou run one branch.\n";
 
 /// The card texts of these tests (a `---` yaml header: `name`, `purpose`, `grants`; then
 /// the directive) loaded as what spawnable bundles are: META BUNDLES over `forkable.tools`,
@@ -313,7 +309,9 @@ async fn rig(tmp: &TempDir, callers: &[&str], cards: &[(&str, &str)]) -> Rig {
     }
     create(
         &kernel,
-        json!({"handler_module": HANDLER_MODULE, "id": reg}),
+        // the registry holds the lines a child it makes for the operator gets (the cap)
+        json!({"handler_module": HANDLER_MODULE, "id": reg,
+               "can": {PROV: {"call": ["complete", "watch", "models"]}, NOTES: {"call": ["*"]}}}),
     )
     .await;
     Rig {
@@ -337,10 +335,10 @@ impl Rig {
         self.call(who, &self.reg, p).await
     }
     fn meta(&self, id: &str) -> Map<String, Value> {
-        meta_of(&agent_of(&self.kernel, &AgentId::from(id)).unwrap())
+        self.kernel.resolve_target(id).unwrap().record().meta
     }
     fn parent(&self, id: &str) -> Option<String> {
-        agent_of(&self.kernel, &AgentId::from(id))
+        self.kernel.resolve_target(id)
             .unwrap()
             .parent_id
             .as_ref()
@@ -482,13 +480,13 @@ async fn spawn_creates_a_child_of_the_caller_with_the_cards_lines_on_its_provide
         Some(lead.as_str()),
         "a child of the caller"
     );
-    let a = agent_of(&r.kernel, &AgentId::from(id.as_str())).unwrap();
+    let a = r.kernel.resolve_target(&id).unwrap();
     assert_eq!(
         a.handler_module.as_deref(),
         Some("writer"),
         "an instance of the bundle"
     );
-    let m = meta_of(&a);
+    let m = a.record().meta;
     assert_eq!(m["post_system_prompt"], "You write clearly and briefly.");
     assert_eq!(m["model"], "m1", "the spawner's model; a bundle names none");
     assert_eq!(m["provider_id"], PROV, "the spawner's provider");
@@ -570,13 +568,53 @@ async fn a_spawned_lead_spawns_under_itself_with_its_cards_create_line() {
     .await;
     let lead = &r.callers[0];
     let sub = id_of(&r.spawn_as(lead, json!({"bundle": "sublead"})).await);
-    assert_eq!(r.meta(&sub)["can"][lead], json!({"call": ["send"]}));
+    let can = r.meta(&sub)["can"].clone();
+    assert_eq!(can["$parent"], json!({"call": ["send"]}));
+    // the card's create line is on the sub-lead itself, beside its `send` on itself
+    assert_eq!(
+        can[sub.as_str()],
+        json!({"call": ["send"], "create": {"who": ["*"], "what": {"writer": {"*": "*"}, "sublead": {"*": "*"}}}}),
+        "{can}"
+    );
+    assert!(can.get("kernel_state").is_none(), "{can}");
     let w = id_of(&r.spawn_as(&sub, json!({"bundle": "writer"})).await);
     assert_eq!(
         r.parent(&w).as_deref(),
         Some(sub.as_str()),
         "a child of the sub-lead"
     );
+}
+
+/// Two sub-leads of one lead: each makes, calls and deletes in its own subtree only.
+#[tokio::test]
+async fn a_sub_lead_reaches_no_sibling_nor_its_children() {
+    let tmp = TempDir::new().unwrap();
+    let r = rig(
+        &tmp,
+        &["lead"],
+        &[("sublead.md", SUBLEAD), ("writer.md", WRITER)],
+    )
+    .await;
+    let lead = &r.callers[0];
+    let s1 = id_of(&r.spawn_as(lead, json!({"bundle": "sublead"})).await);
+    let s2 = id_of(&r.spawn_as(lead, json!({"bundle": "sublead"})).await);
+    let w2 = id_of(&r.spawn_as(&s2, json!({"bundle": "writer"})).await);
+    let k = &r.kernel;
+    let may = |verb: &str, target: &str| {
+        k.may_call(&AgentId::from(s1.as_str()), verb, &AgentId::from(target))
+    };
+    for target in [s2.as_str(), w2.as_str()] {
+        assert!(!may("send", target), "s1 sends nothing to {target}");
+        let upd = r
+            .call(&s1, "kernel_state", json!({"type": "update_agent", "id": target, "can": {}}))
+            .await;
+        assert!(upd.get("error").is_some(), "s1 rewrites no can of {target}: {upd}");
+        let del = r
+            .call(&s1, "kernel_state", json!({"type": "delete_agent", "id": target}))
+            .await;
+        assert!(del.get("error").is_some(), "s1 deletes no {target}: {del}");
+        assert!(k.resolve_target(target).is_some(), "{target} is still there");
+    }
 }
 
 #[tokio::test]

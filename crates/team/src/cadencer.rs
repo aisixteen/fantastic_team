@@ -647,7 +647,7 @@ fn read_bundles(
     stall_after_s: u64,
     next: Then<Option<(Vec<Node>, Value)>>,
 ) -> Fut {
-    let now = fantastic_ai_core::helpers::now_secs() as u64;
+    let now = fantastic_ai::helpers::now_secs() as u64;
     let p = Arc::clone(&peers);
     crate::plan::tree_rows(
         peers,
@@ -927,10 +927,6 @@ impl Handler for CadencerBundle {
 
     fn verbs(&self) -> &'static [fantastic_kernel::Verb] {
         verbs::VERBS
-    }
-
-    fn dynamic_verbs(&self, agent: &fantastic_kernel::Agent) -> Vec<fantastic_kernel::DynVerb> {
-        verbs::dynamic_verbs(agent)
     }
 
     fn record(&self) -> &'static fantastic_kernel::RecordDecl {

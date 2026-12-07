@@ -73,10 +73,8 @@ fn named_e2e_tests_exist() {
     let mut seen = 0;
     for row in rows(&doc()) {
         for span in code_spans(&row[3]) {
-            // the Rust suite's `e2e/tests/`, the web wave's Python `e2e/web/tests/`
-            let rest = span
-                .strip_prefix("e2e/tests/")
-                .or_else(|| span.strip_prefix("e2e/web/tests/"));
+            // the Rust suite's `e2e/tests/`
+            let rest = span.strip_prefix("e2e/tests/");
             if let Some(rest) = rest {
                 seen += 1;
                 assert!(
