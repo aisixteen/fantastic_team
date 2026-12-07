@@ -20,7 +20,7 @@ async fn work(team: &Team, wdir: &std::path::Path, name: &str) -> (PathBuf, Vec<
 
 async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     let token = t.forge.token.clone();
-    cli::start(t, Start { sub: Some("personal".into()), env: vec![("E2E_GH_TOKEN".into(), token.clone())], fleet: Some("fleet_personal".into()), ..Start::default() }).await?;
+    cli::start(t, Start { sub: Some("personal".into()), env: vec![("E2E_GH_TOKEN".into(), token.clone())], setup: Some("setup_personal".into()), ..Start::default() }).await?;
     std::fs::create_dir_all(t.work.join("work").join("wt"))?;
     let team = t.team();
     let refl = team.send("github", json!({"type": "reflect"})).await;
@@ -49,7 +49,7 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     t.team_mut().stop().await;
 
     let n0 = t.forge.requests().len();
-    cli::start(t, Start { sub: Some("local".into()), fleet: Some("fleet_local".into()), ..Start::default() }).await?;
+    cli::start(t, Start { sub: Some("local".into()), setup: Some("setup_local".into()), ..Start::default() }).await?;
     std::fs::create_dir_all(t.work.join("work").join("wt"))?;
     let team = t.team();
     let refl = team.send("github", json!({"type": "reflect"})).await;

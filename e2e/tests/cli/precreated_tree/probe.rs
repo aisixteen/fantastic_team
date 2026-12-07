@@ -1,4 +1,4 @@
-//! precreated_tree: a lead, a sub-lead and two workers under it (4 agents), all laid as record
+//! precreated_tree: a lead, a sub-lead and two workers under it (4 agents), all made by calls
 //! files before the first start. The lead tells the sub-lead, the sub-lead tells each worker its
 //! file, the workers solve. The tree is unchanged.
 

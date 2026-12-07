@@ -1,5 +1,6 @@
-//! THE CLI GROUP'S SHARED STEPS: one fixture, fantastic's own start on a fleet laid as record
-//! files, the provider, the waits, the checks a script's run shares.
+//! THE CLI GROUP'S SHARED STEPS: one fixture, the team's own start on its shipped tree and the
+//! test's case set up by calls ([`crate::setup`]), the provider, the waits, the checks a
+//! script's run shares.
 //!
 //! THE FIXTURE is a local git repo with one failing test: `test_calc.py` checks `adder.add`
 //! and `muler.mul`, and both are wrong. SOLVED means the test passes AND the fix is committed
@@ -36,6 +37,8 @@ pub const SCHEDULER: &str = "scheduler.tools";
 pub const PROVIDER: &str = "provider";
 pub const PROVIDER_STORE: &str = "provider_store";
 pub const CHAT: &str = "ai_chat.tools";
+/// The shipped lead's bundle (an AI chat with the lead's directive and lines).
+pub const LEAD_BUNDLE: &str = "lead";
 /// `models`: a chat asks its provider which model it will run before its first request (the
 /// call form it is taught follows the model).
 pub const PROVIDER_VERBS: [&str; 3] = ["complete", "watch", "models"];
@@ -157,8 +160,8 @@ pub struct Start {
     pub env: Vec<(String, String)>,
     /// Bundle folders copied to `.fantastic/bundles/`.
     pub bundles: Vec<PathBuf>,
-    /// The `test.yaml` key naming the fleet (`fleet`, `fleet_<name>`).
-    pub fleet: Option<String>,
+    /// The `test.yaml` key naming the setup steps (`setup`, `setup_<name>`).
+    pub setup: Option<String>,
 }
 
 /// THE CHECK-INS paragraph a lead's record carries on a model test (a script follows no prompt).
@@ -239,45 +242,12 @@ pub fn lay_bundles(t: &TeamCtx, srcs: &[PathBuf]) -> Result<Vec<String>> {
     Ok(names)
 }
 
-/// Lay the fleet the test's `key` names into `t.work`'s `.fantastic/`: the layers of
-/// `e2e/fleets/` (a `{{provider_shape}}` in a name filled), then the test's own folder
-/// `<key>/`. Returns the ids laid; none when the test has no `key`.
+/// Start the team binary as fantastic's CLI in the run folder (or its `sub`), on its shipped
+/// tree (its own first-run seed), then set the test's case up by the calls its `test.yaml`
+/// names ([`crate::setup::run`]). Sets `t.team`, `t.repo` (the fixture), `t.work`.
 ///
 /// # Errors
-/// A missing layer or mark.
-pub fn lay_test_fleet(t: &TeamCtx, key: &str) -> Result<Vec<String>> {
-    let names = team::fill_text(&t.key(key), &t.vars)?;
-    let names: Vec<&str> = names.split_whitespace().collect();
-    if names.is_empty() {
-        return Ok(Vec::new());
-    }
-    let mut vars = t.vars.clone();
-    vars.insert("work".into(), t.work.display().to_string());
-    vars.insert(
-        "check_ins".into(),
-        if check_ins_on(t) {
-            json!(CHECK_INS).to_string()
-        } else {
-            "\"\"".into()
-        },
-    );
-    let fleets = crate::e2e_dir().join("fleets");
-    let layers: Vec<PathBuf> = names.iter().map(|n| fleets.join(n)).collect();
-    let own = t.dir.join(key);
-    team::lay_fleet(
-        &t.work,
-        &layers,
-        &vars,
-        own.is_dir().then_some(own.as_path()),
-    )
-}
-
-/// Start the team binary as fantastic's CLI in the run folder (or its `sub`), on the fleet its
-/// `test.yaml` names: the layers' record files are laid before the first start, and every agent
-/// laid must be loaded after it. Sets `t.team`, `t.repo` (the fixture), `t.work`.
-///
-/// # Errors
-/// A fleet that does not lay, a team that does not start, a laid record not loaded.
+/// A team that does not start, a setup call the team refused.
 pub async fn start(t: &mut TeamCtx, s: Start) -> Result<()> {
     let keys = t.fake_keys()?;
     let mut env: Vec<(String, String)> = vec![("E2E_MODEL_KEY".into(), keys.model_key.clone())];
@@ -297,20 +267,7 @@ pub async fn start(t: &mut TeamCtx, s: Start) -> Result<()> {
     ));
     t.repo = make_fixture(&t.work)?;
     std::fs::create_dir_all(t.work.join("sandbox"))?;
-    if !s.bundles.is_empty() {
-        lay_bundles(t, &s.bundles)?;
-    }
-    let laid = lay_test_fleet(t, s.fleet.as_deref().unwrap_or("fleet"))?;
     let mut team = Team::new(&t.binary, &t.work, &env);
-    let default = t
-        .plug
-        .ai_record()
-        .get("model")
-        .and_then(Value::as_str)
-        .map(str::to_string);
-    if laid.iter().any(|i| i == PROVIDER) {
-        team.plant_default = default;
-    }
     let mut args = s.args.clone().unwrap_or_else(|| vec!["--headless".into()]);
     if let Some(port) = crate::env("E2E_WEBUI_PORT") {
         if args == ["--headless"] {
@@ -319,17 +276,14 @@ pub async fn start(t: &mut TeamCtx, s: Start) -> Result<()> {
         }
     }
     team.start(&args).await?;
-    let have = team.agents().await;
-    let missing: Vec<&String> = laid.iter().filter(|i| !have.contains_key(*i)).collect();
-    if !missing.is_empty() {
-        let e = format!(
-            "the kernel did not load these laid records: {missing:?}\n{}",
-            crate::tail(&team.log(), 2000)
-        );
-        t.team = Some(team);
-        return Err(e.into());
-    }
     t.team = Some(team);
+    // a person's own bundle is a folder they write into the started team's `bundles/`: the
+    // kernel's bundle watch loads it
+    if !s.bundles.is_empty() {
+        let names = lay_bundles(t, &s.bundles)?;
+        bundles_loaded(t.team(), &names).await?;
+    }
+    crate::setup::run(t, s.setup.as_deref().unwrap_or("setup")).await?;
     if let Plug::Real(r) = &t.plug {
         r.watch(t.team());
     }
@@ -371,12 +325,12 @@ pub async fn plant_provider_default(team: &Team, model: &str) -> Result<()> {
     Ok(())
 }
 
-/// The `credentials` an AI of this plug carries, or none for a keyless server.
+/// The `credentials` (its store and ref) an AI of this plug carries, or none for a keyless server.
 #[must_use]
 pub fn model_credentials(t: &TeamCtx) -> Option<Value> {
     t.plug
         .keyed()
-        .then(|| json!({"store": "credentials", "ref": format!("model/{}", t.plug.host())}))
+        .then(|| json!({"store": crate::setup::KEYS, "ref": format!("model/{}", t.plug.host())}))
 }
 
 /// Make the provider under `parent` (once), its own store under it (the default model planted
@@ -405,7 +359,7 @@ pub async fn add_provider(t: &mut TeamCtx, parent: &str) -> Result<()> {
     rec.insert("memory_store_id".into(), json!(PROVIDER_STORE));
     if let Some(c) = model_credentials(t) {
         rec.insert("credentials".into(), c);
-        rec.insert("can".into(), json!({"credentials": {"call": ["get"]}}));
+        rec.insert("can".into(), json!({crate::setup::KEYS: {"call": ["get"]}}));
     }
     team::create(t.team(), Value::Object(rec)).await?;
     team::create(
@@ -718,15 +672,13 @@ pub fn repo_bundles() -> PathBuf {
 /// What [`boot`] takes.
 #[derive(Default, Clone)]
 pub struct Boot {
-    /// The product's own seed (`webui --port` on a never-used folder): no fleet.
-    pub seeded: bool,
     /// Copy the repo's bundles first and turn the registry on.
     pub cards: bool,
 }
 
-/// Start the stock team (fantastic's CLI in the run folder, on the fleet its `test.yaml`
-/// names, laid as record files before the first start; the folders its tools use made first)
-/// with the fake keys in ITS environment only. Returns the keys.
+/// Start the team (fantastic's CLI in the run folder, on its shipped tree; the folders its tools
+/// use made first) with the fake keys in ITS environment only, then set the test's case up by
+/// the calls its `test.yaml` names. Returns the keys.
 ///
 /// # Errors
 /// As [`start`].
@@ -737,48 +689,60 @@ pub async fn boot(t: &mut TeamCtx, b: Boot) -> Result<crate::ctx::Keys> {
         ("E2E_APP_ID".into(), keys.app_id.clone()),
         ("E2E_APP_PEM".into(), keys.pem.clone()),
     ];
-    let fleet = !t.key("fleet").is_empty();
-    if fleet == b.seeded {
-        return Err("a test names a `fleet:` or is `seeded`, never both and never neither".into());
-    }
     if b.cards {
         env.push(("FANTASTIC_AGENTIC_RESOURCES".into(), "1".into()));
     }
     t.work = t.run_dir.clone();
-    let mut laid = Vec::new();
-    if fleet {
-        for d in ["work/wt", "work/tasks", "sandbox/home"] {
-            std::fs::create_dir_all(t.work.join(d))?;
-        }
-        if b.cards {
-            let dst = t.work.join(".fantastic").join("bundles");
-            fantastic_e2e::oslayer::copy_tree(&repo_bundles(), &dst)?;
-        }
-        laid = lay_test_fleet(t, "fleet")?;
+    for d in ["work/wt", "work/tasks", "sandbox/home"] {
+        std::fs::create_dir_all(t.work.join(d))?;
     }
     let mut team = Team::new(&t.binary, &t.work, &env);
-    if laid.iter().any(|i| i == PROVIDER) {
-        team.plant_default = t
-            .plug
-            .ai_record()
-            .get("model")
-            .and_then(Value::as_str)
-            .map(str::to_string);
-    }
     team.start_headless().await?;
-    let have = team.agents().await;
-    let missing: Vec<&String> = laid.iter().filter(|i| !have.contains_key(*i)).collect();
-    let log = team.log();
     t.team = Some(team);
-    if !missing.is_empty() {
-        return Err(format!(
-            "the kernel did not load these laid records: {missing:?}\n{}",
-            crate::tail(&log, 2000)
-        )
-        .into());
+    if b.cards {
+        let dst = t.work.join(".fantastic").join("bundles");
+        fantastic_e2e::oslayer::copy_tree(&repo_bundles(), &dst)?;
+        let names: Vec<String> = std::fs::read_dir(repo_bundles())?
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().to_string())
+            .collect();
+        bundles_loaded(t.team(), &names).await?;
     }
+    crate::setup::run(t, "setup").await?;
     t.lead = LEAD.into();
     Ok(keys)
+}
+
+/// The bundle names the filtered `reflect {bundles: "all"}` on `user` lists.
+async fn served_names(team: &Team) -> Vec<String> {
+    let r = team.send("user", json!({"type": "reflect", "bundles": "all", "tree": "none"})).await;
+    r["result"]["bundles"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|b| b["name"].as_str().map(str::to_string))
+        .collect()
+}
+
+/// No event for a bundle folder the kernel's watch loaded: a short try until `user` lists
+/// every one of `names`; 30 s a failure guard.
+///
+/// # Errors
+/// A bundle not loaded within the guard.
+pub async fn bundles_loaded(team: &Team, names: &[String]) -> Result<()> {
+    let end = crate::now() + 30.0;
+    loop {
+        let have = served_names(team).await;
+        let missing: Vec<&String> = names.iter().filter(|n| !have.contains(n)).collect();
+        if missing.is_empty() {
+            return Ok(());
+        }
+        if crate::now() >= end {
+            return Err(format!("the kernel did not load the bundles {missing:?}").into());
+        }
+        crate::sleep(0.3).await;
+    }
 }
 
 /// Does the filtered `reflect {bundles: "all"}` on `user` list every one of the repo's bundles?
@@ -804,38 +768,21 @@ pub async fn bundles_served(team: &Team) -> bool {
 }
 
 /// The registry's spawned tree rooted at a `project_lead` (what the cadencer digests, in
-/// bundles mode). Grant model v9: a spawn makes a child OF ITS ASKER, so the operator's own
-/// spawn would put the project lead under the operator's leg, where the card's create line (on
-/// the main lead, one level up) is no line of its; the operator makes the agent of the card
-/// where the lead's spawn would, under the lead, with the lines a spawn gives (the card's,
-/// `$parent` send, its provider's and the team's store's). The registry counts every agent of a
-/// spawnable bundle. Returns `{id, bundle, provider, model}` as a spawn does.
+/// bundles mode): the shipped lead spawns it through the registry, on its own lines (the test's
+/// script opens with that turn and the lead's `done`). Returns `{id, bundle, provider, model}`
+/// of the agent the registry made, from its fleet.
 ///
 /// # Errors
-/// A step the kernel refused, or a card that does not read.
+/// The lead's turns were not played.
 pub async fn spawn_project_lead(t: &mut TeamCtx) -> Result<Value> {
-    add_provider(t, LEAD).await?;
-    let card: Value = serde_yaml::from_str(&std::fs::read_to_string(
-        repo_bundles().join("project_lead").join("bundle.yaml"),
-    )?)?;
-    let mut can = card["record"]["can"]
-        .as_object()
-        .cloned()
-        .unwrap_or_default();
-    can.entry("$parent").or_insert(json!({"call": ["send"]}));
-    can.entry(PROVIDER)
-        .or_insert(team::call_line(&PROVIDER_VERBS));
-    can.entry("memory")
-        .or_insert(json!({"call": ["append", "read", "copy", "search"]}));
-    let id = format!("project_lead_{}", fantastic_e2e::fixtures::token_hex(3));
-    let model = t.vars["model_name"].clone();
-    team::create(
-        t.team(),
-        json!({"id": id, "parent_id": LEAD, "handler_module": "project_lead", "provider_id": PROVIDER, "model": model,
-               "memory_store_id": "memory", "can": can}),
-    )
-    .await?;
-    Ok(json!({"id": id, "bundle": "project_lead", "provider": PROVIDER, "model": model}))
+    let upto = t.model().served() + 2;
+    if !hand_over(t, "Start a project lead.", 60.0, None, Some(upto)).await {
+        return Err(format!("the lead did not spawn the project lead: served {}", t.model().served()).into());
+    }
+    let fleet = t.team().result("bundles", json!({"type": "fleet"})).await;
+    let id = fleet["bundles"]["project_lead"][0]["id"].as_str().unwrap_or("").to_string();
+    let rec = t.team().agents().await.get(&id).cloned().unwrap_or(Value::Null);
+    Ok(json!({"id": id, "bundle": "project_lead", "provider": rec["provider_id"], "model": rec["model"]}))
 }
 
 /// `json.dumps(obj, sort_keys=True)[:600]`.

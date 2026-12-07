@@ -17,7 +17,7 @@ The launcher builds the team binary (and the app shell beside it) once per run
 (`Kernel::Product`), then runs each picked test's `probe.rs` as a child process. A test is a folder
 `e2e/tests/<group>/<id>/`: `test.yaml` (base's keys `id`, `group`, `title`, `runner: probe.rs`,
 `runtimes: [rust]`, `costs`, `hard_stop_minutes`, `muted`, `exclusive`; the team's `timeout`,
-`plug`, `fleet`), a plug's input (`script.json` for the scripted plug) and `probe.rs`.
+`plug`, `setup`), a plug's input (`script.json` for the scripted plug) and `probe.rs`.
 `build.rs` registers every `probe.rs` (base's `probe_registry::write`).
 
 ## What is the team's own (`src/`)
@@ -29,10 +29,13 @@ The launcher builds the team binary (and the app shell beside it) once per run
   async: a `send`'s ack gives the sender no pass, a report or a check-in does).
 - `forge.rs`: a fake GitHub (its API, merges, check runs) and git over smart HTTP (`git
   http-backend`), the minted installation token only.
-- `team.rs`: the team binary as fantastic's CLI in a run folder, its fleet laid as record files
-  (`e2e/fleets/<layer>/`, named by `fleet:` in `test.yaml`), every call through the kernel's MCP
-  channel as the `mcp` leg (the operator: its lines are in the `stock` layer). An agent's record
+- `team.rs`: the team binary as fantastic's CLI in a run folder, started on exactly the shipped
+  tree (its own first-run seed), every call through the kernel's MCP channel as the `mcp` leg
+  (its lines are the shipped team blueprint's `mcp` entry). An agent's record
   is its own `reflect` over its file on disk; the list of agents is the root's id index.
+- `setup.rs`: a test's case set up by calls after the start, as a person does (`setup:` in
+  `test.yaml` names the steps): the provider and its store, key refs, a git agent, a cadencer or
+  dispatcher, the lead's provider and lines, a tree a test lays out. No record file is written.
 - `cli.rs`, `scenarios.rs`, `folds.rs`: the fixture repo, the five cli scenarios defined once (the
   scripted and the real-model twins share them), the three atomic folds.
 - `remote.rs`, `ssh.rs`: the box of the ssh twins, a CLEAN Podman container reached over ssh

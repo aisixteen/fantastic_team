@@ -1,5 +1,25 @@
 [
  {
+  "say": "Starting the project lead.",
+  "calls": [
+   {
+    "target": "bundles",
+    "type": "create",
+    "args": {
+     "bundle": "project_lead"
+    }
+   }
+  ]
+ },
+ {
+  "say": "The project lead is started.",
+  "calls": [
+   {
+    "name": "done"
+   }
+  ]
+ },
+ {
   "say": "Reading the issues.",
   "calls": [
    {

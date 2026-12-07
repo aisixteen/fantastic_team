@@ -5,7 +5,7 @@ The gpu twin of `cli/lead_spawns_two` (#237): a lead with a bundles registry (fa
 its model the lead's) is asked, in plain words, to fix the failing test with two workers (one file each),
 to commit, and to delete the workers it spawned. A real model answers; there is no script.
 
-Start: the lead and `bundles` laid as record files under the fixed ids
+Start: the shipped lead and `bundles`, set up by calls under the fixed ids
 `lead` and `bundles` before the first start of `--headless`. The tier carries the model's `credentials`, like any AI that needs a key.
 
 Waits for the lead's `done` (or the test's `timeout`), then checks, as the cli test does: solved; two

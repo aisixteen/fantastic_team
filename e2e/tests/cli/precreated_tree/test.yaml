@@ -1,11 +1,11 @@
 id: precreated_tree
 group: cli
-title: 'a lead, a sub-lead and two workers under it (4 agents), all laid as record files before the first start'
+title: 'a lead, a sub-lead and two workers under it (4 agents), all made by calls, then rehydrated by a restart'
 runner: probe.rs
 runtimes: [rust]
 costs: free
 timeout: 240
 plug: scripted
-fleet: stock cli_base lead_tree provider_{{provider_shape}} cadencer
+setup: cli_base provider_{{provider_shape}} lead_tree cadencer
 duration: 11
 hard_stop_minutes: 6

@@ -6,5 +6,5 @@ runtimes: [rust]
 costs: free
 timeout: 240
 plug: scripted
-fleet: stock cli_base github_app provider_{{provider_shape}}
+setup: cli_base provider_{{provider_shape}} github_app verify_lead
 hard_stop_minutes: 6

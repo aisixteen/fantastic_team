@@ -65,9 +65,9 @@ async fn wait_http(port: u16, path: &str, timeout: f64) -> bool {
 }
 
 /// Run the binary's `webui` once in `folder`, so the team's first run seeds the team's agents
-/// from the blueprint; stop the run; make the CLI channel the test's operator; the person's key
-/// mode is made as the set-up page does it, in a second run that stops too.
-async fn seed(t: &TeamCtx, folder: &Path, probe: &mut Team, v: &mut V) -> Result<()> {
+/// from the blueprint (the CLI channel `mcp` with the shipped lines); stop the run. The CLI's key
+/// store keeps its shipped mode.
+async fn seed(t: &TeamCtx, folder: &Path, probe: &Team, v: &mut V) -> Result<()> {
     let port = fantastic_e2e::host::free_port()?;
     let argv = vec![t.binary.display().to_string(), "webui".into(), "--port".into(), port.to_string()];
     let mut proc = Proc::spawn(&argv, &probe.env, folder, t.run_dir.join("seed.log"))?;
@@ -83,40 +83,6 @@ async fn seed(t: &TeamCtx, folder: &Path, probe: &mut Team, v: &mut V) -> Result
     let stopped = proc.p.wait(30.0).await.is_some();
     v.check("the seeding run stops", stopped, tail(&proc.log(), 600));
     proc.p.stop().await;
-    operator_lines(folder)?;
-    probe.start_headless().await?;
-    // the set-up agent's own line: its `set_key_mode` writes the credential store's record
-    // (`update_agent` of `credentials`, sent as this agent from inside its handler)
-    team::create(probe, json!({"id": "person_setup", "parent_id": "user", "handler_module": "setup.tools",
-                               "can": {"credentials": {"update": ["backend", "file", "refs"]}}})).await?;
-    let r = probe.send("person_setup", json!({"type": "set_key_mode", "mode": "plain"})).await;
-    v.check("the person chose the plain key mode", r["result"]["mode"] == "plain", r.to_string());
-    probe.send("kernel", json!({"type": "delete_agent", "id": "person_setup"})).await;
-    v.check("the set-up run stops", probe.stop().await.is_some(), tail(&probe.log(), 600));
-    Ok(())
-}
-
-/// THE TEST'S OPERATOR on a product-seeded folder, as on every fleet: the CLI channel `mcp`
-/// (what `fantastic_team send` speaks on) and its cap `web` get the stock fleet's operator
-/// lines, written to their records while no kernel runs (grant model v9: the channel is an
-/// agent gated by its lines; the product seeds it with base's lines only). A fleet line
-/// replaces the record's line on the same target: a target holds one level.
-fn operator_lines(folder: &Path) -> Result<()> {
-    let fleet = fantastic_team_e2e::e2e_dir().join("fleets").join("stock");
-    for rel in ["agents/user/agents/web/agent.yaml", "agents/user/agents/web/agents/mcp/agent.yaml"] {
-        let lines: Value = serde_yaml::from_str(&std::fs::read_to_string(fleet.join(rel))?)?;
-        let path = folder.join(".fantastic").join(rel);
-        let mut rec: Value = serde_yaml::from_str(&std::fs::read_to_string(&path)?)?;
-        let can = rec
-            .as_object_mut()
-            .ok_or_else(|| format!("{}: not a record", path.display()))?
-            .entry("can")
-            .or_insert_with(|| json!({}));
-        for (target, level) in lines["can"].as_object().into_iter().flatten() {
-            can[target.as_str()] = level.clone();
-        }
-        std::fs::write(&path, serde_yaml::to_string(&rec)?)?;
-    }
     Ok(())
 }
 
@@ -134,8 +100,8 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     std::fs::create_dir_all(&folder)?;
     t.work = folder.clone();
     let env = vec![("E2E_MODEL_KEY".to_string(), keys.model_key.clone()), ("FANTASTIC_AGENTIC_RESOURCES".to_string(), "1".to_string())];
-    let mut probe = Team::new(&t.binary, &folder, &env);
-    seed(t, &folder, &mut probe, v).await?;
+    let probe = Team::new(&t.binary, &folder, &env);
+    seed(t, &folder, &probe, v).await?;
     let port = fantastic_e2e::host::free_port()?;
     let argv = vec![app.display().to_string(), "--binary".into(), t.binary.display().to_string(), "--port".into(), port.to_string(), "--dir".into(), folder.display().to_string()];
     let mut proc = Proc::spawn(&argv, &probe.env, &t.run_dir, t.run_dir.join("app.log"))?;
@@ -162,12 +128,12 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
         // the person keeps the model's key the way the set-up page does
         let host = t.plug.host();
         let r_ref = format!("model/{host}");
-        let mut refs = probe.agents().await.get("credentials").and_then(|c| c["refs"].as_object().cloned()).unwrap_or_default();
+        let mut refs = probe.agents().await.get("cli_credentials").and_then(|c| c["refs"].as_object().cloned()).unwrap_or_default();
         refs.insert(r_ref.clone(), json!({"host": host, "fields": ["api_key"]}));
         let mut f = Map::new();
         f.insert("refs".into(), Value::Object(refs));
-        team::update(&probe, "credentials", f).await?;
-        let r = probe.send("credentials", json!({"type": "set", "ref": r_ref, "fields": {"api_key": keys.model_key}})).await;
+        team::update(&probe, "cli_credentials", f).await?;
+        let r = probe.send("cli_credentials", json!({"type": "set", "ref": r_ref, "fields": {"api_key": keys.model_key}})).await;
         if !team::completed(&r) {
             return Err(format!("set {r_ref}: {r}").into());
         }

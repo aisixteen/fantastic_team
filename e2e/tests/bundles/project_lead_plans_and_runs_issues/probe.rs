@@ -39,11 +39,13 @@ fn holds(a: &Value, tool: &str) -> bool {
 
 async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     t.forge.set_extra_issues(3);
-    cli::boot(t, Boot { cards: true, ..Boot::default() }).await?;
+    cli::boot(t, Boot { cards: true }).await?;
     let w = t.work.join(".fantastic").join("bundles").join("worker").join("bundle.yaml");
     let text = std::fs::read_to_string(&w)?;
     std::fs::write(&w, text.replacen("    worker_files: {call: [read, write]}\n", "    worker_files: {call: [read, write]}\n    github: {call: [issue_view, pr_create, pr_status]}\n", 1))?;
     let made = cli::spawn_project_lead(t).await?;
+    // the lead's two turns that spawned it come first in the script
+    let o = t.model().served();
     let pl = made["id"].as_str().unwrap_or("").to_string();
     v.check("the registry spawned the project_lead", !pl.is_empty() && made["model"] == "scripted-model", made.to_string());
     if pl.is_empty() {
@@ -54,19 +56,19 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     t.model().bind(&[], b)?;
     admit(t.team(), &pl, &[("github", &PL_GITHUB), ("tasks", &PL_TASKS)]).await?;
     t.team().send(&pl, json!({"type": "send", "text": "do your best choice"})).await;
-    settle(t, 3, 60.0).await;
-    v.check("it asked the model three times (read the issues, read its room, propose)", t.model().served() == 3, t.model().served().to_string());
+    settle(t, o + 3, 60.0).await;
+    v.check("it asked the model three times (read the issues, read its room, propose)", t.model().served() == o + 3, t.model().served().to_string());
     let seen = log_calls(&t.team().log());
     for (a, verb) in [("github", "issues"), ("bundles", "get_count")] {
         v.check(format!("it called {a} {verb}"), seen.iter().any(|(x, y)| x == a && y == verb), format!("{:?}", &seen[seen.len().saturating_sub(20)..]));
     }
-    let proposal = t.model().turns()[2].clone();
+    let proposal = t.model().turns()[o + 2].clone();
     v.check("the proposal names the four issues", (0..4).all(|i| proposal.contains(&format!("#{} {}", i + 1, TITLES[i]))), cut(&proposal, 200));
     let count = t.team().result("bundles", json!({"type": "get_count"})).await;
     v.check("before yes no worker exists", workers(t.team()).await.is_empty() && count["running"] == 1, count.to_string());
     let mut handled: Vec<String> = Vec::new();
     for n in [1usize, 2] {
-        let before = if n == 1 { 3 } else { 8 };
+        let before = o + if n == 1 { 3 } else { 8 };
         t.team().send(&pl, json!({"type": "send", "text": if n == 1 { "yes" } else { "continue" }})).await;
         settle(t, before + 2, 60.0).await;
         let fresh: Vec<String> = workers(t.team()).await.iter().filter_map(|x| x["id"].as_str().map(str::to_string)).filter(|i| !handled.contains(i)).collect();
@@ -114,7 +116,7 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     let m = t.model().clone();
     v.check("the scripted model played every turn, none past the end", m.consumed(), format!("served {} of {total}", m.served()));
     let bodies = m.raw_bodies();
-    v.check("the proposal stayed in the project_lead's next request", bodies.len() > 3 && TITLES.iter().all(|x| bodies[3].contains(x)), "");
+    v.check("the proposal stayed in the project_lead's next request", bodies.len() > o + 3 && TITLES.iter().all(|x| bodies[o + 3].contains(x)), "");
     let pulls = t.forge.pulls();
     let mut heads: Vec<String> = pulls.iter().map(|(_, j)| j["head"].as_str().unwrap_or("").to_string()).collect();
     heads.sort();

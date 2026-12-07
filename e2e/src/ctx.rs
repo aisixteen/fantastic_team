@@ -158,11 +158,11 @@ pub struct TeamCtx {
     pub binary: PathBuf,
     pub plug: Plug,
     pub forge: Forge,
-    /// The marks a fleet file and a script are filled with.
+    /// The marks a setup step and a script are filled with.
     pub vars: BTreeMap<String, String>,
     pub team: Option<Team>,
     pub secrets: Keys,
-    /// The lead the fleet lays, under a fixed id.
+    /// The lead the test drives, under a fixed id.
     pub lead: String,
     /// The team's folder (the run folder, or its `sub` folder).
     pub work: PathBuf,
@@ -382,7 +382,7 @@ impl TeamCtx {
             .unwrap_or(180.0)
     }
 
-    /// A `test.yaml` key as text (`fleet`, `fleet_<name>`).
+    /// A `test.yaml` key as text (`setup`, `setup_<name>`).
     #[must_use]
     pub fn key(&self, k: &str) -> String {
         self.doc

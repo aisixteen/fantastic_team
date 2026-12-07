@@ -6,6 +6,6 @@ runtimes: [rust]
 costs: gpu
 timeout: 3600
 plug: vllm
-fleet: stock cli_base lead_tree provider_{{provider_shape}} cadencer
+setup: cli_base provider_{{provider_shape}} lead_tree cadencer
 exclusive: true  # the one shared vLLM server (the RTX 6000): its capacity is the limit, not the cores; runs alone after the lanes
 hard_stop_minutes: 62

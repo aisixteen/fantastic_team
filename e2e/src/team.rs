@@ -4,9 +4,8 @@
 //! Everything it is told goes through the kernel's MCP channel (`.fantastic/cli/mcp.yaml`), the
 //! way `fantastic_team send` speaks it, as the `mcp` leg — base's
 //! [`fantastic_e2e::mcp::session::call_settled`]: the `send` tool's ACK, then the call's settle
-//! (everything async, #795). A test's agents are record files under `e2e/fleets/` (named by
-//! `fleet:` in its `test.yaml`), laid into `<run>/.fantastic/` before the first start
-//! ([`lay_fleet`]).
+//! (everything async, #795). A test starts on the shipped tree (the team's own first-run seed)
+//! and sets its case up by calls ([`crate::setup`]).
 
 use crate::Result;
 use fantastic_e2e::mcp::client::exit_code;
@@ -43,80 +42,6 @@ pub fn fill_text(text: &str, vars: &BTreeMap<String, String>) -> Result<String> 
         return Err(format!("no value for the marks {missing:?}").into());
     }
     Ok(out)
-}
-
-/// `(path relative to .fantastic/, text with its marks filled)` for every file of the layer
-/// folders, in order, the `own` folder last; a later layer's file of the same path replaces the
-/// earlier one whole.
-///
-/// # Errors
-/// A missing layer folder, an unknown mark, an unreadable file.
-pub fn fleet_files(
-    layers: &[PathBuf],
-    vars: &BTreeMap<String, String>,
-    own: Option<&Path>,
-) -> Result<Vec<(String, String)>> {
-    let mut files: BTreeMap<String, String> = BTreeMap::new();
-    let mut order: Vec<String> = Vec::new();
-    let mut folders: Vec<&Path> = layers.iter().map(PathBuf::as_path).collect();
-    if let Some(o) = own {
-        folders.push(o);
-    }
-    for folder in folders {
-        if !folder.is_dir() {
-            return Err(format!("fleet layer folder {} does not exist", folder.display()).into());
-        }
-        let mut all = fantastic_e2e::oslayer::walk(folder);
-        all.sort();
-        for path in all.into_iter().filter(|p| p.is_file()) {
-            let rel = path
-                .strip_prefix(folder)
-                .unwrap_or(&path)
-                .to_string_lossy()
-                .replace('\\', "/");
-            let text = fill_text(&std::fs::read_to_string(&path)?, vars)
-                .map_err(|e| format!("{}: {e}", path.display()))?;
-            if !files.contains_key(&rel) {
-                order.push(rel.clone());
-            }
-            files.insert(rel, text);
-        }
-    }
-    Ok(order
-        .into_iter()
-        .map(|r| {
-            let t = files[&r].clone();
-            (r, t)
-        })
-        .collect())
-}
-
-/// Write the fleet's files under `<dest>/.fantastic/` and return the ids (the folders that hold
-/// an `agent.yaml`, the root's own file excluded).
-///
-/// # Errors
-/// As [`fleet_files`], or a write that fails.
-pub fn lay_fleet(
-    dest: &Path,
-    layers: &[PathBuf],
-    vars: &BTreeMap<String, String>,
-    own: Option<&Path>,
-) -> Result<Vec<String>> {
-    let mut ids = Vec::new();
-    for (rel, text) in fleet_files(layers, vars, own)? {
-        let path = dest.join(".fantastic").join(&rel);
-        std::fs::create_dir_all(path.parent().unwrap_or(dest))?;
-        std::fs::write(&path, text)?;
-        let p = Path::new(&rel);
-        if p.file_name().is_some_and(|n| n == "agent.yaml") {
-            if let Some(dir) = p.parent().filter(|d| !d.as_os_str().is_empty()) {
-                if let Some(id) = dir.file_name() {
-                    ids.push(id.to_string_lossy().to_string());
-                }
-            }
-        }
-    }
-    Ok(ids)
 }
 
 /// `(agent, verb)` of every `[n] <agent> call <verb>` line the team printed.

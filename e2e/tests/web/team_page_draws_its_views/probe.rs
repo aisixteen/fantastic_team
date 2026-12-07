@@ -15,7 +15,7 @@ use fantastic_e2e::cdp::page::attach;
 use fantastic_e2e::cdp::Page;
 use fantastic_team_e2e::prelude::*;
 use fantastic_team_e2e::team::Team;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::Stdio;
 use std::time::Duration;
 
@@ -94,22 +94,6 @@ async fn wait_http(port: u16, path: &str, timeout: f64) -> bool {
     false
 }
 
-/// The test's operator on a product-seeded folder, as the other app tests make it.
-fn operator_lines(folder: &Path) -> Result<()> {
-    let fleet = fantastic_team_e2e::e2e_dir().join("fleets").join("stock");
-    for rel in ["agents/user/agents/web/agent.yaml", "agents/user/agents/web/agents/mcp/agent.yaml"] {
-        let lines: Value = serde_yaml::from_str(&std::fs::read_to_string(fleet.join(rel))?)?;
-        let path = folder.join(".fantastic").join(rel);
-        let mut rec: Value = serde_yaml::from_str(&std::fs::read_to_string(&path)?)?;
-        let can = rec.as_object_mut().ok_or_else(|| format!("{}: not a record", path.display()))?.entry("can").or_insert_with(|| json!({}));
-        for (target, level) in lines["can"].as_object().into_iter().flatten() {
-            can[target.as_str()] = level.clone();
-        }
-        std::fs::write(&path, serde_yaml::to_string(&rec)?)?;
-    }
-    Ok(())
-}
-
 async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     let folder: PathBuf = t.run_dir.join("team");
     std::fs::create_dir_all(&folder)?;
@@ -133,7 +117,6 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     seed.term();
     seed.wait(30.0).await;
     seed.stop().await;
-    operator_lines(&folder)?;
     let port = fantastic_e2e::host::free_port()?;
     team.start(&["webui".to_string(), "--port".to_string(), port.to_string()]).await?;
     // the cadencer is made by a lead under itself (the lead directive), not seeded: made there
