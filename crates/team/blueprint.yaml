@@ -25,9 +25,9 @@
 #   <root>
 #   +-- user                 (stock; parent entry)
 #   |   +-- lead               the main lead (the `lead` bundle), the agent the person chats with
-#   |       +-- github           the GitHub connector
-#   |       +-- bundles          the bundles registry
-#   |       +-- tasks            the task registry: the tasks, pulled from the tracker (`github`)
+#   |   +-- github             the GitHub connector (beside the lead: the lead calls it only by its lines)
+#   |   +-- bundles            the bundles registry (the same)
+#   |   +-- tasks              the task registry: the tasks, pulled from the tracker (`github`)
 #   |   +-- worker_exec        the worker's restricted exec (under `user`, outside the lead's tree)
 #   |   +-- worker_files       the worker's file bridge on the work folder (the same)
 #   +-- user/credentials     (stock; parent entry)
@@ -80,49 +80,47 @@ agents:
             scheduler.tools: {'*': '*'}
       # a chat's store verbs: its rows, `copy` of them to a fork it makes, `search` for its grep
       memory: {call: [append, read, copy, search]}
-      # the cap of the connector's key read (`github` sits under the lead): on the one
-      # store the connector reads, never the stock `credentials` tree
-      github_credentials: {call: [get]}
       files: {call: [read, read_stream, watch_path, unwatch_path, watch]}
       # the project's system block, as every chat reads it
       prompt_file: {call: [read, watch]}
       # the root's reflect, the cap of a cadencer's tree read
       '@root': {call: [reflect]}
-      # its tools, in writing: what the cards hand the agents it spawns
+      # its tools, beside it under `user` (an agent calls its own tree by position, so a tool
+      # under the lead would be wholly the lead's): only these verbs, and never the connector's
+      # `merge`. They are also what the cards hand the agents it spawns.
       bundles: {call: [bundle, create, get_count, fleet]}
       tasks: {call: [pull, list, get, add, assign, reassign, status, report]}
       github: {call: [issues, issue_view, issue_edit, issue_state, comment, label, project_field_set, pr_create, pr_status, staleness, push]}
       worker_exec: {call: [run, start, status]}
       worker_files: {call: [read, write]}
-    agents:
-    - id: github
-      handler_module: team_github.tools
-      app:
-        credentials:
-          store: github_credentials
-          ref: github
-      repos:
-      - owner/name
-      directive: Push a work branch and open a draft pull request. Never the default branch, never a force,
-        never a merge.
-      can:
-        github_credentials: {call: [get]}
-    - id: bundles
-      # it makes each child FOR ITS ASKER: the asker's lines write the child, so it holds none
-      handler_module: agentic_resources.tools
-    - id: tasks
-      # the team's one tasks agent: its tables in the home's `memory`, its tracker the github
-      # connector (`pull` reads the ready issues through it: its `reflect` for the repos, then
-      # `issues`)
-      handler_module: task_registry.tools
-      task_store_id: memory
-      task_tracker_id: github
-      can:
-        memory: {call: [append, read]}
-        github: {call: [reflect, issues]}
+  - id: github
+    handler_module: team_github.tools
+    app:
+      credentials:
+        store: github_credentials
+        ref: github
+    repos:
+    - owner/name
+    directive: Push a work branch and open a draft pull request. Never the default branch, never a force,
+      never a merge.
+    can:
+      github_credentials: {call: [get]}
+  - id: bundles
+    # it makes each child FOR ITS ASKER: the asker's lines write the child, so it holds none
+    handler_module: agentic_resources.tools
+  - id: tasks
+    # the team's one tasks agent: its tables in the home's `memory`, its tracker the github
+    # connector (`pull` reads the ready issues through it: its `reflect` for the repos, then
+    # `issues`)
+    handler_module: task_registry.tools
+    task_store_id: memory
+    task_tracker_id: github
+    can:
+      memory: {call: [append, read]}
+      github: {call: [reflect, issues]}
   # the worker's tools are children of `user`, like the stock `exec` and `files`: the page's leg
-  # holds its line on the lead's tree (`canvas_ws: lead`), which must not reach them. The lead
-  # holds its own lines on them, and the bundles hand those down.
+  # holds its lines on the lead's tree and the lead's tools (`stock_lines.yaml`), which must not
+  # reach them. The lead holds its own lines on them, and the bundles hand those down.
   - id: worker_exec
     handler_module: exec_bridge.tools
     allowed: [".*"]

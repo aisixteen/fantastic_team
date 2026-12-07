@@ -175,9 +175,9 @@ fn assert_the_declared_lines(site: &Site) {
         site.record("")["can"][ROOT_ID],
         json!({"call": ["reflect"]})
     );
-    let tasks = site.record("lead/agents/tasks");
+    let tasks = site.record("tasks");
     assert_eq!(tasks["can"]["memory"], json!({"call": ["append", "read"]}));
-    let github = site.record("lead/agents/github");
+    let github = site.record("github");
     assert_eq!(
         github["can"]["github_credentials"],
         json!({"call": ["get"]})

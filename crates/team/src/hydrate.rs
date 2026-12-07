@@ -194,15 +194,16 @@ mod tests {
     use crate::test_boot::{as_caller, boot_at, Seed};
     use crate::test_common::free_port;
     use fantastic_kernel::bootstrap::DEFAULT_ROOT_ID;
+    use fantastic_kernel::AgentId;
     use serde_json::{json, Map};
     use std::collections::BTreeMap;
 
     /// The blueprint's ids with their parents, in order.
     const TREE: [(&str, &str); 7] = [
         (LEAD, "user"),
-        (GITHUB, LEAD),
-        (BUNDLES, LEAD),
-        (TASKS, LEAD),
+        (GITHUB, "user"),
+        (BUNDLES, "user"),
+        (TASKS, "user"),
         (WORKER_EXEC, "user"),
         (WORKER_FILES, "user"),
         ("github_credentials", "credentials"),
@@ -470,10 +471,12 @@ mod tests {
             json!({"call": ["get"]}),
             "the stock line stays"
         );
-        // the page leg (the stock `canvas_ws`) holds the team's lines on the lead and the cadencer
+        // the page leg (the stock `canvas_ws`) holds the team's lines on the lead and its tools
         let leg = disk_record(dir.path(), WS_ID);
         assert_eq!(leg["can"][LEAD], json!({"call": ["reflect", "watch", "web_call"]}));
-        assert_eq!(leg["can"]["cadencer"], leg["can"][LEAD]);
+        for tool in [TASKS, GITHUB, BUNDLES] {
+            assert_eq!(leg["can"][tool], leg["can"][LEAD], "{tool}");
+        }
         assert_eq!(leg["can"]["canvas_root"], json!({"call": ["web_call", "reflect", "watch"]}), "the stock line stays");
         let web = disk_record(dir.path(), WEB_ID);
         assert!(
@@ -587,7 +590,7 @@ mod tests {
 
     /// The lines on stock agents work from the records alone: the task registry's store
     /// line, the page leg's inquiry line on `user` and the connector's key line (through
-    /// the lead's cap line on `github_credentials`). An agent with no line is refused.
+    /// `user`, whose tree holds the store). An agent with no line is refused.
     #[tokio::test(flavor = "multi_thread")]
     async fn the_records_lines_on_stock_agents_are_admitted_and_nothing_else() {
         let dir = tempfile::TempDir::new().unwrap();
@@ -614,9 +617,36 @@ mod tests {
         k.stop().await;
     }
 
-    /// The page leg is the stock `canvas_ws`: its stock lines stay and the team adds its two (the
-    /// lead, whose tree holds every team agent, and the cadencer a lead makes under `user`): each
-    /// `reflect`, `watch` and `web_call`. Nothing else and never
+    /// The lead's tools sit beside it under `user`, not under it: the lead reaches them only by
+    /// its written lines (never the connector's `merge`), holds no line on the connector's key
+    /// store, and the connector still reads its key (the cap is `user`'s tree). The page's leg
+    /// reaches each tool's renderer.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_lead_calls_its_tools_by_its_lines_only() {
+        let dir = tempfile::TempDir::new().unwrap();
+        assert!(seed(dir.path()).unwrap());
+        let k = boot_at(dir.path(), Seed::Team, &[], None).await;
+        let kernel = k.kernel();
+        let may = |who: &str, verb: &str, target: &str| {
+            kernel.may_call(&AgentId::from(who), verb, &AgentId::from(target))
+        };
+        assert!(!may(LEAD, "merge", GITHUB), "the lead may not merge");
+        for verb in ["issues", "pr_create", "push"] {
+            assert!(may(LEAD, verb, GITHUB), "the lead's line: {verb}");
+        }
+        assert!(!may(LEAD, "get", "github_credentials"), "the lead reads no key");
+        let lead = disk_record(dir.path(), LEAD);
+        assert!(lead["can"].get("github_credentials").is_none(), "{lead}");
+        assert!(may(GITHUB, "get", "github_credentials"), "the connector reads its key");
+        for tool in [LEAD, TASKS, GITHUB, BUNDLES] {
+            assert!(may(WS_ID, "reflect", tool), "the page leg -> {tool}");
+        }
+        k.stop().await;
+    }
+
+    /// The page leg is the stock `canvas_ws`: its stock lines stay and the team adds its lines on the
+    /// lead (whose tree holds every chat it spawns and the agents a lead makes under itself) and on
+    /// the lead's tools beside it: each `reflect`, `watch` and `web_call`. Nothing else and never
     /// `*`. The stock `web` holds the cap already (its line on `user`).
     #[test]
     fn the_seeded_page_leg_holds_exactly_its_stock_and_team_lines() {
@@ -627,7 +657,7 @@ mod tests {
         let drawn = json!({"call": ["reflect", "watch", "web_call"]});
         let want = json!({
             "canvas_root": stock, "sidebar": stock, "kernels": stock, "agents": stock,
-            "cadencer": drawn, LEAD: drawn,
+            LEAD: drawn, TASKS: drawn, GITHUB: drawn, BUNDLES: drawn,
         });
         assert_eq!(can, &want, "{can}");
         assert!(!can.to_string().contains("\"*\""), "never `*`: {can}");

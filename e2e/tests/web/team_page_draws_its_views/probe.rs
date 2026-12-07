@@ -136,8 +136,9 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     operator_lines(&folder)?;
     let port = fantastic_e2e::host::free_port()?;
     team.start(&["webui".to_string(), "--port".to_string(), port.to_string()]).await?;
-    // the cadencer is made by a lead, not seeded: made here, as the operator
-    let made = team::create(&team, json!({"id": "cadencer", "parent_id": "user", "handler_module": "team_cadencer.tools"})).await;
+    // the cadencer is made by a lead under itself (the lead directive), not seeded: made there
+    // here, as the operator; the page reaches it through its line on the lead's tree
+    let made = team::create(&team, json!({"id": "cadencer", "parent_id": "lead", "handler_module": "team_cadencer.tools"})).await;
     v.check("the cadencer is made", made.is_ok(), format!("{made:?}"));
     t.team = Some(team);
     if !wait_http(port, PAGE, 30.0).await {

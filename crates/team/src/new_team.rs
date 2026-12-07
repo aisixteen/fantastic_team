@@ -4,7 +4,7 @@
 //! name the tool agents by id in their grants (fantastic's import would give every agent a
 //! fresh id: `github` becomes `github_1`).
 //!
-//! The ids: the main lead [`LEAD`]; under it the bundles registry [`BUNDLES`], the GitHub
+//! The ids: the main lead [`LEAD`]; beside it, under `user`, the bundles registry [`BUNDLES`], the GitHub
 //! connector [`GITHUB`], the task registry [`TASKS`] (its tracker is the connector) and the
 //! worker's tools [`WORKER_EXEC`] and [`WORKER_FILES`]. The cards (the
 //! stock bundles, embedded meta bundles in [`crate::bundles`]) are the kernel's own: registered
@@ -222,7 +222,14 @@ mod tests {
                 lead["can"]["anthropic"] = json!({"call": ["complete", "watch", "models"]});
                 // the sub-lead stand-in's bundle (made below) is one it may make
                 lead["can"]["user"]["create"]["what"]["lead_stand_in"] = json!({"*": "*"});
-                let kids = lead["agents"].as_array_mut().unwrap();
+                // the provider and its key store, the test's own, under the lead
+                let kids = lead
+                    .as_object_mut()
+                    .unwrap()
+                    .entry("agents")
+                    .or_insert_with(|| json!([]))
+                    .as_array_mut()
+                    .unwrap();
                 kids.insert(0, json!({
                     "id": "plugcreds", "handler_module": "credential_store.tools", "backend": "file",
                     "file": dir.join("creds.yaml").to_string_lossy(), "refs": {"plug": {"host": host}}}));
