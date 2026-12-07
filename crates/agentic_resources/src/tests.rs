@@ -158,10 +158,9 @@ const REVIEWER: &str =
     "---\nname: reviewer\npurpose: Reads a draft and says what to fix.\n---\nYou review drafts.\n";
 /// fantastic's generic lead card, as a folder card (the registry ships none).
 const PROJECT_LEAD: &str = include_str!("../testdata/project_lead.md");
-/// A card that may spawn in its turn: a create line one level above its spawner (the
-/// root here) and `send` on its spawner's tree (`$lead`), the source of its own
-/// children's `$parent` line.
-const SUBLEAD: &str = "---\nname: sublead\npurpose: Runs a branch of the work.\ngrants:\n  $registry: [bundle, create, get_count]\n  notes: [read]\n  $lead: [send]\n  kernel_state: {create: {who: ['*'], what: {writer: {'*': '*'}, sublead: {'*': '*'}}}}\n---\nYou run one branch.\n";
+/// A card that may spawn in its turn: a create line (the registry moves it onto the agent
+/// made, beside `send` on itself: the source of its own children's `$parent` line).
+const SUBLEAD: &str = "---\nname: sublead\npurpose: Runs a branch of the work.\ngrants:\n  $registry: [bundle, create, get_count]\n  notes: [read]\n  kernel_state: {create: {who: ['*'], what: {writer: {'*': '*'}, sublead: {'*': '*'}}}}\n---\nYou run one branch.\n";
 
 /// The card texts of these tests (a `---` yaml header: `name`, `purpose`, `grants`; then
 /// the directive) loaded as what spawnable bundles are: META BUNDLES over `forkable.tools`,
@@ -313,7 +312,9 @@ async fn rig(tmp: &TempDir, callers: &[&str], cards: &[(&str, &str)]) -> Rig {
     }
     create(
         &kernel,
-        json!({"handler_module": HANDLER_MODULE, "id": reg}),
+        // the registry holds the lines a child it makes for the operator gets (the cap)
+        json!({"handler_module": HANDLER_MODULE, "id": reg,
+               "can": {PROV: {"call": ["complete", "watch", "models"]}, NOTES: {"call": ["*"]}}}),
     )
     .await;
     Rig {
@@ -571,7 +572,7 @@ async fn a_spawned_lead_spawns_under_itself_with_its_cards_create_line() {
     let lead = &r.callers[0];
     let sub = id_of(&r.spawn_as(lead, json!({"bundle": "sublead"})).await);
     let can = r.meta(&sub)["can"].clone();
-    assert_eq!(can[lead], json!({"call": ["send"]}));
+    assert_eq!(can["$parent"], json!({"call": ["send"]}));
     // the card's create line is on the sub-lead itself, beside its `send` on itself
     assert_eq!(
         can[sub.as_str()],

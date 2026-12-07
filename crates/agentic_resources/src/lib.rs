@@ -377,29 +377,43 @@ where
     if let Some(n) = &fresh.name {
         spec.insert("display_name".to_string(), json!(n));
     }
-    spec.insert(
-        "can".to_string(),
-        Value::Object(child_can(&child, card.grants.clone(), &tier_fields)),
-    );
+    let (can, own) = child_can(card.grants.clone(), &tier_fields);
+    spec.insert("can".to_string(), Value::Object(can.clone()));
     spec.insert("type".to_string(), json!("create_agent"));
     spec.insert("parent_id".to_string(), json!(parent.as_str()));
     spec.insert("id".to_string(), json!(child));
     spec.insert("handler_module".to_string(), json!(bundle));
     let provider = provider_of(&tier_fields);
     let model = tier_fields.get("model").cloned().unwrap_or(Value::Null);
+    let (k, me) = (kernel.clone(), asker.clone());
     kernel
         .call_for_then(
             &asker,
             Item::new("kernel", Value::Object(spec)),
             move |out| async move {
                 let made = out.result;
-                let reply = match made.get("id").and_then(Value::as_str) {
-                    Some(id) => {
-                        json!({"id": id, "bundle": bundle, "provider": provider, "model": model})
-                    }
-                    None => made,
+                let Some(id) = made.get("id").and_then(Value::as_str).map(String::from) else {
+                    return done(made).await;
                 };
-                done(reply).await;
+                let reply = json!({"id": id, "bundle": bundle, "provider": provider, "model": model});
+                let Some(own) = own else {
+                    return done(reply).await;
+                };
+                // its line on itself is written once it exists (a line names a live agent),
+                // by the asker again
+                let mut can = can;
+                can.insert(id.clone(), own);
+                k.call_for_then(
+                    &me,
+                    Item::new("kernel", json!({"type": "update_agent", "id": id, "can": can})),
+                    move |out| async move {
+                        if out.result.get("error").is_some() {
+                            return done(out.result).await;
+                        }
+                        done(reply).await;
+                    },
+                )
+                .await;
             },
         )
         .await;
@@ -456,7 +470,7 @@ fn chat_of(
     let Some(provider) = a
         .provider
         .clone()
-        .or_else(|| own(fantastic_ai_core::remote_provider::PROVIDER_FIELD))
+        .or_else(|| own(fantastic_ai::remote_provider::PROVIDER_FIELD))
     else {
         return Err(refusal::missing(
             "create",
@@ -464,7 +478,7 @@ fn chat_of(
         ));
     };
     out.insert(
-        fantastic_ai_core::remote_provider::PROVIDER_FIELD.into(),
+        fantastic_ai::remote_provider::PROVIDER_FIELD.into(),
         json!(provider),
     );
     if let Some(m) = a.model.clone().or_else(|| own("model")) {
@@ -476,21 +490,22 @@ fn chat_of(
 /// The provider a child completes through, from its chat record.
 fn provider_of(fields: &Map<String, Value>) -> Option<String> {
     fields
-        .get(fantastic_ai_core::remote_provider::PROVIDER_FIELD)
+        .get(fantastic_ai::remote_provider::PROVIDER_FIELD)
         .and_then(Value::as_str)
         .map(String::from)
 }
 
-/// The child's whole `can`: the card's lines (the asker holds each one), plus what the
-/// registry hands out itself —
-/// its line on its parent (`send`), and the tier's lines (`tier_lines`).
+/// The child's `can` at its create: the card's lines (the asker holds each one), plus what
+/// the registry hands out itself —
+/// its line on its parent (`send`), and the tier's lines (`tier_lines`); and apart, the line
+/// it gets on itself once it exists.
 ///
 /// A card's `create` line moves onto the child's own id, beside `send` on itself: the child
 /// makes agents in its own subtree only (a create line gives nothing on its target), and
 /// its own `send` is the written hold the `$parent` line of each child it makes needs. A
 /// card names no id of the agent made from it, so its create line names whatever id the
 /// card's author wrote (the main lead's).
-fn child_can(child: &str, can: Map<String, Value>, tier: &Map<String, Value>) -> Map<String, Value> {
+fn child_can(can: Map<String, Value>, tier: &Map<String, Value>) -> (Map<String, Value>, Option<Value>) {
     let mut out = Map::new();
     let mut create: Option<Value> = None;
     for (target, line) in can {
@@ -501,12 +516,10 @@ fn child_can(child: &str, can: Map<String, Value>, tier: &Map<String, Value>) ->
             }
         }
     }
-    if let Some(c) = create {
-        out.insert(child.to_string(), json!({"call": CHILD_VERBS, "create": c}));
-    }
     out.entry("$parent")
         .or_insert_with(|| json!({"call": CHILD_VERBS}));
-    tier_lines(out, tier)
+    let own = create.map(|c| json!({"call": CHILD_VERBS, "create": c}));
+    (tier_lines(out, tier), own)
 }
 
 /// The lines a chat made from `tier` needs to run: on its provider (`complete`, `watch`)
