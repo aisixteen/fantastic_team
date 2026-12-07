@@ -225,7 +225,7 @@ checksum = "7360491ce676a36bf9bb3c56c1aa791658183a54d2744120f27285738d90465a"
 [[package]]
 name = "fantastic-e2e"
 version = "0.1.0"
-source = "git+https://github.com/aisixteen/fantastic?branch=main#9ed4f45823ab711a2d5a7fcfa63ad61885d917fd"
+source = "git+https://github.com/aisixteen/fantastic?branch=main#03f4ba35767efacf02a038e7d85c904009d8463a"
 dependencies = [
  "chrono",
  "futures-util",
