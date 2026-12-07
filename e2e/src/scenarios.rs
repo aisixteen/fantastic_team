@@ -11,7 +11,7 @@ use crate::scripted;
 use crate::team;
 use crate::Result;
 use regex::Regex;
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The precreated trees: (id, parent), parents first.
@@ -77,8 +77,9 @@ fn keys<T>(m: &BTreeMap<String, T>) -> BTreeSet<String> {
 
 // ---- single_lead ------------------------------------------------------------------------------
 
-/// A: `--headless` in the folder `sub`, set up by calls: the shipped lead on its provider (with
-/// its store), the cadencer. Returns (lead id, the records before the task).
+/// A: `--headless` in the folder `sub`, `records` laid on the seed before the start, set up by
+/// calls: the shipped lead on its provider (with its store), the cadencer. Returns (lead id,
+/// the records before the task).
 ///
 /// # Errors
 /// The start failed.
@@ -86,11 +87,13 @@ pub async fn single_by_hand(
     t: &mut TeamCtx,
     v: &mut V,
     sub: &str,
+    records: Vec<(String, Map<String, Value>)>,
 ) -> Result<(String, BTreeMap<String, String>)> {
     cli::start(
         t,
         Start {
             sub: Some(sub.into()),
+            records,
             ..Start::default()
         },
     )

@@ -14,7 +14,7 @@ use crate::scripted::Scripted;
 use crate::team::{self, Team};
 use crate::Result;
 use regex::Regex;
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -162,6 +162,8 @@ pub struct Start {
     pub bundles: Vec<PathBuf>,
     /// The `test.yaml` key naming the setup steps (`setup`, `setup_<name>`).
     pub setup: Option<String>,
+    /// Fields laid over seeded records before the start that runs the test (id, fields).
+    pub records: Vec<(String, Map<String, Value>)>,
 }
 
 /// THE CHECK-INS paragraph a lead's record carries on a model test (a script follows no prompt).
@@ -276,13 +278,19 @@ pub async fn start(t: &mut TeamCtx, s: Start) -> Result<()> {
         }
     }
     team.start(&args).await?;
-    // a person's own bundle is a folder they write into the team's `bundles/`; the kernel
-    // reads those folders at its start only: the first run seeds, stops, and starts again
-    if !s.bundles.is_empty() {
+    // a person's own bundle is a folder they write into the team's `bundles/`, and a record
+    // they edit before the start (the provider's bundle, a test's field) is on disk: the
+    // kernel reads both at its start only, so the first run seeds, stops, and starts again
+    let mut records = s.records.clone();
+    records.extend(plug_kind(t, &team));
+    if !s.bundles.is_empty() || !records.is_empty() {
         team.stop().await;
         t.team = Some(team);
         lay_bundles(t, &s.bundles)?;
         let mut team = t.team.take().ok_or("no team")?;
+        for (id, fields) in &records {
+            team.lay_record(id, fields)?;
+        }
         team.start(&args).await?;
         t.team = Some(team);
     } else {
@@ -330,6 +338,18 @@ pub async fn plant_provider_default(team: &Team, model: &str) -> Result<()> {
     Ok(())
 }
 
+/// The shipped provider's bundle when the run's plug is another kind: a record the person
+/// edits before the start (`handler_module` is no field an update writes).
+fn plug_kind(t: &TeamCtx, team: &Team) -> Option<(String, Map<String, Value>)> {
+    let want = t.plug.ai_record().get("handler_module").cloned()?;
+    let shipped = team.disk_records().get(PROVIDER).map(|r| r["handler_module"].clone());
+    (shipped.as_ref() != Some(&want)).then(|| {
+        let mut m = Map::new();
+        m.insert("handler_module".into(), want);
+        (PROVIDER.to_string(), m)
+    })
+}
+
 /// The provider's own key store (under it: it reads it by position).
 pub const PROVIDER_KEYS: &str = "provider_keys";
 
@@ -347,7 +367,8 @@ pub fn model_credentials(t: &TeamCtx) -> Option<Value> {
 /// and hands it to the chats it spawns.
 ///
 /// # Errors
-/// The plug's provider is another kind than the shipped one, or the kernel refused a call.
+/// The provider is not on the plug's bundle (laid before the start), or the kernel refused a
+/// call.
 pub async fn add_provider(t: &mut TeamCtx) -> Result<()> {
     let have = t.team().agents().await;
     if have.get(PROVIDER).is_some_and(|a| a.get("endpoint").is_some()) {
@@ -357,7 +378,7 @@ pub async fn add_provider(t: &mut TeamCtx) -> Result<()> {
     let kind = rec.remove("handler_module");
     let shipped = have.get(PROVIDER).map(|a| a["handler_module"].clone());
     if kind != shipped {
-        return Err(format!("the plug's provider is {kind:?}, the shipped one {shipped:?}").into());
+        return Err(format!("the provider's bundle {shipped:?} is not the plug's {kind:?}: lay it before the start").into());
     }
     let default = rec
         .remove("model")
@@ -707,6 +728,11 @@ pub async fn boot(t: &mut TeamCtx, b: Boot) -> Result<crate::ctx::Keys> {
     // the repo's cards are compiled into the binary (`cards` turns the registry on)
     let mut team = Team::new(&t.binary, &t.work, &env);
     team.start_headless().await?;
+    if let Some((id, fields)) = plug_kind(t, &team) {
+        team.stop().await;
+        team.lay_record(&id, &fields)?;
+        team.start_headless().await?;
+    }
     t.team = Some(team);
     crate::setup::run(t, "setup").await?;
     t.lead = LEAD.into();

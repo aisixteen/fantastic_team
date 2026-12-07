@@ -325,6 +325,37 @@ impl Team {
         ids
     }
 
+    /// THE PRE-START HOOK: lay `fields` over the record `id` keeps on disk, while the team is
+    /// stopped between its first seed and its next start (the kernel reads it at that start).
+    ///
+    /// # Errors
+    /// No record of `id` on disk, or one that does not read or write.
+    pub fn lay_record(&self, id: &str, fields: &Map<String, Value>) -> Result<()> {
+        for p in fantastic_e2e::oslayer::walk(&self.state().join("agents")) {
+            if p.file_name().is_none_or(|n| n != "agent.yaml") {
+                continue;
+            }
+            let text = std::fs::read_to_string(&p)?;
+            let mut rec: Value = serde_yaml::from_str(&text)?;
+            let named = rec["id"].as_str().map(str::to_string).or_else(|| {
+                p.parent()
+                    .and_then(Path::file_name)
+                    .map(|n| n.to_string_lossy().to_string())
+            });
+            if named.as_deref() != Some(id) {
+                continue;
+            }
+            if let Some(m) = rec.as_object_mut() {
+                for (k, v) in fields {
+                    m.insert(k.clone(), v.clone());
+                }
+            }
+            std::fs::write(&p, serde_yaml::to_string(&rec)?)?;
+            return Ok(());
+        }
+        Err(format!("lay a record: no agent {id} on disk").into())
+    }
+
     /// The records the kernel keeps on disk (`.fantastic/agents/**/agent.yaml`), by id, each
     /// with its `parent_id` (the folder that holds it, when the file names none).
     #[must_use]
