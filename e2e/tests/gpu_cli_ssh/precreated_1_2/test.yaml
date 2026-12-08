@@ -4,6 +4,8 @@ title: '`cli_ssh/precreated_1_2` on a real model: the lead, w1 and w2 here; w2 w
 runner: probe.rs
 runtimes: [rust]
 costs: gpu
+# model passes can stay silent for minutes (think budget); the 120 s default would cut them
+no_progress_seconds: 600
 timeout: 3600
 plug: vllm
 setup: cli_base provider_{{provider_shape}} lead_one_two cadencer

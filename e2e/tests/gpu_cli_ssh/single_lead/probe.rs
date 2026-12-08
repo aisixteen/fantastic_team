@@ -16,7 +16,7 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     b.publish(t)?;
     let text = format!("{}{}{}", ssh::wiring(t, &b), gpu::ssh_task("single_lead"), gpu::END);
     let mut w = gpu::play_text(t, v, &lead, &text, "A: ").await;
-    gpu::lead_on_default(t, v, "A: ", false).await;
+    gpu::lead_on_default(t, v, "A: ").await;
     scenarios::single_end(t, v, "A", &before).await;
     b.end(t, v, "A: ", true, true).await;
     gpu::report(t, Some(&mut w)).await;

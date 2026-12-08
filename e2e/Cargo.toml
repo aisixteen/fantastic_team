@@ -33,6 +33,7 @@ path = "src/main.rs"
 
 [dependencies]
 fantastic-e2e = { git = "https://github.com/aisixteen/fantastic", branch = "main" }
+fantastic-ai = { git = "https://github.com/aisixteen/fantastic", branch = "main" }
 tokio = { version = "1.40", features = ["rt-multi-thread", "macros", "time", "sync", "process", "net", "io-util", "signal", "fs"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 serde_yaml = "0.9"

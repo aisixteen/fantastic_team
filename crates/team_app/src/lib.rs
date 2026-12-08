@@ -122,7 +122,7 @@ pub fn target_from_args(args: &[String]) -> Result<Target, String> {
         if attach.is_some() || port.is_some() || binary.is_some() {
             return Err("--tunnel cannot be combined with --attach, --port or --binary".into());
         }
-        let local_port = fantastic_tui::free_port()?;
+        let local_port = free_local_port()?;
         return Ok(Target::Tunnel {
             ssh: ssh.unwrap_or_else(|| DEFAULT_SSH.to_string()),
             host,
@@ -145,6 +145,13 @@ pub fn target_from_args(args: &[String]) -> Result<Target, String> {
         binary: binary.unwrap_or_else(|| HEADLESS_BINARY.to_string()),
         port,
     })
+}
+
+/// A loopback port the OS hands out, for the ssh `-L` local end (no `web` is involved, so
+/// there is no record to read it from).
+fn free_local_port() -> Result<u16, String> {
+    let l = std::net::TcpListener::bind(("127.0.0.1", 0)).map_err(|e| format!("no free port: {e}"))?;
+    l.local_addr().map(|a| a.port()).map_err(|e| format!("no free port: {e}"))
 }
 
 /// Pull `--dir <path>` out of the args; the rest goes to `target_from_args`.

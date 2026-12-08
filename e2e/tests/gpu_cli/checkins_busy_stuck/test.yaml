@@ -1,0 +1,12 @@
+id: checkins_busy_stuck
+group: gpu_cli
+title: 'a lead with a sub-lead looks at it on its check-ins; the work is solved and the sub-lead deleted'
+runner: probe.rs
+runtimes: [rust]
+costs: gpu
+timeout: 2400
+plug: vllm
+setup: cli_base provider_{{provider_shape}} lead_spawn cadencer
+exclusive: true  # the one shared vLLM server (the RTX 6000): its capacity is the limit, not the cores; runs alone after the lanes
+no_progress_seconds: 600  # a real model's passes are minutes apart: the suite's default no-progress window would cut a healthy run
+hard_stop_minutes: 42

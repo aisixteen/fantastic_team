@@ -412,13 +412,13 @@ pub fn parent_answer(raw: &str) -> bool {
 }
 
 /// Is the newest message of this request only the kernel's wake line (`[N message(s) arrived
-/// while you were working …]`) and the acks of the agent's own `send`s (`[reply to N · <agent>
-/// send …]`)? A finished lane's agent woken so (the ack of its last report arriving late) is no
-/// turn of the script.
+/// while you were working …]`) and the replies of the agent's own `send`s and `run`s (`[reply to N
+/// · <agent> send …]`, `… run …]`)? A finished lane's agent woken so (the ack of its last report, or
+/// the output of a run it already moved past, arriving late) is no turn of the script.
 #[must_use]
 pub fn arrived_only(raw: &str) -> bool {
     static R: OnceLock<Regex> = OnceLock::new();
-    let send_ack = re(r"^\[reply to \d+ · \w+ send ", &R);
+    let send_ack = re(r"^\[reply to \d+ · \w+ (send|run) ", &R);
     let Some((_, msgs)) = messages(raw) else {
         return false;
     };
@@ -508,6 +508,8 @@ struct State {
     check_in_lanes: BTreeSet<String>,
     overrun: usize,
     late_turns: usize,
+    /// `DONE` in the run model's call form: the answer to a notice or a late wake
+    done: String,
     agent_lanes: HashMap<String, String>,
 }
 
@@ -518,7 +520,17 @@ impl State {
             .iter()
             .map(|t| fill(t, &self.variables))
             .collect();
-        self.turns = filled.iter().map(render_turn).collect::<Result<_>>()?;
+        // the turns in the run model's own call form (base's dialect for FANTASTIC_AI_MODEL and
+        // CALL_FORM), as a real model writes them: a prelude on a real plug, or a scripted run
+        // on a dialect other than ours
+        let model = crate::env("FANTASTIC_AI_MODEL").unwrap_or_else(|| MODEL.to_string());
+        let form = crate::env("CALL_FORM");
+        let dialect = fantastic_ai::dialect::for_model(&model, form.as_deref());
+        self.turns = filled
+            .iter()
+            .map(|t| render_turn(t).and_then(|text| dialect.render_text(&text).map_err(Into::into)))
+            .collect::<Result<_>>()?;
+        self.done = dialect.render_text(DONE)?;
         self.thinking = filled
             .iter()
             .map(|t| t["thinking"].as_str().map(str::to_string))
@@ -867,7 +879,7 @@ impl Scripted {
             st.notice_turns += 1;
             st.notice_bodies.push(raw.to_string());
             st.outside.push(("notice".into(), raw.to_string()));
-            return Some((DONE.into(), None));
+            return Some((st.done.clone(), None));
         }
         if rebuild(raw) {
             let mut st = self.st();
@@ -885,7 +897,7 @@ impl Scripted {
             {
                 st.late_turns += 1;
                 st.outside.push(("late".into(), raw.to_string()));
-                return Some((DONE.into(), None));
+                return Some((st.done.clone(), None));
             }
             st.raw_bodies.push(raw.to_string());
             st.requests
@@ -1082,5 +1094,7 @@ mod tests {
         ));
         let reply = json!({"messages": [{"role": "user", "content": "[reply to 4 · lead send · ok]\ndone"}]}).to_string();
         assert!(parent_answer(&reply));
+        let late_run = json!({"messages": [{"role": "user", "content": [{"type": "text", "text": "[reply to 3690 · worker_exec run · ↑3677]\n{\"exit_code\":0}\n\n[1 message(s) arrived while you were working — they are above.]"}]}]}).to_string();
+        assert!(arrived_only(&late_run));
     }
 }

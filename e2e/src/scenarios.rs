@@ -565,6 +565,35 @@ pub async fn busy_stuck_end(t: &TeamCtx, v: &mut V, before: &Shape, report: &str
     );
 }
 
+/// The tree a spawning run leaves (the real-model twins): no spawned agent, no orphan, the
+/// records the run started with (a lead's scheduler may stay), the registry's count at start.
+pub async fn spawned_cleaned_up(t: &TeamCtx, v: &mut V, before: &Shape) {
+    let team = t.team();
+    let after = cli::tree(team).await;
+    let left: Vec<String> = team
+        .agents()
+        .await
+        .into_iter()
+        .filter(|(_, a)| fantastic_e2e::value::truthy(&a["spawned_by"]))
+        .map(|(i, _)| i)
+        .collect();
+    v.check("no spawned agent is left", left.is_empty(), format!("{left:?}"));
+    let orphans: Vec<&String> = after
+        .iter()
+        .filter(|(_, (_, p))| !p.is_empty() && !after.contains_key(p))
+        .map(|(i, _)| i)
+        .collect();
+    v.check("no orphans: every agent's parent exists", orphans.is_empty(), format!("{orphans:?}"));
+    let after = cli::without_new_schedulers(team, &after, &keys(before)).await;
+    v.check(
+        "the records are the ones it started with (a lead's scheduler may stay)",
+        &after == before,
+        format!("before {:?} after {:?}", keys(before), keys(&after)),
+    );
+    let count = team.result("bundles", json!({"type": "get_count"})).await;
+    v.check("the registry counts only what ran at start", count["running"] == running_at_start(t), count.to_string());
+}
+
 #[cfg(test)]
 mod tests {
     use super::spawned_ids;

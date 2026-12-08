@@ -262,18 +262,81 @@ async fn lead(t: &mut TeamCtx, check_ins: bool, more: &[&str]) -> Result<()> {
     Ok(())
 }
 
+/// Does a `setup:` text have the lead make agents by its own calls ([`by_lead`])?
+#[must_use]
+pub fn lead_makes_agents(setup: &str) -> bool {
+    setup
+        .split_whitespace()
+        .any(|s| matches!(s, "lead_one_two" | "lead_tree" | "team_bundles" | "team_dispatch"))
+}
+
+/// The scripted twin's first `turns` turns (the test's own script on a scripted plug; on a real
+/// one the script of the twin in the cli group: `gpu_cli/x` plays `cli/x`, `gpu_cli_ssh/x`
+/// plays `cli_ssh/x`), with each created agent's `model` the run's (a worker's, `w<N>`:
+/// `E2E_WORKER_MODEL`, else the run's too).
+fn setup_turns(t: &TeamCtx, turns: usize) -> Result<Vec<Value>> {
+    let (group, id) = t.name.split_once('/').ok_or_else(|| format!("setup: no group in `{}`", t.name))?;
+    let twin = group.strip_prefix("gpu_").ok_or_else(|| format!("setup: `{group}` has no scripted twin"))?;
+    let path = crate::e2e_dir().join("tests").join(twin).join(id).join("script.json");
+    let all: Vec<Value> = serde_json::from_str(
+        &std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?,
+    )?;
+    let run = t.plug.model_name();
+    let worker = cli::worker_model().unwrap_or_else(|| run.clone());
+    let check_ins = cli::check_ins_on(t);
+    let vars: Map<String, Value> = t.vars.iter().map(|(k, v)| (k.clone(), json!(v))).collect();
+    let mut out: Vec<Value> = all.into_iter().take(turns).collect();
+    for turn in &mut out {
+        for c in turn["calls"].as_array_mut().into_iter().flatten() {
+            let id = c["args"]["id"].as_str().unwrap_or("");
+            let is_worker = id.strip_prefix('w').is_some_and(|n| !n.is_empty() && n.chars().all(|ch| ch.is_ascii_digit()));
+            if c["args"]["model"] == crate::scripted::MODEL {
+                c["args"]["model"] = json!(if is_worker { &worker } else { &run });
+                // a sub-lead takes the lead's check-ins paragraph, as the lead's own setup gives
+                // it (a scripted twin plays its scheduler; a real model reads the paragraph)
+                if !is_worker && check_ins {
+                    c["args"]["post_system_prompt"] = json!(CHECK_INS);
+                }
+            }
+        }
+    }
+    Ok(out.iter().map(|t| crate::scripted::fill(t, &vars)).collect())
+}
+
 /// The lead makes agents itself, as the product's lead does: it holds the lines they need
 /// (its provider's among them) and hands them on. `what` is its message; its scripted turns
-/// (`turns` of them, a script's first) make the agents. A real model is not asked to.
+/// (`turns` of them, a script's first) make the agents. On a real plug the turns are played
+/// from the scripted twin's script, in the provider's own wire form, then the real model
+/// answers every later request.
 async fn by_lead(t: &TeamCtx, what: &str, turns: usize) -> Result<()> {
-    if !matches!(t.plug, crate::ctx::Plug::Scripted(_)) {
-        return Err(format!("setup: the lead makes its agents on a scripted plug only ({what})").into());
-    }
-    let upto = t.model().served() + turns;
-    if cli::hand_over(t, what, 60.0, Some(LEAD), Some(upto)).await {
-        Ok(())
-    } else {
-        Err(format!("setup: the lead did not play \"{what}\": served {}", t.model().served()).into())
+    match &t.plug {
+        crate::ctx::Plug::Scripted(_) => {
+            let upto = t.model().served() + turns;
+            if cli::hand_over(t, what, 60.0, Some(LEAD), Some(upto)).await {
+                Ok(())
+            } else {
+                Err(format!("setup: the lead did not play \"{what}\": served {}", t.model().served()).into())
+            }
+        }
+        crate::ctx::Plug::Real(r) => {
+            let vars: Map<String, Value> = t.vars.iter().map(|(k, v)| (k.clone(), json!(v))).collect();
+            let pre = crate::scripted::Scripted::start(setup_turns(t, turns)?, vars).await?;
+            r.set_prelude(pre.clone());
+            let sent = t.team().send(LEAD, json!({"type": "send", "text": what})).await;
+            if sent["status"] != "completed" {
+                r.end_prelude();
+                return Err(format!("setup: the lead was not handed \"{what}\": {sent}").into());
+            }
+            pre.until(|m| m.served() >= turns, 120.0).await;
+            let done = pre.served() >= turns;
+            cli::wait_model_quiet(&pre, 0.8, 2.0).await;
+            r.end_prelude();
+            if done {
+                Ok(())
+            } else {
+                Err(format!("setup: the lead did not play \"{what}\" from its script: {} of {turns} turns", pre.served()).into())
+            }
+        }
     }
 }
 

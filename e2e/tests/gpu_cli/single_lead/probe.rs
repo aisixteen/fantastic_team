@@ -8,7 +8,7 @@ fantastic_team_e2e::probe!("single_lead", body);
 async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     let (lead, before) = scenarios::single_by_hand(t, v, "create_agent_run", Vec::new()).await?;
     let mut w = gpu::play(t, v, &lead, "single_lead", "A: ").await;
-    gpu::lead_on_default(t, v, "A: ", false).await;
+    gpu::lead_on_default(t, v, "A: ").await;
     scenarios::single_end(t, v, "A", &before).await;
     gpu::report(t, Some(&mut w)).await;
     t.team_mut().stop().await;

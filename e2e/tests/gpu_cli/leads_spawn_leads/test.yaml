@@ -4,6 +4,8 @@ title: 'a lead spawns a sub-lead, it spawns a worker per file, the workers solve
 runner: probe.rs
 runtimes: [rust]
 costs: gpu
+# model passes can stay silent for minutes (think budget); the 120 s default would cut them
+no_progress_seconds: 600
 timeout: 2400
 plug: vllm
 setup: cli_base provider_{{provider_shape}} lead_spawn cadencer

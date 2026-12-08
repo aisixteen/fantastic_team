@@ -47,6 +47,9 @@ pub fn task(name: &str) -> String {
         "leads_spawn_leads" => format!(
             "{BROKEN}Do not fix it yourself: spawn one sub-lead with the bundle `sublead` (`create` on `bundles`), then send (`send`) it its task naming both files, adder.py and muler.py. The sub-lead spawns one worker per file. {COMMIT}Tell it that each worker commits this way, and tell it: \"send your parent a message when you are done\".{TELL}{DELETE} Check that the test passes at the end.{END}"
         ),
+        "checkins_busy_stuck" => format!(
+            "{BROKEN}Fix muler.py yourself. Spawn one sub-lead with the bundle `sublead` (`create` on `bundles`) for adder.py, then send (`send`) it its task. {COMMIT}Tell it to commit its fix this way, and: \"send your parent a message when you are done\".{TELL}{DELETE} Look at the sub-lead on each of your check-ins, and check that the test passes at the end.{END}"
+        ),
         _ => String::new(),
     }
 }
@@ -257,8 +260,9 @@ pub async fn play(t: &mut TeamCtx, v: &mut V, lead: &str, name: &str, label: &st
     play_text(t, v, lead, &task(name), label).await
 }
 
-/// The lead runs its provider's default (it names no model, unless its record file does).
-pub async fn lead_on_default(t: &TeamCtx, v: &mut V, label: &str, named: bool) {
+/// The lead runs its provider's default model: setup writes it on the lead (`lead_chat`), so its
+/// record lists it, for every plug.
+pub async fn lead_on_default(t: &TeamCtx, v: &mut V, label: &str) {
     let want = t.plug.model_name();
     let lead = t
         .team()
@@ -267,19 +271,11 @@ pub async fn lead_on_default(t: &TeamCtx, v: &mut V, label: &str, named: bool) {
         .get(LEAD)
         .cloned()
         .unwrap_or(json!({}));
-    if named {
-        v.check(
-            format!("{label}the lead's record names the default model"),
-            lead["model"] == want.as_str(),
-            lead["model"].to_string(),
-        );
-    } else {
-        v.check(
-            format!("{label}the lead names no model: it runs its provider's default"),
-            lead["model"].is_null(), // absent, or listed as null
-            lead["model"].to_string(),
-        );
-    }
+    v.check(
+        format!("{label}the lead's record names the default model"),
+        lead["model"] == want.as_str(),
+        lead["model"].to_string(),
+    );
     let m = t
         .team()
         .send_t(PROVIDER, json!({"type": "models"}), 60.0)
@@ -309,7 +305,8 @@ pub fn workers_on_model(t: &TeamCtx, v: &mut V, label: &str) {
     let Some(bodies) = t.real().raw_bodies() else {
         return;
     };
-    let worker = cli::worker_model();
+    // without E2E_WORKER_MODEL every agent runs the lead's own model
+    let worker = cli::worker_model().unwrap_or_else(|| t.plug.model_name());
     let mut seen: Vec<String> = bodies
         .iter()
         .filter_map(|b| serde_json::from_str::<Value>(b).ok())
@@ -320,9 +317,9 @@ pub fn workers_on_model(t: &TeamCtx, v: &mut V, label: &str) {
     v.check(
         format!(
             "{label}the workers ran on {}, as the task told the lead",
-            worker.clone().unwrap_or_default()
+            worker
         ),
-        worker.as_ref().is_some_and(|w| seen.contains(w)),
+        seen.contains(&worker),
         format!("{seen:?}"),
     );
 }
@@ -439,7 +436,7 @@ pub async fn precreated_run(
     let before: Shape = scenarios::precreate(t, v, tree).await?;
     let mut w = play(t, v, LEAD, name, "").await;
     check_ins_ran(t, v, "").await;
-    lead_on_default(t, v, "", true).await;
+    lead_on_default(t, v, "").await;
     workers_on_model(t, v, "");
     scenarios::precreated_end(t, v, &before).await;
     check_key_not_on_disk(t, v);
@@ -470,6 +467,9 @@ pub fn ssh_task(name: &str) -> String {
         "leads_spawn_leads" => format!(
             "{BROKEN}Make the box's clone, then spawn one sub-lead here (`create` on `bundles`, bundle `sublead`) and `send` it its task: one worker fixes adder.py here (bundle `worker`), and one pulls, fixes muler.py, commits and pushes on the box (bundle `remote_worker`), where {on_box}, for the sub-lead to pass on to that worker word for word. Each worker commits and pushes; the sub-lead deletes both when done. {COMMIT}{DELETE}"
         ),
+        "checkins_busy_stuck" => format!(
+            "{BROKEN}Make the box's clone first, then fix muler.py yourself in your workspace on the box (pull, fix, commit and push there; {on_box}). Spawn one sub-lead here with the bundle `sublead` (`create` on `bundles`) for adder.py; it works HERE, in the local clone through `worker_exec`, never on the box. Then `send` it its task: fix adder.py here, commit, push, and \"send your parent a message when you are done\". {COMMIT}{TELL}{DELETE} Look at the sub-lead on each of your check-ins."
+        ),
         _ => String::new(),
     }
 }
@@ -495,10 +495,10 @@ pub async fn ssh_spawn_run(t: &mut TeamCtx, v: &mut V, name: &str) -> Result<()>
     .await?;
     scenarios::check_in_leads(t, &[LEAD]);
     let mut expect = scenarios::provider_there(t);
-    expect.insert(LEAD.into(), (cli::CHAT.into(), "user".into()));
+    expect.insert(LEAD.into(), (cli::LEAD_BUNDLE.into(), "user".into()));
     expect.insert(
         "bundles".into(),
-        ("agentic_resources.tools".into(), LEAD.into()),
+        ("agentic_resources.tools".into(), "user".into()),
     );
     scenarios::fleet_there(v, t, "the lead, its provider (and store) and its bundles registry are loaded, under the ids laid", &expect).await;
     let before = cli::tree(t.team()).await;
@@ -506,7 +506,7 @@ pub async fn ssh_spawn_run(t: &mut TeamCtx, v: &mut V, name: &str) -> Result<()>
     let text = format!("{}{}{END}", ssh::wiring(t, &b), ssh_task(name));
     let mut w = play_text(t, v, LEAD, &text, "").await;
     check_ins_ran(t, v, "").await;
-    lead_on_default(t, v, "", false).await;
+    lead_on_default(t, v, "").await;
     workers_on_model(t, v, "");
     let (ok, why) = cli::solved(&t.repo);
     v.check(
@@ -569,7 +569,7 @@ pub async fn ssh_precreated_run(
     let text = format!("{}{}{END}", ssh::wiring(t, &b), ssh_task(name));
     let mut w = play_text(t, v, LEAD, &text, "").await;
     check_ins_ran(t, v, "").await;
-    lead_on_default(t, v, "", true).await;
+    lead_on_default(t, v, "").await;
     workers_on_model(t, v, "");
     scenarios::precreated_end(t, v, &before).await;
     b.end(t, v, "", true, true).await;
