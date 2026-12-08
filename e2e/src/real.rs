@@ -347,8 +347,10 @@ impl RealPlug {
         }
         // the model's own limits (`GET /v1/models/<id>`, read once for the context window):
         // passed through with the agent's headers, outside the cap and the recorded bodies
-        if req.method == "GET" && req.path.starts_with("/v1/models/") {
-            let url = format!("{}{}", upstream.trim_end_matches("/v1/messages"), req.path);
+        // the relay is addressed by the upstream's own path (a meter's `/m/<tag>` prefix
+        // included), so the request's path is the upstream's
+        if req.method == "GET" && req.path.contains("/v1/models/") {
+            let url = format!("{}{}", origin_of(upstream), req.path);
             let mut rb = reqwest::Client::new().get(url);
             for (k, v) in &req.headers {
                 if ["x-api-key", "anthropic-version", "anthropic-beta"].contains(&k.as_str()) {

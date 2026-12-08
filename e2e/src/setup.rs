@@ -283,6 +283,7 @@ fn setup_turns(t: &TeamCtx, turns: usize) -> Result<Vec<Value>> {
     )?;
     let run = t.plug.model_name();
     let worker = cli::worker_model().unwrap_or_else(|| run.clone());
+    let check_ins = cli::check_ins_on(t);
     let vars: Map<String, Value> = t.vars.iter().map(|(k, v)| (k.clone(), json!(v))).collect();
     let mut out: Vec<Value> = all.into_iter().take(turns).collect();
     for turn in &mut out {
@@ -291,6 +292,11 @@ fn setup_turns(t: &TeamCtx, turns: usize) -> Result<Vec<Value>> {
             let is_worker = id.strip_prefix('w').is_some_and(|n| !n.is_empty() && n.chars().all(|ch| ch.is_ascii_digit()));
             if c["args"]["model"] == crate::scripted::MODEL {
                 c["args"]["model"] = json!(if is_worker { &worker } else { &run });
+                // a sub-lead takes the lead's check-ins paragraph, as the lead's own setup gives
+                // it (a scripted twin plays its scheduler; a real model reads the paragraph)
+                if !is_worker && check_ins {
+                    c["args"]["post_system_prompt"] = json!(CHECK_INS);
+                }
             }
         }
     }

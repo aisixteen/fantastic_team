@@ -32,7 +32,15 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     let (model, m) = by_model.iter().next().map(|(k, x)| (k.clone(), x.clone())).unwrap_or_default();
     v.check("per model: the run's one model has requests and input and output tokens", by_model.len() == 1 && n(&m["requests"]) >= 1.0 && n(&m["input"]) > 0.0 && n(&m["output"]) > 0.0, format!("{model}: {m}"));
     println!("  plug served {} replies; the provider counts {} for {model}", t.real().served(), m["requests"]);
-    v.check("per model: no prices on the record, so no cost_usd (never $0)", m.get("cost_usd").is_none() && u.get("cost_usd").is_none(), m.to_string());
+    // the record's own prices at start (a runner may price it): with none for this model, no
+    // cost_usd (never $0); with them, a cost
+    let rec = t.team().agents().await.get(PROVIDER).cloned().unwrap_or(json!({}));
+    let priced_at_start = rec["prices"].get(model.as_str()).is_some();
+    v.check(
+        "per model: cost_usd only when the record prices the model (never $0)",
+        m.get("cost_usd").is_some() == priced_at_start && (priced_at_start || u.get("cost_usd").is_none()),
+        format!("{m} priced at start: {priced_at_start}"),
+    );
     v.check("per agent: the lead is keyed by its chat id and carries the counts", n(&by_agent.get(&lead).cloned().unwrap_or(json!({}))["requests"]) >= 1.0, cut(&Value::Object(by_agent.clone()).to_string(), 300));
     for (key, total) in TOTAL {
         let sm: f64 = by_model.values().map(|x| n(&x[key])).sum();
@@ -48,11 +56,14 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     v.check("send update_agent gave the provider a prices map", done["status"] == "completed", cut(&done.to_string(), 300));
     let p = usage(t).await;
     let pm = p["by_model"][model.as_str()].clone();
-    let want = (n(&m["input"]) * 3.0 + n(&m["output"]) * 15.0) / 1e6;
+    // input and output at the record's prices are a floor; cache tokens add to it at the
+    // backend's own cache rates, so a real run's cost is at least the floor
+    let floor = (n(&m["input"]) * 3.0 + n(&m["output"]) * 15.0) / 1e6;
+    let want = n(&pm["cost_usd"]);
     v.check(
-        "priced: the model's cost_usd is its tokens at the record's prices and it is not unpriced",
-        pm.get("cost_usd").is_some() && close(n(&pm["cost_usd"]), want) && !fantastic_e2e::value::truthy(&pm["unpriced"]),
-        format!("{pm} want {want}"),
+        "priced: the model's cost_usd is at least its input and output at the record's prices, and it is not unpriced",
+        pm.get("cost_usd").is_some() && want + 1e-9 >= floor && !fantastic_e2e::value::truthy(&pm["unpriced"]),
+        format!("{pm} floor {floor}"),
     );
     let pa = p["by_agent"][lead.as_str()].clone();
     let total_cost = p.get("cost_usd").map_or(-1.0, n);
