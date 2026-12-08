@@ -468,7 +468,7 @@ pub fn ssh_task(name: &str) -> String {
             "{BROKEN}Make the box's clone, then spawn one sub-lead here (`create` on `bundles`, bundle `sublead`) and `send` it its task: one worker fixes adder.py here (bundle `worker`), and one pulls, fixes muler.py, commits and pushes on the box (bundle `remote_worker`), where {on_box}, for the sub-lead to pass on to that worker word for word. Each worker commits and pushes; the sub-lead deletes both when done. {COMMIT}{DELETE}"
         ),
         "checkins_busy_stuck" => format!(
-            "{BROKEN}Make the box's clone first, then fix muler.py yourself in your workspace on the box (pull, fix, commit and push there; {on_box}). Spawn one sub-lead here with the bundle `sublead` (`create` on `bundles`) for adder.py, then `send` it its task: fix, commit, push, and \"send your parent a message when you are done\". {COMMIT}{TELL}{DELETE} Look at the sub-lead on each of your check-ins."
+            "{BROKEN}Make the box's clone first, then fix muler.py yourself in your workspace on the box (pull, fix, commit and push there; {on_box}). Spawn one sub-lead here with the bundle `sublead` (`create` on `bundles`) for adder.py; it works HERE, in the local clone through `worker_exec`, never on the box. Then `send` it its task: fix adder.py here, commit, push, and \"send your parent a message when you are done\". {COMMIT}{TELL}{DELETE} Look at the sub-lead on each of your check-ins."
         ),
         _ => String::new(),
     }
