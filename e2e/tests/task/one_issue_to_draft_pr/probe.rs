@@ -43,21 +43,24 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     let m = t.model().clone();
     v.check("the scripted model played every turn, none past the end", played && m.consumed(), format!("served {} of {}", m.served(), m.turn_count()));
     let seen = log_calls(&t.team().log());
-    let wanted = [("github", "issue_view"), ("git", "worktree_add"), ("worker_files", "write"), ("worker_exec", "run"), ("git", "commit"), ("github", "push"), ("github", "pr_create")];
+    let wanted = [("github", "issue_view"), ("git", "worktree_add"), ("worker_files", "write"), ("worker_exec", "run"), ("git", "commit"), ("github", "push"), ("github", "pr_create"), ("git", "worktree_remove")];
     v.check("the rows show the calls in order", team::in_order(&seen, &wanted), format!("{:?}", &seen[seen.len().saturating_sub(40)..]));
+    // the lead removed its worktree once the pull request was up; the branch stays in the clone
     let wt = work.join("wt").join("greeting");
+    let clone = t.run_dir.join("clone");
+    v.check("the worktree is removed after the pull request", !wt.exists(), wt.display().to_string());
     v.check(
-        "the worktree exists under workspace_root with the new file",
-        std::fs::read_to_string(wt.join("greeting.txt")).is_ok_and(|s| s == "hello from the team\n"),
+        "the work branch holds the new file",
+        git(&["show", &format!("{BRANCH}:greeting.txt")], &clone).is_some_and(|s| s == "hello from the team"),
         "",
     );
-    let author = git(&["log", "-1", "--format=%an <%ae>", BRANCH], &wt).unwrap_or_default();
+    let author = git(&["log", "-1", "--format=%an <%ae>", BRANCH], &clone).unwrap_or_default();
     v.check("the commit on the work branch is by the team bot", author == "Team Bot <team-bot@example.invalid>", &author);
-    let msg = git(&["log", "-1", "--format=%B", BRANCH], &wt).unwrap_or_default();
+    let msg = git(&["log", "-1", "--format=%B", BRANCH], &clone).unwrap_or_default();
     v.check("the commit message is the model's, signed off", msg.starts_with("Add greeting.txt (#1)") && msg.contains("Signed-off-by: Team Bot"), "");
     v.check("the forge's main is untouched", main_before.is_some() && git(&["rev-parse", "main"], &bare) == main_before, "");
     let on_forge = git(&["rev-parse", BRANCH], &bare).unwrap_or_default();
-    v.check("the work branch reached the forge at that commit", !on_forge.is_empty() && Some(on_forge) == git(&["rev-parse", BRANCH], &wt), "");
+    v.check("the work branch reached the forge at that commit", !on_forge.is_empty() && Some(on_forge) == git(&["rev-parse", BRANCH], &clone), "");
     let gitreqs: Vec<_> = t.forge.requests().into_iter().filter(|r| r.path.starts_with(&format!("/{REPO}.git/"))).collect();
     v.check(
         "every git request that got through carried the minted token",

@@ -60,6 +60,9 @@ pub fn worker_exec_record(team_dir: &Path) -> Value {
     env.insert("GIT_TERMINAL_PROMPT".into(), json!("0"));
     env.insert("GCM_INTERACTIVE".into(), json!("never"));
     env.insert("GIT_SSH_COMMAND".into(), json!(NO_SSH));
+    // git never looks for a repository above the team folder: a command outside a clone or
+    // worktree fails instead of reaching a repository the team folder happens to sit in
+    env.insert("GIT_CEILING_DIRECTORIES".into(), json!(s(team_dir)));
     json!({
         "handler_module": EXEC_HANDLER,
         "cwd": s(&work_dir(team_dir)),
@@ -102,6 +105,7 @@ mod tests {
         );
         assert_eq!(env["GIT_CONFIG_NOSYSTEM"], json!("1"));
         assert_eq!(env["GIT_TERMINAL_PROMPT"], json!("0"));
+        assert_eq!(env["GIT_CEILING_DIRECTORIES"], json!(dir.path().to_string_lossy()));
         assert_eq!(
             rec["cwd"],
             json!(work_dir(dir.path()).to_string_lossy().into_owned())

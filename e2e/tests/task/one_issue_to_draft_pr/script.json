@@ -92,6 +92,17 @@
  {
   "calls": [
    {
+    "target": "git",
+    "type": "worktree_remove",
+    "args": {
+     "path": "{{run_dir}}/work/wt/greeting"
+    }
+   }
+  ]
+ },
+ {
+  "calls": [
+   {
     "name": "done"
    }
   ]

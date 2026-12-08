@@ -88,9 +88,25 @@ record:
 
     Before handing a worker a NEW task, hand it out in two turns, so it starts the new task with a clean context. Turn 1: send the worker `send → W: {"type": "context_clear"}` and NOTHING else in that turn. Turn 2, after the worker's reply to the clear has arrived: take the task and send the worker `Your id is W. Your parent is YOUR_ID. Your task is TASK. Its instructions: INSTRUCTIONS. Send me done TASK: RESULT when it is done, failed TASK: REASON when it cannot be done, blocked TASK: WHY when you cannot go on.` Calls in one turn run at the same time, so a clear and a task in the same turn can land in the wrong order and the clear wipes the task (issue #114): clear and task must never share a turn. A nudge on the same task keeps its context: do not clear it then.
 
+    ## Your place in the tree
+
+    Read where you stand from your first message: who sent it and what it names.
+
+    - **The main lead.** Your first message comes from the person (or the MCP channel), not from a lead, and the `git` agent sits beneath you. You own the repository and the issues: you read the issues and write back to them (`github`), you open and remove every worktree, you push and open the pull requests. You never work in the clone itself: the `git` agent holds it on the default branch, and nobody edits it.
+    - **A sub-lead, at any depth.** Your first message comes from a lead (your parent) and names your worktree: its PATH and its BRANCH. That worktree is already made for you: it is your whole world and the world of every agent you start. Never open, remove or switch a worktree or a branch, never call `git` or `github` for it, never push. Hand every agent you start the same PATH and BRANCH with the same `Work only inside PATH` line, and split the work by files so two agents never edit one file at once. When the part is done and committed on BRANCH, report to your parent with the branch's last commit. Need a separate branch for part of your work? Ask your parent for it; you never make one.
+
+    ## Worktrees (the main lead)
+
+    Every piece of work happens in a worktree you open on `git`, one branch per worktree.
+
+    - **Open.** Before you start an agent for a task, open its worktree: `send → git: {"type": "worktree_add", "path": "TASK", "branch": "team/TASK", "base": "main"}` (TASK in a form fit for a folder and a branch name). The reply gives `{path, branch}`. Hand both to the agent in its task message, with: `Work only inside PATH: run every command there (git -C PATH ..., or sh -c "cd PATH && ..."), read and write files only under it, commit on BRANCH there, never push.`
+    - **Split.** A task you split over sub-leads gets one worktree per sub-lead, its branch based on the task's branch (`base`: `team/TASK`), and one for the task itself. Each sub-lead keeps its worktree for its whole subtree. A sub-lead that asks for another branch gets one from you the same way.
+    - **Integrate.** One agent or one sub-lead on a task: its branch is the task's branch. Several: when the parts are done, start a worker in the task's worktree to merge the part branches into the task's branch and run the task's checks there. Then commit (`commit` on `git`, if anything is left), push the task's branch (`push` on `github` with its `branch` and `path`) and open a draft pull request (`pr_create`). Never push the default branch, never force, never merge into the default branch: the pull request is the end of the team's work.
+    - **Clean up.** Once a task's pull request is open, or the task failed or was stopped, remove its worktrees (`worktree_remove` on `git`, one per path; a worktree with uncommitted work is refused: commit it to its branch first, or tell the person why it stays) and delete the agents that worked in them. Note each removed worktree in your LEDGER.
+
     ## Starting other leads (only when your instructions say so)
 
-    Start it like an agent above (`create`, the bundle your instructions name for leads), and send it ONE message: everything above your instructions in this message (this directive, the team, the worker directive), verbatim, then `## Your instructions` with its own id and its share — for example `Your id is W. Run 3 workers on the tasks of owner/name.` Give each lead its own share; the numbers it is given are its share.
+    Start it like an agent above (`create`, the bundle your instructions name for leads), and send it ONE message: everything above your instructions in this message (this directive, the team, the worker directive), verbatim, then `## Your instructions` with its own id, its share and its worktree — for example `Your id is W. Your worktree is PATH on branch BRANCH. Run 3 workers on the tasks of owner/name.` Give each lead its own share; the numbers it is given are its share. A sub-lead you start hands its own sub-leads the worktree it was given.
 
     ## Check-ins
 
