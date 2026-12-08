@@ -281,7 +281,7 @@ impl RealPlug {
     }
 
     /// Answer a completion from the prelude; true when it did.
-    async fn from_prelude(&self, req: &Request, conn: &mut Conn) -> bool {
+    async fn answer_from_prelude(&self, req: &Request, conn: &mut Conn) -> bool {
         let Some(pre) = self.prelude() else {
             return false;
         };
@@ -338,7 +338,7 @@ impl RealPlug {
     }
 
     async fn relay_one(self: Arc<Self>, req: Request, mut conn: Conn, upstream: &str) {
-        if self.is_completion(&req) && self.from_prelude(&req, &mut conn).await {
+        if self.is_completion(&req) && self.answer_from_prelude(&req, &mut conn).await {
             return;
         }
         if self.name != "anthropic" {
