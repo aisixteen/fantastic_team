@@ -36,6 +36,10 @@ impl Plug {
                 m.insert("handler_module".into(), json!("anthropic_backend.tools"));
                 m.insert("model".into(), json!(scripted::MODEL));
                 m.insert("endpoint".into(), json!(s.endpoint()));
+                // the call form the script's turns are written in (scripted.rs renders them in it)
+                if let Some(f) = crate::env("CALL_FORM") {
+                    m.insert("call_form".into(), json!(f));
+                }
                 m
             }
             Self::Real(r) => r.ai_record(),
@@ -278,7 +282,8 @@ impl TeamCtx {
             let v: Map<String, Value> = vars.iter().map(|(k, v)| (k.clone(), json!(v))).collect();
             Plug::Scripted(Scripted::load(&ctx.dir.join("script.json"), v).await?)
         } else {
-            Plug::Real(RealPlug::start(&plug_name, &run_dir).await?)
+            let setup = doc.get("setup").and_then(Value::as_str).unwrap_or("");
+            Plug::Real(RealPlug::start(&plug_name, &run_dir, crate::setup::lead_makes_agents(setup)).await?)
         };
         vars.extend(provides_vars(&plug));
         let default = plug

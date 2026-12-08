@@ -106,6 +106,8 @@ struct State {
     requests: Vec<Rec>,
     extra_issues: u64,
     prs: BTreeMap<u64, Pr>,
+    /// comments posted on the issue (`POST .../issues/1/comments`), in order
+    comments: Vec<Value>,
     /// check runs by head branch: (name, status, conclusion); a branch not named is green
     checks: HashMap<String, Vec<(String, String, Option<String>)>>,
 }
@@ -208,6 +210,17 @@ impl Forge {
     #[must_use]
     pub fn pulls(&self) -> Vec<(Rec, Value)> {
         self.to("POST", &format!("/repos/{REPO}/pulls"))
+            .into_iter()
+            .map(|r| {
+                let j = r.json();
+                (r, j)
+            })
+            .collect()
+    }
+    /// `POST /repos/acme/widgets/issues/1/comments`, with their JSON bodies.
+    #[must_use]
+    pub fn comments(&self) -> Vec<(Rec, Value)> {
+        self.to("POST", &format!("/repos/{REPO}/issues/{ISSUE_NUMBER}/comments"))
             .into_iter()
             .map(|r| {
                 let j = r.json();
@@ -582,10 +595,29 @@ fn api(root: &Path, st: &Arc<Mutex<State>>, token: &str, r: &Req) -> (u16, Value
         );
     }
     if m == "GET" && p == format!("{base}/issues/{ISSUE_NUMBER}/comments") {
-        return (
-            200,
-            json!([{"user": {"login": MAINTAINER}, "created_at": "2026-01-01T00:00:00Z", "body": SPEC}]),
-        );
+        let mut all = vec![
+            json!({"user": {"login": MAINTAINER}, "created_at": "2026-01-01T00:00:00Z", "body": SPEC}),
+        ];
+        all.extend(st.lock().expect("forge").comments.iter().cloned());
+        return (200, Value::Array(all));
+    }
+    if m == "POST" && p == format!("{base}/issues/{ISSUE_NUMBER}/comments") {
+        let mut s = st.lock().expect("forge");
+        let id = 1000 + s.comments.len() as u64;
+        let c = json!({
+            "id": id,
+            "node_id": format!("IC_{id}"),
+            "url": format!("https://forge.invalid/repos/{REPO}/issues/comments/{id}"),
+            "html_url": format!("https://forge.invalid/{REPO}/issues/{ISSUE_NUMBER}#issuecomment-{id}"),
+            "issue_url": format!("https://forge.invalid/repos/{REPO}/issues/{ISSUE_NUMBER}"),
+            "user": {"login": "team-bot[bot]", "type": "Bot"},
+            "created_at": "2026-01-02T00:00:00Z",
+            "updated_at": "2026-01-02T00:00:00Z",
+            "author_association": "NONE",
+            "body": body["body"].as_str().unwrap_or(""),
+        });
+        s.comments.push(c.clone());
+        return (201, c);
     }
     if m == "GET" && p == format!("{base}/issues/{ISSUE_NUMBER}/events") {
         return (
@@ -778,4 +810,30 @@ pub fn seed_clone(bare: &Path, clone: &Path) -> Result<()> {
     run_git(&["commit", "-q", "-m", "seed"], Some(clone), &env)?;
     run_git(&["push", "-q", "origin", "main"], Some(clone), &env)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn req(method: &str, path: &str, body: &str) -> Req {
+        Req { method: method.into(), path: path.into(), query: String::new(), headers: HashMap::new(), body: body.as_bytes().to_vec() }
+    }
+
+    #[test]
+    fn a_posted_issue_comment_is_stored_and_listed_after_the_spec() {
+        let st = Arc::new(Mutex::new(State::default()));
+        let root = Path::new("/nonexistent");
+        let path = format!("/repos/{REPO}/issues/{ISSUE_NUMBER}/comments");
+        let (code, c) = api(root, &st, "tok", &req("POST", &path, r#"{"body":"result: done"}"#));
+        assert_eq!(code, 201);
+        assert_eq!(c["body"], "result: done");
+        assert!(c["id"].is_u64() && c["html_url"].is_string() && c["user"]["login"].is_string());
+        let (code, all) = api(root, &st, "tok", &req("GET", &path, ""));
+        assert_eq!(code, 200);
+        let all = all.as_array().cloned().unwrap_or_default();
+        assert_eq!(all.len(), 2);
+        assert_eq!(all[0]["body"], SPEC);
+        assert_eq!(all[1]["body"], "result: done");
+    }
 }

@@ -1,0 +1,12 @@
+id: checkins_busy_stuck
+group: gpu_cli_ssh
+title: '`cli_ssh/checkins_busy_stuck` on a real model: the lead works on a clean box over ssh and spawns a sub-lead here, looking at it on its check-ins; the box told in plain words'
+runner: probe.rs
+runtimes: [rust]
+costs: gpu
+timeout: 3600
+plug: vllm
+setup: cli_base provider_{{provider_shape}} lead_spawn_gpu_ssh cadencer
+exclusive: true  # the one shared vLLM server (the RTX 6000): its capacity is the limit, not the cores; runs alone after the lanes
+no_progress_seconds: 600  # a real model's passes are minutes apart: the suite's default no-progress window would cut a healthy run
+hard_stop_minutes: 62

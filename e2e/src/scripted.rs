@@ -508,6 +508,8 @@ struct State {
     check_in_lanes: BTreeSet<String>,
     overrun: usize,
     late_turns: usize,
+    /// `DONE` in the run model's call form: the answer to a notice or a late wake
+    done: String,
     agent_lanes: HashMap<String, String>,
 }
 
@@ -518,7 +520,17 @@ impl State {
             .iter()
             .map(|t| fill(t, &self.variables))
             .collect();
-        self.turns = filled.iter().map(render_turn).collect::<Result<_>>()?;
+        // the turns in the run model's own call form (base's dialect for FANTASTIC_AI_MODEL and
+        // CALL_FORM), as a real model writes them: a prelude on a real plug, or a scripted run
+        // on a dialect other than ours
+        let model = crate::env("FANTASTIC_AI_MODEL").unwrap_or_else(|| MODEL.to_string());
+        let form = crate::env("CALL_FORM");
+        let dialect = fantastic_ai::dialect::for_model(&model, form.as_deref());
+        self.turns = filled
+            .iter()
+            .map(|t| render_turn(t).and_then(|text| dialect.render_text(&text).map_err(Into::into)))
+            .collect::<Result<_>>()?;
+        self.done = dialect.render_text(DONE)?;
         self.thinking = filled
             .iter()
             .map(|t| t["thinking"].as_str().map(str::to_string))
@@ -867,7 +879,7 @@ impl Scripted {
             st.notice_turns += 1;
             st.notice_bodies.push(raw.to_string());
             st.outside.push(("notice".into(), raw.to_string()));
-            return Some((DONE.into(), None));
+            return Some((st.done.clone(), None));
         }
         if rebuild(raw) {
             let mut st = self.st();
@@ -885,7 +897,7 @@ impl Scripted {
             {
                 st.late_turns += 1;
                 st.outside.push(("late".into(), raw.to_string()));
-                return Some((DONE.into(), None));
+                return Some((st.done.clone(), None));
             }
             st.raw_bodies.push(raw.to_string());
             st.requests
