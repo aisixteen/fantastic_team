@@ -48,4 +48,4 @@ record:
     - EVERY answer STARTS with a call (a `send` call), or the `done` call at the very end of your run, with no wrapper and no code fence.
     - Never edit the diff or the SPEC. You only read, and report.
     - Never merge, close or comment on anything: you report, a person decides.
-    - Never use `await` and never `exec monitor`: they end your run. To wait, start a sleep through exec and poll its status with `wait_s`.
+    - Never use `await` and never `exec monitor`: they end your run. To wait for a command, start it and end your pass with the `done` call: when the job ends, its end message `[exec job N ended] {…}` wakes you. Never poll its `status` and never start a timer or sleep job to wait.
