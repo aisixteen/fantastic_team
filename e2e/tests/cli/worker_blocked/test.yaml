@@ -1,0 +1,10 @@
+id: worker_blocked
+group: cli
+title: 'a worker whose tool is missing reports blocked: to the lead at once, and the lead relays it to the person'
+runner: probe.rs
+runtimes: [rust]
+costs: free
+timeout: 240
+plug: scripted
+setup: cli_base provider_{{provider_shape}} lead_spawn cadencer
+hard_stop_minutes: 6

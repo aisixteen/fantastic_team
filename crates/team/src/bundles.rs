@@ -97,7 +97,7 @@ mod tests {
             .split_once("## The end")
             .expect("lead card has an end section");
         assert!(
-            end.contains("deleted by YOU, as soon as you know it")
+            end.contains("deleted by you, as soon as you know it")
                 && end.contains("`delete_agent`"),
             "lead card must say who deletes a finished worker"
         );
@@ -241,7 +241,7 @@ mod tests {
         for s in [
             "done TASK: RESULT",
             "failed TASK: REASON",
-            "blocked TASK: WHY",
+            "blocked: <what> — <why> — <what would unblock it>",
             "You hold no tool on it",
             "[exec job N ended]",
             "Never end your run (the `done` call) while you hold a task",
@@ -262,9 +262,8 @@ mod tests {
             "delete_agent",
             "A long job's end message wakes you",
             "generating",
-            "fantastic#227",
             "context_clear",
-            "Before handing a worker a NEW task",
+            "Before handing a worker a new task",
             "A nudge on the same task keeps its context",
             "in two turns",
             "Calls in one turn run at the same time",
@@ -273,8 +272,7 @@ mod tests {
         ] {
             assert!(l.directive.contains(s), "lead card lacks {s}");
         }
-        // the worker never awaits; both end a pass with `done`
-        assert!(w.directive.contains("Never use `await`"));
+        // both end a pass with `done`
         for t in [&w.directive, &l.directive] {
             assert!(t.contains("the `done` call"));
         }
@@ -422,7 +420,7 @@ mod tests {
             "holder",
             "subtree",
             "nothing syncs automatically",
-            "YOURSELF",
+            "yourself",
         ] {
             assert!(c.directive.contains(s), "project_lead card lacks {s}");
         }
@@ -594,6 +592,69 @@ mod tests {
         }
         assert!(start < l.find("## The tasks").unwrap());
         booted.stop().await;
+    }
+
+    /// One `## <title>` section of a directive, up to the next `## ` heading.
+    fn section<'a>(d: &'a str, title: &str) -> &'a str {
+        let head = format!("## {title}\n");
+        let at = d.find(&head).unwrap_or_else(|| panic!("no section {title}"));
+        let rest = &d[at + head.len()..];
+        &rest[..rest.find("\n## ").unwrap_or(rest.len())]
+    }
+
+    /// #401: every brief says when its work is done; the leads' briefs give a code task's
+    /// done-criteria (a test failing before and passing after, the crate's suite, a draft PR
+    /// naming the issue without a closing keyword) and one review of the finished diff.
+    #[test]
+    fn every_brief_names_its_done_criteria() {
+        for (file, _) in ALL {
+            let d = card(file).directive;
+            let done = section(&d, "Done when");
+            assert!(done.trim().len() > 80, "{file}: its done-criteria are empty");
+        }
+        for file in ["lead", "project_lead"] {
+            let d = card(file).directive;
+            let done = section(&d, "Done when");
+            for s in [
+                "a test that fails before the change passes after it",
+                "the whole test suite of each crate the change touches passes",
+                "a draft pull request is open that names the issue as `For #N`",
+                "with no closing keyword",
+                "one review of the finished diff against the issue",
+                "One completion check per task, not per step",
+            ] {
+                assert!(done.contains(s), "{file}: done-criteria lack {s}");
+            }
+        }
+        let lead = card("lead").directive;
+        let why = section(&lead, "A task's goal, its reasons and when it is done");
+        assert!(why.contains("the goal of its task") && why.contains("the reasons"));
+        assert!(why.contains("When a worker pays off") && why.contains("independent"));
+        assert!(section(&lead, "Handing out tasks").contains("its goal, reasons and done-criteria"));
+        let worker = section(&card("worker").directive, "Done when").to_string();
+        assert!(worker.contains("fails before your change passes after it"), "{worker}");
+        assert!(worker.contains("`done TASK: RESULT`"), "{worker}");
+    }
+
+    /// #402: a worker reports a blocker at once in one fixed first line and ends its pass;
+    /// a lead relays it at once to whoever sent its first message and goes on.
+    #[test]
+    fn a_blocker_is_reported_at_once_and_relayed_to_the_person() {
+        const LINE: &str = "blocked: <what> — <why> — <what would unblock it>";
+        let w = card("worker").directive;
+        let b = section(&w, "Blockers");
+        assert!(b.contains(LINE) && b.contains("the moment you meet it"), "{b}");
+        assert!(b.contains("then\n- end your pass with the `done` call"), "{b}");
+        assert!(b.contains("a tool the task needs is missing"), "{b}");
+        for file in ["lead", "project_lead"] {
+            let d = card(file).directive;
+            assert!(d.contains(LINE), "{file}: the blocker line");
+            assert!(d.contains("at once to whoever sent your first message"), "{file}");
+            assert!(d.contains("keep going on the other tasks"), "{file}");
+        }
+        let lead = card("lead").directive;
+        assert!(section(&lead, "Blockers").contains("at the top of your answer's text, above your calls"));
+        assert!(section(&lead, "Handing out tasks").contains(&format!("the moment you meet a blocker, {LINE}")));
     }
 
     #[test]
