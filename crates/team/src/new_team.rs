@@ -289,16 +289,25 @@ mod tests {
         .collect()
     }
 
+    /// The model calls (`POST /v1/messages`) the scripted server got; the provider's
+    /// model lookup (`GET /v1/models/{id}`) is no model call.
+    async fn chats(srv: &wiremock::MockServer) -> Vec<wiremock::Request> {
+        let all = srv.received_requests().await.unwrap_or_default();
+        all.into_iter()
+            .filter(|q| q.method == wiremock::http::Method::POST && q.url.path() == "/v1/messages")
+            .collect()
+    }
+
     /// Wait (event-driven poll with a hang guard) until the scripted model got `n` requests.
     async fn requests(srv: &wiremock::MockServer, n: usize) -> Vec<wiremock::Request> {
         for _ in 0..200 {
-            let seen = srv.received_requests().await.unwrap_or_default();
+            let seen = chats(srv).await;
             if seen.len() >= n {
                 return seen;
             }
             tokio::time::sleep(std::time::Duration::from_millis(50)).await;
         }
-        srv.received_requests().await.unwrap_or_default()
+        chats(srv).await
     }
 
     /// The app's lead takes its first pass: what the model is sent is the card's text.
