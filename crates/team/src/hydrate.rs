@@ -540,8 +540,7 @@ mod tests {
         let may = |who: &str, verb: &str, target: &str| {
             kernel.may_call(&AgentId::from(who), verb, &AgentId::from(target))
         };
-        assert!(!may(LEAD, "merge", GITHUB), "the lead may not merge");
-        for verb in ["issues", "pr_create", "push"] {
+        for verb in ["issues", "pr_create", "push", "merge"] {
             assert!(may(LEAD, verb, GITHUB), "the lead's line: {verb}");
         }
         assert!(!may(LEAD, "get", "github_credentials"), "the lead reads no key");
