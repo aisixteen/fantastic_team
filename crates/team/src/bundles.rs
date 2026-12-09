@@ -243,7 +243,7 @@ mod tests {
             "failed TASK: REASON",
             "blocked TASK: WHY",
             "You hold no tool on it",
-            "wait_s",
+            "[exec job N ended]",
             "Never end your run (the `done` call) while you hold a task",
         ] {
             assert!(w.directive.contains(s), "worker card lacks {s}");
@@ -260,7 +260,7 @@ mod tests {
             "\"type\": \"report\"",
             "gh:owner/name#N",
             "delete_agent",
-            "wait_s",
+            "A long job's end message wakes you",
             "generating",
             "fantastic#227",
             "context_clear",
