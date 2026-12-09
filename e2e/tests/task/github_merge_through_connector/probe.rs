@@ -1,7 +1,7 @@
 //! Merge through the connector, sent by a scripted lead (#273, Decision A). The probe makes three
 //! branches and draft PRs itself; the lead, an AI chat granted only `merge` on `github`, merges
-//! each. The green draft is made ready and squash-merged; red and pending checks refuse by name;
-//! nothing else merged.
+//! each. Every draft is made ready and squash-merged whatever its checks say (green, red or pending);
+//! the reply names the check state and each check that did not pass.
 
 use fantastic_team_e2e::prelude::*;
 use std::collections::BTreeMap;
@@ -53,18 +53,14 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     let f = &t.forge;
     let merges: Vec<_> = f.requests().into_iter().filter(|r| r.method == "PUT" && r.path.ends_with("/merge")).collect();
     v.check("the scripted lead played every turn, none past the end", m.consumed(), format!("served {} of {}", m.served(), m.turn_count()));
-    v.check("red: the lead's merge was refused naming the check and its state", bodies.iter().any(|b| b.contains("not passed: tests (failure)")), "");
-    v.check("pending: the lead's merge was refused naming the check and its state", bodies.iter().any(|b| b.contains("not passed: tests (in_progress)")), "");
+    v.check("red: the lead's reply names the check summary and the check that failed", bodies.iter().any(|b| b.contains("tests (failure)") && b.contains("failure")), "");
+    v.check("pending: the lead's reply names the check summary and the check still running", bodies.iter().any(|b| b.contains("tests (in_progress)") && b.contains("pending")), "");
+    v.check("green: the lead's reply names the check summary success", bodies.iter().any(|b| b.contains("success")), "");
     let prs = f.prs();
-    v.check("red and pending: the PRs are still open", prs[&rd].state == "open" && prs[&pd].state == "open", "");
+    v.check("red and pending: the PRs merged, not refused", prs[&rd].state == "closed" && prs[&pd].state == "closed", "");
     v.check(
-        "no merge request reached the forge for the red or pending PR",
-        !merges.iter().any(|r| [rd, pd].iter().any(|n| r.path.ends_with(&format!("/pulls/{n}/merge")))),
-        "",
-    );
-    v.check(
-        "the forge got exactly one merge, for the green PR",
-        merges.len() == 1 && merges[0].path == format!("/repos/{REPO}/pulls/{g}/merge"),
+        "the forge got exactly three merges, for the red, pending and green PRs in that order",
+        merges.iter().map(|m| m.path.clone()).collect::<Vec<_>>() == [rd, pd, g].map(|n| format!("/repos/{REPO}/pulls/{n}/merge")),
         format!("{:?}", merges.iter().map(|m| m.path.clone()).collect::<Vec<_>>()),
     );
     v.check(
@@ -72,18 +68,18 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
         merges.first().is_some_and(|m| m.header("authorization").ends_with(&f.token)),
         merges.first().map_or_else(|| "no merge".into(), |m| cut(&m.header("authorization"), 12)),
     );
-    v.check("the green draft PR was made ready before the merge", !prs[&g].draft && f.to("POST", "/graphql").len() == 1, "");
+    v.check("every draft PR was made ready before its merge", !prs[&g].draft && !prs[&rd].draft && !prs[&pd].draft && f.to("POST", "/graphql").len() == 3, "");
     v.check("the green PR is closed", prs[&g].state == "closed", "");
     let log = f.main_log();
     v.check(
-        "the forge's main has one new squashed commit with the PR's title",
-        log.len() >= 2 && log[0] == format!("Add green (#{g})") && log[1] == "seed" && f.rev("main") != before,
+        "the forge's main has three new squashed commits with the PRs' titles",
+        log.len() >= 4 && log[0] == format!("Add green (#{g})") && log[1] == format!("Add pending (#{pd})") && log[2] == format!("Add red (#{rd})") && log[3] == "seed" && f.rev("main") != before,
         format!("{log:?}"),
     );
     let main = f.rev("main");
     v.check("the merge's answer reached the lead (the squash commit's sha)", main != before && bodies.iter().any(|b| b.contains(&main)), "");
     v.check("the squashed commit holds the PR's file", !f.rev("main:green.txt").is_empty(), "");
-    v.check("the red and pending files are not on main", f.rev("main:red.txt").is_empty() && f.rev("main:pending.txt").is_empty(), "");
+    v.check("the red and pending files are on main", !f.rev("main:red.txt").is_empty() && !f.rev("main:pending.txt").is_empty(), "");
     let token = f.token.clone();
     v.check("no reply holds the token", !json!(replies).to_string().contains(&token), "");
     v.check("no model request held the token", !bodies.iter().any(|b| b.contains(&token)), "");

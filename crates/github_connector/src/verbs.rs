@@ -192,7 +192,7 @@ fn squash() -> MergeMethod {
     MergeMethod::Squash
 }
 
-/// Merge a green pull request, never by rebase: refuses unless it is open, targets the default branch and every check on the head commit passed; a draft is made ready first. Returns {merged, sha, number}.
+/// Merge a pull request, never by rebase: refuses unless it is open and targets the default branch; the checks on the head commit (none, pending, red or green) do not stop it and are named in the reply; a draft is made ready first. Returns {merged, sha, number, checks_summary (none|pending|failure|success), not_passed (each check that did not pass, as "name (state)")}.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Merge {
