@@ -1429,7 +1429,7 @@ async fn merge_squashes_a_green_pr() {
         .await;
     assert_eq!(
         r,
-        json!({"merged": true, "sha": "merged123", "number": 7}),
+        json!({"merged": true, "sha": "merged123", "number": 7, "checks_summary": "success", "not_passed": []}),
         "{r}"
     );
     let puts = requests_to(&f.gh, "/repos/acme/widgets/pulls/7/merge").await;
@@ -1474,7 +1474,7 @@ async fn merge_makes_a_draft_ready_first() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn merge_refuses_a_red_or_pending_check_naming_it_and_sends_no_merge() {
+async fn merge_sends_a_red_or_pending_check_and_names_it_in_the_reply() {
     let f = fx(json!({})).await;
     merge_setup(
         &f,
@@ -1491,26 +1491,72 @@ async fn merge_refuses_a_red_or_pending_check_naming_it_and_sends_no_merge() {
     let r = f
         .call(json!({"type": "merge", "repo": "acme/widgets", "number": 7}))
         .await;
-    let e = r["error"].as_str().unwrap();
-    assert!(e.contains("lint") && e.contains("build"), "{r}");
-    assert_eq!(r["reason"], "bad_arg");
-    assert!(requests_to(&f.gh, "/repos/acme/widgets/pulls/7/merge")
-        .await
-        .is_empty());
-    assert!(requests_to(&f.gh, "/graphql").await.is_empty());
+    assert_eq!(r["merged"], true, "{r}");
+    assert_eq!(r["sha"], "x", "{r}");
+    assert_eq!(r["number"], 7, "{r}");
+    assert_eq!(r["checks_summary"], "failure", "{r}");
+    assert_eq!(
+        r["not_passed"],
+        json!(["lint (failure)", "build (in_progress)"]),
+        "{r}"
+    );
+    assert!(r.get("error").is_none(), "{r}");
+    assert_eq!(
+        requests_to(&f.gh, "/repos/acme/widgets/pulls/7/merge")
+            .await
+            .len(),
+        1
+    );
 
     let g = fx(json!({})).await;
-    merge_setup(&g, false, "trunk", json!([]), 200, json!({"merged": true})).await;
-    let none = g
+    merge_setup(
+        &g,
+        false,
+        "trunk",
+        json!([{"name": "build", "status": "in_progress", "conclusion": null}]),
+        200,
+        json!({"merged": true, "sha": "y"}),
+    )
+    .await;
+    let p = g
         .call(json!({"type": "merge", "repo": "acme/widgets", "number": 7}))
         .await;
-    assert!(
-        none["error"].as_str().unwrap().contains("no checks"),
-        "{none}"
+    assert_eq!(p["merged"], true, "{p}");
+    assert_eq!(p["checks_summary"], "pending", "{p}");
+    assert_eq!(p["not_passed"], json!(["build (in_progress)"]), "{p}");
+    assert_eq!(
+        requests_to(&g.gh, "/repos/acme/widgets/pulls/7/merge")
+            .await
+            .len(),
+        1
     );
-    assert!(requests_to(&g.gh, "/repos/acme/widgets/pulls/7/merge")
-        .await
-        .is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn merge_merges_a_pr_with_no_checks_and_says_so() {
+    let f = fx(json!({})).await;
+    merge_setup(
+        &f,
+        false,
+        "trunk",
+        json!([]),
+        200,
+        json!({"merged": true, "sha": "z"}),
+    )
+    .await;
+    let r = f
+        .call(json!({"type": "merge", "repo": "acme/widgets", "number": 7}))
+        .await;
+    assert_eq!(r["merged"], true, "{r}");
+    assert_eq!(r["sha"], "z", "{r}");
+    assert_eq!(r["checks_summary"], "none", "{r}");
+    assert_eq!(r["not_passed"], json!([]), "{r}");
+    assert_eq!(
+        requests_to(&f.gh, "/repos/acme/widgets/pulls/7/merge")
+            .await
+            .len(),
+        1
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -739,9 +739,10 @@ async fn pr_status(id: &AgentId, kernel: &Arc<Kernel>, cfg: &Cfg, a: &verbs::PrS
     finish(r, &token)
 }
 
-/// `merge {repo, number, method?: squash|merge}`: squash-merge a green pull request.
-/// Refuses unless it is open, targets the default branch and every check on its head
-/// commit passed. A draft is marked ready first.
+/// `merge {repo, number, method?: squash|merge}`: squash-merge a pull request.
+/// Refuses unless it is open and targets the default branch. The checks on its head commit
+/// do not stop it (none, pending, red or green): the reply names their state. A draft is
+/// marked ready first.
 async fn merge(id: &AgentId, kernel: &Arc<Kernel>, cfg: &Cfg, a: &verbs::Merge) -> Value {
     const V: &str = "merge";
     const READY: &str = "mutation($id: ID!) { markPullRequestReadyForReview(input: {pullRequestId: $id}) { pullRequest { id } } }";
@@ -799,36 +800,26 @@ async fn merge(id: &AgentId, kernel: &Arc<Kernel>, cfg: &Cfg, a: &verbs::Merge) 
                     .collect()
             })
             .unwrap_or_default();
+        // The check state is information, not a stop: it goes in the reply, and a check that did
+        // not pass is named `name (state)`.
         let summary = checks_summary(&checks);
-        if summary != "success" {
-            let why = if checks.is_empty() {
-                "there are no checks on the head commit".to_string()
-            } else {
-                let open: Vec<String> = checks
-                    .iter()
-                    .filter(|c| {
-                        c["status"].as_str() != Some("completed")
-                            || matches!(
-                                c["conclusion"].as_str(),
-                                Some("failure" | "timed_out" | "cancelled" | "action_required" | "startup_failure")
-                            )
-                    })
-                    .map(|c| {
-                        format!(
-                            "{} ({})",
-                            c["name"].as_str().unwrap_or("?"),
-                            c["conclusion"].as_str().or(c["status"].as_str()).unwrap_or("?")
-                        )
-                    })
-                    .collect();
-                format!("not passed: {}", open.join(", "))
-            };
-            return Err(bad(
-                format!("team_github merge: #{number} is not green ({summary}): {why}"),
-                "number",
-                json!(number),
-            ));
-        }
+        let not_passed: Vec<String> = checks
+            .iter()
+            .filter(|c| {
+                c["status"].as_str() != Some("completed")
+                    || matches!(
+                        c["conclusion"].as_str(),
+                        Some("failure" | "timed_out" | "cancelled" | "action_required" | "startup_failure")
+                    )
+            })
+            .map(|c| {
+                format!(
+                    "{} ({})",
+                    c["name"].as_str().unwrap_or("?"),
+                    c["conclusion"].as_str().or(c["status"].as_str()).unwrap_or("?")
+                )
+            })
+            .collect();
         if pr["draft"].as_bool() == Some(true) {
             let reply = ge(api
                 .call(
@@ -868,7 +859,7 @@ async fn merge(id: &AgentId, kernel: &Arc<Kernel>, cfg: &Cfg, a: &verbs::Merge) 
                 json!(number),
             ));
         }
-        Ok(json!({"merged": true, "sha": made["sha"], "number": number}))
+        Ok(json!({"merged": true, "sha": made["sha"], "number": number, "checks_summary": summary, "not_passed": not_passed}))
     }
     .await;
     let mut out = finish(r, &token);

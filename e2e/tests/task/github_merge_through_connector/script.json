@@ -36,7 +36,7 @@
   ]
  },
  {
-  "say": "Merged pull request {{green_pr}}. Pull requests {{red_pr}} and {{pending_pr}} were refused: their checks have not passed.",
+  "say": "Merged pull requests {{red_pr}}, {{pending_pr}} and {{green_pr}}. Checks: {{red_pr}} failed (tests), {{pending_pr}} was pending (tests), {{green_pr}} passed.",
   "calls": [
    {
     "name": "done"
