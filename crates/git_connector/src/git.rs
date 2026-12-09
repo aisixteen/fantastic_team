@@ -396,6 +396,15 @@ pub(crate) async fn worktree_add(cfg: &Cfg, a: &WorktreeAdd) -> Result<Value, Va
         V,
     )
     .await?;
+    // THE WORKTREE'S AUTHOR (#407): every commit made in it, the connector's or a
+    // `git commit` in an agent's shell, carries the record's author; the repo's
+    // own checkout and every other directory keep theirs
+    if let Some((name, email)) = &cfg.author {
+        run(cfg, &cfg.repo_dir, &[], &["config", "extensions.worktreeConfig", "true"], None, V).await?;
+        for (k, v) in [("user.name", name), ("user.email", email)] {
+            run(cfg, &path, &[], &["config", "--worktree", k, v.as_str()], None, V).await?;
+        }
+    }
     Ok(json!({"path": target, "branch": branch, "base": base, "created": true}))
 }
 
