@@ -1,0 +1,77 @@
+[
+ {
+  "calls": [
+   {
+    "target": "bundles",
+    "type": "create",
+    "args": {
+     "bundle": "worker"
+    }
+   }
+  ]
+ },
+ {
+  "calls": [
+   {
+    "target": "{{id:1}}",
+    "type": "send",
+    "args": {
+     "text": "[lane:w1] Build the page bundle with esbuild-e2e-absent and commit it."
+    }
+   }
+  ]
+ },
+ {
+  "say": "blocked: esbuild-e2e-absent is not installed — the worker's sandbox has no esbuild-e2e-absent and no Go to build it — esbuild-e2e-absent on the sandbox PATH",
+  "calls": [
+   {
+    "target": "kernel",
+    "type": "delete_agent",
+    "args": {
+     "id": "{{id:1}}"
+    }
+   }
+  ],
+  "after": [
+   "w1"
+  ]
+ },
+ {
+  "calls": [
+   {
+    "name": "done"
+   }
+  ]
+ },
+ {
+  "calls": [
+   {
+    "target": "worker_exec",
+    "type": "run",
+    "args": {
+     "command": "sh",
+     "args": [
+      "-c",
+      "esbuild-e2e-absent --version"
+     ]
+    }
+   }
+  ],
+  "lane": "w1"
+ },
+ {
+  "calls": [
+   {
+    "target": "lead",
+    "type": "send",
+    "args": {
+     "text": "blocked: esbuild-e2e-absent is not installed — the worker's sandbox has no esbuild-e2e-absent and no Go to build it — esbuild-e2e-absent on the sandbox PATH"
+    }
+   },
+   {
+    "name": "done"
+   }
+  ],
+  "lane": "w1"
+ }
+]
