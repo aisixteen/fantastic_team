@@ -50,12 +50,14 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     cli::wait_served(t, 120.0, None).await;
     let m = t.model().clone();
     let bodies = m.raw_bodies();
+    // A tool reply sits JSON-escaped inside the request body: drop the escapes to match its fields.
+    let plain: Vec<String> = bodies.iter().map(|b| b.replace('\\', "")).collect();
     let f = &t.forge;
     let merges: Vec<_> = f.requests().into_iter().filter(|r| r.method == "PUT" && r.path.ends_with("/merge")).collect();
     v.check("the scripted lead played every turn, none past the end", m.consumed(), format!("served {} of {}", m.served(), m.turn_count()));
-    v.check("red: the lead's reply names the check summary and the check that failed", bodies.iter().any(|b| b.contains("tests (failure)") && b.contains("failure")), "");
-    v.check("pending: the lead's reply names the check summary and the check still running", bodies.iter().any(|b| b.contains("tests (in_progress)") && b.contains("pending")), "");
-    v.check("green: the lead's reply names the check summary success", bodies.iter().any(|b| b.contains("success")), "");
+    v.check("red: the lead's reply names the check summary and the check that failed", plain.iter().any(|b| b.contains("\"checks_summary\":\"failure\"") && b.contains("\"tests (failure)\"")), "");
+    v.check("pending: the lead's reply names the check summary and the check still running", plain.iter().any(|b| b.contains("\"checks_summary\":\"pending\"") && b.contains("\"tests (in_progress)\"")), "");
+    v.check("green: the lead's reply names the check summary success", plain.iter().any(|b| b.contains("\"checks_summary\":\"success\"")), "");
     let prs = f.prs();
     v.check("red and pending: the PRs merged, not refused", prs[&rd].state == "closed" && prs[&pd].state == "closed", "");
     v.check(
