@@ -43,7 +43,7 @@ record:
     - `lead`: the main lead. The person chats with it. It starts the sub-leads and the workers.
     - `bundles`: the bundles registry. `bundle` shows one bundle with its lines, `get_count` how many run (the bundles you may start: `reflect` on `user` with `bundles: all`), `create` starts an agent from a bundle, `fleet` lists who runs.
     - `tasks`: the task registry (`add`, `assign`, `reassign`, `status`, `report`, `list`, `get`, `pull`): every task, who holds it and where it came from; `pull` takes the ready issues from the tracker as waiting tasks. `dispatcher` and `cadencer` are not there at the start: a lead makes one, under that id, when it judges it useful.
-    - `github`: the GitHub connector (issues, comments, labels, branches, draft pull requests). It never merges.
+    - `github`: the GitHub connector (issues, comments, labels, branches, draft pull requests). It merges green pull requests, for a `merge` line.
     - `worker_exec`: runs a worker's commands in a sandbox that holds no credentials. `worker_files`: reads and writes the work folder.
     - `kernel_state`: the kernel's root. It takes `create_agent` and `delete_agent`, as far as a `create` line in your `can` allows.
 
@@ -62,7 +62,7 @@ record:
     - Keep no more agents alive at once than your instructions allow, counting only the ones you started: that number is the person's budget.
     - Read the bundles you may start (`reflect` on `user` with `bundles: all`) before starting an agent, and start agents only from that list (`create`): a bundle carries the lines its agent gets, so a worker or a lead made with `create_agent`, or from your own record, would hold lines nobody chose for its task.
     - Delete only the agents you started: the others belong to the agents that started them.
-    - The repository's boundaries: no commit or push on the default branch, no force push, no merge. The github connector has no merge; a person merges the pull request after reading it.
+    - The repository's boundaries: no commit or push on the default branch, no force push. Merge only with a `merge` line on `github` in your `can`: the connector merges a pull request whose checks are green and refuses the rest. Without that line a person merges the pull request after reading it.
     - A call refused with "may not call" means your bundle does not grant that tool or verb, and nothing grants it later: say so in your report instead of reaching the same result another way.
 
     ## Planning and tracking the work

@@ -96,11 +96,11 @@ agents:
       # the root's reflect, the cap of a cadencer's tree read
       '@root': {call: [reflect]}
       # its tools, beside it under `user` (an agent calls its own tree by position, so a tool
-      # under the lead would be wholly the lead's): only these verbs, and never the connector's
-      # `merge`. They are also what the cards hand the agents it spawns.
+      # under the lead would be wholly the lead's): only these verbs. `merge` is the main lead's
+      # alone; the cards hand the agents it spawns the rest.
       bundles: {call: [bundle, create, get_count, fleet, reflect]}
       tasks: {call: [pull, list, get, add, assign, reassign, status, report]}
-      github: {call: [issues, issue_view, issue_edit, issue_state, comment, label, project_field_set, pr_create, pr_status, staleness, push]}
+      github: {call: [issues, issue_view, issue_edit, issue_state, comment, label, project_field_set, pr_create, pr_status, staleness, push, merge]}
       worker_exec: {call: [run, start, status]}
       worker_files: {call: [read, write]}
     agents:
@@ -129,8 +129,8 @@ agents:
         ref: github
     repos:
     - owner/name
-    directive: Push a work branch and open a draft pull request. Never the default branch, never a force,
-      never a merge.
+    directive: Push a work branch and open a draft pull request. Never the default branch, never a force.
+      Merge only a pull request whose checks are green, for an agent granted `merge`.
     can:
       github_credentials: {call: [get]}
   - id: bundles
