@@ -185,6 +185,66 @@ async fn worktree_add_hands_git_a_plain_path() {
     assert!(list.contains("w1"), "{list}");
 }
 
+/// Run git in `dir` with no identity of its own (as an agent's shell does); `None` on failure.
+fn bare_git(dir: &Path, args: &[&str]) -> Option<String> {
+    let out = std::process::Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(args)
+        .env_remove("GIT_AUTHOR_NAME")
+        .env_remove("GIT_AUTHOR_EMAIL")
+        .env_remove("GIT_COMMITTER_NAME")
+        .env_remove("GIT_COMMITTER_EMAIL")
+        .env("EMAIL", "")
+        .output()
+        .unwrap();
+    out.status
+        .success()
+        .then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_shell_commit_in_a_worktree_carries_the_records_author() {
+    let f = fx(json!({}), None).await;
+    f.call(
+        json!({"type": "worktree_add", "path": "w1", "branch": "work/one", "base": "origin/main"}),
+    )
+    .await;
+    let w1 = f.ws.join("w1");
+    std::fs::write(w1.join("shell.txt"), "x\n").unwrap();
+    bare_git(&w1, &["add", "-A"]).unwrap();
+    bare_git(&w1, &["commit", "-m", "from the shell"]).expect("a shell commit in the worktree");
+    assert_eq!(
+        bare_git(&w1, &["log", "-1", "--format=%an <%ae>|%cn <%ce>"]).unwrap(),
+        "Team Bot <bot@team.test>|Team Bot <bot@team.test>"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_repos_own_checkout_keeps_no_worktree_author() {
+    let f = fx(json!({}), None).await;
+    f.call(
+        json!({"type": "worktree_add", "path": "w1", "branch": "work/one", "base": "origin/main"}),
+    )
+    .await;
+    assert_eq!(
+        bare_git(&f.ws.join("w1"), &["config", "user.email"]).as_deref(),
+        Some("bot@team.test")
+    );
+    assert_eq!(bare_git(&f.repo, &["config", "user.email"]), None);
+    assert_eq!(bare_git(&f.repo, &["config", "user.name"]), None);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_record_with_no_author_sets_none_in_the_worktree() {
+    let f = fx(json!({"author_name": null, "author_email": null}), None).await;
+    let r = f
+        .call(json!({"type": "worktree_add", "path": "w1", "branch": "work/one", "base": "origin/main"}))
+        .await;
+    assert_eq!(r["created"], true, "{r}");
+    assert_eq!(bare_git(&f.ws.join("w1"), &["config", "user.email"]), None);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn status_and_diff_stat_show_a_change() {
     let f = fx(json!({}), None).await;
