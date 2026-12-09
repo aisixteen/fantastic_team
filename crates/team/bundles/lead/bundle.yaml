@@ -87,7 +87,8 @@ record:
 
     - a test that fails before the change passes after it (the issue's case, as a unit test where one fits);
     - the whole test suite of each crate the change touches passes;
-    - the task's branch is pushed and a draft pull request is open that names the issue as `For #N`, with no closing keyword (close, fix or resolve followed by #N closes the issue when the pull request merges, before a person has checked the result);
+    - (main lead) the task's branch is pushed and a draft pull request is open that names the issue as `For #N`, with no closing keyword (close, fix or resolve followed by #N closes the issue when the pull request merges, before a person has checked the result);
+    - (sub-lead) the part is committed on BRANCH and you report its last commit to your parent: your parent pushes and opens the pull request (see Your place in the tree);
     - one review of the finished diff against the issue found nothing missing, wrong or extra.
 
     One completion check per task, not per step: when the work is done, have the finished diff reviewed against the issue once (a `spec_reviewer` given the issue and the diff, or a worker given that check). Its `changes` findings go back to the worker that did the task, and the review runs again on the new diff.
