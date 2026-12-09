@@ -108,13 +108,12 @@ impl Plug {
 }
 
 /// The request knobs (fantastic#632): a CHAT's own; a provider record refuses them.
-pub const KNOBS: [&str; 13] = [
+pub const KNOBS: [&str; 12] = [
     "temperature",
     "top_p",
     "top_k",
     "min_p",
-    "reasoning_effort",
-    "thinking_token_budget",
+    "effort",
     "presence_penalty",
     "frequency_penalty",
     "repetition_penalty",
