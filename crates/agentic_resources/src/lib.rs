@@ -49,7 +49,7 @@ pub mod verbs;
 
 use async_trait::async_trait;
 use cards::Card;
-use fantastic_bundle::py_repr;
+use fantastic_bundle::quote_str;
 use fantastic_kernel::bundle::{BundleError, Handler, Reply};
 use fantastic_kernel::refusal;
 use fantastic_kernel::{
@@ -301,7 +301,7 @@ fn bundle_reply(kernel: &Kernel, name: &str) -> Value {
         Some(c) => c.to_value(),
         None => refusal::refusal(
             refusal::NOT_FOUND,
-            format!("bundle {} not found", py_repr(name)),
+            format!("bundle {} not found", quote_str(name)),
         ),
     }
 }
@@ -330,7 +330,7 @@ where
             let Some(source) = kernel.resolve_target(src.as_str()) else {
                 return done(refusal::refusal(
                     refusal::NOT_FOUND,
-                    format!("agent {} not found", py_repr(&c.from.agent)),
+                    format!("agent {} not found", quote_str(&c.from.agent)),
                 ))
                 .await;
             };
@@ -338,7 +338,7 @@ where
             if !cards.iter().any(|k| k.name == bundle) {
                 return done(refusal::refusal(
                     refusal::NOT_FOUND,
-                    format!("bundle {} not found", py_repr(&bundle)),
+                    format!("bundle {} not found", quote_str(&bundle)),
                 ))
                 .await;
             }
@@ -350,7 +350,7 @@ where
     let Some(card) = cards.iter().find(|c| c.name == bundle) else {
         return done(refusal::refusal(
             refusal::NOT_FOUND,
-            format!("bundle {} not found", py_repr(&bundle)),
+            format!("bundle {} not found", quote_str(&bundle)),
         ))
         .await;
     };

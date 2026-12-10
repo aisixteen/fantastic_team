@@ -57,7 +57,7 @@ pub mod record;
 pub mod verbs;
 
 use async_trait::async_trait;
-use fantastic_bundle::py_repr;
+use fantastic_bundle::quote_str;
 use fantastic_kernel::bundle::{BundleError, Handler, Reply};
 use fantastic_kernel::refusal::{self, missing};
 use fantastic_kernel::{current_origin, AgentId, Item, Kernel};
@@ -145,7 +145,7 @@ fn holder_arg(kernel: &Kernel, verb: &str, h: &Holder) -> Result<Value, Value> {
     if kernel.resolve_target(id).is_none() {
         return Err(refusal::refusal(
             refusal::NOT_FOUND,
-            format!("{verb}: holder {} is not an agent", py_repr(id)),
+            format!("{verb}: holder {} is not an agent", quote_str(id)),
         ));
     }
     Ok(json!(h))
@@ -154,7 +154,7 @@ fn holder_arg(kernel: &Kernel, verb: &str, h: &Holder) -> Result<Value, Value> {
 fn not_found_task(verb: &str, id: &str) -> Value {
     refusal::refusal(
         refusal::NOT_FOUND,
-        format!("{verb}: task {} not found", py_repr(id)),
+        format!("{verb}: task {} not found", quote_str(id)),
     )
 }
 
@@ -236,7 +236,7 @@ async fn store_call(
                     };
                     let mut r = refusal::refusal(
                         refusal::STORE_REFUSED,
-                        format!("store {} refused: {text}", py_repr(&name)),
+                        format!("store {} refused: {text}", quote_str(&name)),
                     );
                     refusal::with(&mut r, "store_error", json!(text));
                     refusal::with(
@@ -558,7 +558,7 @@ fn add(
                 if tasks.contains_key(&id) {
                     return done(Err(refusal::refusal(
                         refusal::EXISTS,
-                        format!("add: task {} already exists", py_repr(&id)),
+                        format!("add: task {} already exists", quote_str(&id)),
                     )))
                     .await;
                 }
@@ -618,7 +618,7 @@ fn pull(
                 if let Some(e) = refl.get("error") {
                     return done(Err(refusal::refusal(
                         refusal::NOT_FOUND,
-                        format!("pull: tracker {} did not reflect: {e}", py_repr(&tr)),
+                        format!("pull: tracker {} did not reflect: {e}", quote_str(&tr)),
                     )))
                     .await;
                 }
@@ -752,7 +752,7 @@ fn assign(
                             refusal::ALREADY_HELD,
                             format!(
                                 "assign: task {} is held by {from}; use reassign",
-                                py_repr(&id)
+                                quote_str(&id)
                             ),
                         )))
                         .await
@@ -760,7 +760,7 @@ fn assign(
                     (true, true) => {
                         return done(Err(refusal::refusal(
                             refusal::NOT_HELD,
-                            format!("reassign: task {} has no holder; use assign", py_repr(&id)),
+                            format!("reassign: task {} has no holder; use assign", quote_str(&id)),
                         )))
                         .await
                     }
@@ -847,7 +847,7 @@ fn report(
             if kernel.resolve_target(who.as_str()).is_none() {
                 return done(Err(refusal::refusal(
                     refusal::NOT_FOUND,
-                    format!("report: {} is not an agent", py_repr(who.as_str())),
+                    format!("report: {} is not an agent", quote_str(who.as_str())),
                 )))
                 .await;
             }
@@ -857,7 +857,7 @@ fn report(
                         refusal::NOT_IN_SUBTREE,
                         format!(
                             "report: {} is not {c} or one of its descendants",
-                            py_repr(who.as_str())
+                            quote_str(who.as_str())
                         ),
                     )))
                     .await;
