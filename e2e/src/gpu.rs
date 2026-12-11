@@ -508,7 +508,7 @@ pub async fn ssh_spawn_run(t: &mut TeamCtx, v: &mut V, name: &str) -> Result<()>
     check_ins_ran(t, v, "").await;
     lead_on_default(t, v, "").await;
     workers_on_model(t, v, "");
-    let (ok, why) = cli::solved(&t.repo);
+    let (ok, why) = cli::solved(t, &t.repo);
     v.check(
         "solved in the local clone (the test passes on HEAD, the fix is committed)",
         ok,

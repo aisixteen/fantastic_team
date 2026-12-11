@@ -15,7 +15,7 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     let ok = cli::wait_served(t, 150.0, None).await;
     let m = t.model().clone();
     v.check("the scripted model played every turn, none past the end", ok && m.consumed(), format!("served {} of {}", m.served(), m.turn_count()));
-    let (ok, why) = cli::solved(&t.repo);
+    let (ok, why) = cli::solved(t, &t.repo);
     v.check("solved (the test passes on HEAD, the fix is committed)", ok, why);
     scenarios::busy_stuck_end(t, v, &before, scenarios::S1_REPORT).await;
     let lanes = m.request_lanes();

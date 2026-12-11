@@ -12,7 +12,7 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     gpu::check_ins_ran(t, v, "").await;
     gpu::lead_on_default(t, v, "").await;
     gpu::workers_on_model(t, v, "");
-    let (ok, why) = cli::solved(&t.repo);
+    let (ok, why) = cli::solved(t, &t.repo);
     v.check("solved (the test passes on HEAD, the fix is committed)", ok, why);
     let spawns = scenarios::spawns_of(t);
     v.check("the lead spawned at least one sub-lead", !spawns.is_empty(), format!("{spawns:?}"));

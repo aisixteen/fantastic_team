@@ -66,6 +66,16 @@ pub fn in_order(seen: &[(String, String)], wanted: &[(&str, &str)]) -> bool {
         .all(|(a, v)| it.any(|(x, y)| x == a && y == v))
 }
 
+/// The team's temp folder for the run folder `dir`: beside it (`<dir>.tmp`), not in it, as
+/// the log is: the run folder is the files root.
+#[must_use]
+pub fn tmp_path(dir: &Path) -> PathBuf {
+    PathBuf::from(format!(
+        "{}.tmp",
+        dir.display().to_string().trim_end_matches('/')
+    ))
+}
+
 /// One started team.
 pub struct Team {
     pub bin: PathBuf,
@@ -86,20 +96,22 @@ impl Team {
     pub fn new(bin: &Path, dir: &Path, extra: &[(String, String)]) -> Self {
         let home = dir.join("home");
         let _ = std::fs::create_dir_all(&home);
+        let tmp = tmp_path(dir);
+        let _ = std::fs::create_dir_all(&tmp);
         let mut env: Vec<(String, String)> = vec![
             ("PATH".into(), crate::path_var()),
             ("HOME".into(), home.display().to_string()),
-            (
-                "TMPDIR".into(),
-                crate::env("TMPDIR").unwrap_or_else(|| "/tmp".into()),
-            ),
+            ("TMPDIR".into(), tmp.display().to_string()),
             ("LANG".into(), "C.UTF-8".into()),
             ("GIT_CONFIG_NOSYSTEM".into(), "1".into()),
             ("GIT_TERMINAL_PROMPT".into(), "0".into()),
         ];
-        // the local channels' folder follows it: the kernel and this harness name the same one
-        if let Some(x) = crate::env("XDG_RUNTIME_DIR") {
-            env.push(("XDG_RUNTIME_DIR".into(), x));
+        // the local channels' folder: the kernel picks `XDG_RUNTIME_DIR`, else `TMPDIR`, as
+        // this harness does; the team's `TMPDIR` is the run's own, so the folder this harness
+        // reads is named to the kernel as `XDG_RUNTIME_DIR`
+        #[cfg(unix)]
+        if let Some(base) = fantastic_e2e::mcp::session::channel_folder().parent() {
+            env.push(("XDG_RUNTIME_DIR".into(), base.display().to_string()));
         }
         for (k, v) in extra {
             env.retain(|(x, _)| x != k);

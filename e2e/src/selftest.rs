@@ -1,6 +1,8 @@
 //! THE HARNESS'S OWN UNITS (the parts that are pure): the ssh
 //! twins' scripts put nothing of the team on the box and leave no placeholder unbound, the box's
-//! ssh config, the setup steps the tests name, and the kernel log's call lines.
+//! ssh config, the setup steps the tests name, the kernel log's call lines, and what keeps
+//! scenarios that run at once apart (ports, run and scratch folders, temp and home, the box's
+//! container and image build).
 //! `cargo test --manifest-path e2e/Cargo.toml` runs them.
 
 use crate::team;
@@ -154,4 +156,162 @@ fn the_log_reads_as_calls_in_order() {
         &seen,
         &[("worker_exec", "run"), ("worker_git", "fetch")]
     ));
+}
+
+/// A fresh folder for one unit, removed by the unit.
+fn unit_dir(name: &str) -> PathBuf {
+    fantastic_e2e::oslayer::mkdtemp(&format!("team-e2e-unit-{name}-")).expect("a temp folder")
+}
+
+#[test]
+fn a_headless_start_serves_the_web_ui_on_the_port_given_only() {
+    let given = |a: &[&str]| a.iter().map(|s| (*s).to_string()).collect::<Vec<_>>();
+    assert_eq!(crate::cli::start_args(None, None), given(&["--headless"]));
+    assert_eq!(
+        crate::cli::start_args(None, Some(41_234)),
+        given(&["webui", "--port", "41234"])
+    );
+    assert_eq!(
+        crate::cli::start_args(Some(&given(&["--headless"])), Some(41_235)),
+        crate::cli::webui_args(41_235)
+    );
+    // a test's own words are kept, the web UI's port included
+    let own = given(&["webui", "--port", "40001"]);
+    assert_eq!(crate::cli::start_args(Some(&own), Some(41_236)), own);
+    assert_eq!(crate::cli::start_args(Some(&own), None), own);
+}
+
+#[test]
+fn each_team_has_its_own_home_and_temp_and_the_harness_channel_folder() {
+    let root = unit_dir("team");
+    let (a, b) = (root.join("cli/one"), root.join("cli/two"));
+    let ta = team::Team::new(Path::new("/bin/true"), &a, &[]);
+    let tb = team::Team::new(Path::new("/bin/true"), &b, &[]);
+    let var = |t: &team::Team, k: &str| {
+        t.env
+            .iter()
+            .find(|(x, _)| x == k)
+            .map(|(_, v)| v.clone())
+            .unwrap_or_default()
+    };
+    assert_eq!(var(&ta, "HOME"), a.join("home").display().to_string());
+    assert_eq!(
+        var(&ta, "TMPDIR"),
+        root.join("cli/one.tmp").display().to_string()
+    );
+    assert_eq!(team::tmp_path(&a), root.join("cli/one.tmp"));
+    assert_ne!(var(&ta, "TMPDIR"), var(&tb, "TMPDIR"));
+    assert_ne!(var(&ta, "HOME"), var(&tb, "HOME"));
+    assert!(a.join("home").is_dir() && team::tmp_path(&a).is_dir());
+    // the temp folder is beside the run folder, not in its files root
+    assert!(!team::tmp_path(&a).starts_with(&a));
+    #[cfg(unix)]
+    {
+        let folder = fantastic_e2e::mcp::session::channel_folder();
+        let base = folder.parent().expect("a base").display().to_string();
+        assert_eq!(var(&ta, "XDG_RUNTIME_DIR"), base);
+        assert_eq!(var(&tb, "XDG_RUNTIME_DIR"), base);
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn runs_that_ask_at_once_get_folders_of_their_own() {
+    let root = unit_dir("fresh");
+    let n = 8;
+    let gate = std::sync::Arc::new(std::sync::Barrier::new(n));
+    let made: Vec<PathBuf> = (0..n)
+        .map(|_| {
+            let (root, gate) = (root.clone(), gate.clone());
+            std::thread::spawn(move || {
+                gate.wait();
+                crate::ctx::fresh_dir(&root, "cli/single_lead").expect("a folder")
+            })
+        })
+        .collect::<Vec<_>>()
+        .into_iter()
+        .map(|h| h.join().expect("a thread"))
+        .collect();
+    let distinct: BTreeSet<&PathBuf> = made.iter().collect();
+    assert_eq!(distinct.len(), n, "{made:?}");
+    assert!(made.contains(&root.join("cli/single_lead")));
+    assert!(made.contains(&root.join(format!("cli/single_lead.{n}"))));
+    assert!(made.iter().all(|d| d.is_dir()));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_scratch_folder_is_the_runs_own_and_outside_its_files_root() {
+    let root = unit_dir("scratch");
+    let run = root.join("cli_ssh/single_lead");
+    std::fs::create_dir_all(&run).expect("the run folder");
+    let one = crate::ctx::scratch_dir(&run, "server").expect("a scratch folder");
+    let two = crate::ctx::scratch_dir(&run, "server").expect("a scratch folder");
+    assert_eq!(one, team::tmp_path(&run).join("server"));
+    assert_eq!(two, team::tmp_path(&run).join("server.2"));
+    assert!(!one.starts_with(&run) && one.is_dir() && two.is_dir());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn the_box_image_is_built_once_for_runs_that_start_together() {
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use std::sync::{Arc, Barrier};
+    let root = unit_dir("image");
+    let lock = root.join("box.lock");
+    let made = Arc::new(AtomicBool::new(false));
+    let builds = Arc::new(AtomicUsize::new(0));
+    let n = 6;
+    let gate = Arc::new(Barrier::new(n));
+    let built: Vec<bool> = (0..n)
+        .map(|_| {
+            let (lock, made, builds, gate) =
+                (lock.clone(), made.clone(), builds.clone(), gate.clone());
+            std::thread::spawn(move || {
+                gate.wait();
+                crate::remote::build_once(
+                    &lock,
+                    || made.load(Ordering::SeqCst),
+                    || {
+                        builds.fetch_add(1, Ordering::SeqCst);
+                        made.store(true, Ordering::SeqCst);
+                        Ok(())
+                    },
+                )
+                .expect("the build")
+            })
+        })
+        .collect::<Vec<_>>()
+        .into_iter()
+        .map(|h| h.join().expect("a thread"))
+        .collect();
+    assert_eq!(builds.load(Ordering::SeqCst), 1);
+    assert_eq!(built.iter().filter(|b| **b).count(), 1, "{built:?}");
+    // made already: no build, no lock file needed
+    let again = crate::remote::build_once(&root.join("other.lock"), || true, || {
+        Err("no build when the image is there".into())
+    });
+    assert!(!again.expect("no build"));
+    // a failed build is the caller's error
+    let failed = crate::remote::build_once(&root.join("fail.lock"), || false, || {
+        Err("the build failed".into())
+    });
+    assert!(failed.is_err());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn each_box_has_its_own_container_and_a_port_podman_picks() {
+    let names: BTreeSet<String> = (0..32).map(|_| crate::remote::container_name()).collect();
+    assert_eq!(names.len(), 32);
+    let pid = format!("e2e-remote-{}-", std::process::id());
+    assert!(names.iter().all(|n| n.starts_with(&pid)), "{names:?}");
+    let args = crate::remote::run_args("e2e-remote-1-ab", vec!["--network".into(), "x".into()], "img:t");
+    assert_eq!(
+        args,
+        [
+            "run", "-d", "--name", "e2e-remote-1-ab", "--network", "x", "-p", "127.0.0.1::22",
+            "-e", "AUTHORIZED_KEY", "img:t"
+        ]
+    );
 }

@@ -101,9 +101,9 @@ fn test_passes(path: &Path) -> bool {
 }
 
 /// (solved, why not): the test fails on the start commit, passes on HEAD, the fix is a commit,
-/// and the work tree is clean.
+/// and the work tree is clean. Both commits are checked out in a scratch folder of `t`'s run.
 #[must_use]
-pub fn solved(repo: &Path) -> (bool, String) {
+pub fn solved(t: &TeamCtx, repo: &Path) -> (bool, String) {
     let log: Vec<String> = git(repo, &["log", "--format=%H"])
         .1
         .split_whitespace()
@@ -116,8 +116,9 @@ pub fn solved(repo: &Path) -> (bool, String) {
     if !status.is_empty() {
         return (false, format!("the work tree is not clean: {status:?}"));
     }
-    let Ok(tmp) = fantastic_e2e::oslayer::mkdtemp("team-e2e-solved-") else {
-        return (false, "no temp dir".into());
+    let tmp = match t.scratch("solved") {
+        Ok(d) => d,
+        Err(e) => return (false, format!("no scratch folder: {e}")),
     };
     let mut out = (true, String::new());
     for (rev, want) in [(log[log.len() - 1].clone(), false), (log[0].clone(), true)] {
@@ -244,6 +245,23 @@ pub fn lay_bundles(t: &TeamCtx, srcs: &[PathBuf]) -> Result<Vec<String>> {
     Ok(names)
 }
 
+/// The start words that serve the web UI on `port`.
+#[must_use]
+pub fn webui_args(port: u16) -> Vec<String> {
+    vec!["webui".into(), "--port".into(), port.to_string()]
+}
+
+/// The team's start words: `given`, else `--headless`; a headless start serves the web UI on
+/// `webui` when it is some ([`webui_args`]).
+#[must_use]
+pub fn start_args(given: Option<&[String]>, webui: Option<u16>) -> Vec<String> {
+    let args = given.map_or_else(|| vec!["--headless".to_string()], <[String]>::to_vec);
+    match webui {
+        Some(port) if args == ["--headless"] => webui_args(port),
+        _ => args,
+    }
+}
+
 /// Start the team binary as fantastic's CLI in the run folder (or its `sub`), on its shipped
 /// tree (its own first-run seed), then set the test's case up by the calls its `test.yaml`
 /// names ([`crate::setup::run`]). Sets `t.team`, `t.repo` (the fixture), `t.work`.
@@ -270,12 +288,15 @@ pub async fn start(t: &mut TeamCtx, s: Start) -> Result<()> {
     t.repo = make_fixture(&t.work)?;
     std::fs::create_dir_all(t.work.join("sandbox"))?;
     let mut team = Team::new(&t.binary, &t.work, &env);
-    let mut args = s.args.clone().unwrap_or_else(|| vec!["--headless".into()]);
-    if let Some(port) = crate::env("E2E_WEBUI_PORT") {
-        if args == ["--headless"] {
-            args = vec!["webui".into(), "--port".into(), port.clone()];
-            println!("WEBUI {} http://127.0.0.1:{port}/", t.name);
-        }
+    // `E2E_WEBUI` (set, not empty): a headless start serves the web UI instead, on a port
+    // chosen here per run, so parallel scenarios never share one
+    let webui = match crate::env("E2E_WEBUI") {
+        Some(_) => Some(fantastic_e2e::host::free_port()?),
+        None => None,
+    };
+    let args = start_args(s.args.as_deref(), webui);
+    if let Some(port) = webui.filter(|p| args == webui_args(*p)) {
+        println!("WEBUI {} http://127.0.0.1:{port}/", t.name);
     }
     team.start(&args).await?;
     // a person's own bundle is a folder they write into the team's `bundles/`, and a record
