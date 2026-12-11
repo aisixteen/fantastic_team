@@ -47,22 +47,28 @@ pub fn display_error(x11: Option<&str>, wayland: Option<&str>) -> Option<String>
     Some("no display: set DISPLAY or WAYLAND_DISPLAY to open the window".to_string())
 }
 
-/// SIGINT and SIGTERM end the app with exit code 0, which stops the child.
-#[cfg(all(feature = "tauri", unix))]
-fn exit_on_signals(app: &tauri::AppHandle) -> Result<(), String> {
+/// Installs the SIGINT and SIGTERM handlers now (inside a tokio runtime) and
+/// returns the future that resolves when either arrives (Ctrl-C off unix).
+#[cfg(unix)]
+pub fn termination() -> Result<impl std::future::Future<Output = ()> + Send + 'static, String> {
     use tokio::signal::unix::{signal, SignalKind};
 
     let mut int = signal(SignalKind::interrupt()).map_err(|e| format!("SIGINT: {e}"))?;
     let mut term = signal(SignalKind::terminate()).map_err(|e| format!("SIGTERM: {e}"))?;
-    let app = app.clone();
-    tauri::async_runtime::spawn(async move {
+    Ok(async move {
         tokio::select! {
             _ = int.recv() => {}
             _ = term.recv() => {}
         }
-        app.exit(0);
-    });
-    Ok(())
+    })
+}
+
+/// Off unix: Ctrl-C.
+#[cfg(not(unix))]
+pub fn termination() -> Result<impl std::future::Future<Output = ()> + Send + 'static, String> {
+    Ok(async {
+        let _ = tokio::signal::ctrl_c().await;
+    })
 }
 
 /// Open the window on the main thread and block until the app exits; then
@@ -78,8 +84,6 @@ pub fn run_window(spec: WindowSpec, on_exit: impl FnOnce() + Send + 'static) -> 
         .map_err(|e| format!("window url {}: {e}", spec.url))?;
     let app = tauri::Builder::default()
         .setup(move |app| {
-            #[cfg(unix)]
-            exit_on_signals(app.handle())?;
             if let Some(w) = app.get_webview_window(spec.label) {
                 w.set_title(&spec.title)?;
                 w.navigate(url)?;
