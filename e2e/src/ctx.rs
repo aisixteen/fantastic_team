@@ -188,8 +188,8 @@ pub fn provides_vars(plug: &Plug) -> BTreeMap<String, String> {
         _ => "anthropic",
     }
     .to_string();
-    if shape == "vllm" && plug.keyed() {
-        shape = "vllm_keyed".into();
+    if (shape == "vllm" || shape == "openai") && plug.keyed() {
+        shape = format!("{shape}_keyed");
     }
     let mut out = BTreeMap::new();
     out.insert("model_name".into(), plug.model_name());

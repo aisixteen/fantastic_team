@@ -56,8 +56,20 @@ The launcher builds the team binary (and the app shell beside it) once per run
 | costs | what answers | runs |
 | --- | --- | --- |
 | `free` | the scripted plug and the fake forge | `--free --no-model`, CI |
-| `gpu` | a real model: `BACKEND=vllm` (`VLLM_ENDPOINT`, `FANTASTIC_AI_MODEL`, `VLLM_KV_SLOTS`, `VLLM_KV_OVERFLOW`), `BACKEND=anthropic` (`ANTHROPIC_ENDPOINT`, `ANTHROPIC_API_KEY`, `FANTASTIC_AI_MODEL`), `BACKEND=openai` (`OPENAI_ENDPOINT`, `FANTASTIC_AI_MODEL`; through `probe <dir>`, base's launcher lists no `openai` plug) | by hand only |
+| `gpu` | a real model: `BACKEND=vllm` (`VLLM_ENDPOINT`, `FANTASTIC_AI_MODEL`, `VLLM_KV_SLOTS`, `VLLM_KV_OVERFLOW`), `BACKEND=anthropic` (`ANTHROPIC_ENDPOINT`, `ANTHROPIC_API_KEY`, `FANTASTIC_AI_MODEL`), `BACKEND=openai` (`OPENAI_ENDPOINT`, `FANTASTIC_AI_MODEL`, `OPENAI_API_KEY`; through `probe <dir>`, base's launcher lists no `openai` plug) | by hand only |
 | `turns` | a real model through the anthropic relay (`only_backend: anthropic`) | by hand only |
+
+The key of a `vllm` or `openai` plug is optional: with `VLLM_API_KEY` (vllm) or `OPENAI_API_KEY`
+(openai) set, its value reaches the team as `E2E_MODEL_KEY`, the provider gets a key store under it
+and `credentials` on a ref to that variable (provider shape `vllm_keyed`, `openai_keyed`); unset or
+empty, the server is reached keyless and the provider names no `credentials`. The `openai` plug
+also reads `MAX_TOKENS`, `OPENAI_TEMPERATURE` (a number) and `OPENAI_STOP` (a JSON list of strings).
+An openai run:
+
+```
+BACKEND=openai OPENAI_ENDPOINT=http://127.0.0.1:8080/v1 FANTASTIC_AI_MODEL=<served model> \
+  cargo run --manifest-path e2e/Cargo.toml -- probe e2e/tests/gpu_cli/single_lead
+```
 
 `E2E_MAX_REQUESTS` caps a real model's requests (60 on the relay, 200 by the agents' usage); past
 it the relay answers 429 or the team is stopped. `cost.json` (tokens, requests, the model, a USD
