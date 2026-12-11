@@ -79,9 +79,13 @@ async fn serve_and_wait(dir: Option<PathBuf>, target: Target) {
 /// the app with code 1.
 #[cfg(feature = "tauri")]
 fn main() {
-    use fantastic_team_app::window::{run_window, window_spec};
+    use fantastic_team_app::window::{display_error, run_window, window_spec};
 
     let (dir, target) = parse_args();
+    let var = |k| std::env::var(k).ok();
+    if let Some(e) = display_error(var("DISPLAY").as_deref(), var("WAYLAND_DISPLAY").as_deref()) {
+        fail(&e);
+    }
     let rt = match tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
