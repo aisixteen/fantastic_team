@@ -79,9 +79,13 @@ async fn serve_and_wait(dir: Option<PathBuf>, target: Target) {
 /// the app with code 1.
 #[cfg(feature = "tauri")]
 fn main() {
-    use fantastic_team_app::window::{run_window, window_spec};
+    use fantastic_team_app::window::{display_error, run_window, termination, window_spec};
 
     let (dir, target) = parse_args();
+    let var = |k| std::env::var(k).ok();
+    if let Some(e) = display_error(var("DISPLAY").as_deref(), var("WAYLAND_DISPLAY").as_deref()) {
+        fail(&e);
+    }
     let rt = match tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
@@ -90,6 +94,12 @@ fn main() {
         Err(e) => fail(&format!("the runtime: {e}")),
     };
     tauri::async_runtime::set(rt.handle().clone());
+    // Installed before the URL line, so a signal after that line is handled; the window's
+    // startup can take seconds, so a signal stops the child and exits without waiting for it.
+    let terminated = match rt.block_on(async { termination() }) {
+        Ok(t) => t,
+        Err(e) => fail(&e),
+    };
     let mut launched = match rt.block_on(bring_up(dir, &target)) {
         Ok(l) => l,
         Err(e) => fail(&e),
@@ -102,19 +112,40 @@ fn main() {
             fail(&e);
         }
     };
-    let (closed_tx, closed_rx) = tokio::sync::oneshot::channel::<()>();
-    let watcher = rt.spawn(async move {
-        tokio::select! {
-            _ = closed_rx => launched.stop().await,
-            status = launched.exited() => {
-                let _ = launched.stop().await;
-                ended(status);
+    let stop = std::sync::Arc::new(tokio::sync::Notify::new());
+    let signalled = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let watcher = rt.spawn({
+        let (stop, signalled) = (stop.clone(), signalled.clone());
+        async move {
+            tokio::select! {
+                _ = stop.notified() => {
+                    let stopped = launched.stop().await;
+                    if signalled.load(std::sync::atomic::Ordering::SeqCst) {
+                        match stopped {
+                            Ok(()) => std::process::exit(0),
+                            Err(e) => fail(&e),
+                        }
+                    }
+                    stopped
+                }
+                status = launched.exited() => {
+                    let _ = launched.stop().await;
+                    ended(status);
+                }
             }
+        }
+    });
+    rt.spawn({
+        let stop = stop.clone();
+        async move {
+            terminated.await;
+            signalled.store(true, std::sync::atomic::Ordering::SeqCst);
+            stop.notify_one();
         }
     });
     let handle = rt.handle().clone();
     let run = run_window(spec, move || {
-        let _ = closed_tx.send(());
+        stop.notify_one();
         match handle.block_on(watcher) {
             Ok(Ok(())) => {}
             Ok(Err(e)) => fail(&e),

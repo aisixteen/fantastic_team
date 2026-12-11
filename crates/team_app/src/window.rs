@@ -34,6 +34,43 @@ pub fn window_spec(url: &str) -> Result<WindowSpec, String> {
     })
 }
 
+/// The error when a Linux session has neither an X11 nor a Wayland display
+/// (`DISPLAY`, `WAYLAND_DISPLAY`); `None` when one is set or off Linux.
+pub fn display_error(x11: Option<&str>, wayland: Option<&str>) -> Option<String> {
+    if !cfg!(target_os = "linux") {
+        return None;
+    }
+    let set = |v: Option<&str>| v.is_some_and(|v| !v.is_empty());
+    if set(x11) || set(wayland) {
+        return None;
+    }
+    Some("no display: set DISPLAY or WAYLAND_DISPLAY to open the window".to_string())
+}
+
+/// Installs the SIGINT and SIGTERM handlers now (inside a tokio runtime) and
+/// returns the future that resolves when either arrives (Ctrl-C off unix).
+#[cfg(unix)]
+pub fn termination() -> Result<impl std::future::Future<Output = ()> + Send + 'static, String> {
+    use tokio::signal::unix::{signal, SignalKind};
+
+    let mut int = signal(SignalKind::interrupt()).map_err(|e| format!("SIGINT: {e}"))?;
+    let mut term = signal(SignalKind::terminate()).map_err(|e| format!("SIGTERM: {e}"))?;
+    Ok(async move {
+        tokio::select! {
+            _ = int.recv() => {}
+            _ = term.recv() => {}
+        }
+    })
+}
+
+/// Off unix: Ctrl-C.
+#[cfg(not(unix))]
+pub fn termination() -> Result<impl std::future::Future<Output = ()> + Send + 'static, String> {
+    Ok(async {
+        let _ = tokio::signal::ctrl_c().await;
+    })
+}
+
 /// Open the window on the main thread and block until the app exits; then
 /// call `on_exit`. The packaged config already declares the `main` window,
 /// so it is pointed at the spec's URL; without one, it is built here.
@@ -86,6 +123,18 @@ mod tests {
         assert_eq!(spec.url, "http://127.0.0.1:9123/canvas_page/file/index.html");
         assert_eq!(spec.label, "main");
         assert_eq!(spec.title, TITLE);
+    }
+
+    #[test]
+    fn display_error_needs_x11_or_wayland_on_linux() {
+        if cfg!(target_os = "linux") {
+            assert!(display_error(None, None).unwrap().contains("no display"));
+            assert!(display_error(Some(""), Some("")).is_some());
+            assert!(display_error(Some(":0"), None).is_none());
+            assert!(display_error(None, Some("wayland-0")).is_none());
+        } else {
+            assert!(display_error(None, None).is_none());
+        }
     }
 
     #[test]
