@@ -300,6 +300,50 @@ mod tests {
         assert!(!w.grants.contains_key("tasks") && !w.grants.contains_key("github"));
     }
 
+    /// Base #952, decision C: the lead's text says who the person is (the page leg
+    /// `canvas_ws` and the TUI are the person, `mcp` a tool acting for the person), and
+    /// its merge lines say what team #411/#412 shipped (the main lead's `merge` line, a
+    /// merge the checks do not stop).
+    #[test]
+    fn the_lead_card_names_the_person_and_how_a_merge_goes() {
+        let l = card("lead").directive;
+        let (_, place) = l
+            .split_once("## Your place in the tree")
+            .expect("the place section");
+        let (place, _) = place
+            .split_once("## Worktrees")
+            .expect("the worktrees section");
+        for s in [
+            "`[from canvas_ws]` is the person's",
+            "The terminal app (the TUI) is the person too",
+            "arrives with no `[from …]` line",
+            "`mcp` is the coding CLI's leg, a tool acting for the person",
+            "never refuse one as another agent's",
+            "through the page, the TUI or `mcp`",
+        ] {
+            assert!(place.contains(s), "the place section lacks {s}");
+        }
+        for s in [
+            "the main lead holds one, the leads it starts do not",
+            "(none, pending, red or green) do not stop the merge",
+            "`checks_summary`",
+            "`not_passed`",
+            "It merges for a `merge` line, whatever the checks.",
+        ] {
+            assert!(l.contains(s), "lead card lacks {s}");
+        }
+        for stale in [
+            "or the MCP channel",
+            "merges green pull requests",
+            "whose checks are green",
+            "refuses the rest",
+            "merges stay with the person",
+            "never merges",
+        ] {
+            assert!(!l.contains(stale), "lead card still says {stale}");
+        }
+    }
+
     #[test]
     fn bundles_name_no_provider_or_model() {
         for (name, text) in ALL {

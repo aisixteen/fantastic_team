@@ -527,6 +527,17 @@ mod tests {
         k.stop().await;
     }
 
+    /// The github connector's directive says what its `merge` does since team #412: only
+    /// for an agent granted `merge`, and the checks do not stop it (base #952).
+    #[test]
+    fn the_github_directive_says_the_checks_do_not_stop_a_merge() {
+        let doc = declared(Path::new("/team"));
+        let d = rec_in(&doc, GITHUB)["directive"].to_string();
+        assert!(d.contains("only for an agent granted `merge`"), "{d}");
+        assert!(d.contains("its checks do not stop the merge"), "{d}");
+        assert!(!d.contains("green"), "{d}");
+    }
+
     /// The lead's tools sit beside it under `user`, not under it: the lead reaches them only by
     /// its written lines (never the connector's `merge`), holds no line on the connector's key
     /// store, and the connector still reads its key (the cap is `user`'s tree). The page's leg
