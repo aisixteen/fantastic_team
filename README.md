@@ -114,7 +114,7 @@ The build packs fantastic's canvas page with a pinned esbuild. With no vendored 
 
 ## The app
 
-`crates/team_app` builds `fantastic_team_app`, a launcher that starts the binary (`webui --port 8765`) and waits until its web UI answers. `app/tauri.conf.json` is the packaging for a desktop window (macOS, Windows, Linux); the window loads the web UI on `127.0.0.1` only. The window is not built yet. The dispatcher is the home screen: each worker row has Start, Pause and Stop buttons, and Stop asks first. Build steps, controls and the signing notes are in [app/README.md](app/README.md).
+`app/` holds the desktop app: the crate that builds `fantastic_team_app`, a launcher that starts the binary (`webui --port 8765`) and waits until its web UI answers, and beside it `app/tauri.conf.json`, the packaging for a desktop window (macOS, Windows, Linux); the window loads the web UI on `127.0.0.1` only. `scripts/app.sh` and `scripts/bundle.sh` build the app and its unsigned installers on each OS. The window has not been run yet. The dispatcher is the home screen: each worker row has Start, Pause and Stop buttons, and Stop asks first. Build steps, controls and the signing notes are in [app/README.md](app/README.md).
 
 ## Security model
 
@@ -178,7 +178,7 @@ A worker or the whole team is exported and imported with fantastic's own bluepri
 
 ## Tests and CI
 
-Unit tests: `cargo test --workspace`. Also `cargo clippy --workspace --all-targets -- -D warnings`, `cargo fmt --check`, and the shell tests `sh tests/new_task.sh`, `sh tests/repro_scripts.sh`. None of them needs a network or a key.
+Unit tests: `cargo test --workspace`. Also `cargo clippy --workspace --all-targets -- -D warnings`, `cargo fmt --check`, and the shell tests `sh tests/new_task.sh`, `sh tests/repro_scripts.sh`, `sh tests/app_scripts.sh`. None of them needs a network or a key.
 
 End to end (e2e/README.md): a Rust crate on fantastic's own e2e harness (`fantastic-e2e`, a dependency: its launcher, lanes and probe process), the team binary as the kernel under test. Three tiers:
 
@@ -206,7 +206,7 @@ CI is manual: `.github/workflows/ci.yml` runs only on `workflow_dispatch`. `gh w
 | `team_dispatcher.tools` | The dispatcher: `open` grants the page's leg what opening a node takes; `control` starts, pauses, stops, hands a task to, adds or removes a worker. |
 | cadencer | Sends each group's AI driver a digest of its workers, and reports the load counts in `status`. |
 | html views | The task registry, the cadencer, the github connector and the bundles registry carry their own html views in their `reflect`; `declared_views.rs` lists them and grants the page's leg each one's `reflect` and calls. No view shows a secret. |
-| `team_app` | The launcher `fantastic_team_app` for the desktop app. See The app. |
+| `app/` (`fantastic-team-app`) | The launcher `fantastic_team_app` for the desktop app. See The app. |
 | `crates/team/src/new_team.rs` | The team's fixed ids (the lead, the bundles registry, the GitHub connector, the task registry, the worker's tools; the blueprint `crates/team/blueprint.yaml` declares them) and the writer of the bundles (`crates/team/bundles/`, embedded in `crates/team/src/bundles.rs`). |
 
 ## Updating fantastic

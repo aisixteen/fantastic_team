@@ -1,0 +1,97 @@
+# INSTALLERS, run by hand (#37): `gh workflow run installers.yml --ref <branch> [-f os=macos|windows|linux]`.
+# Builds the desktop app's UNSIGNED installers on each OS, the way aisixteen/fantastic's
+# installers.yml does (`cargo tauri bundle --no-sign --no-binary-patching` on binaries already
+# built), through the two scripts a laptop runs too:
+#   sh scripts/app.sh --target <triple>      the headless binary (staged as the app's sidecar) and the app
+#   sh scripts/bundle.sh --target <triple>   the installers, SHA256SUMS and what is signed first
+# and keeps, 7 days, per OS:
+#   installer-<triple>   macOS: the DMG; Windows: the msi and the NSIS setup; Linux: the .deb
+#   to-sign-<triple>     macOS: the .app; Windows: the two .exe files (none for Linux)
+# No signing secret, certificate or key is on GitHub; every signature is made by hand on the
+# maintainer's laptop (app/README.md). This workflow publishes nothing.
+name: installers
+run-name: installers · ${{ inputs.os }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      os:
+        description: "The installers to build. all: macOS, Windows and Linux."
+        type: choice
+        options:
+          - all
+          - macos
+          - windows
+          - linux
+        default: all
+
+permissions:
+  contents: read
+
+concurrency:
+  group: installers-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  bundle:
+    name: installers · ${{ matrix.target }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        # The OS set comes from the `os` input. macOS: Apple silicon, as fantastic's DMG. Linux:
+        # ubuntu-24.04, not ubuntu-latest, since the app links glibc (fantastic keeps Debian 13's
+        # floor).
+        include: ${{ fromJSON(inputs.os == 'macos' && '[{"os":"macos-latest","target":"aarch64-apple-darwin","kind":"macos"}]' || inputs.os == 'windows' && '[{"os":"windows-latest","target":"x86_64-pc-windows-msvc","kind":"windows"}]' || inputs.os == 'linux' && '[{"os":"ubuntu-24.04","target":"x86_64-unknown-linux-gnu","kind":"linux"}]' || '[{"os":"macos-latest","target":"aarch64-apple-darwin","kind":"macos"},{"os":"windows-latest","target":"x86_64-pc-windows-msvc","kind":"windows"},{"os":"ubuntu-24.04","target":"x86_64-unknown-linux-gnu","kind":"linux"}]') }}
+    env:
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: toolchain (rust-toolchain.toml)
+        run: |
+          pin=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
+          echo "pinned: $pin"
+          rustup show
+          # guard: the runner's rustc must be the pin (rustup reads rust-toolchain.toml)
+          case "$(rustc -V)" in
+            "rustc $pin "*) ;;
+            *) echo "::error::rustc is $(rustc -V), not the pin $pin"; exit 1 ;;
+          esac
+          rustup target add "$TARGET"
+      # fantastic's canvas page builds esbuild from pinned source with Go, and packs with zip
+      - uses: actions/setup-go@v6
+        with:
+          go-version: "1.23.4"
+          cache: false
+      - name: zip (the canvas packer's; not on the Windows image)
+        if: runner.os == 'Windows'
+        run: choco install zip --no-progress -y
+      - name: webview libraries (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev libssl-dev build-essential
+      - name: the tauri CLI (the crates.io one, no npm)
+        run: cargo install tauri-cli --version 2.12.1 --locked
+      - name: the app and its sidecar
+        run: sh scripts/app.sh --target "$TARGET"
+      - name: the installers, unsigned
+        run: sh scripts/bundle.sh --target "$TARGET"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer-${{ matrix.target }}
+          path: dist/installers/
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        if: matrix.kind != 'linux'
+        with:
+          name: to-sign-${{ matrix.target }}
+          path: dist/to-sign/
+          if-no-files-found: error
+          retention-days: 7

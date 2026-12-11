@@ -2,5 +2,7 @@
 .fantastic/
 *.pem
 .env
-/crates/team_app/gen/
+/app/gen/
+/app/binaries/
+/dist/
 e2e/web/backends/sampling.json
