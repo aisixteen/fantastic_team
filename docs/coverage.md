@@ -67,7 +67,6 @@ The inventory is `gh issue list --state closed` on aisixteen/fantastic_team (59 
 | #58 | Dispatcher is the main view: tree of teams, groups, workers; controls | `crates/team/src/dispatcher.rs::control_via_kernel_stop_needs_confirm_then_reaches_the_node` | `e2e/tests/dispatcher/stop_asks_then_stops`, `e2e/tests/dispatcher/hand_task_add_worker` | covered |
 | #80 | README plays the video inline; the video was later deleted by #152 | none | n/a (superseded by #152) | n/a |
 | #95 | Group driver wakes only on a digest or an escalation | none (the unwired driver library went in #292) | `e2e/tests/dispatcher/digest_reaches_driver` | e2e only |
-| #96 | Design briefs: idempotent task that carves screens into design/ | `tests/design_briefs.sh::first_run_writes_everything`, `tests/design_briefs.sh::second_run_changes_nothing`, `tests/design_briefs.sh::check_passes_good_briefs` | n/a (shell script; the shell test runs it for real) | covered |
 | #101 | Cargo.lock refreshed once; Go 1.21 or later documented (the Go note has no test) | `crates/team/tests/fantastic_pin.rs::lock_pins_one_fantastic_commit` | n/a (build config) | units only |
 | #102 | A new task starts the worker with a clear context | none | deferred to the e2e phase | missing |
 | #109 | Dispatcher: groups are a record field of the dispatcher | `crates/team/src/dispatcher.rs::control_via_kernel_add_worker_creates_the_agent_under_the_dispatcher_and_lists_it` | `e2e/tests/dispatcher/digest_reaches_driver` | covered |
