@@ -7,10 +7,11 @@
 //! Nothing here is a team or fantastic verb: it is the box a person would ssh into.
 //!
 //! - THE IMAGE (`image`): debian with those packages, its tag a hash of the image's own files, so
-//!   a second run builds nothing.
-//! - START (`Remote::start`): a throwaway ed25519 key per run in the run folder, the container's
-//!   sshd on a mapped 127.0.0.1 port, a login `team` that takes only that key, and an ssh config
-//!   naming the box `box` (`ssh -F <config> box '<command>'`, the one form the agents are told).
+//!   a second run builds nothing; runs that start together build it once (`build_once`).
+//! - START (`Remote::start`): a throwaway ed25519 key per run in the run folder, a container
+//!   name of its own (`container_name`), the container's sshd on a 127.0.0.1 port podman picks,
+//!   a login `team` that takes only that key, and an ssh config naming the box `box`
+//!   (`ssh -F <config> box '<command>'`, the one form the agents are told).
 //! - GATEWAY (`gateway_url`): a service of the test on the host's 127.0.0.1 (the fake forge) is
 //!   reached from the container through Podman's host gateway, `host.containers.internal`; under
 //!   local rootless Podman with pasta the container gets `--map-host-loopback` and the name is
@@ -214,16 +215,48 @@ pub fn image_tag() -> String {
     hex(&h.finalize())[..16].to_string()
 }
 
-/// The box's image, built when its tag is missing. Returns its ref.
+/// `build` runs only when `have` says no, under an exclusive lock on the file `lock` (made when
+/// missing): callers that start at once, in one process or several, build once, and the others
+/// find it made once the lock is theirs. True when this call built.
+///
+/// # Errors
+/// The lock cannot be taken, or `build` failed.
+pub fn build_once(
+    lock: &Path,
+    have: impl Fn() -> bool,
+    build: impl FnOnce() -> Result<()>,
+) -> Result<bool> {
+    if have() {
+        return Ok(false);
+    }
+    let _held = fantastic_e2e::oslayer::exclusive_lock(lock)?;
+    if have() {
+        return Ok(false);
+    }
+    build()?;
+    Ok(true)
+}
+
+/// The box's image, built when its tag is missing ([`build_once`]: one build for the runs that
+/// start together, the lock in this user's temp folder, named by the tag). Returns its ref.
 ///
 /// # Errors
 /// A build that fails.
 pub fn image() -> Result<String> {
-    let r = format!("{IMAGE}:{}", image_tag());
-    if have_image(&r) {
+    let tag = image_tag();
+    let r = format!("{IMAGE}:{tag}");
+    let lock = std::env::temp_dir().join(format!("fantastic-team-box-{tag}.lock"));
+    if !build_once(&lock, || have_image(&r), || build_image(&r))? {
         println!("  box: image {r} is cached");
-        return Ok(r);
     }
+    Ok(r)
+}
+
+/// `podman build` of the box's image as `r`.
+///
+/// # Errors
+/// A build that fails.
+fn build_image(r: &str) -> Result<()> {
     let started = crate::now();
     let ctx = fantastic_e2e::oslayer::mkdtemp("team-e2e-image-")?;
     std::fs::write(ctx.join("Containerfile"), IMAGE_FILE)?;
@@ -233,7 +266,7 @@ pub fn image() -> Result<String> {
         &[
             "build",
             "-t",
-            &r,
+            r,
             "-f",
             &ctx.join("Containerfile").display().to_string(),
             &ctx.display().to_string(),
@@ -244,7 +277,7 @@ pub fn image() -> Result<String> {
     let _ = std::fs::remove_dir_all(&ctx);
     built?;
     println!("  box: built {r} in {:.0}s", crate::now() - started);
-    Ok(r)
+    Ok(())
 }
 
 /// A throwaway ed25519 key at `folder/id_remote` (no passphrase, 0600). Returns its path.
@@ -305,6 +338,33 @@ pub fn ssh_argv(config: &Path, command: Option<&str>) -> Vec<String> {
     a
 }
 
+/// A container name of its own for one run: `e2e-remote-<this process>-<random>`.
+#[must_use]
+pub fn container_name() -> String {
+    format!(
+        "e2e-remote-{}-{}",
+        std::process::id(),
+        fantastic_e2e::fixtures::token_hex(4)
+    )
+}
+
+/// The `podman run` words of the box `name`: detached, `network`, sshd published on a host
+/// port of `LOGIN` that podman picks (none fixed), the key's public half read from the
+/// environment.
+#[must_use]
+pub fn run_args(name: &str, network: Vec<String>, image_ref: &str) -> Vec<String> {
+    let mut args: Vec<String> = vec!["run".into(), "-d".into(), "--name".into(), name.into()];
+    args.extend(network);
+    args.extend([
+        "-p".into(),
+        format!("{LOGIN}::22"),
+        "-e".into(),
+        "AUTHORIZED_KEY".into(),
+        image_ref.into(),
+    ]);
+    args
+}
+
 /// One container for one run; [`Remote::stop`] removes it.
 pub struct Remote {
     pub run_dir: PathBuf,
@@ -328,23 +388,14 @@ impl Remote {
             .to_string();
         let mut me = Self {
             run_dir: run_dir.to_path_buf(),
-            name: format!("e2e-remote-{}", fantastic_e2e::fixtures::token_hex(4)),
+            name: container_name(),
             config: run_dir.join("remote-key").join("ssh_config"),
             key,
             port: 0,
             started: true,
         };
         let exe = podman().ok_or("no podman on this machine")?;
-        let mut args: Vec<String> =
-            vec!["run".into(), "-d".into(), "--name".into(), me.name.clone()];
-        args.extend(network_args());
-        args.extend([
-            "-p".into(),
-            format!("{LOGIN}::22"),
-            "-e".into(),
-            "AUTHORIZED_KEY".into(),
-            image_ref.into(),
-        ]);
+        let args = run_args(&me.name, network_args(), image_ref);
         // the key's public half goes in the environment, never in an argv
         let out = run_bounded(
             Command::new(exe).args(&args).env("AUTHORIZED_KEY", &public),

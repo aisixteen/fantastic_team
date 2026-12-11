@@ -241,13 +241,7 @@ impl TeamCtx {
                 .join("runs")
                 .join(fantastic_e2e::oslayer::stamp()),
         };
-        let mut run_dir = base.join(&name);
-        let mut n = 1;
-        while run_dir.exists() {
-            n += 1;
-            run_dir = base.join(format!("{name}.{n}"));
-        }
-        std::fs::create_dir_all(&run_dir)?;
+        let run_dir = fresh_dir(&base, &name)?;
         println!("\n=== {name}\n    run dir: {}", run_dir.display());
         let spec = fantastic_e2e::host::ensure_runtime(&ctx.repo, &ctx.runtime)?;
         let binary = spec.cmd[0].clone();
@@ -324,6 +318,14 @@ impl TeamCtx {
             check_in_leads: Vec::new(),
             elapsed: 0.0,
         })
+    }
+
+    /// A fresh scratch folder of this run ([`scratch_dir`]). The caller removes it.
+    ///
+    /// # Errors
+    /// The folder cannot be made.
+    pub fn scratch(&self, name: &str) -> Result<PathBuf> {
+        scratch_dir(&self.run_dir, name)
     }
 
     /// The scripted plug (a free test's).
@@ -509,6 +511,40 @@ pub async fn run(ctx: Ctx, body: Body) -> Result<Outcome> {
     }
     t.close(v.ok()).await;
     Ok(v.finish())
+}
+
+/// A folder made new under `base`: `<name>`, else the first free `<name>.<n>` (n from 2). Each
+/// name is taken by one `create_dir`, so two runs that ask at once get two folders.
+///
+/// # Errors
+/// A folder that cannot be made for a reason other than its name being taken.
+pub fn fresh_dir(base: &Path, name: &str) -> Result<PathBuf> {
+    let first = base.join(name);
+    if let Some(parent) = first.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let mut n = 1;
+    loop {
+        let d = if n == 1 {
+            first.clone()
+        } else {
+            base.join(format!("{name}.{n}"))
+        };
+        match std::fs::create_dir(&d) {
+            Ok(()) => return Ok(d),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => n += 1,
+            Err(e) => return Err(e.into()),
+        }
+    }
+}
+
+/// A fresh scratch folder of the run folder `run_dir`: [`fresh_dir`] of `name` under its temp
+/// folder ([`crate::team::tmp_path`]: beside the run folder, outside the team's files root).
+///
+/// # Errors
+/// The folder cannot be made.
+pub fn scratch_dir(run_dir: &Path, name: &str) -> Result<PathBuf> {
+    fresh_dir(&crate::team::tmp_path(run_dir), name)
 }
 
 /// A probe that cannot run here: its reason.

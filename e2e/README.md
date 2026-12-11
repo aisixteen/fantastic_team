@@ -20,6 +20,24 @@ The launcher builds the team binary (and the app shell beside it) once per run
 `plug`, `setup`), a plug's input (`script.json` for the scripted plug) and `probe.rs`.
 `build.rs` registers every `probe.rs` (base's `probe_registry::write`).
 
+## Running at once
+
+Base's launcher starts every free test at once (`--lanes` bounds the model tests only), so each
+test keeps to its own:
+
+- ports: every kernel, plug, forge and web UI port is a free one chosen at run time (`127.0.0.1:0`
+  or base's `host::free_port`); `E2E_WEBUI=1` serves each team's web UI on a port of its own and
+  prints its URL (`WEBUI <test> http://127.0.0.1:<port>/`).
+- folders: the run folder `runs/<stamp>/<group>/<id>` (a second one of the same name gets `.2`),
+  the team's `HOME` in it, its `TMPDIR` and the probe's scratch folders beside it
+  (`<id>.tmp/`). The team's `XDG_RUNTIME_DIR` names the channel folder this harness reads.
+- the box of the ssh twins: one image build for the runs that start together (a lock in the
+  temp folder, named by the image's tag), then a container of its own per run
+  (`e2e-remote-<pid>-<random>`) whose sshd podman publishes on a free 127.0.0.1 port.
+
+A test that needs something only one can hold (the one display, the one shared model server)
+sets `exclusive: true` in its `test.yaml`: it runs after the others, alone.
+
 ## What is the team's own (`src/`)
 
 - `scripted.rs`: the scripted Messages plug with LANES (a script per agent, `after` holds,
