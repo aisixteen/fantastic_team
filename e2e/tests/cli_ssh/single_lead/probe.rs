@@ -28,6 +28,7 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     v.check("A: it played every turn of its part", ok, format!("served {} of {per_run}", t.model().served()));
     scenarios::single_end(t, v, "A", &before).await;
     folds::check(t, v, "A: ", at, &found, &lead).await;
+    folds::check_ledger(t, v, "A: ", &lead).await;
     let runs = ssh::box_replies(t, "main");
     let last5 = &runs[runs.len().saturating_sub(5)..];
     v.check(
