@@ -20,7 +20,7 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     let ok = ssh::hand(t, LEAD, TASK, None, 240.0).await;
     let m = t.model().clone();
     v.check("the scripted model played every turn, none past the end", ok && m.consumed(), format!("served {} of {}", m.served(), m.turn_count()));
-    let (ok, why) = cli::solved(&t.repo);
+    let (ok, why) = cli::solved(t, &t.repo);
     v.check("solved in the local clone (the test passes on HEAD, the fix is committed)", ok, why);
     scenarios::busy_stuck_end(t, v, &before, ssh::S1_REPORT).await;
     let lanes = m.request_lanes();

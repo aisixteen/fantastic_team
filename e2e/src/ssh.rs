@@ -239,9 +239,19 @@ impl BoxRun {
 
     /// The checks every twin shares.
     pub async fn end(&mut self, t: &TeamCtx, v: &mut V, label: &str, solved: bool, landed: bool) {
-        let tmp = fantastic_e2e::oslayer::mkdtemp("team-e2e-server-")
-            .unwrap_or_else(|_| std::env::temp_dir());
-        let server = tmp.join("server");
+        // no scratch folder: the clone below fails, and so do the checks that read it
+        let tmp = t.scratch("server");
+        if let Err(e) = &tmp {
+            v.check(
+                format!("{label}a scratch folder for the git server's clone"),
+                false,
+                e.to_string(),
+            );
+        }
+        let server = tmp
+            .as_ref()
+            .map(|d| d.join("server"))
+            .unwrap_or_default();
         let _ = std::process::Command::new("git")
             .arg("clone")
             .arg("-q")
@@ -249,7 +259,7 @@ impl BoxRun {
             .arg(&server)
             .output();
         if solved {
-            let (ok, why) = cli::solved(&server);
+            let (ok, why) = cli::solved(t, &server);
             v.check(format!("{label}solved on the test's git server (the test passes on its HEAD, the fix is committed)"), ok, why);
         }
         self.server_files.clear();
@@ -268,7 +278,9 @@ impl BoxRun {
             .1
             .trim()
             .to_string();
-        let _ = std::fs::remove_dir_all(&tmp);
+        if let Ok(d) = &tmp {
+            let _ = std::fs::remove_dir_all(d);
+        }
         let on_server: Vec<String> = log
             .lines()
             .filter_map(|l| l.split_whitespace().next().map(str::to_string))

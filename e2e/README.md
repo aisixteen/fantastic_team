@@ -20,6 +20,24 @@ The launcher builds the team binary (and the app shell beside it) once per run
 `plug`, `setup`), a plug's input (`script.json` for the scripted plug) and `probe.rs`.
 `build.rs` registers every `probe.rs` (base's `probe_registry::write`).
 
+## Running at once
+
+Base's launcher starts every free test at once (`--lanes` bounds the model tests only), so each
+test keeps to its own:
+
+- ports: every kernel, plug, forge and web UI port is a free one chosen at run time (`127.0.0.1:0`
+  or base's `host::free_port`); `E2E_WEBUI=1` serves each team's web UI on a port of its own and
+  prints its URL (`WEBUI <test> http://127.0.0.1:<port>/`).
+- folders: the run folder `runs/<stamp>/<group>/<id>` (a second one of the same name gets `.2`),
+  the team's `HOME` in it, its `TMPDIR` and the probe's scratch folders beside it
+  (`<id>.tmp/`). The team's `XDG_RUNTIME_DIR` names the channel folder this harness reads.
+- the box of the ssh twins: one image build for the runs that start together (a lock in the
+  temp folder, named by the image's tag), then a container of its own per run
+  (`e2e-remote-<pid>-<random>`) whose sshd podman publishes on a free 127.0.0.1 port.
+
+A test that needs something only one can hold (the one display, the one shared model server)
+sets `exclusive: true` in its `test.yaml`: it runs after the others, alone.
+
 ## What is the team's own (`src/`)
 
 - `scripted.rs`: the scripted Messages plug with LANES (a script per agent, `after` holds,
@@ -56,8 +74,20 @@ The launcher builds the team binary (and the app shell beside it) once per run
 | costs | what answers | runs |
 | --- | --- | --- |
 | `free` | the scripted plug and the fake forge | `--free --no-model`, CI |
-| `gpu` | a real model: `BACKEND=vllm` (`VLLM_ENDPOINT`, `FANTASTIC_AI_MODEL`, `VLLM_KV_SLOTS`, `VLLM_KV_OVERFLOW`), `BACKEND=anthropic` (`ANTHROPIC_ENDPOINT`, `ANTHROPIC_API_KEY`, `FANTASTIC_AI_MODEL`), `BACKEND=openai` (`OPENAI_ENDPOINT`, `FANTASTIC_AI_MODEL`; through `probe <dir>`, base's launcher lists no `openai` plug) | by hand only |
+| `gpu` | a real model: `BACKEND=vllm` (`VLLM_ENDPOINT`, `FANTASTIC_AI_MODEL`, `VLLM_KV_SLOTS`, `VLLM_KV_OVERFLOW`), `BACKEND=anthropic` (`ANTHROPIC_ENDPOINT`, `ANTHROPIC_API_KEY`, `FANTASTIC_AI_MODEL`), `BACKEND=openai` (`OPENAI_ENDPOINT`, `FANTASTIC_AI_MODEL`, `OPENAI_API_KEY`; through `probe <dir>`, base's launcher lists no `openai` plug) | by hand only |
 | `turns` | a real model through the anthropic relay (`only_backend: anthropic`) | by hand only |
+
+The key of a `vllm` or `openai` plug is optional: with `VLLM_API_KEY` (vllm) or `OPENAI_API_KEY`
+(openai) set, its value reaches the team as `E2E_MODEL_KEY`, the provider gets a key store under it
+and `credentials` on a ref to that variable (provider shape `vllm_keyed`, `openai_keyed`); unset or
+empty, the server is reached keyless and the provider names no `credentials`. The `openai` plug
+also reads `MAX_TOKENS`, `OPENAI_TEMPERATURE` (a number) and `OPENAI_STOP` (a JSON list of strings).
+An openai run:
+
+```
+BACKEND=openai OPENAI_ENDPOINT=http://127.0.0.1:8080/v1 FANTASTIC_AI_MODEL=<served model> \
+  cargo run --manifest-path e2e/Cargo.toml -- probe e2e/tests/gpu_cli/single_lead
+```
 
 `E2E_MAX_REQUESTS` caps a real model's requests (60 on the relay, 200 by the agents' usage); past
 it the relay answers 429 or the team is stopped. `cost.json` (tokens, requests, the model, a USD

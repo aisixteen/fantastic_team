@@ -124,7 +124,7 @@ pub async fn single_end(
     before: &BTreeMap<String, String>,
 ) -> bool {
     let after = cli::ids(t.team()).await;
-    let (ok, why) = cli::solved(&t.repo);
+    let (ok, why) = cli::solved(t, &t.repo);
     v.check(
         format!("{label}: solved (the test passes on HEAD, the fix is committed)"),
         ok,
@@ -249,7 +249,7 @@ pub fn spawned_ids(bodies: &[String]) -> Vec<String> {
 
 /// The outcome of lead_spawns_two.
 pub async fn spawn_two_end(t: &TeamCtx, v: &mut V, before: &Shape) {
-    let (ok, why) = cli::solved(&t.repo);
+    let (ok, why) = cli::solved(t, &t.repo);
     v.check(
         "solved (the test passes on HEAD, the fix is committed)",
         ok,
@@ -344,7 +344,7 @@ pub async fn precreate(t: &mut TeamCtx, v: &mut V, expect: &[(&str, &str)]) -> R
 
 /// The outcome of a precreated tree: solved, the same agents under the same parents.
 pub async fn precreated_end(t: &TeamCtx, v: &mut V, before: &Shape) {
-    let (ok, why) = cli::solved(&t.repo);
+    let (ok, why) = cli::solved(t, &t.repo);
     v.check(
         "solved (the test passes on HEAD, the fix is committed)",
         ok,
@@ -390,7 +390,7 @@ pub async fn spawn_leads_start(t: &mut TeamCtx, v: &mut V) -> Result<Shape> {
 /// The outcome of leads_spawn_leads.
 pub async fn spawn_leads_end(t: &TeamCtx, v: &mut V, before: &Shape) {
     let team = t.team();
-    let (ok, why) = cli::solved(&t.repo);
+    let (ok, why) = cli::solved(t, &t.repo);
     v.check(
         "solved (the test passes on HEAD, the fix is committed)",
         ok,
