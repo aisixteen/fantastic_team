@@ -201,7 +201,8 @@ fn csp_has_no_unsafe_inline_and_one_port() {
 fn team_app_file(rel: &str) -> String {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("..")
-        .join("team_app")
+        .join("..")
+        .join("app")
         .join(rel);
     std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()))
 }
@@ -269,5 +270,159 @@ fn team_app_without_feature_has_no_tauri_code_path() {
                 assert!(i > marker, "{rel} names {word} before the tauri cfg");
             }
         }
+    }
+}
+
+fn repo_file(rel: &str) -> String {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .join("..")
+        .join(rel);
+    std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()))
+}
+
+/// The value of `key = "..."` on its own line in a TOML text.
+fn toml_string(text: &str, key: &str) -> Option<String> {
+    text.lines().find_map(|l| {
+        let rest = l.trim_start().strip_prefix(key)?.trim_start();
+        let rest = rest.strip_prefix('=')?.trim();
+        Some(rest.split('"').nth(1)?.to_string())
+    })
+}
+
+/// The Tauri CLI takes the app crate from the folder that holds tauri.conf.json: its
+/// `Cargo.toml` must sit there, and name the bundled binary as its default-run (the binary's
+/// name differs from the package name).
+#[test]
+fn tauri_conf_sits_beside_the_app_crate_manifest() {
+    assert!(app_dir().join("Cargo.toml").is_file(), "no app/Cargo.toml");
+    let toml = team_app_file("Cargo.toml");
+    assert_eq!(
+        toml_string(&toml, "name").as_deref(),
+        Some("fantastic-team-app")
+    );
+    let bin = toml
+        .split("[[bin]]")
+        .nth(1)
+        .and_then(|b| toml_string(b, "name"))
+        .expect("app/Cargo.toml has a [[bin]] name");
+    assert_eq!(bin, "fantastic_team_app");
+    assert_eq!(toml_string(&toml, "default-run"), Some(bin));
+    let build = team_app_file("build.rs");
+    assert!(
+        !build.contains("config_path"),
+        "build.rs must read the tauri.conf.json beside it"
+    );
+    let window = team_app_file("src/window.rs");
+    assert!(
+        window.contains("tauri::generate_context!()"),
+        "the window must read the tauri.conf.json beside it"
+    );
+    let root = repo_file("Cargo.toml");
+    assert!(root.contains("\"app\""), "app is not a workspace member");
+}
+
+fn bundle_fragment() -> serde_json::Value {
+    let text = std::fs::read_to_string(app_dir().join("tauri.bundle.json"))
+        .expect("read app/tauri.bundle.json");
+    serde_json::from_str(&text).expect("tauri.bundle.json parses as JSON")
+}
+
+/// The fragment `scripts/bundle.sh` merges at bundle time adds the headless binary as the app's
+/// sidecar, and nothing else. The main config has no `externalBin`, so a plain
+/// `cargo build --features tauri` needs no staged binary.
+#[test]
+fn bundle_fragment_adds_only_the_headless_sidecar() {
+    let frag = bundle_fragment();
+    let top: Vec<&String> = frag.as_object().expect("an object").keys().collect();
+    assert_eq!(top, ["bundle"]);
+    let bundle: Vec<&String> = frag["bundle"].as_object().expect("an object").keys().collect();
+    assert_eq!(bundle, ["externalBin"]);
+    let team = repo_file("crates/team/Cargo.toml");
+    let headless = team
+        .split("[[bin]]")
+        .nth(1)
+        .and_then(|b| toml_string(b, "name"))
+        .expect("crates/team has a [[bin]] name");
+    assert_eq!(
+        frag["bundle"]["externalBin"],
+        serde_json::json!([format!("binaries/{headless}")])
+    );
+    assert!(load_conf()["bundle"].get("externalBin").is_none());
+    assert!(load_conf().get("version").is_none(), "the scripts pass the version");
+}
+
+/// Each bundle target belongs to one desktop OS, and `scripts/app-env.sh` asks the bundler for
+/// exactly the targets the config lists: app and dmg on macOS, msi and nsis on Windows, deb on
+/// Linux.
+#[test]
+fn every_bundle_target_belongs_to_one_os_in_the_scripts() {
+    let env = repo_file("scripts/app-env.sh");
+    let per_os = |triple: &str| -> Vec<String> {
+        let line = env
+            .lines()
+            .find(|l| l.trim_start().starts_with(triple))
+            .unwrap_or_else(|| panic!("app-env.sh has no case for {triple}"));
+        let list = line
+            .split("BUNDLES=")
+            .nth(1)
+            .unwrap_or_else(|| panic!("no BUNDLES on {line}"));
+        let list = list.split(';').next().unwrap().trim();
+        list.split(',').map(str::to_string).collect()
+    };
+    let mac = per_os("*-apple-darwin)");
+    let win = per_os("*-pc-windows-msvc)");
+    let linux = per_os("*-unknown-linux-gnu)");
+    assert_eq!(mac, ["app", "dmg"]);
+    assert_eq!(win, ["msi", "nsis"]);
+    assert_eq!(linux, ["deb"]);
+    let mut from_scripts: Vec<String> = mac.into_iter().chain(win).chain(linux).collect();
+    from_scripts.sort();
+    let mut from_conf: Vec<String> = load_conf()["bundle"]["targets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t.as_str().unwrap().to_string())
+        .collect();
+    from_conf.sort();
+    assert_eq!(from_scripts, from_conf);
+}
+
+/// WiX (the msi) takes only a numeric `major.minor.patch` version, at most 255.255.65535.
+#[test]
+fn the_workspace_version_fits_the_msi() {
+    let v = toml_string(&repo_file("Cargo.toml"), "version").expect("a workspace version");
+    let parts: Vec<u32> = v
+        .split('.')
+        .map(|p| p.parse().unwrap_or_else(|_| panic!("not numeric: {v}")))
+        .collect();
+    assert_eq!(parts.len(), 3, "{v}");
+    assert!(parts[0] <= 255 && parts[1] <= 255 && parts[2] <= 65535, "{v}");
+}
+
+/// The build outputs of the scripts stay out of git: the staged sidecar, tauri-build's schemas
+/// and dist/.
+#[test]
+fn build_outputs_are_ignored() {
+    let ignore = repo_file(".gitignore");
+    for line in ["/app/binaries/", "/app/gen/", "/dist/"] {
+        assert!(ignore.lines().any(|l| l == line), "{line} not in .gitignore");
+    }
+}
+
+/// The macOS bundle keeps the minimum system version and hardened runtime fantastic's app
+/// ships with; Windows installs per user; nothing names a signing identity (the maintainer signs
+/// on his laptop).
+#[test]
+fn per_os_bundle_settings_match_fantastic() {
+    let b = &load_conf()["bundle"];
+    assert_eq!(b["macOS"]["minimumSystemVersion"], "14.0");
+    assert_eq!(b["macOS"]["hardenedRuntime"], true);
+    assert_eq!(b["windows"]["nsis"]["installMode"], "currentUser");
+    assert!(b["macOS"].get("signingIdentity").is_none());
+    assert!(b["windows"].get("certificateThumbprint").is_none());
+    let frag = std::fs::read_to_string(app_dir().join("tauri.bundle.json")).unwrap();
+    for key in ["signingIdentity", "certificateThumbprint", "signCommand"] {
+        assert!(!frag.contains(key), "{key} in tauri.bundle.json");
     }
 }
