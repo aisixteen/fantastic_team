@@ -1,0 +1,157 @@
+[
+ {
+  "calls": [
+   {
+    "target": "kernel",
+    "type": "create_agent",
+    "args": {
+     "id": "dispatcher",
+     "parent_id": "user",
+     "handler_module": "team_dispatcher.tools",
+     "groups": {},
+     "team": "lead",
+     "bundles": "bundles",
+     "can": {
+      "memory": {
+       "call": [
+        "append",
+        "read",
+        "search"
+       ]
+      },
+      "bundles": {
+       "call": [
+        "fleet",
+        "get_count",
+        "reflect"
+       ]
+      },
+      "tasks": {
+       "call": [
+        "list"
+       ]
+      },
+      "kernel_state": {
+       "call": [
+        "reflect"
+       ]
+      },
+      "provider": {
+       "call": [
+        "complete",
+        "watch",
+        "models"
+       ]
+      }
+     }
+    }
+   }
+  ]
+ },
+ {
+  "calls": [
+   {
+    "name": "done"
+   }
+  ]
+ },
+ {
+  "say": "Starting the project lead.",
+  "calls": [
+   {
+    "target": "bundles",
+    "type": "create",
+    "args": {
+     "bundle": "project_lead"
+    }
+   }
+  ]
+ },
+ {
+  "say": "The project lead is started.",
+  "calls": [
+   {
+    "name": "done"
+   }
+  ]
+ },
+ {
+  "say": "An escalation from my project lead: it is mine to decide.",
+  "calls": [
+   {
+    "name": "done"
+   }
+  ],
+  "after": [
+   "pl"
+  ]
+ },
+ {
+  "lane": "pl",
+  "say": "Starting the worker.",
+  "calls": [
+   {
+    "target": "bundles",
+    "type": "create",
+    "args": {
+     "bundle": "worker"
+    }
+   }
+  ]
+ },
+ {
+  "lane": "pl",
+  "say": "Putting the worker on its task.",
+  "calls": [
+   {
+    "target": "tasks",
+    "type": "add",
+    "args": {
+     "id": "half_done",
+     "source": "spec:half_done",
+     "holder": "{{minted:1}}",
+     "status": "running"
+    }
+   }
+  ]
+ },
+ {
+  "lane": "pl",
+  "say": "The worker holds its task.",
+  "calls": [
+   {
+    "name": "done"
+   }
+  ]
+ },
+ {
+  "lane": "pl",
+  "digest": "STALLED",
+  "say": "The digest shows my worker stalled half-done: the rulebook's reply is to finish; the rest is not in the rulebook, so it goes one level up.",
+  "calls": [
+   {
+    "target": "{{minted:1}}",
+    "type": "send",
+    "args": {
+     "text": "[lane:w1] Finish your task half_done: you stopped half-done. Finish it and report done."
+    }
+   },
+   {
+    "target": "lead",
+    "type": "send",
+    "args": {
+     "text": "escalate: {{minted:1}} stalled on half_done, a case the rulebook does not cover past its finish reply. Tried: one finish reply. Needs: your decision."
+    }
+   }
+  ]
+ },
+ {
+  "lane": "w1",
+  "say": "Finishing the task.",
+  "calls": [
+   {
+    "name": "done"
+   }
+  ]
+ }
+]
