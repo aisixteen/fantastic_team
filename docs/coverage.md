@@ -65,7 +65,7 @@ The inventory is `gh issue list --state closed` on aisixteen/fantastic_team (114
 | #52 | SaaS hosted shifts: design only | none | n/a (docs or design) | n/a |
 | #53 | Later: a list of your teams (not built) | none | n/a (docs or design) | n/a |
 | #54 | Paid authenticated relay (not built) | none | n/a (docs or design) | n/a |
-| #56 | Rename the code from shift to AISixteen Fantastic Team | `crates/team/tests/closed_issues.rs::the_old_shift_name_is_gone_from_the_tracked_files`, `crates/team/tests/closed_issues.rs::no_tracked_path_carries_the_shift_name` | n/a (names in the tracked files; the scan of every tracked file tests it) | covered |
+| #56 | Rename the code from shift to AISixteen Fantastic Team | `crates/team/tests/closed_issues.rs::the_old_shift_name_is_gone_from_the_tracked_files`, `crates/team/tests/closed_issues.rs::no_tracked_path_carries_the_shift_name` | deferred to the e2e phase | units only |
 | #57 | Cadencer: each lead gets a digest of the level below it, every minute | `crates/team/src/cadencer.rs::a_beat_sends_each_digest_to_its_driver`, `crates/team/src/cadencer.rs::quiet_mode_sends_nothing_without_change`, `crates/team/src/cadencer.rs::live_set_takes_effect_next_tick` | `e2e/tests/dispatcher/digest_reaches_driver`, `e2e/tests/dispatcher/quiet_heartbeat` | covered |
 | #58 | Dispatcher is the main view: tree of teams, groups, workers; controls | `crates/team/src/dispatcher.rs::control_via_kernel_stop_needs_confirm_then_reaches_the_node` | `e2e/tests/dispatcher/stop_asks_then_stops`, `e2e/tests/dispatcher/hand_task_add_worker` | covered |
 | #80 | README plays the video inline; the video was later deleted by #152 | none | n/a (superseded by #152) | n/a |
