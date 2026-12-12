@@ -280,15 +280,18 @@ The issues the coverage check reopened (see #147), and the rows above that are `
 
 ## Unit coverage numbers
 
-`cargo llvm-cov` is not installed on the machine that wrote this file, so no number below is measured. Nothing here is estimated.
+Measured with `sh scripts/coverage.sh` (one `cargo llvm-cov -p <crate>` run per workspace member, counting only that crate's own source files). Line numbers are the same on the pinned toolchain (rustc 1.100.0) and on nightly; branch numbers need `RUSTUP_TOOLCHAIN=nightly sh scripts/coverage.sh`. Measured 2026-12-11 on Linux (nightly rustc 1.102.0, e25a27c33 2026-12-10).
 
 | crate or package | line coverage | branch coverage |
 | --- | --- | --- |
-| team | not measured yet (cargo llvm-cov not available) | not measured yet |
-| team_app | not measured yet (cargo llvm-cov not available) | not measured yet |
-| git_connector | not measured yet (cargo llvm-cov not available) | not measured yet |
-| github_connector | not measured yet (cargo llvm-cov not available) | not measured yet |
-| shell scripts (`tests/*.sh`) | not measured yet | not measured yet |
+| team | 97.69% (4900 of 5016 lines) | 78.70% (351 of 446 branches) |
+| team_app | 92.74% (715 of 771 lines) | 84.27% (75 of 89 branches) |
+| git_connector | 92.34% (904 of 979 lines) | 76.00% (114 of 150 branches) |
+| github_connector | 94.43% (2593 of 2746 lines) | 69.75% (166 of 238 branches) |
+| agentic_resources | 93.25% (359 of 385 lines) | 72.92% (35 of 48 branches) |
+| task_registry | 97.25% (672 of 691 lines) | 86.36% (76 of 88 branches) |
+| agent_view | 76.79% (43 of 56 lines) | 44.44% (8 of 18 branches) |
+| shell scripts (`tests/*.sh`) | not measured: `cargo llvm-cov` instruments Rust code only | not measured |
 
 The CI gate that fails when a crate's coverage drops below the recorded number is not built yet.
 
