@@ -4,6 +4,9 @@
 # in a copy of the repository's script folder, with a fake `cargo` and `rustc` first on PATH that
 # log their command lines and write the files a build and a bundle would write.
 set -u
+# `sort` and `ls` order file names by byte, whatever the host locale.
+LC_ALL=C
+export LC_ALL
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 T=$(mktemp -d "${TMPDIR:-/tmp}/app_scripts.XXXXXX")
 trap 'rm -rf "$T"' EXIT
