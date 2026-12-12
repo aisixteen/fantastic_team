@@ -119,10 +119,8 @@ Not in this slice:
   still open (below).
 - Dispatcher, what is left (#29, #36): teams on other machines through the
   relay (#47, #49); connections and waiting-for-you panels from real data;
-  start, pause and stop for a group or the whole team (the page controls one
-  worker at a time); a worker made by add_worker gets the dispatcher's start/pause/stop/hand_task edge only once granted;
-  the Tauri window loading the dispatcher instead of the
-  canvas; the in-process kernel (#87); a real browser check of the page; a
+  start, pause and stop for a group or the whole team; a worker made by add_worker gets the dispatcher's start/pause/stop/hand_task edge only once granted;
+  the in-process kernel (#87); a real browser check of the canvas; a
   test that runs the team start with a live canvas page (the place step is
   covered only with a stand-in canvas).
 - Mobile.

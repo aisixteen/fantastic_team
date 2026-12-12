@@ -334,6 +334,8 @@ fn the_docs_name_no_part_of_the_old_team_page() {
             "dispatcher's `open`",
             "opening a node (`open`)",
             "`open` grants",
+            "the page controls",
+            "loading the dispatcher instead of the",
         ] {
             assert!(!text.contains(gone), "{doc} still names `{gone}`, which the code no longer has");
         }
