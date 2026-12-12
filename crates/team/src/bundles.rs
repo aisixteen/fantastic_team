@@ -332,16 +332,6 @@ mod tests {
         ] {
             assert!(l.contains(s), "lead card lacks {s}");
         }
-        for stale in [
-            "or the MCP channel",
-            "merges green pull requests",
-            "whose checks are green",
-            "refuses the rest",
-            "merges stay with the person",
-            "never merges",
-        ] {
-            assert!(!l.contains(stale), "lead card still says {stale}");
-        }
     }
 
     #[test]

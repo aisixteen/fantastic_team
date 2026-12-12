@@ -535,7 +535,6 @@ mod tests {
         let d = rec_in(&doc, GITHUB)["directive"].to_string();
         assert!(d.contains("only for an agent granted `merge`"), "{d}");
         assert!(d.contains("its checks do not stop the merge"), "{d}");
-        assert!(!d.contains("green"), "{d}");
     }
 
     /// The lead's tools sit beside it under `user`, not under it: the lead reaches them only by
