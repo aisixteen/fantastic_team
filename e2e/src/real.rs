@@ -7,6 +7,11 @@
 //! list: that one is built here from `OPENAI_ENDPOINT`, `FANTASTIC_AI_MODEL`, `MAX_TOKENS`,
 //! `OPENAI_TEMPERATURE`, `OPENAI_STOP`.
 //!
+//! THE KEY of a vllm or openai plug is optional ([`key_env`]): a run that exports `VLLM_API_KEY`
+//! (vllm) or `OPENAI_API_KEY` (openai) is keyed: its value goes into the team's environment as
+//! `E2E_MODEL_KEY` and the provider's `credentials` name a ref on that variable
+//! (`cli::add_provider`). One that does not is keyless and its provider names no `credentials`.
+//!
 //! THE VLLM KNOBS are base's (`sampling.default.json` in the `fantastic-e2e` checkout), with a
 //! local `e2e/sampling.json` (gitignored) laid over them for a knob sweep.
 //!
@@ -30,6 +35,7 @@
 use crate::scripted::Scripted;
 use crate::team::Team;
 use crate::Result;
+use fantastic_e2e::ai::backends::Env;
 use fantastic_e2e::mocks::httpd::{Conn, Handled, Request, Server};
 use serde_json::{json, Map, Value};
 use std::path::{Path, PathBuf};
@@ -116,29 +122,44 @@ pub fn openai_frames(text: &str, model: &str) -> String {
     out + "data: [DONE]\n\n"
 }
 
-fn openai_record() -> Result<Map<String, Value>> {
-    let ep = crate::env("OPENAI_ENDPOINT")
+/// The variable a plug's key is read from: always `ANTHROPIC_API_KEY` on anthropic; on vllm
+/// (`VLLM_API_KEY`) and openai (`OPENAI_API_KEY`) only when `env` has it set and not empty, else
+/// none (a keyless server).
+fn key_env(name: &str, env: Env<'_>) -> Option<String> {
+    let set = |k: &str| env(k).is_some_and(|v| !v.is_empty()).then(|| k.to_string());
+    match name {
+        "anthropic" => Some("ANTHROPIC_API_KEY".to_string()),
+        "vllm" => set("VLLM_API_KEY"),
+        "openai" => set("OPENAI_API_KEY"),
+        _ => None,
+    }
+}
+
+/// The openai plug's record from `env` (a variable set to empty is unset).
+fn openai_record(env: Env<'_>) -> Result<Map<String, Value>> {
+    let env = |k: &str| env(k).filter(|v| !v.is_empty());
+    let ep = env("OPENAI_ENDPOINT")
         .ok_or("OPENAI_ENDPOINT is unset: the server's base URL up to /v1; no host is guessed")?;
-    let model = crate::env("FANTASTIC_AI_MODEL")
+    let model = env("FANTASTIC_AI_MODEL")
         .ok_or("FANTASTIC_AI_MODEL is unset: the served model's name")?;
     let mut r = Map::new();
     r.insert("handler_module".into(), json!("openai_backend.tools"));
     r.insert("model".into(), json!(model));
     r.insert("endpoint".into(), json!(ep.trim_end_matches('/')));
-    let cap: u64 = match crate::env("MAX_TOKENS") {
+    let cap: u64 = match env("MAX_TOKENS") {
         Some(v) => v
             .parse()
             .map_err(|_| format!("MAX_TOKENS must be a positive number of tokens, got {v:?}"))?,
         None => fantastic_e2e::suite::THINK_BUDGET,
     };
     r.insert("max_tokens".into(), json!(cap));
-    if let Some(t) = crate::env("OPENAI_TEMPERATURE") {
+    if let Some(t) = env("OPENAI_TEMPERATURE") {
         let f: f64 = t
             .parse()
             .map_err(|_| format!("OPENAI_TEMPERATURE must be a number, got {t:?}"))?;
         r.insert("temperature".into(), json!(f));
     }
-    if let Some(s) = crate::env("OPENAI_STOP") {
+    if let Some(s) = env("OPENAI_STOP") {
         let v: Value = serde_json::from_str(&s)
             .map_err(|_| format!("OPENAI_STOP must be a JSON list of strings, got {s:?}"))?;
         r.insert("stop".into(), v);
@@ -170,8 +191,9 @@ impl RealPlug {
     /// # Errors
     /// An unknown plug, a missing variable (named), a relay that cannot start.
     pub async fn start(name: &str, run_dir: &Path, relay: bool) -> Result<Arc<Self>> {
+        let process = |k: &str| crate::env(k);
         let record = if name == "openai" {
-            openai_record()?
+            openai_record(&process)?
         } else {
             let b = fantastic_e2e::ai::backends::backend(Some(name))?;
             let blockers = b.blockers();
@@ -189,11 +211,7 @@ impl RealPlug {
         };
         let model = record["model"].as_str().unwrap_or("").to_string();
         let upstream = record["endpoint"].as_str().unwrap_or("").to_string();
-        let key_env = match name {
-            "anthropic" => Some("ANTHROPIC_API_KEY".to_string()),
-            "vllm" => crate::env("VLLM_API_KEY").map(|_| "VLLM_API_KEY".to_string()),
-            _ => None,
-        };
+        let key_env = key_env(name, &process);
         let cap = crate::env("E2E_MAX_REQUESTS")
             .and_then(|v| v.parse().ok())
             .unwrap_or(if name == "anthropic" { 60 } else { 200 });
@@ -572,9 +590,10 @@ mod tests {
     #[tokio::test]
     async fn the_prelude_answers_then_the_upstream_does() {
         let up = fantastic_e2e::mocks::Mock::vllm("m").await.expect("mock");
-        up.reply(&["from upstream"]);
-        for name in ["vllm", "anthropic"] {
-            let (path, upstream) = if name == "vllm" {
+        // one queued answer for each plug on the /chat/completions wire (vllm, openai)
+        up.reply(&["from upstream", "from upstream"]);
+        for name in ["vllm", "anthropic", "openai"] {
+            let (path, upstream) = if name != "anthropic" {
                 ("/v1/chat/completions", format!("{}/v1", up.url()))
             } else {
                 ("/v1/messages", format!("{}/v1/messages", up.url()))
@@ -589,12 +608,100 @@ mod tests {
             let first = post().await.expect("first").text().await.expect("text");
             assert!(first.contains("done"), "{name}: {first}");
             me.end_prelude();
-            if name == "vllm" {
+            if name != "anthropic" {
                 let second = post().await.expect("second").text().await.expect("text");
                 assert!(second.contains("pstream"), "{second}");
             }
             me.stop();
         }
         up.stop();
+    }
+
+    fn env_of(pairs: &[(&str, &str)]) -> impl Fn(&str) -> Option<String> {
+        let m: std::collections::BTreeMap<String, String> =
+            pairs.iter().map(|(k, v)| ((*k).to_string(), (*v).to_string())).collect();
+        move |k| m.get(k).cloned()
+    }
+
+    /// The openai plug names its endpoint and model, never guesses them.
+    #[test]
+    fn an_openai_endpoint_and_model_are_named_never_guessed() {
+        let err = openai_record(&env_of(&[])).unwrap_err().to_string();
+        assert!(err.starts_with("OPENAI_ENDPOINT is unset"), "{err}");
+        let err = openai_record(&env_of(&[("OPENAI_ENDPOINT", "http://h:1/v1")])).unwrap_err().to_string();
+        assert!(err.starts_with("FANTASTIC_AI_MODEL is unset"), "{err}");
+        // an EMPTY variable is unset
+        let e = env_of(&[("OPENAI_ENDPOINT", ""), ("FANTASTIC_AI_MODEL", "m")]);
+        assert!(openai_record(&e).unwrap_err().to_string().starts_with("OPENAI_ENDPOINT is unset"));
+    }
+
+    /// The openai record: its bundle, model, endpoint (no trailing slash), budget and knobs; it
+    /// names no `credentials` (the key goes on the provider by `add_provider`).
+    #[test]
+    fn an_openai_record_carries_its_endpoint_budget_and_knobs() {
+        let base = [("OPENAI_ENDPOINT", "http://h:1/v1/"), ("FANTASTIC_AI_MODEL", "m")];
+        let rec = openai_record(&env_of(&base)).unwrap();
+        assert_eq!(rec["handler_module"], "openai_backend.tools");
+        assert_eq!((rec["model"].as_str(), rec["endpoint"].as_str()), (Some("m"), Some("http://h:1/v1")));
+        assert_eq!(rec["max_tokens"].as_u64(), Some(fantastic_e2e::suite::THINK_BUDGET));
+        for k in ["temperature", "stop", "credentials"] {
+            assert!(rec.get(k).is_none(), "{k}");
+        }
+        let knobs = [
+            base[0],
+            base[1],
+            ("MAX_TOKENS", "1000"),
+            ("OPENAI_TEMPERATURE", "0.5"),
+            ("OPENAI_STOP", r#"["</s>"]"#),
+            ("OPENAI_API_KEY", "k"),
+        ];
+        let rec = openai_record(&env_of(&knobs)).unwrap();
+        assert_eq!(rec["max_tokens"].as_u64(), Some(1000));
+        assert_eq!(rec["temperature"], json!(0.5));
+        assert_eq!(rec["stop"], json!(["</s>"]));
+        assert!(rec.get("credentials").is_none(), "a key names no credentials on the plug's record");
+        for (k, v, why) in [
+            ("MAX_TOKENS", "lots", "MAX_TOKENS must be a positive number"),
+            ("OPENAI_TEMPERATURE", "warm", "OPENAI_TEMPERATURE must be a number"),
+            ("OPENAI_STOP", "</s>", "OPENAI_STOP must be a JSON list"),
+        ] {
+            let err = openai_record(&env_of(&[base[0], base[1], (k, v)])).unwrap_err().to_string();
+            assert!(err.starts_with(why), "{k}: {err}");
+        }
+    }
+
+    /// A key is read only where one is set: vllm and openai are keyless without theirs,
+    /// anthropic always reads its own.
+    #[test]
+    fn a_plug_is_keyed_only_by_its_own_set_variable() {
+        let none = env_of(&[]);
+        let empty = env_of(&[("VLLM_API_KEY", ""), ("OPENAI_API_KEY", "")]);
+        let both = env_of(&[("VLLM_API_KEY", "v"), ("OPENAI_API_KEY", "o")]);
+        for e in [&none, &empty] {
+            assert_eq!(key_env("vllm", e), None);
+            assert_eq!(key_env("openai", e), None);
+        }
+        assert_eq!(key_env("vllm", &both).as_deref(), Some("VLLM_API_KEY"));
+        assert_eq!(key_env("openai", &both).as_deref(), Some("OPENAI_API_KEY"));
+        assert_eq!(key_env("anthropic", &none).as_deref(), Some("ANTHROPIC_API_KEY"));
+        // the other plug's variable keys nothing
+        assert_eq!(key_env("openai", &env_of(&[("VLLM_API_KEY", "v")])), None);
+        assert_eq!(key_env("vllm", &env_of(&[("OPENAI_API_KEY", "o")])), None);
+    }
+
+    /// The openai plug's provider shape: `openai` keyless, `openai_keyed` with a key, as vllm's.
+    #[tokio::test]
+    async fn an_openai_plug_gives_its_provider_shape() {
+        let rec = openai_record(&env_of(&[("OPENAI_ENDPOINT", "http://h:1/v1"), ("FANTASTIC_AI_MODEL", "m")])).unwrap();
+        let dir = std::env::temp_dir();
+        for (key, shape) in [(None, "openai"), (Some("OPENAI_API_KEY".to_string()), "openai_keyed")] {
+            let me = RealPlug::assemble("openai", "m".into(), rec.clone(), "http://h:1/v1".into(), key, 200, &dir, false)
+                .await
+                .expect("plug");
+            let vars = crate::ctx::provides_vars(&crate::ctx::Plug::Real(me.clone()));
+            assert_eq!(vars["provider_shape"], shape);
+            assert_eq!((vars["model_name"].as_str(), me.host.as_str()), ("m", "h:1"));
+            me.stop();
+        }
     }
 }

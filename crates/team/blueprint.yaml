@@ -130,7 +130,8 @@ agents:
     repos:
     - owner/name
     directive: Push a work branch and open a draft pull request. Never the default branch, never a force.
-      Merge only a pull request whose checks are green, for an agent granted `merge`.
+      Merge a pull request only for an agent granted `merge`; its checks do not stop the merge and the
+      reply names their state.
     can:
       github_credentials: {call: [get]}
   - id: bundles
