@@ -146,6 +146,7 @@ jobs:
         run: |
           sh tests/new_task.sh
           sh tests/repro_scripts.sh
+          sh tests/app_scripts.sh
       # cleanup: save the finished cache (a restore-only run leaves it alone)
       - uses: actions/cache/save@v4
         if: inputs.cleanup == true && steps.cache.outputs.cache-hit != 'true'

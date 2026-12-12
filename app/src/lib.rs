@@ -267,6 +267,28 @@ pub async fn wait_ready(url: &str, timeout: Duration) -> Result<(), String> {
     }
 }
 
+/// The program the launcher starts for `binary`. A bare name (one path component) that names a
+/// file in `exe_dir` resolves to that file, with the platform's executable suffix added when the
+/// name lacks it: the packaged app carries the headless binary beside its own executable
+/// (`bundle.externalBin` in `app/tauri.bundle.json`). Anything else is returned unchanged, and the
+/// system looks a bare name up on `PATH`.
+pub fn resolve_program(binary: &str, exe_dir: Option<&Path>) -> PathBuf {
+    let bare = Path::new(binary).file_name() == Some(std::ffi::OsStr::new(binary));
+    if let (true, Some(dir)) = (bare, exe_dir) {
+        let suffix = std::env::consts::EXE_SUFFIX;
+        let name = if binary.ends_with(suffix) {
+            binary.to_string()
+        } else {
+            format!("{binary}{suffix}")
+        };
+        let candidate = dir.join(name);
+        if candidate.is_file() {
+            return candidate;
+        }
+    }
+    PathBuf::from(binary)
+}
+
 /// A running (or attached) web UI. For `Start`, the child is killed on drop.
 pub struct Launched {
     child: Option<Child>,
@@ -282,21 +304,34 @@ pub async fn launch(
 ) -> Result<Launched, String> {
     let url = web_url(target);
     let ready = url.clone();
-    let (program, args, with_dir) = match target {
-        Target::Start { binary, port } => (binary, start_args(*port), true),
+    let (binary, program, args, with_dir) = match target {
+        Target::Start { binary, port } => {
+            let exe = std::env::current_exe().ok();
+            let exe_dir = exe.as_deref().and_then(Path::parent);
+            (
+                binary,
+                resolve_program(binary, exe_dir),
+                start_args(*port),
+                true,
+            )
+        }
         Target::Tunnel {
             ssh,
             host,
             remote_port,
             local_port,
-        } => (ssh, tunnel_args(host, *remote_port, *local_port), false),
+        } => (
+            ssh,
+            PathBuf::from(ssh),
+            tunnel_args(host, *remote_port, *local_port),
+            false,
+        ),
         Target::Attach { .. } => {
             wait_ready(&ready, ready_timeout).await?;
             return Ok(Launched { child: None, url });
         }
     };
-    let binary = program;
-    let mut cmd = Command::new(binary);
+    let mut cmd = Command::new(program);
     cmd.args(args)
         .stdin(std::process::Stdio::null())
         .kill_on_drop(true);
@@ -424,9 +459,50 @@ mod tests {
     }
 
     #[test]
+    fn resolve_program_prefers_the_binary_beside_the_app() {
+        let dir = tempfile::tempdir().unwrap();
+        let name = format!("{HEADLESS_BINARY}{}", std::env::consts::EXE_SUFFIX);
+        std::fs::write(dir.path().join(&name), b"").unwrap();
+        assert_eq!(
+            resolve_program(HEADLESS_BINARY, Some(dir.path())),
+            dir.path().join(&name)
+        );
+        assert_eq!(
+            resolve_program(&name, Some(dir.path())),
+            dir.path().join(&name)
+        );
+    }
+
+    #[test]
+    fn resolve_program_falls_back_to_the_name_on_path() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(
+            resolve_program(HEADLESS_BINARY, Some(dir.path())),
+            PathBuf::from(HEADLESS_BINARY)
+        );
+        assert_eq!(
+            resolve_program(HEADLESS_BINARY, None),
+            PathBuf::from(HEADLESS_BINARY)
+        );
+    }
+
+    #[test]
+    fn resolve_program_keeps_a_path_as_given() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("sub")).unwrap();
+        let name = format!("{HEADLESS_BINARY}{}", std::env::consts::EXE_SUFFIX);
+        std::fs::write(dir.path().join(&name), b"").unwrap();
+        let given = format!("sub/{HEADLESS_BINARY}");
+        assert_eq!(
+            resolve_program(&given, Some(dir.path())),
+            PathBuf::from(&given)
+        );
+    }
+
+    #[test]
     fn default_port_matches_packaged_window() {
         let conf = std::fs::read_to_string(
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../app/tauri.conf.json"),
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tauri.conf.json"),
         )
         .expect("read app/tauri.conf.json");
         let rest = conf

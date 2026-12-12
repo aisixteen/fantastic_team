@@ -95,7 +95,7 @@ pub fn run_window(spec: WindowSpec, on_exit: impl FnOnce() + Send + 'static) -> 
             }
             Ok(())
         })
-        .build(tauri::generate_context!("../../app/tauri.conf.json"))
+        .build(tauri::generate_context!())
         .map_err(|e| format!("tauri: {e}"))?;
     let mut on_exit = Some(on_exit);
     app.run(move |_, event| {
@@ -153,7 +153,7 @@ mod tests {
     #[test]
     fn window_spec_matches_tauri_conf() {
         let path =
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../app/tauri.conf.json");
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tauri.conf.json");
         let text = std::fs::read_to_string(&path).expect("read app/tauri.conf.json");
         let conf: serde_json::Value = serde_json::from_str(&text).expect("conf is JSON");
         let w = &conf["app"]["windows"][0];

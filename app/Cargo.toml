@@ -6,6 +6,8 @@ edition.workspace = true
 license.workspace = true
 rust-version = "1.90" # tauri 2.12.1 requires 1.90 (as aisixteen/fantastic src/app)
 publish = false
+# The binary `cargo tauri bundle` packs: its name differs from the package name.
+default-run = "fantastic_team_app"
 
 [lib]
 path = "src/lib.rs"
@@ -19,7 +21,7 @@ path = "src/main.rs"
 tauri = ["dep:tauri", "dep:tauri-build"]
 
 [dependencies]
-fantastic-team = { path = "../team" }
+fantastic-team = { path = "../crates/team" }
 fantastic-tui.workspace = true
 tokio.workspace = true
 serde_json.workspace = true
