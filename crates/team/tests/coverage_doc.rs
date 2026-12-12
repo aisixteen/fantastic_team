@@ -1,7 +1,8 @@
 //! docs/coverage.md maps every closed issue to the tests that prove it (#147).
 //! These tests keep the map honest: the table is there, every status is a
-//! known word, a `missing` row has an open gap line, and every test the table
-//! names still exists, so a renamed or deleted test cannot go unnoticed.
+//! known word, no row says `missing` (#147: "A check fails CI if a closed
+//! issue's row says 'missing'"), and every test the table names still exists,
+//! so a renamed or deleted test cannot go unnoticed.
 
 use std::fs;
 use std::path::PathBuf;
@@ -57,14 +58,12 @@ fn every_closed_issue_row_has_a_status_not_missing() {
             "{}: status `{status}` is not one of {STATUSES:?}",
             row[0]
         );
-        if status == "missing" {
-            let gap = format!("- [ ] {}", row[0]);
-            assert!(
-                text.lines().any(|l| l.starts_with(&gap)),
-                "{} is `missing` but the gaps section has no `{gap}` line",
-                row[0]
-            );
-        }
+        assert_ne!(
+            status,
+            "missing",
+            "{} is `missing`: a closed issue needs a test before its row lands (#147)",
+            row[0]
+        );
     }
 }
 

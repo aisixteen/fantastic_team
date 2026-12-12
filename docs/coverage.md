@@ -2,7 +2,7 @@
 
 Direction from the maintainer (2026-10-25, issue #147): the behaviour of every closed issue is covered by tests, units and e2e, so a later change, rewrite or conflict merge cannot silently undo it. The README video lost in #82 (#146) is the example: nothing tested it, so nothing caught it.
 
-This file is the map. `crates/team/tests/coverage_doc.rs` keeps it honest: it checks the table header, that every status is a known word, that every `missing` row has an open line under "Gaps still open", and that every unit test and e2e folder the table names still exists.
+This file is the map. `crates/team/tests/coverage_doc.rs` keeps it honest: it checks the table header, that every status is a known word, that no row says `missing` (#147: a check fails if a closed issue's row says "missing"), and that every unit test and e2e folder the table names still exists.
 
 ## How to update it
 
@@ -11,7 +11,7 @@ When an issue closes, add one row, sorted by issue number, in the same PR that c
 - Unit tests go in the unit column as `path/to/file.rs::test_name`, one per backtick span. A shell test is `tests/file.sh::case_name`, the name given to its `ok` call.
 - An e2e test goes in the e2e column as `e2e/tests/area/name`. If the behaviour is user-visible or runs in the binary and has none yet, write "deferred to the e2e phase". Write "n/a" with a reason only for docs, design, build config or scripts that a shell test runs for real.
 - Only cite a test you have read and that exercises the behaviour.
-- A `missing` row also needs a `- [ ] #N` line under "Gaps still open". Tick it (`- [x]`) only when the test it names exists on main.
+- No row may say `missing`: the check fails on it. Write the test in the PR that closes the issue. A gap line under "Gaps still open" is ticked (`- [x]`) only when the test it names exists on main.
 
 Status words:
 
@@ -20,7 +20,7 @@ Status words:
 | covered | unit tests and an e2e (or an n/a with a reason) |
 | units only | unit tests; the e2e is deferred to the e2e phase |
 | e2e only | an e2e but no unit test of its own; a gap for kernel, routing, exec or secrets code |
-| missing | no test found on main |
+| missing | no test found on main; the check fails on it |
 | n/a | design or superseded; nothing to test |
 
 ## Closed issues
@@ -65,7 +65,7 @@ The inventory is `gh issue list --state closed` on aisixteen/fantastic_team (114
 | #52 | SaaS hosted shifts: design only | none | n/a (docs or design) | n/a |
 | #53 | Later: a list of your teams (not built) | none | n/a (docs or design) | n/a |
 | #54 | Paid authenticated relay (not built) | none | n/a (docs or design) | n/a |
-| #56 | Rename the code from shift to AISixteen Fantastic Team | none | deferred to the e2e phase | missing |
+| #56 | Rename the code from shift to AISixteen Fantastic Team | `crates/team/tests/closed_issues.rs::the_old_shift_name_is_gone_from_the_tracked_files`, `crates/team/tests/closed_issues.rs::no_tracked_path_carries_the_shift_name` | deferred to the e2e phase | units only |
 | #57 | Cadencer: each lead gets a digest of the level below it, every minute | `crates/team/src/cadencer.rs::a_beat_sends_each_digest_to_its_driver`, `crates/team/src/cadencer.rs::quiet_mode_sends_nothing_without_change`, `crates/team/src/cadencer.rs::live_set_takes_effect_next_tick` | `e2e/tests/dispatcher/digest_reaches_driver`, `e2e/tests/dispatcher/quiet_heartbeat` | covered |
 | #58 | Dispatcher is the main view: tree of teams, groups, workers; controls | `crates/team/src/dispatcher.rs::control_via_kernel_stop_needs_confirm_then_reaches_the_node` | `e2e/tests/dispatcher/stop_asks_then_stops`, `e2e/tests/dispatcher/hand_task_add_worker` | covered |
 | #80 | README plays the video inline; the video was later deleted by #152 | none | n/a (superseded by #152) | n/a |
@@ -84,8 +84,8 @@ The inventory is `gh issue list --state closed` on aisixteen/fantastic_team (114
 | #127 | Load view: code gives numbers, the LLM decides what to show | `crates/team/tests/load_view.rs::no_mode_field_or_enum_for_load` | `e2e/tests/dispatcher/digest_reaches_driver` | covered |
 | #136 | One build (the GitHub build and its exec patch went in #312): workers get the stock exec with no forge refusal, and the github connector ships in it | `crates/team/src/worker_exec.rs::stock_record_passes_exec_validation_and_refuses_nothing`, `crates/team/tests/worker_exec.rs::gh_version_is_not_refused` | `e2e/tests/task/github_pr_through_connector` | covered |
 | #146 | README video back as an inline preview; later deleted by #152 | none | n/a (superseded by #152) | n/a |
-| #152 | Delete the how-it-works video and GIF from the repo and README | none | deferred to the e2e phase | missing |
-| #164 | CI cleanup steps optional, off by default | none | n/a (workflow file) | missing |
+| #152 | Delete the how-it-works video and GIF from the repo and README | `crates/team/tests/closed_issues.rs::the_how_it_works_video_and_its_tooling_are_gone`, `crates/team/tests/closed_issues.rs::the_readme_shows_no_video_or_gif_and_nothing_links_media` | n/a (docs and repo files) | covered |
+| #164 | CI cleanup steps optional, off by default | `crates/team/tests/closed_issues.rs::ci_cleanup_input_is_a_boolean_off_by_default`, `crates/team/tests/closed_issues.rs::every_workflow_saves_caches_only_when_cleanup_is_on` | n/a (workflow file) | covered |
 | #180 | App launcher is ready when the page path answers, not only / | `crates/team_app/src/lib.rs::wait_ready_accepts_a_server_that_404s_at_root_and_200s_on_the_page_path`, `crates/team_app/src/lib.rs::launch_start_is_ready_when_only_the_page_path_answers_200` | deferred to the e2e phase | units only |
 | #181 | --port serves the base canvas page and its socket so the worker view and sidebar open | `crates/team/tests/webui.rs::webui_port_serves_the_canvas_page_and_its_socket`, `crates/team/src/hydrate.rs::the_lead_calls_its_tools_by_its_lines_only` | `e2e/tests/web/team_page_draws_its_views` | covered |
 | #185 | Bundles: coder bundle set, one store: bundles, the spawner's model, spawn from the new team | `crates/team/src/bundles.rs::cards_parse_and_have_the_five_coder_names_plus_project_lead`, `crates/team/src/new_team.rs::the_lead_spawns_a_worker_and_a_project_lead_through_the_registry`, `crates/team/tests/readme_guide.rs::every_record_field_the_readme_names_is_read_by_the_code` | `e2e/tests/bundles/project_lead_plans_and_runs_issues`, `e2e/tests/bundles/one_store_survives_restart` | covered |
@@ -132,7 +132,7 @@ The inventory is `gh issue list --state closed` on aisixteen/fantastic_team (114
 | #311 | Depend on the base with the terminal UI feature off; dropped by the owner (the split was dropped, the dependency stays as it is) | none | n/a (not planned) | n/a |
 | #318 | The e2e scenarios run leads and workers as `ai_chat` chats with a `provider_id` (the Python fleets are gone; the Rust setup steps lay the lead's chat fields) | none (test data; no unit checks the laid chat fields) | `e2e/tests/dispatcher/digest_reaches_driver`, `e2e/tests/task/one_issue_to_draft_pr` | e2e only |
 | #329 | The bundles registry writes no extra field (no role, spawned_by, lead or limits) on what it creates, counts nothing and caps nothing; a fork sits under the caller with the source's record | `crates/agentic_resources/src/tests.rs::spawn_creates_a_child_of_the_caller_with_the_cards_lines_on_its_provider`, `crates/agentic_resources/src/tests.rs::spawn_from_makes_a_clone_of_its_source`, `crates/agentic_resources/src/tests.rs::get_count_after_spawn_delete_restart` | deferred to the e2e phase | units only |
-| #332 | The repo builds on Rust 1.100.0 (`rust-toolchain.toml`) with `global-min-publish-age = "14 days"` in `.cargo/config.toml` | none (`crates/team/tests/ci_workflow.rs::repro_job_builds_twice_in_different_dirs_and_has_no_signing` checks only that a pin exists) | n/a (build config) | missing |
+| #332 | The repo builds on Rust 1.100.0 (`rust-toolchain.toml`) with `global-min-publish-age = "14 days"` in `.cargo/config.toml` | `crates/team/tests/closed_issues.rs::the_toolchain_pin_is_an_exact_rust_1_100_or_later`, `crates/team/tests/closed_issues.rs::cargo_skips_dependency_versions_younger_than_14_days` | n/a (build config) | covered |
 | #362 | The Python scenario `ui/chat_in_right_cell` was deleted with the Python UI suite by #390; the Rust browser test replaces that suite | none | n/a (the scenario was deleted by #390) | n/a |
 | #374 | Grant model in the team: cards are `can` lines, `spawn` is `create` with the asker check and the card's create line on the child, the bundle list from the filtered `reflect`, no worker cap | `crates/agentic_resources/src/tests.rs::spawn_refuses_a_card_line_the_asker_does_not_hold`, `crates/agentic_resources/src/tests.rs::a_spawned_lead_spawns_under_itself_with_its_cards_create_line`, `crates/team/src/hydrate.rs::the_blueprint_holds_v9_lines_only` | `e2e/tests/bundles/app_team_spawn_trees`, `e2e/tests/cli/lead_spawns_two` | covered |
 | #390 | The team page is the base canvas page (`kernels`, `agents`, canvas in fit); the team serves no page of its own; the page leg holds only its lines and never reaches the worker's tools | `crates/team/tests/webui.rs::webui_port_serves_the_canvas_page_and_its_socket`, `crates/team/src/hydrate.rs::the_seeded_page_leg_holds_exactly_its_stock_and_team_lines`, `crates/team/src/hydrate.rs::the_page_leg_is_refused_web_call_on_the_workers_tools` | `e2e/tests/web/team_page_draws_its_views` | covered |
@@ -265,18 +265,18 @@ Each closed issue with the merged PRs that name it as their issue (`For`, `Part 
 
 ## Gaps still open
 
-The issues the coverage check reopened (see #147), and the rows above that are `missing`. A line is ticked only when the test it asks for exists on main.
+The issues the coverage check reopened (see #147), and the rows above that were `missing`. A line is ticked only when the test it asks for exists on main.
 
 - [x] #28: units for `issue_edit` and `project_field_set` now exist (`crates/github_connector/src/tests.rs`); its e2e is still deferred to the e2e phase.
 - [x] #36: closed on 2026-10-31; its row above cites `e2e/tests/web/team_page_draws_its_views`, which draws each team agent's view on the base canvas page.
 - [x] #57: `e2e/tests/dispatcher/digest_reaches_driver` runs the cadencer in the built binary and sees a digest reach a driver.
 - [x] #122: `e2e/tests/web/team_page_draws_its_views` opens the base canvas page in a real browser against the live binary: the sidebar's kernels and agents lists and each team agent's view.
-- [ ] #56: no test that the old "shift" name is gone from the code.
+- [x] #56: `crates/team/tests/closed_issues.rs::the_old_shift_name_is_gone_from_the_tracked_files` scans every tracked file for the old name, with the shell builtin `shift` and the history notes it lists left out.
 - [x] #102: `crates/team/src/bundles.rs::cards_keep_their_key_text` pins the lead card's `context_clear` before a new task; its e2e is still deferred to the e2e phase.
 - [x] #114: `crates/team/src/bundles.rs::cards_keep_their_key_text` pins the lead card's two-turn hand-out ("Turn 1", "Turn 2"); its e2e is still deferred to the e2e phase.
-- [ ] #152: no test that the README and repo hold no how-it-works video or GIF.
-- [ ] #164: no test that the CI `cleanup` input exists and defaults to false.
-- [ ] #332: no test that `rust-toolchain.toml` pins 1.100.0 and `.cargo/config.toml` sets `global-min-publish-age`; `crates/team/tests/ci_workflow.rs` only checks that a pin exists.
+- [x] #152: `crates/team/tests/closed_issues.rs::the_how_it_works_video_and_its_tooling_are_gone` and `crates/team/tests/closed_issues.rs::the_readme_shows_no_video_or_gif_and_nothing_links_media`.
+- [x] #164: `crates/team/tests/closed_issues.rs::ci_cleanup_input_is_a_boolean_off_by_default` and `crates/team/tests/closed_issues.rs::every_workflow_saves_caches_only_when_cleanup_is_on`.
+- [x] #332: `crates/team/tests/closed_issues.rs::the_toolchain_pin_is_an_exact_rust_1_100_or_later` (an exact pin, 1.100.0 or later) and `crates/team/tests/closed_issues.rs::cargo_skips_dependency_versions_younger_than_14_days`.
 
 ## Unit coverage numbers
 
