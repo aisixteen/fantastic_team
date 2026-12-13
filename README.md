@@ -126,7 +126,7 @@ The build packs fantastic's canvas page with a pinned esbuild. With no vendored 
 - Workers run commands through an exec agent the team configures (`crates/team/src/worker_exec.rs`): HOME is a sandbox folder in the team (no forge login, no git credential helper, no SSH keys), the environment is a fixed list of names (no token, no key, no SSH agent). It is not an OS sandbox: a worker runs as your user, so run the team as a separate user or in a container to keep it away from files your user can read (`~/.ssh`, the login keychain).
 - Workers hold no credentials. Delivering (pushing a branch, opening a pull request, posting a comment) goes through a connector that owns the credentials and the rules.
 - Delivery agents enforce the rules themselves: no pushes to the default branch, no force-pushes, pull requests as drafts, an allowlist of repositories.
-- You review and merge. The team does not merge: its GitHub directive says never merge (`templates/code-github.md`), and docs/install.md step 6 says merging stays human.
+- You review and merge. The team's GitHub directive says never merge (`templates/code-github.md`), and docs/install.md step 6 says merging stays human. The fence is that directive: the main lead's grants still name the connector's `merge`.
 
 ## The lead
 

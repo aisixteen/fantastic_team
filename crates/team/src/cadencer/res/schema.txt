@@ -1,0 +1,125 @@
+@@ verb.boot
+Load the settings from the agent record and restart the timer when it is enabled with bundles; grant the team's views what the cadencer's agents need. Returns {loaded}.
+
+@@ verb.tick
+Beat once with this tree. Returns {digests: [{to, lines, text}], sent}.
+
+@@ verb.tick.tree
+The tree of the team.
+
+@@ verb.tick.tree.[]
+One agent of the tree a tick is given.
+
+@@ verb.tick.tree.[].id
+The agent's id.
+
+@@ verb.tick.tree.[].parent
+Its parent's id.
+
+@@ verb.tick.tree.[].has_ai
+Whether it is an AI.
+
+@@ verb.tick.tree.[].driver
+Who drives it.
+
+@@ verb.tick.tree.[].state
+Its state.
+
+@@ verb.tick.tree.[].task
+Its task.
+
+@@ verb.tick.tree.[].idle_s
+Seconds idle.
+
+@@ verb.tick.tree.[].time_on_task_s
+Seconds on the task.
+
+@@ verb.tick.tree.[].cost
+What it cost.
+
+@@ verb.tick.tree.[].cache_hit
+Its cache hit rate.
+
+@@ verb.tick.tree.[].new_results
+Results it has not shown yet.
+
+@@ verb.set
+Change the settings; the sender must be the parent, maintainer, user, the CLI or the team page. They are persisted in the agent record and restored at boot. Returns the settings.
+
+@@ verb.set.enabled
+Whether the timer runs.
+
+@@ verb.set.cadence
+Seconds between beats.
+
+@@ verb.set.stall_after
+Seconds idle before a worker with a task counts as stalled.
+
+@@ verb.set.quiet
+Whether a quiet lead gets only changes and a heartbeat.
+
+@@ verb.set.lead
+A lead whose digests `on` switches.
+
+@@ verb.set.on
+With `lead`: whether its digests are sent.
+
+@@ verb.configure
+Name the parent (kept as `cadencer_parent`, persisted in the agent record and restored at boot); the timer restarts. Returns {parent}.
+
+@@ verb.configure.parent
+The parent's id.
+
+@@ verb.status
+The cadencer's state. Returns {settings, ticks, last_beat_s, next_beat_s, digests_sent, digest_bytes_per_hour, load}; load is the bundles registry's counts (workers busy/idle/stalled per group, tasks held/in_review/done/blocked/queued, done_last_hour) and carries no mode.
+
+@@ verb.web_call
+THE WEB SIDE of this agent: the one way in from its renderer (`agent.call(payload)` in the page). `payload.type` names what the renderer asks; the agent answers only the types it codes, validates its own payload, and refuses the rest. Everything in one page is trusted (the user's responsibility).
+
+@@ verb.web_call.payload
+What the renderer asks: an object whose `type` names it.
+
+@@ verb.web_call.payload.type
+What the renderer asks.
+
+@@ record.Record
+The cadencer's own record fields.
+
+@@ record.Record.enabled
+Whether the timer runs.
+
+@@ record.Record.cadence
+Seconds between beats.
+
+@@ record.Record.stall_after
+Seconds idle before a worker with a task counts as stalled.
+
+@@ record.Record.quiet
+Whether a quiet lead gets only changes and a heartbeat.
+
+@@ record.Record.off
+The leads whose digests are switched off.
+
+@@ record.Record.group_settings
+The groups' own settings, by group name (the lead's id).
+
+@@ record.Record.group_settings.{}
+What one group overrides of the global settings; an unset key follows them.
+
+@@ record.Record.group_settings.{}.cadence
+Seconds between this group's beats.
+
+@@ record.Record.group_settings.{}.stall_after
+Seconds idle before this group's workers count as stalled.
+
+@@ record.Record.group_settings.{}.quiet
+Whether this group is quiet.
+
+@@ record.Record.group_settings.{}.enabled
+`false` switches the cadencer off for this group.
+
+@@ record.Record.cadencer_parent
+The agent that drives the cadencer (`parent` is a reserved record key).
+
+@@ record.Record.bundles
+The bundles registry agent (bundles mode): the digest tree is read from it.

@@ -20,8 +20,9 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     cli::boot(t, Boot { cards: true }).await?;
     let lead = t.lead.clone();
     let live = t.team().agents().await;
-    let stores: Vec<&String> = live.iter().filter(|(_, a)| a["handler_module"] == "sqlite_store.tools").map(|(i, _)| i).collect();
-    v.check("the agent list holds exactly one sqlite_store, named memory", stores == vec!["memory"], format!("{stores:?}"));
+    let stores: Vec<&String> = live.iter().filter(|(i, a)| a["handler_module"] == "sqlite_store.tools" && *i != "kernel_memory").map(|(i, _)| i).collect();
+    // the kernel's own store (`kernel_memory`, base #1021) is not the team's: one team store besides it
+    v.check("besides the kernel's own store, the agent list holds exactly one sqlite_store, named memory", stores == vec!["memory"], format!("{stores:?}"));
     let extra: Vec<&String> = live.keys().filter(|i| i.ends_with("_memory") && *i != "kernel_memory").collect();
     v.check("no per-agent *_memory agent exists", extra.is_empty(), format!("{extra:?}"));
     v.check("the store's record puts its file at @state/memory.db", live["memory"]["path"] == "@state/memory.db", live["memory"]["path"].to_string());
@@ -66,8 +67,8 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     t.team_mut().start_headless().await?;
     let t2 = task_rows(t.team()).await;
     v.check("after a restart tasks lists the same rows", t2 == t1, format!("{t1} vs {t2}"));
-    let stores: Vec<String> = t.team().agents().await.into_iter().filter(|(_, a)| a["handler_module"] == "sqlite_store.tools").map(|(i, _)| i).collect();
-    v.check("the one store is still the only sqlite_store", stores == vec!["memory".to_string()], "");
+    let stores: Vec<String> = t.team().agents().await.into_iter().filter(|(i, a)| a["handler_module"] == "sqlite_store.tools" && i != "kernel_memory").map(|(i, _)| i).collect();
+    v.check("the one store is still the only team sqlite_store", stores == vec!["memory".to_string()], "");
     t.team_mut().stop().await;
     Ok(())
 }

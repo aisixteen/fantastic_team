@@ -359,6 +359,7 @@ pub struct ReadFile {
 pub use fantastic_kernel::declared::web::WebCall;
 
 fantastic_kernel::verbs! {
+    texts: crate::SCHEMA_TEXTS;
     "boot" => Boot,
     "directive" => Directive,
     "whoami" => Whoami,

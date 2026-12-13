@@ -62,4 +62,4 @@ fn quiet() -> bool {
     true
 }
 
-fantastic_kernel::record!(Record);
+fantastic_kernel::record!(texts: crate::cadencer::SCHEMA_TEXTS; Record);
