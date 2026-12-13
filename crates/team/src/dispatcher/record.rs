@@ -20,4 +20,4 @@ fn team() -> String {
     "team".to_string()
 }
 
-fantastic_kernel::record!(Record);
+fantastic_kernel::record!(texts: crate::dispatcher::SCHEMA_TEXTS; Record);

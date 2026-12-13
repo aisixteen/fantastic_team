@@ -1,0 +1,98 @@
+@@ verb.worktree_add
+Make a worktree on a new branch from a base. `path` is inside workspace_root (reflect names it; a relative path is joined to it). To use another folder, change workspace_root with update_agent on this record, and only after the user agrees to the new folder: ask first. Returns {path, branch, base, created}.
+
+@@ verb.worktree_add.path
+The worktree's folder, inside workspace_root.
+
+@@ verb.worktree_add.branch
+The new branch.
+
+@@ verb.worktree_add.base
+The branch or commit it starts from.
+
+@@ verb.worktree_remove
+Remove a worktree, never forcing. Returns {path, removed}.
+
+@@ verb.worktree_remove.path
+The worktree's folder, inside workspace_root.
+
+@@ verb.commit
+Stage everything and commit with sign-off, the author and any trailers. Returns {path, commit, committed}.
+
+@@ verb.commit.path
+The worktree's folder, inside workspace_root.
+
+@@ verb.commit.message
+The commit message.
+
+@@ verb.commit.trailers
+Trailer lines, each `Key: value`.
+
+@@ verb.push
+Push a work branch to the record's remote; never the default branch, `main` or `master`, and never a force. Returns {path, branch, remote, pushed}.
+
+@@ verb.push.path
+The worktree's folder, inside workspace_root.
+
+@@ verb.push.branch
+The work branch to push, a short name.
+
+@@ verb.push.force
+Never honoured: a force push is refused.
+
+@@ verb.fetch
+Fetch the record's remote. Returns {remote, fetched}.
+
+@@ verb.diff_stat
+The diffstat of a worktree against a base, or against HEAD. Returns {path, against, stat}.
+
+@@ verb.diff_stat.path
+The worktree's folder, inside workspace_root.
+
+@@ verb.diff_stat.base
+What to diff against; absent, HEAD.
+
+@@ verb.status
+The worktree's branch, whether it is clean and its changed entries. Returns {path, branch, clean, entries}.
+
+@@ verb.status.path
+The worktree's folder, inside workspace_root.
+
+@@ record.Record
+A git connector's own record fields.
+
+@@ record.Record.repo_dir
+Absolute path of the local clone every worktree is made from.
+
+@@ record.Record.workspace_root
+Absolute directory every worktree path must be inside; absent = <the default folder>/<agent id>, made at the first worktree_add (the default folder is the system temp folder's fantastic_team/worktrees). Set or change it (update_agent) only after the user agrees to that folder: ask first.
+
+@@ record.Record.remote
+A remote name in repo_dir (origin) or a URL (https://…, ssh://…, git@host:org/repo.git).
+
+@@ record.Record.default_branch
+The remote's default branch — push refuses it (and main, master).
+
+@@ record.Record.credentials
+The credential store ref of an HTTPS token (used for HTTPS only).
+
+@@ record.Record.credentials.store
+The credential store agent.
+
+@@ record.Record.credentials.ref
+The ref in that store.
+
+@@ record.Record.username
+The HTTPS user name sent with the token (GitHub: x-access-token, GitLab: oauth2).
+
+@@ record.Record.author_name
+Commit author and sign-off name (with author_email).
+
+@@ record.Record.author_email
+Commit author and sign-off email (with author_name).
+
+@@ record.Record.ssh_command
+GIT_SSH_COMMAND for SSH remotes.
+
+@@ record.Record.timeout_s
+Seconds one git command may run.

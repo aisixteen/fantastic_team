@@ -58,5 +58,6 @@ pub struct Control {
 }
 
 fantastic_kernel::verbs! {
+    texts: crate::dispatcher::SCHEMA_TEXTS;
     "control" => Control,
 }

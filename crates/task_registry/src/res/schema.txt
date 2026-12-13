@@ -1,0 +1,350 @@
+@@ verb.add
+Add a task. Refused `exists` (id taken), `not_found` (parent or holder). Returns the entry.
+
+@@ verb.add.id
+The task's id.
+
+@@ verb.add.source
+Where it came from, opaque: gh:o/r#12, jira:KEY-5, ...
+
+@@ verb.add.parent
+A task id it belongs under.
+
+@@ verb.add.update_to
+Where updates go, opaque; absent, the source.
+
+@@ verb.add.holder
+An existing agent, or a subtree.
+
+@@ verb.add.holder.anyOf0
+Who holds a task: an existing agent, or a subtree named by its root agent.
+
+@@ verb.add.holder.anyOf0.anyOf0
+An agent's id.
+
+@@ verb.add.holder.anyOf0.anyOf1
+A subtree.
+
+@@ verb.add.holder.anyOf0.anyOf1.subtree
+The subtree's root agent.
+
+@@ verb.add.status
+Its starting state.
+
+@@ verb.add.status.oneOf0
+Not started.
+
+@@ verb.add.status.oneOf1
+Under way.
+
+@@ verb.add.status.oneOf2
+Held up.
+
+@@ verb.add.status.oneOf3
+Finished.
+
+@@ verb.add.status.oneOf4
+Failed.
+
+@@ verb.add.status.oneOf5
+Paused.
+
+@@ verb.add.versions
+One per repo the task touches.
+
+@@ verb.add.versions.[]
+One repo a task touches (opaque strings).
+
+@@ verb.add.versions.[].repo
+The repo.
+
+@@ verb.add.versions.[].branch
+The branch.
+
+@@ verb.add.versions.[].commit
+The commit.
+
+@@ verb.add.source_version
+Opaque.
+
+@@ verb.add.fork_from
+Opaque.
+
+@@ verb.add.fork_from.agent
+The agent.
+
+@@ verb.add.fork_from.mark
+The mark.
+
+@@ verb.assign
+Give a task nobody holds to a holder; else `already_held`. Each fact given replaces the entry's value (`versions: []` clears it). Returns the entry.
+
+@@ verb.assign.id
+The task.
+
+@@ verb.assign.holder
+An existing agent id, or a subtree named by its root agent.
+
+@@ verb.assign.holder.anyOf0
+An agent's id.
+
+@@ verb.assign.holder.anyOf1
+A subtree.
+
+@@ verb.assign.holder.anyOf1.subtree
+The subtree's root agent.
+
+@@ verb.assign.versions
+One per repo the task touches.
+
+@@ verb.assign.versions.[]
+One repo a task touches (opaque strings).
+
+@@ verb.assign.versions.[].repo
+The repo.
+
+@@ verb.assign.versions.[].branch
+The branch.
+
+@@ verb.assign.versions.[].commit
+The commit.
+
+@@ verb.assign.source_version
+Opaque.
+
+@@ verb.assign.fork_from
+Opaque.
+
+@@ verb.assign.fork_from.agent
+The agent.
+
+@@ verb.assign.fork_from.mark
+The mark.
+
+@@ verb.reassign
+Move a held task to another holder (agent to agent, to a subtree and back); else `not_held`. Every step is kept in history {from, to, by, at}, plus the entry's non-empty versions, source_version and fork_from as set by that step. Returns the entry.
+
+@@ verb.reassign.id
+The task.
+
+@@ verb.reassign.holder
+An existing agent id, or a subtree named by its root agent.
+
+@@ verb.reassign.holder.anyOf0
+An agent's id.
+
+@@ verb.reassign.holder.anyOf1
+A subtree.
+
+@@ verb.reassign.holder.anyOf1.subtree
+The subtree's root agent.
+
+@@ verb.reassign.versions
+One per repo the task touches.
+
+@@ verb.reassign.versions.[]
+One repo a task touches (opaque strings).
+
+@@ verb.reassign.versions.[].repo
+The repo.
+
+@@ verb.reassign.versions.[].branch
+The branch.
+
+@@ verb.reassign.versions.[].commit
+The commit.
+
+@@ verb.reassign.source_version
+Opaque.
+
+@@ verb.reassign.fork_from
+Opaque.
+
+@@ verb.reassign.fork_from.agent
+The agent.
+
+@@ verb.reassign.fork_from.mark
+The mark.
+
+@@ verb.status
+The lead's way to update a task's state and facts. At least one of `status` and the three facts is required, else `missing_arg` for status. Returns the entry.
+
+@@ verb.status.id
+The task.
+
+@@ verb.status.status
+The new state.
+
+@@ verb.status.status.anyOf0
+The states a task takes.
+
+@@ verb.status.status.anyOf0.oneOf0
+Not started.
+
+@@ verb.status.status.anyOf0.oneOf1
+Under way.
+
+@@ verb.status.status.anyOf0.oneOf2
+Held up.
+
+@@ verb.status.status.anyOf0.oneOf3
+Finished.
+
+@@ verb.status.status.anyOf0.oneOf4
+Failed.
+
+@@ verb.status.status.anyOf0.oneOf5
+Paused.
+
+@@ verb.status.versions
+One per repo the task touches.
+
+@@ verb.status.versions.[]
+One repo a task touches (opaque strings).
+
+@@ verb.status.versions.[].repo
+The repo.
+
+@@ verb.status.versions.[].branch
+The branch.
+
+@@ verb.status.versions.[].commit
+The commit.
+
+@@ verb.status.source_version
+Opaque.
+
+@@ verb.status.fork_from
+Opaque.
+
+@@ verb.status.fork_from.agent
+The agent.
+
+@@ verb.status.fork_from.mark
+The mark.
+
+@@ verb.report
+Record a task's last report {from, state, result, at, usage}; a usage also becomes the entry's `usage` (the last one per task; a report without usage keeps it). `from` must be you or one of your descendants, else `not_in_subtree`. Returns the entry.
+
+@@ verb.report.id
+The task.
+
+@@ verb.report.from
+The reporting agent; absent, you.
+
+@@ verb.report.state
+The state the reporter says the task is in.
+
+@@ verb.report.state.anyOf0
+The states a task takes.
+
+@@ verb.report.state.anyOf0.oneOf0
+Not started.
+
+@@ verb.report.state.anyOf0.oneOf1
+Under way.
+
+@@ verb.report.state.anyOf0.oneOf2
+Held up.
+
+@@ verb.report.state.anyOf0.oneOf3
+Finished.
+
+@@ verb.report.state.anyOf0.oneOf4
+Failed.
+
+@@ verb.report.state.anyOf0.oneOf5
+Paused.
+
+@@ verb.report.result
+Anything.
+
+@@ verb.report.usage
+Token counts.
+
+@@ verb.report.usage.input_tokens
+Input tokens.
+
+@@ verb.report.usage.cache_read_tokens
+Cache-read tokens.
+
+@@ verb.report.usage.cache_write_tokens
+Cache-write tokens.
+
+@@ verb.report.usage.output_tokens
+Output tokens.
+
+@@ verb.list
+The tasks, sorted by id. Returns {tasks:[entry], usage:{input_tokens, cache_read_tokens, cache_write_tokens, output_tokens}}; usage is the sum of the returned tasks' last usage (none counts 0).
+
+@@ verb.list.parent
+Only the tasks under this one.
+
+@@ verb.list.holder
+Only this holder's.
+
+@@ verb.list.holder.anyOf0
+Who holds a task: an existing agent, or a subtree named by its root agent.
+
+@@ verb.list.holder.anyOf0.anyOf0
+An agent's id.
+
+@@ verb.list.holder.anyOf0.anyOf1
+A subtree.
+
+@@ verb.list.holder.anyOf0.anyOf1.subtree
+The subtree's root agent.
+
+@@ verb.list.status
+Only tasks in this state.
+
+@@ verb.list.status.anyOf0
+The states a task takes.
+
+@@ verb.list.status.anyOf0.oneOf0
+Not started.
+
+@@ verb.list.status.anyOf0.oneOf1
+Under way.
+
+@@ verb.list.status.anyOf0.oneOf2
+Held up.
+
+@@ verb.list.status.anyOf0.oneOf3
+Finished.
+
+@@ verb.list.status.anyOf0.oneOf4
+Failed.
+
+@@ verb.list.status.anyOf0.oneOf5
+Paused.
+
+@@ verb.list.ids
+Only these tasks; an id that is not a task is `not_found`.
+
+@@ verb.get
+One task plus `children` (the ids of the tasks whose parent it is); an unknown id is `not_found`.
+
+@@ verb.get.id
+The task.
+
+@@ verb.pull
+One pass over the tracker's issues (the record's `task_tracker_id`): every open issue (no label, no spec comment) on each repo the tracker's `reflect` lists becomes a waiting task with no holder, id `owner/name#N` and source `gh:owner/name#N`; an issue that is a task already is skipped. Refused `disabled` without a task_tracker_id. Returns {created: [id], skipped: [[id or repo, reason]]}.
+
+@@ verb.web_call
+THE WEB SIDE of this agent: the one way in from its renderer (`agent.call(payload)` in the page). `payload.type` names what the renderer asks; the agent answers only the types it codes, validates its own payload, and refuses the rest. Everything in one page is trusted (the user's responsibility).
+
+@@ verb.web_call.payload
+What the renderer asks: an object whose `type` names it.
+
+@@ verb.web_call.payload.type
+What the renderer asks.
+
+@@ record.Record
+A task registry's own record fields.
+
+@@ record.Record.task_store_id
+The store agent that keeps the task tables; absent, the registry refuses every verb `disabled`.
+
+@@ record.Record.task_tracker_id
+The tracker agent (the github connector): `pull` reads its ready issues through it, and its update and close verbs take the write-back; absent, `pull` is refused `disabled`.

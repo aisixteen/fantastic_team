@@ -222,7 +222,7 @@ agents:
           scheduler.tools: {'*': '*'}
     lead: {update: [provider_id, model, max_tokens, post_system_prompt, can]}
     github: {update: [api_url, git, repos, directive, can]}
-    cli_credentials: {update: [refs]}
+    cli_credentials: {call: [set]}
     worker_exec: {update: [cwd, env, inherit_env]}
     bundles: {update: [tiers]}
     tasks: {call: [pull, add, list, get, reflect, watch, web_call]}
@@ -257,7 +257,7 @@ agents:
           scheduler.tools: {'*': '*'}
     lead: {update: [provider_id, model, max_tokens, post_system_prompt, can]}
     github: {update: [api_url, git, repos, directive, can]}
-    cli_credentials: {update: [refs]}
+    cli_credentials: {call: [set]}
     worker_exec: {update: [cwd, env, inherit_env]}
     bundles: {update: [tiers]}
     tasks: {call: [pull, add, list, get]}

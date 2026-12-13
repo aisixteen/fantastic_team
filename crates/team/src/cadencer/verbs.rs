@@ -98,6 +98,7 @@ pub struct Status {}
 pub use fantastic_kernel::declared::web::WebCall;
 
 fantastic_kernel::verbs! {
+    texts: crate::cadencer::SCHEMA_TEXTS;
     "boot" => Boot,
     "tick" => Tick,
     "set" => Set,

@@ -83,6 +83,7 @@ pub struct Status {
 }
 
 fantastic_kernel::verbs! {
+    texts: crate::SCHEMA_TEXTS;
     "worktree_add" => WorktreeAdd,
     "worktree_remove" => WorktreeRemove,
     "commit" => Commit,

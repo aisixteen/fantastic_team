@@ -1,0 +1,284 @@
+@@ verb.boot
+Start with an empty call log (a fresh process or agent has made no calls).
+
+@@ verb.directive
+Read this before using the connector. Returns {directive}.
+
+@@ verb.whoami
+Who the credential is. Returns {app: {id, slug, name}} (app) or {user: {login, id}} (personal), plus repos, api_url.
+
+@@ verb.push
+Push a work branch from a worktree of the record's git agent. Returns {repo, branch, path, pushed}.
+
+@@ verb.push.path
+The worktree's folder, inside the git agent's workspace_root.
+
+@@ verb.push.branch
+The work branch to push, a short name.
+
+@@ verb.push.force
+Never honoured: a force push is refused.
+
+@@ verb.pr_create
+Open a pull request, as a draft only. Returns {repo, number, url, draft, base}.
+
+@@ verb.pr_create.repo
+The repository, `owner/name`, on the connector's allowlist.
+
+@@ verb.pr_create.branch
+The work branch (never the default branch, `main` or `master`).
+
+@@ verb.pr_create.title
+The pull request's title.
+
+@@ verb.pr_create.body
+The pull request's body.
+
+@@ verb.pr_create.usage
+A lane's usage record, rendered as a footer under the body.
+
+@@ verb.pr_create.draft
+Must be `true` when given: a person marks a pull request ready.
+
+@@ verb.issues
+The issues of a repo (not its pull requests). Returns {repo, issues: [{number, title, state, labels}]}.
+
+@@ verb.issues.repo
+The repository, `owner/name`, on the connector's allowlist.
+
+@@ verb.issues.label
+Only issues with this label.
+
+@@ verb.issues.state
+Which issues.
+
+@@ verb.issues.state.oneOf0
+Open ones.
+
+@@ verb.issues.state.oneOf1
+Closed ones.
+
+@@ verb.issues.state.oneOf2
+Both.
+
+@@ verb.issue_create
+Open an issue as the app; with `project`, also add it to that board. Returns {repo, number, url, added_to_board}.
+
+@@ verb.issue_create.repo
+The repository, `owner/name`, on the connector's allowlist.
+
+@@ verb.issue_create.title
+The issue's title.
+
+@@ verb.issue_create.body
+The issue's body.
+
+@@ verb.issue_create.project
+A ProjectV2 node id to add it to.
+
+@@ verb.issue_state
+Open or close an issue; closing an `epic` issue needs sender maintainer. Returns {repo, number, state}.
+
+@@ verb.issue_state.repo
+The repository, `owner/name`, on the connector's allowlist.
+
+@@ verb.issue_state.number
+The issue's number.
+
+@@ verb.issue_state.state
+The wanted state.
+
+@@ verb.issue_state.state.oneOf0
+Reopen.
+
+@@ verb.issue_state.state.oneOf1
+Close.
+
+@@ verb.issue_state.sender
+Who asked; `maintainer` may close an epic.
+
+@@ verb.issue_view
+One issue with its comments. Returns {repo, number, title, state, labels, body, comments}.
+
+@@ verb.issue_view.repo
+The repository, `owner/name`, on the connector's allowlist.
+
+@@ verb.issue_view.number
+The issue's number.
+
+@@ verb.issue_edit
+Replace one line of an issue's body (the line matching `old` once). Returns {repo, number, line}.
+
+@@ verb.issue_edit.repo
+The repository, `owner/name`, on the connector's allowlist.
+
+@@ verb.issue_edit.number
+The issue's number.
+
+@@ verb.issue_edit.old
+The line to replace (matched ignoring trailing space).
+
+@@ verb.issue_edit.new
+What replaces it.
+
+@@ verb.label_events
+The labeled and unlabeled events of an issue. Returns {repo, number, events: [{event, label, actor, created_at}]}.
+
+@@ verb.label_events.repo
+The repository, `owner/name`, on the connector's allowlist.
+
+@@ verb.label_events.number
+The issue's number.
+
+@@ verb.comment
+Comment on an issue or pull request. Returns {repo, number, comment_id, url}.
+
+@@ verb.comment.repo
+The repository, `owner/name`, on the connector's allowlist.
+
+@@ verb.comment.number
+The issue's or pull request's number.
+
+@@ verb.comment.body
+The comment's text.
+
+@@ verb.label
+Add and/or remove labels. Give `add` and/or `remove`. Returns {repo, number, labels}.
+
+@@ verb.label.repo
+The repository, `owner/name`, on the connector's allowlist.
+
+@@ verb.label.number
+The issue's or pull request's number.
+
+@@ verb.label.add
+Labels to add.
+
+@@ verb.label.remove
+Labels to remove.
+
+@@ verb.pr_status
+A pull request's state, checks and reviews. Returns {repo, number, state, draft, head_sha, checks, checks_summary, reviews, review_state}.
+
+@@ verb.pr_status.repo
+The repository, `owner/name`, on the connector's allowlist.
+
+@@ verb.pr_status.number
+The pull request's number.
+
+@@ verb.merge
+Merge a pull request, never by rebase: refuses unless it is open and targets the default branch; the checks on the head commit (none, pending, red or green) do not stop it and are named in the reply; a draft is made ready first. Returns {merged, sha, number, checks_summary (none|pending|failure|success), not_passed (each check that did not pass, as "name (state)")}.
+
+@@ verb.merge.repo
+The repository, `owner/name`, on the connector's allowlist.
+
+@@ verb.merge.number
+The pull request's number.
+
+@@ verb.merge.method
+How to merge.
+
+@@ verb.merge.method.oneOf0
+One squashed commit.
+
+@@ verb.merge.method.oneOf1
+A merge commit.
+
+@@ verb.staleness
+Facts for reusing a mark (no judgement): per repo the branch head and, given a recorded commit, the commits and files since it; for the issue, its `updated_at` and whether it moved since `source_version`. Give `versions` and/or `issue`. Returns {repos?: [{repo, branch, head, state: same|ahead|diverged|unknown, ahead_by, behind_by, commits: [{sha, subject}] (at most 50), files (at most 100), truncated}], issue?: {repo, number, updated_at, changed: bool|null}}.
+
+@@ verb.staleness.versions
+The branches to compare.
+
+@@ verb.staleness.versions.[]
+One branch whose head is compared with a recorded commit.
+
+@@ verb.staleness.versions.[].repo
+The repository, `owner/name`, on the connector's allowlist.
+
+@@ verb.staleness.versions.[].branch
+The branch.
+
+@@ verb.staleness.versions.[].commit
+The recorded commit; absent, the head only.
+
+@@ verb.staleness.issue
+The issue to compare.
+
+@@ verb.staleness.issue.repo
+The repository, `owner/name`, on the connector's allowlist.
+
+@@ verb.staleness.issue.number
+The issue's number.
+
+@@ verb.staleness.issue.source_version
+The recorded source version.
+
+@@ verb.project_field_set
+Set one text field of a project item. Returns {repo, item, field}.
+
+@@ verb.project_field_set.repo
+The repository, `owner/name`, on the connector's allowlist.
+
+@@ verb.project_field_set.project
+The ProjectV2 node id.
+
+@@ verb.project_field_set.item
+The item's node id.
+
+@@ verb.project_field_set.field
+The field's node id.
+
+@@ verb.project_field_set.value
+The text to set.
+
+@@ verb.read_file
+Read one file through the Contents API. Returns {repo, path, ref?, text}, or {repo, path, not_found: true} when GitHub has no such file at that ref.
+
+@@ verb.read_file.repo
+The repository, `owner/name`, on the connector's allowlist.
+
+@@ verb.read_file.path
+The file's path, relative, with no empty or `..` segment.
+
+@@ verb.read_file.ref
+A branch, tag or commit; absent, the default branch.
+
+@@ verb.web_call
+THE WEB SIDE of this agent: the one way in from its renderer (`agent.call(payload)` in the page). `payload.type` names what the renderer asks; the agent answers only the types it codes, validates its own payload, and refuses the rest. Everything in one page is trusted (the user's responsibility).
+
+@@ verb.web_call.payload
+What the renderer asks: an object whose `type` names it.
+
+@@ verb.web_call.payload.type
+What the renderer asks.
+
+@@ record.Record
+A github connector's own record fields.
+
+@@ record.Record.app
+The credential; no credential = local only.
+
+@@ record.Record.app.credentials
+The credential store and ref: the ref holds `token` (a personal token) or `app_id` + `private_key` (a GitHub App; PEM text or a path to the .pem), bound to api_url's host.
+
+@@ record.Record.app.credentials.store
+The credential store agent.
+
+@@ record.Record.app.credentials.ref
+The ref in that store.
+
+@@ record.Record.repos
+The allowlist: ["owner/name", …] — every other repo is refused.
+
+@@ record.Record.api_url
+The GitHub API root (GitHub Enterprise: https://<host>/api/v3).
+
+@@ record.Record.git
+The id of a git connector agent (team_git.tools) whose worktrees push uses.
+
+@@ record.Record.directive
+What the lead and workers may do with this connector, and how — returned by the directive verb.
+
+@@ record.Record.timeout_s
+Seconds one GitHub API request may take.

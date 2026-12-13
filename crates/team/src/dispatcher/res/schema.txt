@@ -1,0 +1,50 @@
+@@ verb.control
+Act on a node. Returns {sent, error?} (or a question for stop and remove_worker without confirm); the node's refusal or no reply is sent: false with its error. hand_task {node: worker, task} sends the worker `task <task>`. add_worker {node: group, id, template} makes the worker under the dispatcher from the tier named `template` in the bundles registry's record (`tiers`), with a line on the store that tier names for its memory, and lists it in the group (the dispatcher steers its own child). remove_worker {node: worker, confirm} deletes the worker (its rows stay in the store) and drops it from its group.
+
+@@ verb.control.node
+The worker, group or team acted on.
+
+@@ verb.control.action
+What to do.
+
+@@ verb.control.action.oneOf0
+Start the node.
+
+@@ verb.control.action.oneOf1
+Pause the node.
+
+@@ verb.control.action.oneOf2
+Stop the node (needs `confirm`).
+
+@@ verb.control.action.oneOf3
+Send a worker `task <task>`.
+
+@@ verb.control.action.oneOf4
+Make a worker in a group.
+
+@@ verb.control.action.oneOf5
+Delete a worker (needs `confirm`).
+
+@@ verb.control.confirm
+`true` confirms a stop or a remove_worker.
+
+@@ verb.control.task
+With hand_task: the task.
+
+@@ verb.control.id
+With add_worker: the new worker's id.
+
+@@ verb.control.template
+With add_worker: the tier it is made from.
+
+@@ record.Record
+A dispatcher's own record fields.
+
+@@ record.Record.team
+The team's name (the root of its tree).
+
+@@ record.Record.bundles
+The bundles registry agent (bundles mode).
+
+@@ record.Record.groups
+The groups: group name → its workers' ids.
