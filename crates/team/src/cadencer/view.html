@@ -30,10 +30,24 @@ function wholeSeconds(text) {
   var n = Number(String(text).trim());
   return String(text).trim() !== "" && isFinite(n) && n >= 1 && Math.floor(n) === n ? n : null;
 }
+// the chip of the switch: its text and class
+function stateChip(s) { return s.enabled ? { text: "on", cls: "chip ok" } : { text: "off", cls: "chip warn" }; }
+// the `set` a switch click sends: the field flipped
+function flipOf(field, on) { var p = {}; p[field] = !on; return p; }
+// the `set` a number field sends once left, or null (a bad number is not sent: the view reads again)
+function secondsSet(field, text) {
+  var n = wholeSeconds(text);
+  if (n === null) return null;
+  var p = {}; p[field] = n; return p;
+}
+// the `set` of a lead's switch: on = digests on; a blank id is no lead
+function leadSet(id, on) { var v = String(id == null ? "" : id).trim(); return v === "" ? null : { lead: v, on: on }; }
+// the delivery-error KPI's class: amber when any
+function errorsClass(n) { return n > 0 ? "warn" : null; }
 // end pure
 var AGENT = "{{agent}}";
 var pg = document.getElementById("pg");
-var stateChip = document.getElementById("state");
+var stateChipEl = document.getElementById("state");
 var focused = null;
 
 function setCall(p) {
@@ -46,7 +60,7 @@ function toggle(label, note, on, field) {
   b.setAttribute("aria-checked", on ? "true" : "false");
   var sw = h("span", "sw" + (on ? "" : " off"));
   put(b, sw, h("b", null, label), h("span", "dim m", note));
-  b.addEventListener("click", function () { var p = {}; p[field] = !on; setCall(p); });
+  b.addEventListener("click", function () { setCall(flipOf(field, on)); });
   return b;
 }
 function numberField(label, value, field) {
@@ -55,21 +69,22 @@ function numberField(label, value, field) {
   i.type = "number"; i.min = "1"; i.value = value == null ? "" : String(value);
   i.setAttribute("aria-label", label);
   i.addEventListener("change", function () {
-    var n = wholeSeconds(i.value);
-    if (n === null) { refresh(); return; }
-    var p = {}; p[field] = n; setCall(p);
+    var p = secondsSet(field, i.value);
+    if (p === null) { refresh(); return; }
+    setCall(p);
   });
   return put(f, h("small", null, label), i, document.createTextNode(" s"));
 }
 function render(status) {
   var s = settingsOf(status);
-  stateChip.textContent = s.enabled ? "on" : "off";
-  stateChip.className = "chip " + (s.enabled ? "ok" : "warn");
-  var keep = document.activeElement && document.activeElement.getAttribute ? document.activeElement.getAttribute("aria-label") : null;
+  var chip = stateChip(s);
+  stateChipEl.textContent = chip.text;
+  stateChipEl.className = chip.cls;
+  var keep = focusKey(document.activeElement && document.activeElement.getAttribute ? document.activeElement.getAttribute("aria-label") : null);
   pg.textContent = "";
   // the chip sits at the end of the name row (the page's title bar says the path)
-  put(pg, put(h("div", "ttl"), h("h1", null, AGENT), pillOf("tool"), h("span", "gap"), stateChip));
-  stateChip.hidden = false;
+  put(pg, put(h("div", "ttl"), h("h1", null, AGENT), pillOf("tool"), h("span", "gap"), stateChipEl));
+  stateChipEl.hidden = false;
 
   var sec = section("Switch and settings", "status.settings · set");
   var inn = h("div", "in");
@@ -80,7 +95,7 @@ function render(status) {
   s.off.forEach(function (id) {
     var b = h("button", "pill", id + " ×");
     b.setAttribute("aria-label", "switch digests on for " + id);
-    b.addEventListener("click", function () { setCall({ lead: id, on: true }); });
+    b.addEventListener("click", function () { setCall(leadSet(id, true)); });
     put(off, b);
   });
   var add = h("label", "fld");
@@ -88,7 +103,7 @@ function render(status) {
   li.setAttribute("aria-label", "lead");
   li.placeholder = "lead id";
   var ab = h("button", "btn sm", "+ lead");
-  ab.addEventListener("click", function () { var v = li.value.trim(); if (v !== "") setCall({ lead: v, on: false }); });
+  ab.addEventListener("click", function () { var p = leadSet(li.value, false); if (p !== null) setCall(p); });
   put(off, put(add, li), ab);
   put(inn, row, off);
   put(pg, put(sec, inn));
@@ -98,7 +113,7 @@ function render(status) {
   put(kp,
     kpi("ticks", count(status && status.ticks), "since process start"),
     kpi("digests sent", count(status && status.digests_sent), "bytes/h " + bytesText(status && status.digest_bytes_per_hour)),
-    kpi("delivery errors", errs, "counted, never fatal", errs > 0 ? "warn" : null));
+    kpi("delivery errors", errs, "counted, never fatal", errorsClass(errs)));
   put(pg, kp);
 
   var load = section("Load", "status.load");
@@ -106,18 +121,18 @@ function render(status) {
   var parts = loadParts(status && status.load && status.load.workers);
   put(li2, h("div", "sub", "Workers below the project lead"), bar(parts), legend(parts));
   put(pg, put(load, li2));
-  if (keep) {
+  if (keep !== "") {
     var again = pg.querySelector('[aria-label="' + keep + '"]');
     if (again) again.focus();
   }
 }
 function refresh() {
   return call(AGENT, { type: "status" }).then(function (r) {
-    if (!r || r.error) {
+    if (failed(r)) {
       pg.textContent = "";
       put(pg, h("div", "err", "The cadencer does not answer."));
-      stateChip.textContent = "-";
-      stateChip.className = "chip";
+      stateChipEl.textContent = "-";
+      stateChipEl.className = "chip";
       return;
     }
     render(r);
@@ -131,8 +146,9 @@ refresh();
 var stale = false;
 follow(AGENT, ["settings_changed", "ticked"], function () {
   var a = document.activeElement;
-  if (a && a.tagName === "INPUT") { stale = true; return; }
-  refresh();
+  var s = eventStep(typingIn(a && a.tagName), stale);
+  stale = s.stale;
+  if (s.now) refresh();
 });
-pg.addEventListener("focusout", function () { if (stale) { stale = false; refresh(); } });
+pg.addEventListener("focusout", function () { var s = leftStep(stale); stale = s.stale; if (s.now) refresh(); });
 </script>

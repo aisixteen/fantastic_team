@@ -17,7 +17,7 @@ assert.ok(from >= 0 && to > from, "the view marks its pure block");
 const ctx = vm.createContext({});
 vm.runInContext(
   `${src.slice(from, to)}\nthis.api = { STATES, GROUP_ORDER, LEGEND_ORDER, DONE_SHOWN, stateOf, holderText, holderKey, taskList, countsOf, holdersOf,
-  subline, kpiTasks, kpiHolders, legendRows, filterTasks, holderOptions, groupedRows, clockText, historyRows, reportOf, versionRows, errorText };`,
+  subline, kpiTasks, kpiHolders, legendRows, filterTasks, holderOptions, groupedRows, clockText, historyRows, reportOf, versionRows, errorText, noteOf, keptSelection, readOnEvent, readDone, headChips, plural };`,
   ctx,
 );
 const api = ctx.api;
@@ -160,4 +160,30 @@ test("the versions are the well-formed rows, the commit cut short", () => {
   const rows = plain(api.versionRows({ versions: [{ repo: "o/r", branch: "fix/1", commit: "0123456789abcdef" }, null] }));
   assert.deepEqual(rows, [{ repo: "o/r", branch: "fix/1", commit: "0123456789ab" }]);
   assert.deepEqual(plain(api.versionRows({})), []);
+});
+
+test("the note under the table: an error first, then no tasks, then no match, else none", () => {
+  assert.deepEqual(plain(api.noteOf("denied", 5, 5)), { cls: "err", text: "denied" });
+  assert.deepEqual(plain(api.noteOf("", 0, 0)), { cls: "empty", text: "no tasks yet" });
+  assert.deepEqual(plain(api.noteOf("", 5, 0)), { cls: "empty", text: "no task matches the filters" });
+  assert.equal(api.noteOf("", 5, 2), null);
+});
+
+test("the selection is kept while its task is listed, and falls back to none when it is gone", () => {
+  assert.equal(api.keptSelection("3", TASKS), "3");
+  assert.equal(api.keptSelection("99", TASKS), "");
+  assert.equal(api.keptSelection("", TASKS), "");
+  assert.equal(api.keptSelection("3", []), "");
+});
+
+test("one read at a time: an event during a read owes one more read, however many land", () => {
+  assert.deepEqual(plain(api.readOnEvent(false)), { start: true, busy: true, again: false });
+  assert.deepEqual(plain(api.readOnEvent(true)), { start: false, busy: true, again: true });
+  assert.deepEqual(plain(api.readDone(true)), { busy: false, restart: true });
+  assert.deepEqual(plain(api.readDone(false)), { busy: false, restart: false });
+});
+
+test("the head chips: the task count always, the blocked count only when there is one", () => {
+  assert.deepEqual(plain(api.headChips(api.countsOf(TASKS))), { tasks: "11 tasks", blocked: "1 blocked" });
+  assert.deepEqual(plain(api.headChips(api.countsOf([task("1", "running", "a")]))), { tasks: "1 task", blocked: "" });
 });

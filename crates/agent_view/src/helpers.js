@@ -25,6 +25,17 @@ function barParts(parts) {
 function isEvent(ev, names) {
   return !!ev && typeof ev === "object" && typeof ev.type === "string" && (names || []).indexOf(ev.type) >= 0;
 }
+// a reply that is no answer: nothing came back, or a refusal
+function failed(r) { return !r || !!r.error; }
+// is a field being typed in (an input holds the focus)? Its tag is read by the DOM code
+function typingIn(tag) { return tag === "INPUT"; }
+// an event lands: a view redraws unless a field is being typed in; it then waits until the field is left
+// -> { now: read at once, stale: a read is owed }
+function eventStep(typing, stale) { return typing ? { now: false, stale: true } : { now: true, stale: stale }; }
+// the field is left: the read that was owed is made now
+function leftStep(stale) { return { now: stale, stale: false }; }
+// the focused field's label, so the redraw can give the focus back; "" for none
+function focusKey(label) { return typeof label === "string" ? label : ""; }
 // end pure
 function h(tag, cls, text) {
   var n = document.createElement(tag);

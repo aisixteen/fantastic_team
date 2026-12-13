@@ -178,6 +178,24 @@ function errorText(reply) {
   if (!reply || typeof reply !== "object") return "no answer";
   return typeof reply.error === "string" && reply.error ? reply.error : "";
 }
+// the note under the table: an error, "no tasks yet", "no task matches the filters", or none
+function noteOf(error, total, shown) {
+  if (error) return { cls: "err", text: error };
+  if (!total) return { cls: "empty", text: "no tasks yet" };
+  if (!shown) return { cls: "empty", text: "no task matches the filters" };
+  return null;
+}
+// the selected task after a list read: kept while it is still listed, else none
+function keptSelection(selected, tasks) {
+  return selected && tasks.some(function (t) { return t.id === selected; }) ? selected : "";
+}
+// one read at a time: an event that lands while a read is out reads again once it is back
+// -> { start: read now, busy, again }
+function readOnEvent(busy) { return busy ? { start: false, busy: true, again: true } : { start: true, busy: true, again: false }; }
+// the read is back -> { busy, restart }
+function readDone(again) { return { busy: false, restart: !!again }; }
+// the chips of the head: how many tasks, how many blocked (shown only when any)
+function headChips(c) { return { tasks: plural(c.total, "task", "tasks"), blocked: c.blocked === 0 ? "" : c.blocked + " blocked" }; }
 // end pure
 
 var ME = "{{agent}}";
@@ -188,8 +206,9 @@ function now() { return Date.now() / 1000; }
 function paintHead(c) {
   $("name").textContent = ME;
   $("sub").textContent = subline(c);
-  var n = $("chip-n"); n.hidden = false; n.textContent = plural(c.total, "task", "tasks");
-  var b = $("chip-blocked"); b.hidden = c.blocked === 0; b.textContent = c.blocked + " blocked";
+  var chips = headChips(c);
+  var n = $("chip-n"); n.hidden = false; n.textContent = chips.tasks;
+  var b = $("chip-blocked"); b.hidden = chips.blocked === ""; b.textContent = chips.blocked;
 }
 function paintKpis(c) {
   var hs = holdersOf(st.tasks);
@@ -254,11 +273,9 @@ function paintTable() {
       host.appendChild(m);
     }
   });
-  var note = $("note");
-  if (st.error) { note.hidden = false; note.className = "err"; note.textContent = st.error; }
-  else if (!st.tasks.length) { note.hidden = false; note.className = "empty"; note.textContent = "no tasks yet"; }
-  else if (!shown.length) { note.hidden = false; note.className = "empty"; note.textContent = "no task matches the filters"; }
-  else note.hidden = true;
+  var note = $("note"), nt = noteOf(st.error, st.tasks.length, shown.length);
+  note.hidden = nt === null;
+  if (nt) { note.className = nt.cls; note.textContent = nt.text; }
 }
 function paintDetail() {
   var e = st.entry, t = now();
@@ -298,12 +315,14 @@ function select(id) {
 }
 // one read at a time: an event that lands while a read is out reads again once it is back
 function refresh() {
-  if (st.busy) { st.again = true; return; }
-  st.busy = true; st.again = false;
-  var done = function () { st.busy = false; if (st.again) refresh(); };
+  var go = readOnEvent(st.busy);
+  st.busy = go.busy; st.again = go.again;
+  if (!go.start) return;
+  var done = function () { var d = readDone(st.again); st.busy = d.busy; st.again = false; if (d.restart) refresh(); };
   call(ME, { type: "list" }).then(function (r) {
     st.error = errorText(r); st.tasks = st.error ? [] : taskList(r);
-    if (st.selected && !st.tasks.some(function (t) { return t.id === st.selected; })) { st.selected = ""; st.entry = null; }
+    var kept = keptSelection(st.selected, st.tasks);
+    if (kept !== st.selected) { st.selected = kept; st.entry = null; }
     paint();
     return st.selected ? select(st.selected) : null;
   }).then(done, done);
