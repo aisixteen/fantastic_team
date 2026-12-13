@@ -13,6 +13,7 @@
 //! * [`cli`] — the fixture repo and the cli scenarios' shared steps;
 //! * [`scenarios`] — the five cli scenarios, defined once (scripted and real-model twins);
 //! * [`folds`] — the three atomic folds of the coding scenarios;
+//! * [`ledger`] — a chat's context ledger: tokens per context part, fold / recall / refold counts;
 //! * [`remote`] / [`ssh`] — the clean podman box reached over ssh, and the ssh twins' checks;
 //! * [`real`] / [`gpu`] — the real-model plugs and the real-model twins' waits and report.
 
@@ -26,6 +27,7 @@ pub mod ctx;
 pub mod folds;
 pub mod forge;
 pub mod gpu;
+pub mod ledger;
 pub mod real;
 pub mod remote;
 pub mod scenarios;
@@ -167,7 +169,7 @@ pub mod prelude {
     pub use crate::forge::{self, REPO};
     pub use crate::scenarios::{self, Shape};
     pub use crate::team::{self, log_calls};
-    pub use crate::{cut, folds, gpu, remote, ssh, tail, Result};
+    pub use crate::{cut, folds, gpu, ledger, remote, ssh, tail, Result};
     pub use serde_json::{json, Map, Value};
 }
 

@@ -410,6 +410,14 @@ pub async fn report(t: &TeamCtx, w: Option<&mut Lead>) {
                 .map(|(_, n)| *n)
                 .sum();
             println!("  report: {}", folds::report_line(&w.rows, recalls));
+            // the context ledger (team #323, fantastic #618): per request and in total, from
+            // the lead's rows' own attributes; kept beside cost.json
+            let book = crate::ledger::ledger(&w.rows);
+            println!("  report: {}", crate::ledger::report_line(&book));
+            let path = t.run_dir.join("ledger.json");
+            if let Err(e) = std::fs::write(&path, format!("{book:#}\n")) {
+                println!("  report: ledger.json not written: {e}");
+            }
             let mine: Vec<&Value> = w.rows.iter().filter(|r| r["kind"] == "assistant").collect();
             let first = mine
                 .first()
