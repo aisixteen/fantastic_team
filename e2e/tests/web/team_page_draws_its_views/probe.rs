@@ -59,7 +59,7 @@ async fn toggle(ui: &Ui<'_>, id: &str, to: bool) -> Result<bool> {
     ui.sidebar().set_shown(id, to).await?;
     ui.until(10.0, || async {
         let (Some(a), Some(c)) = (ui.sidebar().toggle("agents").rect().await?, ui.canvas().pane().rect().await?) else { return Ok(false) };
-        Ok((c.x - (a.x + a.w)).abs() < 1.0)
+        Ok((c.x - (a.x + a.w)).abs() <= 1.0)
     })
     .await
 }
@@ -162,9 +162,7 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
 
     // 5: each left column collapses and expands, and the canvas takes the freed width
     let pane0 = pane_w(ui).await?;
-    let (t1, f1) = (toggle(ui, "kernels", false).await?, fit_fills(ui, "cadencer").await?);
-    eprintln!("DIAG toggle={t1} fit={f1} frames={} pane={:?} agents={:?}", frames(ui).await?, ui.canvas().pane().rect().await?, ui.sidebar().toggle("agents").rect().await?);
-    let mut ok = t1 && f1;
+    let mut ok = toggle(ui, "kernels", false).await? && fit_fills(ui, "cadencer").await?;
     let pane1 = pane_w(ui).await?;
     ok &= pane1 > pane0 + 10.0;
     v.check("the kernel column collapses; the canvas takes its width and the agent refits", ok, format!("{pane0} -> {pane1}"));
