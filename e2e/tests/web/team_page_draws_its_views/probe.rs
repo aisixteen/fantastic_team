@@ -12,7 +12,7 @@
 use fantastic_e2e::browser::host_proc::Proc as HostProc;
 use fantastic_e2e::cdp::chrome::{chrome_path, launch_argv, Chrome};
 use fantastic_e2e::cdp::page::attach;
-use fantastic_e2e::cdp::Page;
+use fantastic_e2e::ui::Ui;
 use fantastic_team_e2e::prelude::*;
 use fantastic_team_e2e::team::Team;
 use std::path::PathBuf;
@@ -24,63 +24,53 @@ fantastic_team_e2e::probe!("team_page_draws_its_views", body);
 /// The page the team serves: fantastic's own canvas page.
 const PAGE: &str = "/canvas_page/file/index.html";
 
-const SIDE: &str = "document.getElementById('side')?.shadowRoot";
-const PANE: &str = "document.getElementById('canvas')";
 /// The strip the view switch sits in, above a fit agent.
 const STRIP: f64 = 28.0;
-/// JS: the ids of the frames drawn, sorted, joined.
-const FRAMES: &str = "[...document.querySelectorAll('.agent-frame')].map(f=>f.dataset.id).sort().join(',')";
-
-fn part(id: &str) -> String {
-    format!("{SIDE}?.querySelector('.part[data-part=\"{id}\"]')")
-}
-
-fn list(id: &str) -> String {
-    format!("{}?.querySelector('.slot')?.shadowRoot", part(id))
-}
-
-fn box_of(el: &str) -> String {
-    format!("(()=>{{const e={el}; if(!e) return null; const r=e.getBoundingClientRect(); return {{x:r.left, y:r.top, w:r.width, h:r.height}}}})()")
-}
 
 fn n(v: &Value, k: &str) -> f64 {
     v.get(k).and_then(Value::as_f64).unwrap_or(f64::NAN)
 }
 
-fn frame(id: &str) -> String {
-    format!("document.querySelector('.agent-frame[data-id=\"{id}\"]')")
-}
-
-/// A real click at the middle of the element `el` (a JS expression).
-async fn click(pg: &Page, el: &str) -> Result<()> {
-    // a row below the fold of its list is brought into view first
-    pg.js(&format!("(()=>{{const e={el}; if (e) e.scrollIntoView({{block: 'nearest'}}); return !!e}})()")).await?;
-    let b = pg.js(&box_of(el)).await?;
-    pg.click_at(n(&b, "x") + n(&b, "w") / 2.0, n(&b, "y") + n(&b, "h") / 2.0).await
+/// The ids of the frames drawn, sorted, joined.
+async fn frames(ui: &Ui<'_>) -> Result<String> {
+    let mut f = ui.canvas().cells().await?;
+    f.sort();
+    Ok(f.join(","))
 }
 
 /// The wait for fit to fill the pane with frame `id` alone (less the switch's strip).
-async fn fit_fills(pg: &Page, id: &str) -> Result<bool> {
-    let js = format!(
-        "(()=>{{const p={PANE}, f={}; if(!p||!f||{FRAMES}!=='{id}') return false; const a=p.getBoundingClientRect(), b=f.getBoundingClientRect(); return Math.abs(b.left-a.left)<1 && Math.abs(b.width-a.width)<1 && Math.abs(b.top-a.top-{STRIP})<1 && Math.abs(b.bottom-a.bottom)<1}})()",
-        frame(id)
-    );
-    pg.until(&js, 20.0).await
+async fn fit_fills(ui: &Ui<'_>, id: &str) -> Result<bool> {
+    ui.until(20.0, || async {
+        if frames(ui).await? != id {
+            return Ok(false);
+        }
+        let (Some(a), Some(b)) = (ui.canvas().pane().rect().await?, ui.cell(id).frame().rect().await?) else { return Ok(false) };
+        Ok((b.x - a.x).abs() < 1.0 && (b.w - a.w).abs() < 1.0 && (b.y - a.y - STRIP).abs() < 1.0 && (b.y + b.h - (a.y + a.h)).abs() < 1.0)
+    })
+    .await
 }
 
 /// The wait for the view of agent `id` to be drawn in its frame: its renderer's DOM holds some text that names it.
-fn view_drawn(id: &str) -> String {
-    format!(
-        "(()=>{{const f={}; if(!f) return false; const t=(n)=>(n.shadowRoot?t(n.shadowRoot):'')+[...n.childNodes].map((c)=>c.nodeType===3?c.textContent:(c.nodeType===1?t(c):'')).join(' '); const s=t(f.querySelector('.frame-body')); return s.toLowerCase().includes('{id}') && s.trim().length > 20 && !/unknown_agent|no agent/i.test(s) && !f.querySelector('.frame-body')?.shadowRoot?.querySelector('.name-only')}})()",
-        frame(id)
-    )
+async fn view_drawn(ui: &Ui<'_>, id: &str) -> Result<bool> {
+    let js = format!(
+        "(b) => {{ const t = (n) => (n.shadowRoot ? t(n.shadowRoot) : '') + [...n.childNodes].map((c) => c.nodeType === 3 ? c.textContent : (c.nodeType === 1 ? t(c) : '')).join(' '); const s = t(b); return s.toLowerCase().includes('{id}') && s.trim().length > 20 && !/unknown_agent|no agent/i.test(s) && !b.shadowRoot?.querySelector('.name-only'); }}"
+    );
+    ui.until(30.0, || async { Ok(ui.cell(id).body().eval(&js).await?.as_bool() == Some(true)) }).await
 }
 
 /// A column's show/hide control clicked, then the wait for its new state and for the canvas to sit on the page's width.
-async fn toggle(pg: &Page, id: &str, to: &str) -> Result<bool> {
-    click(pg, &format!("{}?.querySelector('.tog')", part(id))).await?;
-    pg.until(&format!("{}?.getAttribute('data-open') === '{to}'", part(id)), 10.0).await?;
-    pg.until("(()=>{const c=document.getElementById('canvas'), s=document.getElementById('side'); return !!c && !!s && Math.abs(c.getBoundingClientRect().left - s.getBoundingClientRect().right) < 1})()", 10.0).await
+async fn toggle(ui: &Ui<'_>, id: &str, to: bool) -> Result<bool> {
+    ui.sidebar().set_shown(id, to).await?;
+    ui.until(10.0, || async {
+        let (Some(a), Some(c)) = (ui.sidebar().toggle("agents").rect().await?, ui.canvas().pane().rect().await?) else { return Ok(false) };
+        Ok((c.x - (a.x + a.w)).abs() < 1.0)
+    })
+    .await
+}
+
+/// The pane's width on the screen (NaN when absent).
+async fn pane_w(ui: &Ui<'_>) -> Result<f64> {
+    Ok(ui.canvas().pane().rect().await?.map_or(f64::NAN, |r| r.w))
 }
 
 async fn wait_http(port: u16, path: &str, timeout: f64) -> bool {
@@ -139,69 +129,60 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     pg.keep_ws_log();
     pg.open(&format!("http://127.0.0.1:{port}{PAGE}")).await?;
 
-    // 1: the kernel list draws and shows the current kernel
-    let kernel = pg.until(&format!("!!{}?.querySelector('#strip .k.here')", list("kernels")), 30.0).await?;
+    let ui = &Ui::new(&pg);
+    // 1: the kernel list draws and shows the current kernel (its row keyed `here`)
+    let kernel = ui.until(30.0, || async { Ok(ui.kernels_list().rows().await?.iter().any(|k| k == "here")) }).await?;
     v.check("the kernel list draws and shows the current kernel", kernel, "");
     // 2: the agent list draws the team tree
-    let rows = pg.until(&format!("!!{}?.querySelector('.r.a[data-id=\"lead\"]')", list("agents")), 30.0).await?;
+    let rows = ui.until(30.0, || async { ui.agents_list().row("lead").present().await }).await?;
     v.check("the agent list draws the team tree (the lead is a row)", rows, "");
     // the page is in fit, the switch beside the show/hide controls
-    let fit = pg.until(&format!("{PANE}?.dataset.view === 'fit' && document.querySelector('.view-switch button[data-mode=\"fit\"]')?.getAttribute('aria-pressed') === 'true'"), 30.0).await?;
+    let fit = ui.until(30.0, || async { ui.canvas().is_mode("fit").await }).await?;
     v.check("the canvas is in fit, the switch is on it", fit, "");
     // 3: on start fit shows the stock canvas's first cell (the garage), alone on the right
-    let first_fit = fit_fills(&pg, "canvas_garage").await?;
-    let first_drawn = pg.until(&format!("(()=>{{const f={}; return !!f && (f.querySelector('.frame-body')?.shadowRoot?.childElementCount ?? 0) > 0}})()", frame("canvas_garage")), 30.0).await?;
-    v.check("on start the canvas's first cell (the garage) is fitted on the right and drawn", first_fit && first_drawn, pg.js(FRAMES).await.map(|x| x.to_string()).unwrap_or_default());
+    let first_fit = fit_fills(ui, "canvas_garage").await?;
+    let first_drawn = ui.until(30.0, || async { ui.cell("canvas_garage").drawn().await }).await?;
+    v.check("on start the canvas's first cell (the garage) is fitted on the right and drawn", first_fit && first_drawn, frames(ui).await.unwrap_or_default());
 
     // the whole kernel tree, not the compact one: the team's own agents are rows then
-    let full = format!("{}?.querySelector('#full')", list("agents"));
-    pg.until(&format!("!!{full}"), 20.0).await?;
-    click(&pg, &full).await?;
-    pg.until(&format!("{full}?.getAttribute('aria-checked') === 'true'"), 10.0).await?;
-    let first_sel = pg.until(&format!("{}?.querySelector('.r.a.sel')?.dataset.id === 'canvas_garage'", list("agents")), 30.0).await?;
+    ui.agents_list().set_full(true).await?;
+    let first_sel = ui.until(30.0, || async { Ok(ui.agents_list().selected().await?.as_deref() == Some("canvas_garage")) }).await?;
     v.check("the list highlights the agent fit shows at start", first_sel, "");
     // 4: a click on another agent shows it on the right in fit: each of the four team views
     for (id, what) in [("tasks", "the task registry"), ("github", "the github connector"), ("bundles", "the bundles registry"), ("cadencer", "the cadencer")] {
-        let row = format!("{}?.querySelector('.r.a[data-id=\"{id}\"] .main')", list("agents"));
-        let found = pg.until(&format!("!!{row}"), 30.0).await?;
+        let found = ui.until(30.0, || async { ui.agents_list().row(id).present().await }).await?;
         v.check(format!("{what}: its row is in the agent list"), found, "");
         if !found {
             continue;
         }
-        click(&pg, &row).await?;
-        let fitted = fit_fills(&pg, id).await?;
-        let sel = pg.until(&format!("{}?.querySelector('.r.a.sel')?.dataset.id === '{id}'", list("agents")), 20.0).await?;
-        let drawn = pg.until(&view_drawn(id), 30.0).await?;
-        v.check(format!("{what}: a click shows it on the right in fit, highlighted, its view drawn"), fitted && sel && drawn, pg.js(&format!("(()=>{{const f={}; if(!f) return 'no frame'; const t=(n)=>(n.shadowRoot?t(n.shadowRoot):'')+[...n.childNodes].map((c)=>c.nodeType===3?c.textContent:(c.nodeType===1&&c.tagName!=='STYLE'?t(c):'')).join(' '); return t(f.querySelector('.frame-body')).replace(/\\s+/g,' ').slice(0,300)}})()", frame(id))).await.map(|x| x.to_string()).unwrap_or_default());
+        ui.agents_list().click(id).await?;
+        let fitted = fit_fills(ui, id).await?;
+        let sel = ui.until(20.0, || async { Ok(ui.agents_list().selected().await?.as_deref() == Some(id)) }).await?;
+        let drawn = view_drawn(ui, id).await?;
+        v.check(format!("{what}: a click shows it on the right in fit, highlighted, its view drawn"), fitted && sel && drawn, ui.cell(id).text().await.ok().flatten().unwrap_or_default().chars().take(300).collect::<String>());
     }
 
     // 5: each left column collapses and expands, and the canvas takes the freed width
-    let pane0 = pg.js(&box_of(PANE)).await?;
-    let mut ok = toggle(&pg, "kernels", "false").await? && fit_fills(&pg, "cadencer").await?;
-    let pane1 = pg.js(&box_of(PANE)).await?;
-    ok &= n(&pane1, "w") > n(&pane0, "w") + 10.0;
-    v.check("the kernel column collapses; the canvas takes its width and the agent refits", ok, format!("{} -> {}", n(&pane0, "w"), n(&pane1, "w")));
-    let mut ok = toggle(&pg, "agents", "false").await? && fit_fills(&pg, "cadencer").await?;
-    let pane2 = pg.js(&box_of(PANE)).await?;
-    ok &= n(&pane2, "w") > n(&pane1, "w") + 10.0;
-    v.check("the agent column collapses too; the canvas takes its width and the agent refits", ok, format!("{} -> {}", n(&pane1, "w"), n(&pane2, "w")));
-    let mut ok = toggle(&pg, "kernels", "true").await? && toggle(&pg, "agents", "true").await? && fit_fills(&pg, "cadencer").await?;
-    ok &= (n(&pg.js(&box_of(PANE)).await?, "w") - n(&pane0, "w")).abs() <= 1.0;
+    let pane0 = pane_w(ui).await?;
+    let mut ok = toggle(ui, "kernels", false).await? && fit_fills(ui, "cadencer").await?;
+    let pane1 = pane_w(ui).await?;
+    ok &= pane1 > pane0 + 10.0;
+    v.check("the kernel column collapses; the canvas takes its width and the agent refits", ok, format!("{pane0} -> {pane1}"));
+    let mut ok = toggle(ui, "agents", false).await? && fit_fills(ui, "cadencer").await?;
+    let pane2 = pane_w(ui).await?;
+    ok &= pane2 > pane1 + 10.0;
+    v.check("the agent column collapses too; the canvas takes its width and the agent refits", ok, format!("{pane1} -> {pane2}"));
+    let mut ok = toggle(ui, "kernels", true).await? && toggle(ui, "agents", true).await? && fit_fills(ui, "cadencer").await?;
+    ok &= (pane_w(ui).await? - pane0).abs() <= 1.0;
     v.check("both columns expand again; the canvas gives the width back", ok, "");
 
     // 6: the light and the dark skin both draw (set on the canvas through the page's own socket route)
-    let lum = "(c=>{const m=c.match(/[\\d.]+/g).map(Number); return (0.2126*m[0]+0.7152*m[1]+0.0722*m[2])/255})";
     for (name, light) in [("day", true), ("dark", false)] {
         // the page's own socket route, as the page's leg: the canvas's `skin`
         let set = fantastic_e2e::browser::canvas::web_call(port, "canvas_root", "canvas_root", json!({"type": "skin", "name": name}), 30.0).await.map_err(|e| e.to_string());
-        let skinned = pg.until(&format!("document.documentElement.dataset.skin === '{name}'"), 20.0).await?;
-        let drawn = pg.until(&format!("(()=>{{const f={}; return !!f && (f.querySelector('.frame-body')?.shadowRoot?.childElementCount ?? 0) > 0}})()", frame("cadencer")), 20.0).await?;
-        let readable = pg
-            .js_true(&format!(
-                "(()=>{{const lum={lum}; const t=lum(getComputedStyle(document.querySelector('.view-switch button[data-mode=\"col\"]')).color); const p=lum(getComputedStyle(document.body).backgroundColor); return {}}})()",
-                if light { "t < p - 0.3" } else { "t > p + 0.3" }
-            ))
-            .await?;
+        let skinned = ui.until(20.0, || async { Ok(ui.skin().await?.as_deref() == Some(name)) }).await?;
+        let drawn = ui.until(20.0, || async { ui.cell("cadencer").drawn().await }).await?;
+        let readable = ui.sidebar().readable("agents", light).await?;
         v.check(format!("the {name} skin draws the page and the fit agent, the switch readable"), skinned && drawn && readable, format!("{set:?}"));
     }
 
