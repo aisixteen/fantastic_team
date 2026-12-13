@@ -103,7 +103,8 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     let probe = Team::new(&t.binary, &folder, &env);
     seed(t, &folder, &probe, v).await?;
     let port = fantastic_e2e::host::free_port()?;
-    let argv = vec![app.display().to_string(), "--binary".into(), t.binary.display().to_string(), "--port".into(), port.to_string(), "--dir".into(), folder.display().to_string()];
+    // the app runs the team kernel in its own process (#377): no --binary
+    let argv = vec![app.display().to_string(), "--port".into(), port.to_string(), "--dir".into(), folder.display().to_string()];
     let mut proc = Proc::spawn(&argv, &probe.env, &t.run_dir, t.run_dir.join("app.log"))?;
     let result = async {
         let line = proc.wait_line("web UI at", 90.0).await;
