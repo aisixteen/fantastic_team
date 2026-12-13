@@ -27,10 +27,6 @@ const PAGE: &str = "/canvas_page/file/index.html";
 /// The strip the view switch sits in, above a fit agent.
 const STRIP: f64 = 28.0;
 
-fn n(v: &Value, k: &str) -> f64 {
-    v.get(k).and_then(Value::as_f64).unwrap_or(f64::NAN)
-}
-
 /// The ids of the frames drawn, sorted, joined.
 async fn frames(ui: &Ui<'_>) -> Result<String> {
     let mut f = ui.canvas().cells().await?;
@@ -155,6 +151,8 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
         if !found {
             continue;
         }
+        // a row below the fold of its list is brought into view first
+        ui.agents_list().row(id).eval("(e) => { e.scrollIntoView({block: 'nearest'}); return true; }").await?;
         ui.agents_list().click(id).await?;
         let fitted = fit_fills(ui, id).await?;
         let sel = ui.until(20.0, || async { Ok(ui.agents_list().selected().await?.as_deref() == Some(id)) }).await?;
