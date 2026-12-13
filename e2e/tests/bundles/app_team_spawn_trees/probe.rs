@@ -125,18 +125,6 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
             return Ok::<bool, fantastic_team_e2e::Error>(false);
         }
         v.check("the bundles registry serves the repo's bundles (compiled in; no card is written to the folder)", cli::bundles_served(&probe).await, "");
-        // the person keeps the model's key the way the set-up page does
-        let host = t.plug.host();
-        let r_ref = format!("model/{host}");
-        let mut refs = probe.agents().await.get("cli_credentials").and_then(|c| c["refs"].as_object().cloned()).unwrap_or_default();
-        refs.insert(r_ref.clone(), json!({"host": host, "fields": ["api_key"]}));
-        let mut f = Map::new();
-        f.insert("refs".into(), Value::Object(refs));
-        team::update(&probe, "cli_credentials", f).await?;
-        let r = probe.send("cli_credentials", json!({"type": "set", "ref": r_ref, "fields": {"api_key": keys.model_key}})).await;
-        if !team::completed(&r) {
-            return Err(format!("set {r_ref}: {r}").into());
-        }
         // the only change to what the app made: the lead's model (it names the shipped provider)
         let mut f = Map::new();
         f.insert("model".into(), json!(fantastic_team_e2e::scripted::MODEL));
