@@ -318,3 +318,26 @@ fn readme_says_how_to_read_usage_per_model_and_agent() {
         assert!(text.contains(word), "README's Observe lacks {word}");
     }
 }
+
+/// The docs name no part of the old team page (team #377): the worker view agent, the page's
+/// `team_ws` leg and its shim, the declared-views list and the dispatcher's `open` are gone from
+/// the code, so a guide that names them sends a reader to something that is not there.
+#[test]
+fn the_docs_name_no_part_of_the_old_team_page() {
+    for doc in ["README.md", "app/README.md", "docs/ai-readme.md"] {
+        let text = fs::read_to_string(root().join(doc)).unwrap();
+        for gone in [
+            "team_worker_view",
+            "team_ws",
+            "page_shim",
+            "declared_views",
+            "dispatcher's `open`",
+            "opening a node (`open`)",
+            "`open` grants",
+            "the page controls",
+            "loading the dispatcher instead of the",
+        ] {
+            assert!(!text.contains(gone), "{doc} still names `{gone}`, which the code no longer has");
+        }
+    }
+}

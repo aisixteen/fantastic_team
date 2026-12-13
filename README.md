@@ -108,8 +108,7 @@ The build packs fantastic's canvas page with a pinned esbuild. With no vendored 
 
 - **Cost and time per task.** Each task records its worker, model, time, tokens and cost, computed from the template's prices. Compare lanes on what a task really costs.
 - **Usage per model and per agent, on demand.** The provider counts it: `fantastic_team send '{"target": "provider", "payload": {"type": "usage"}}'` (the provider's id; no new verb). `by_model` has each model's requests and tokens (input, cache write, cache read, output) with `cost_usd` from the record's `prices` map or `unpriced: true`; `by_agent` the same per calling chat id (kept after the chat is deleted); the top level is the team total. The e2e `cli/usage_report` checks it against a scripted run.
-- **The worker view** (`team_worker_view.tools`): one canvas per worker, with its task, files, output and chat.
-- **The dispatcher** (`team_dispatcher.tools`): what the page's leg may call to open a node (`open`), and the control of a worker or group (`control`: start, pause, stop, hand a task, add or remove a worker).
+- **The dispatcher** (`team_dispatcher.tools`, made by a lead when it judges it useful): the control of a worker or group (`control`: start, pause, stop, hand a task, add or remove a worker).
 - **The web UI** with `webui --port`, or fantastic's terminal UI.
 
 ## The app
@@ -202,10 +201,9 @@ CI is manual: `.github/workflows/ci.yml` runs only on `workflow_dispatch`. `gh w
 | the lead | An AI agent, an ordinary record. |
 | `tasks` (`task_registry.tools`) | The team's one tasks agent: every task, its holder and its source, pulled from the tracker (`pull`) and moved by the leads (`add`, `assign`, `reassign`, `status`, `report`, `list`, `get`). Its own html view is the Board page. |
 | connectors | `git` (`team_git.tools`) and `github` (optional, `team_github.tools`: the tracker and the source control). Each is a record, with its directive. |
-| `team_worker_view.tools` | Worker view: one vertical canvas per worker. |
-| `team_dispatcher.tools` | The dispatcher: `open` grants the page's leg what opening a node takes; `control` starts, pauses, stops, hands a task to, adds or removes a worker. |
+| `team_dispatcher.tools` | The dispatcher: `control` starts, pauses, stops, hands a task to, adds or removes a worker. |
 | cadencer | Sends each group's AI driver a digest of its workers, and reports the load counts in `status`. |
-| html views | The task registry, the cadencer, the github connector and the bundles registry carry their own html views in their `reflect`; `declared_views.rs` lists them and grants the page's leg each one's `reflect` and calls. No view shows a secret. |
+| views | The task registry, the cadencer, the github connector and the bundles registry each draw their own view: the agent's renderer, which the page mounts and which calls only its own agent (`web_call`). No view shows a secret. |
 | `app/` (`fantastic-team-app`) | The launcher `fantastic_team_app` for the desktop app. See The app. |
 | `crates/team/src/new_team.rs` | The team's fixed ids (the lead, the bundles registry, the GitHub connector, the task registry, the worker's tools; the blueprint `crates/team/blueprint.yaml` declares them) and the writer of the bundles (`crates/team/bundles/`, embedded in `crates/team/src/bundles.rs`). |
 

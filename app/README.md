@@ -6,83 +6,12 @@ macOS, Windows and Linux. The window loads the local web UI on
 
 ## The home screen
 
-The dispatcher is the team's main view: a sidebar with the team's groups, and
-in each group the workers on one level with their subagents. It is planned at
-start (agent `dispatcher`, under the root) and placed on the canvas by the
-first start only.
-
-- Each worker is a row with its state (`busy`, `idle`, `stalled N min`,
-  `done`, `paused`, from the tasks it holds in the task registry), the minutes on
-  the task (`2m`, from `Row.minutes`) and its current task. Workers and subagents sit in one
-  flat list per group: workers in normal weight with ● (busy) or ○, subagents
-  smaller and muted with ◇.
-- Each worker has a `subagents (N)` expander. It starts collapsed. Expanding
-  one shows only that worker's subagents (its kernel agents), with the tool
-  or kind and the last status. The expansion is held in the page and
-  remembered in this browser per worker; it is not stored on the server.
-- A click on a worker or a subagent opens that agent as a full-screen chat.
-  The chat targets that agent alone and streams it live: it loads the
-  history (the newest rows, oldest first), sends a message (shown at once as
-  pending, then as sent; an error is shown on the error line and the message
-  is removed), stops the turn, and draws the answer's text parts as they
-  stream, until `done` re-enables Send. It also draws reasoning (`thinking`)
-  parts as a collapsed "thought for Ns" block, one tool block per call
-  (`status` tool_calling: `verb(target)`, pending, then the reply), a stats
-  line in the header (tok/s, prompt against the context window, `~` for an
-  estimate), and the `user` agent's open `inquiries` for that agent as cards
-  (Yes/No, one button per option, checkboxes, or a text box; the answer is
-  `answer_inquiry`). A paperclip attaches a text file (up to 200000 bytes) that
-  travels as text inside the same `send` (`[attached: NAME]` and the content; no
-  new field). On open, `status` rebuilds a turn still running. Back leaves the
-  chat and unwatches it. Inline agent views are not in this slice (see Remaining).
-- A worker row also shows the minutes since its task last moved (`2m`) and the
-  number of its pull request (`PR #12`), when known.
-- Back returns to the sidebar, restoring its scroll position and which
-  workers were expanded.
-- On a phone (430px wide and under) the sidebar stacks above the content.
-
-**Controls.** Each worker row has Start, Pause, Stop, Hand task and Remove
-buttons, and each group has an Add worker form (id and template). A button sends
-`control {node, action, confirm}` to the dispatcher. The dispatcher accepts only
-`start`, `pause`, `stop`, `hand_task`, `add_worker` and `remove_worker`; any other
-action is refused and nothing is sent. Stop and Remove ask for confirmation first:
-the team's question is shown in a dialog, and a no sends nothing. A refusal by the
-node, or no reply from it, is shown as an error on the page, never as sent. The
-sidebar reloads after each control. Subagents have no buttons.
-
-- `hand_task {node: worker, task}` sends the worker `task <task>`; an empty task is
-  refused.
-- `add_worker {node: group, id, template}` makes the worker (its memory in the store the tier names)
-  from the tier `template` of the bundles registry's record (`tiers`), under the dispatcher (which steers its own child), and lists the worker in the group, in the dispatcher's `groups`.
-- `remove_worker {node: worker}` deletes the worker and its memory store and drops
-  it from its group.
-
-The dispatcher's record holds a create line on itself for this (grant model v9: the
-lines are records, nothing is granted at a start).
-
-The load numbers (#127) reach the sidebar in its reply. A group with no AI
-driver shows its raw counts under its title (`busy N · idle N · stalled N`); a
-group with a driver shows nothing here, since its AI writes the summary.
-The team load {tasks, done_last_hour} is drawn as a footer row under the tree:
-`tasks: held N · in review N · done N · blocked N · queued N · done last hour N`.
-It is left out when the cadencer gave no load. When the cadencer answers, the footer
-also shows the cost per hour: ` · digests N B/h`. Above the footer a
-`waiting for you: N PRs · N stalled` line shows the PRs in review and the stalled
-workers; stalled worker rows are marked.
-
-The page talks to the dispatcher through fantastic's html connector
-(`fantastic.send('dispatcher', …)`), with its `control` verb. The sidebar's Team section lists the task registry, the github connector and the dispatcher (`services`); opening the registry mounts its own html view, opening another shows a text-only view of it in the right pane, refreshed every five seconds. The github view never shows a token or a key, and the TUI shows these agents in its generic panel.
-Served on a port, the page gets the same two calls from a small
-shim over the team's `web_ws` leg (`team_ws`). Without
-that connection it says so on one line instead of failing.
-
-The chat talks to the agent itself, with the verbs and events fantastic's chat
-cell uses: `history`, `send {text, client_id}`, `stop`, and `watch` for the
-part events (`part_start`, `part_delta`, `part_end`, `part_abort`) and `done`
-of this page's client. Only text parts are drawn. The page's principal is the
-`web_ws` leg `team_ws`; it may use those five verbs on each worker of a group and
-on their subagents: its own record holds one line on the lead's tree (every chat the
-lead spawns is in it), and no `*` is granted.
+The window shows the team's web UI: fantastic's own canvas page, served by
+`fantastic_team webui` (`kernels | agents | canvas`, with the `fit | col |
+spatial` switch). A click on an agent shows it on the right. The task registry,
+the cadencer, the github connector and the bundles registry each draw there
+through their own renderer, which calls only its own agent (`web_call`). The
+team keeps no page of its own.
 
 ## Build locally
 
@@ -184,28 +113,14 @@ Never commit these values. `crates/team/tests/app_packaging.rs` guards against c
 
 Not in this slice:
 
-- Sidebar, what is left (#122): inline agent views inside a chat (TBD per the
-  issue, out of scope); per-worker expander
-  persistence across restarts on the server side (today it is per browser).
-- Chat, what is left (#37): an attachment is a text file only (no images or
-  binary). A turn replayed from `status` shows the text so far as one bubble and
-  the rest of that part's stream is not drawn until the next part. Grants reach
-  only the workers in the dispatcher's `groups` and their subagents, as of the start; an
-  agent made later is granted at the next start. No real browser check of the
-  chat, and no live-canvas test. The page is two empty columns for now (#216); the
-  chat handlers went with the old page.
-- Row status: the row carries `minutes` from the task registry's `list` (the
-  task the worker holds); a pull request number has no source on a task.
 - No window run in CI (it needs a display and webkit). CI builds the app with
   `--features tauri` (the `tauri` job); the window has not been run yet
   (unverified). App end-to-end test per platform
   still open (below).
 - Dispatcher, what is left (#29, #36): teams on other machines through the
   relay (#47, #49); connections and waiting-for-you panels from real data;
-  start, pause and stop for a group or the whole team (the page controls one
-  worker at a time); a worker made by add_worker gets the dispatcher's start/pause/stop/hand_task edge only once granted;
-  the Tauri window loading the dispatcher instead of the
-  canvas; the in-process kernel (#87); a real browser check of the page; a
+  start, pause and stop for a group or the whole team; a worker made by add_worker gets the dispatcher's start/pause/stop/hand_task edge only once granted;
+  the in-process kernel (#87); a real browser check of the canvas; a
   test that runs the team start with a live canvas page (the place step is
   covered only with a stand-in canvas).
 - Mobile.
