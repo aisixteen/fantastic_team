@@ -1,10 +1,15 @@
-# AISixteen Fantastic Team
+# AISixteen Fantastic Team: a software factory
 
 Program: `fantastic_team`. The long install guide is docs/install.md.
 
-**Unattended team work on [fantastic](https://github.com/aisixteen/fantastic).** You queue tasks; a team of AI workers takes them one by one, does the work on its own, and hands back finished results for you to review. You come back to done work, not to a chat.
+**A software factory on [fantastic](https://github.com/aisixteen/fantastic).** Work comes in as a queue of tasks (an issue, a bug, a feature request). A lead plans and splits each task, workers do the parts in parallel on isolated branches and worktrees, checks and tests run, and the result goes to git or GitHub as a pull request. A human reviews and merges. Any model, self-hosted. You come back to done work, not to a chat.
 
-It is not only for code. A task is any piece of work that can be described exactly and checked: code, documentation, research, triage, data, review, translation or ports.
+```
+issue / task in -> lead plans and splits -> workers code in parallel (own branches)
+  -> tests and checks -> pull request -> human merge
+```
+
+It is not only for code. A task is any piece of work that can be described exactly and checked: code, documentation, research, triage, data, review, translation or ports. Delivery to git/GitHub is optional and pluggable.
 
 ## Install
 
