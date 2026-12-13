@@ -83,13 +83,13 @@ fn children_of(pid: u32) -> Vec<u32> {
 
 async fn answers(port: u16) -> bool {
     let Ok(mut c) = tokio::net::TcpStream::connect(("127.0.0.1", port)).await else { return false };
-    let req = format!("GET {PAGE_PATH} HTTP/1.0\r\n\r\n");
+    let req = format!("GET {PAGE_PATH} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n");
     if c.write_all(req.as_bytes()).await.is_err() {
         return false;
     }
     let mut out = Vec::new();
     let _ = c.read_to_end(&mut out).await;
-    out.starts_with(b"HTTP/1.0 200") || out.starts_with(b"HTTP/1.1 200")
+    out.starts_with(b"HTTP/1.1 200")
 }
 
 #[tokio::test(flavor = "multi_thread")]
