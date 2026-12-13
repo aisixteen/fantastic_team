@@ -89,7 +89,7 @@ async fn answers(port: u16) -> bool {
     }
     let mut out = Vec::new();
     let _ = c.read_to_end(&mut out).await;
-    out.starts_with(b"HTTP/1.0 200")
+    out.starts_with(b"HTTP/1.0 200") || out.starts_with(b"HTTP/1.1 200")
 }
 
 #[tokio::test(flavor = "multi_thread")]
