@@ -15,37 +15,26 @@ team keeps no page of its own.
 
 ## Build locally
 
-The launcher (the crate in `app/`, binary `fantastic_team_app`) starts the
-headless `fantastic_team` binary for you and waits until its web UI answers:
+The launcher (the crate in `app/`, binary `fantastic_team_app`) runs the team's
+kernel IN ITS OWN PROCESS (the fantastic crates are linked in; there is no
+`fantastic_team` subprocess) and serves its page on loopback:
 
-- `fantastic_team_app` starts `fantastic_team webui --port 8765` (the port the
-  packaged window loads) and prints `web UI at http://127.0.0.1:8765/`.
+- `fantastic_team_app` seeds the folder when it is fresh, boots its kernel with
+  the team's bundles, serves the page on port 8765 (the port the packaged
+  window loads) and prints `web UI at http://127.0.0.1:8765/canvas_page/file/index.html`.
 - `--port <n>` picks another port (1-65535; the window still loads 8765).
-- `--binary <path>` runs a specific headless binary. Without it the launcher
-  runs the `fantastic_team` beside its own executable when there is one (the
-  packaged app carries it there), else the one on `PATH`.
-- `--dir <path>` passes `--dir` to the headless binary.
-- `--attach <url>` attaches to a web UI already running on `127.0.0.1`,
-  `localhost` or `[::1]` and starts nothing. A URL with user info, a query or a
-  fragment is refused (the error does not repeat it).
-- `--tunnel HOST[:REMOTE_PORT]` (remote port 8765 by default) attaches to a team
-  on another machine over your own `ssh -N -o ExitOnForwardFailure=yes -L
-  127.0.0.1:<free>:127.0.0.1:<remote> HOST`. HOST is `[A-Za-z0-9._@-]+` and
-  never starts with `-`. `--ssh <path>` names another ssh program. The keys stay
-  in your ssh-agent: the app passes no key and never sees one. Stopping the app
-  stops the tunnel.
+- `--dir <path>` is the team folder (the current directory without it). A
+  folder another kernel holds is refused with the lock error.
 
-Ctrl-C stops the child. If the child exits before its web UI answers, the
-launcher prints the exit status and exits with code 1.
+Ctrl-C stops the kernel in its own order and exits 0.
 
 **The window.** `cargo run -p fantastic-team-app --features tauri -- <flags>`
 builds the launcher with the Tauri window (tauri 2.12.1, tauri-build 2.7.1,
 built like `aisixteen/fantastic` `src/app`; needs Rust 1.90 or newer and, on
 Linux, the webkit2gtk 4.1 and gtk3 dev packages). The flags are the same.
 After the web UI answers, one window ("Fantastic Team", 1280x800) opens on the
-launcher's `web_url` (the started port, or the `--attach` URL); it never opens
-a URL that is not plain http on loopback. Closing the window stops the child;
-a child that exits first ends the app with code 1. The build step reads
+launcher's page URL (the served port); it never opens
+a URL that is not plain http on loopback. Closing the window stops the kernel. The build step reads
 `app/tauri.conf.json` and writes its capability schemas to
 `app/gen/` (ignored by git). The `tauri` feature is off by
 default: the plain build and `cargo test --workspace` stay tauri-free, and

@@ -1,44 +1,22 @@
-//! THE LAUNCHER, as the user runs it: the real `fantastic_team_app` binary. `--attach` to a page
-//! that is up prints its URL, starts nothing and leaves the server up at Ctrl-C; `--attach` to a
-//! port nobody serves fails and starts nothing; `--binary B --port P` starts ONE child (the
-//! team's `webui --port P`), prints the page and, at Ctrl-C, exits 0 with the child gone.
+//! THE LAUNCHER, as the user runs it: the real `fantastic_team_app` binary. It boots the team's
+//! kernel IN ITS OWN PROCESS (no child), prints the page URL, answers it, and at Ctrl-C exits 0
+//! with the port closed. A folder another app holds is refused.
 #![cfg(unix)]
 
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
-use fantastic_team_app::READY_PATH;
+use fantastic_team_app::PAGE_PATH;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::TcpListener;
 
 const APP: &str = env!("CARGO_BIN_EXE_fantastic_team_app");
 
-/// One test at a time: each forks the app and writes scripts it then runs.
+/// One test at a time: each forks the app.
 static SERIAL: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
-/// A loopback listener on a free port: 200 for `GET READY_PATH`, 404 for anything else (as the
-/// real web host answers).
-async fn serve_page() -> u16 {
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let port = listener.local_addr().unwrap().port();
-    tokio::spawn(async move {
-        while let Ok((mut s, _)) = listener.accept().await {
-            tokio::spawn(async move {
-                let mut buf = [0u8; 1024];
-                let n = s.read(&mut buf).await.unwrap_or(0);
-                let req = String::from_utf8_lossy(&buf[..n]).into_owned();
-                let resp: &[u8] = if req.split_whitespace().nth(1) == Some(READY_PATH) {
-                    b"HTTP/1.0 200 OK\r\nContent-Length: 2\r\n\r\nok"
-                } else {
-                    b"HTTP/1.0 404 Not Found\r\nContent-Length: 0\r\n\r\n"
-                };
-                let _ = s.write_all(resp).await;
-                let _ = s.shutdown().await;
-            });
-        }
-    });
-    port
+fn free_port() -> u16 {
+    std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()
 }
 
 /// The app with `args`, its output in `log`.
@@ -103,13 +81,9 @@ fn children_of(pid: u32) -> Vec<u32> {
         .collect()
 }
 
-fn alive(pid: u32) -> bool {
-    Command::new("kill").args(["-0", &pid.to_string()]).stderr(Stdio::null()).status().is_ok_and(|s| s.success())
-}
-
 async fn answers(port: u16) -> bool {
     let Ok(mut c) = tokio::net::TcpStream::connect(("127.0.0.1", port)).await else { return false };
-    let req = format!("GET {READY_PATH} HTTP/1.0\r\n\r\n");
+    let req = format!("GET {PAGE_PATH} HTTP/1.0\r\n\r\n");
     if c.write_all(req.as_bytes()).await.is_err() {
         return false;
     }
@@ -119,72 +93,28 @@ async fn answers(port: u16) -> bool {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn attach_to_a_live_page_starts_nothing_and_leaves_the_server_up() {
+async fn the_app_serves_the_page_from_its_own_process_and_stop_leaves_nothing() {
     let _one = SERIAL.lock().await;
     let dir = tempfile::tempdir().unwrap();
-    let port = serve_page().await;
-    let url = format!("http://127.0.0.1:{port}{READY_PATH}");
-    let log = dir.path().join("attach.log");
-    let mut a = app(&["--attach", &url], &log);
-    let line = wait_line(&mut a, &log, "web UI at", Duration::from_secs(30));
-    assert!(line.as_deref().is_some_and(|l| l.trim().ends_with(&url)), "{line:?}");
-    assert!(children_of(a.id()).is_empty(), "attach starts no child");
-    interrupt(&a);
-    assert_eq!(exit_within(&mut a, Duration::from_secs(20)), Some(0), "exits 0 on Ctrl-C");
-    assert!(answers(port).await, "the server it attached to is still up");
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn attach_to_a_port_nobody_serves_fails_and_starts_nothing() {
-    let _one = SERIAL.lock().await;
-    let dir = tempfile::tempdir().unwrap();
-    // held, never served: nobody answers on it
-    let held = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = held.local_addr().unwrap().port();
-    drop(held);
-    let log = dir.path().join("dead.log");
-    let mut a = app(&["--attach", &format!("http://127.0.0.1:{port}/")], &log);
-    let pid = a.id();
-    // the launcher waits 30 s for a 200, then fails
-    let code = exit_within(&mut a, Duration::from_secs(90));
-    let out = std::fs::read_to_string(&log).unwrap_or_default();
-    assert!(code.is_some_and(|c| c != 0), "a non-zero exit: {code:?}\n{out}");
-    assert!(out.contains("no 200"), "{out}");
-    assert!(children_of(pid).is_empty());
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn start_runs_one_child_and_stop_leaves_none() {
-    let _one = SERIAL.lock().await;
-    let dir = tempfile::tempdir().unwrap();
-    // the team binary's stand-in: it records its command line and waits; the page is served
-    // here, on the port it was handed
-    let bin = dir.path().join("fake_team");
-    let args_file = dir.path().join("args.txt");
-    std::fs::write(&bin, format!("#!/bin/sh\necho \"$@\" > {}\nexec sleep 600\n", args_file.display())).unwrap();
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
-    let port = serve_page().await;
-    let team_dir = dir.path().join("team");
-    std::fs::create_dir_all(&team_dir).unwrap();
+    let team = dir.path().join("team");
+    std::fs::create_dir_all(&team).unwrap();
+    let port = free_port();
     let log = dir.path().join("start.log");
-    let mut s = app(&["--binary", bin.to_str().unwrap(), "--port", &port.to_string(), "--dir", team_dir.to_str().unwrap()], &log);
-    let line = wait_line(&mut s, &log, "web UI at", Duration::from_secs(30));
-    let page = format!("http://127.0.0.1:{port}{READY_PATH}");
+    let mut a = app(&["--port", &port.to_string(), "--dir", team.to_str().unwrap()], &log);
+    let line = wait_line(&mut a, &log, "web UI at", Duration::from_secs(60));
+    let page = format!("http://127.0.0.1:{port}{PAGE_PATH}");
     assert!(line.as_deref().is_some_and(|l| l.trim().ends_with(&page)), "{line:?}");
-    let kids = children_of(s.id());
-    assert_eq!(kids.len(), 1, "exactly one child: {kids:?}");
-    let args = std::fs::read_to_string(&args_file).unwrap_or_default();
-    assert_eq!(args.trim(), format!("webui --port {port}"), "the child got the team's `webui --port N` and nothing else");
-    interrupt(&s);
-    assert_eq!(exit_within(&mut s, Duration::from_secs(20)), Some(0), "exits 0 on Ctrl-C");
-    let end = Instant::now() + Duration::from_secs(10);
-    while alive(kids[0]) && Instant::now() < end {
-        std::thread::sleep(Duration::from_millis(100));
-    }
-    assert!(!alive(kids[0]), "stop leaves no child process");
+    assert!(answers(port).await, "the page answers 200");
+    assert!(children_of(a.id()).is_empty(), "the kernel runs in the app's process: no child");
+    assert!(team.join(".fantastic").is_dir(), "the folder was seeded");
+    // a second app on the held folder is refused
+    let log2 = dir.path().join("second.log");
+    let mut b = app(&["--port", &free_port().to_string(), "--dir", team.to_str().unwrap()], &log2);
+    let code = exit_within(&mut b, Duration::from_secs(60));
+    assert!(code.is_some_and(|c| c != 0), "a held folder is refused: {code:?}");
+    interrupt(&a);
+    assert_eq!(exit_within(&mut a, Duration::from_secs(30)), Some(0), "exits 0 on Ctrl-C");
+    assert!(!answers(port).await, "the port is closed after the stop");
 }
 
 #[test]

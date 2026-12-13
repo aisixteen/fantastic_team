@@ -111,14 +111,11 @@ pub fn run_window(spec: WindowSpec, on_exit: impl FnOnce() + Send + 'static) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{web_url, Target, DEFAULT_PORT};
+    use crate::{page_url, DEFAULT_PORT};
 
     #[test]
-    fn window_spec_opens_the_launchers_web_url() {
-        let url = web_url(&Target::Start {
-            binary: "x".into(),
-            port: 9123,
-        });
+    fn window_spec_opens_the_teams_page_url() {
+        let url = page_url(9123);
         let spec = window_spec(&url).unwrap();
         assert_eq!(spec.url, "http://127.0.0.1:9123/canvas_page/file/index.html");
         assert_eq!(spec.label, "main");
@@ -160,10 +157,7 @@ mod tests {
         assert_eq!(w["title"].as_str(), Some(TITLE));
         assert_eq!(w["width"].as_f64(), Some(WIDTH));
         assert_eq!(w["height"].as_f64(), Some(HEIGHT));
-        let url = web_url(&Target::Start {
-            binary: "x".into(),
-            port: DEFAULT_PORT,
-        });
+        let url = page_url(DEFAULT_PORT);
         let conf_url = w["url"].as_str().expect("window url");
         assert!(
             url.starts_with(conf_url.trim_end_matches('/')),
