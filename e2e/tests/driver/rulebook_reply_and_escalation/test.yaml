@@ -1,0 +1,10 @@
+id: rulebook_reply_and_escalation
+group: driver
+title: 'A driver answers a stalled worker in its digest with the rulebook reply and escalates the case one level up'
+runner: probe.rs
+runtimes: [rust]
+costs: free
+timeout: 120
+plug: scripted
+setup: provider_{{provider_shape}} team_forge team_bundles
+hard_stop_minutes: 4
