@@ -18,6 +18,11 @@
 //! order. `"after": ["w1"]` holds the answer until those lanes have been served every turn.
 //! A script with no `lane` anywhere is one ordered script.
 //!
+//! DIGEST TURNS. A turn may carry `"digest": "<text>"`: it is the lane's answer to the cadencer's
+//! digest, played only for a digest whose text holds `<text>` (a driver replying to what the
+//! digest shows). Any other request of the lane while that turn is next takes no turn (answered
+//! `done` outside the script); a digest with no such turn next is a notice, as before.
+//!
 //! SPAWNED IDS. `{{id:N}}` is the Nth `"id": "…"` of the request's body (replies are JSON); `{{minted:N}}` the Nth
 //! distinct minted id (`<handler>_<6+ hex>`); `{{parent}}` the agent that handed the lane its task
 //! (the first `[from <id> · msg …]` head): a spawned worker reports to a minted parent. `{{name}}` placeholders are filled from the
@@ -267,6 +272,20 @@ pub fn is_notice(block: &str) -> bool {
         || digest_load().is_match(block)
 }
 
+/// Does the newest message of this request hold a cadencer digest whose text holds `want`?
+#[must_use]
+pub fn digest_holds(raw: &str, want: &str) -> bool {
+    let Some((_, msgs)) = messages(raw) else {
+        return false;
+    };
+    msgs.last().is_some_and(|last| {
+        last["role"] == "user"
+            && blocks(last)
+                .iter()
+                .any(|b| digest_load().is_match(b) && b.contains(want))
+    })
+}
+
 /// The blocks of a message, each read past the local-time head a message opens with.
 #[must_use]
 pub fn blocks(msg: &Value) -> Vec<String> {
@@ -492,6 +511,8 @@ struct State {
     laned: bool,
     lanes: Vec<String>,
     after: Vec<Vec<String>>,
+    /// Per turn: the text a digest must hold to be served it (a digest turn), or none.
+    digests: Vec<Option<String>>,
     cursor: HashMap<String, usize>,
     request_lanes: Vec<String>,
     times: Vec<f64>,
@@ -648,6 +669,10 @@ impl Scripted {
                         })
                         .unwrap_or_default()
                 })
+                .collect(),
+            digests: filled
+                .iter()
+                .map(|t| t["digest"].as_str().map(str::to_string))
                 .collect(),
             script,
             variables: vars,
@@ -875,7 +900,7 @@ impl Scripted {
             let lane = st.lane_of(raw);
             st.check_in_lanes.insert(lane);
         }
-        if notice_only(raw) && !self.tick_wakes(raw) {
+        if notice_only(raw) && !self.tick_wakes(raw) && !self.digest_wakes(raw) {
             let mut st = self.st();
             st.notice_turns += 1;
             st.notice_bodies.push(raw.to_string());
@@ -899,6 +924,15 @@ impl Scripted {
                 st.late_turns += 1;
                 st.outside.push(("late".into(), raw.to_string()));
                 return Some((st.done.clone(), None));
+            }
+            // a digest turn is next: only its digest plays it (`digest_wakes`); any other wake of
+            // the lane meanwhile ends its pass
+            if let Some(Some(want)) = st.next_index(&lane).map(|i| st.digests[i].clone()) {
+                if !digest_holds(raw, &want) {
+                    st.late_turns += 1;
+                    st.outside.push(("late".into(), raw.to_string()));
+                    return Some((st.done.clone(), None));
+                }
             }
             st.raw_bodies.push(raw.to_string());
             st.requests
@@ -964,6 +998,17 @@ impl Scripted {
         // lands before it (timing) is a notice and takes no turn
         match st.next_index(&lane) {
             Some(i) => !st.after[i].is_empty() && st.after[i].iter().all(|l| st.lane_done(l)),
+            None => false,
+        }
+    }
+
+    /// The cadencer's digest WAKES its lane when the lane's next turn is a digest turn whose
+    /// text the digest holds: the digest is served that turn (a driver answering what it shows).
+    fn digest_wakes(&self, raw: &str) -> bool {
+        let mut st = self.st();
+        let lane = st.lane_of(raw);
+        match st.next_index(&lane) {
+            Some(i) => st.digests[i].as_deref().is_some_and(|w| digest_holds(raw, w)),
             None => false,
         }
     }
@@ -1079,6 +1124,61 @@ mod tests {
             parse_stream(&stream_frames("hello there", MODEL, Some("hm"))),
             "hello there"
         );
+    }
+
+    /// One request of `who`'s conversation: its first message, then (when given) the newest.
+    fn convo(who: &str, first: &str, last: Option<&str>) -> String {
+        let mut msgs = vec![json!({"role": "user", "content": first})];
+        if let Some(l) = last {
+            msgs.push(json!({"role": "assistant", "content": "ok"}));
+            msgs.push(json!({"role": "user", "content": l}));
+        }
+        json!({"system": format!("You are `{who}`."), "messages": msgs}).to_string()
+    }
+
+    #[test]
+    fn a_digest_holds_its_text_only_in_the_newest_message() {
+        let digest = "[from cadencer · msg 7]\nw1: busy · t1 · 9s on task · cost 0.00 · cache 0% · STALLED 9s\nload: busy 1 idle 0 stalled 1";
+        assert!(digest_holds(&convo("pl", "[lane:pl] go", Some(digest)), "STALLED"));
+        assert!(!digest_holds(&convo("pl", "[lane:pl] go", Some(digest)), "w2: busy"));
+        // a digest further up the conversation is not the newest message
+        let old = json!({"system": "You are `pl`.", "messages": [
+            {"role": "user", "content": digest}, {"role": "assistant", "content": "ok"},
+            {"role": "user", "content": "[from lead · msg 9]\nhello"}]})
+        .to_string();
+        assert!(!digest_holds(&old, "STALLED"));
+        // text holding the word but no load line is no digest
+        assert!(!digest_holds(&convo("pl", "[lane:pl] go", Some("[from lead · msg 2]\nSTALLED")), "STALLED"));
+    }
+
+    #[tokio::test]
+    async fn a_digest_turn_is_played_by_its_digest_only() {
+        let script = vec![
+            json!({"lane": "pl", "text": "first"}),
+            json!({"lane": "pl", "digest": "STALLED", "text": "nudge the worker"}),
+        ];
+        let m = Scripted::start(script, Map::new()).await.unwrap();
+        let first = m.play(&convo("pl", "[lane:pl] start", None), None).await;
+        assert_eq!(first.map(|p| p.0).as_deref(), Some("first"));
+        // a wake that is not the digest takes no turn while the digest turn is next
+        let wake = m.play(&convo("pl", "[lane:pl] start", Some("[from lead · msg 3]\nhow is it going")), None).await;
+        assert_eq!(wake.map(|p| p.0), Some(m.st().done.clone()));
+        // a digest that does not hold the text is a notice
+        let calm = "[from cadencer · msg 5]\nw1: busy · t1 · 1s on task · cost 0.00 · cache 0%\nload: busy 1 idle 0 stalled 0";
+        let n = m.play(&convo("pl", "[lane:pl] start", Some(calm)), None).await;
+        assert_eq!(n.map(|p| p.0), Some(m.st().done.clone()));
+        assert_eq!(m.notice_bodies().len(), 1);
+        assert_eq!(m.served(), 1);
+        // the digest that holds it plays the turn
+        let stalled = "[from cadencer · msg 8]\nw1: busy · t1 · 9s on task · cost 0.00 · cache 0% · STALLED 9s\nload: busy 1 idle 0 stalled 1";
+        let d = m.play(&convo("pl", "[lane:pl] start", Some(stalled)), None).await;
+        assert_eq!(d.map(|p| p.0).as_deref(), Some("nudge the worker"));
+        assert!(m.consumed());
+        // past the lane's script, a digest is a notice again
+        let again = m.play(&convo("pl", "[lane:pl] start", Some(stalled)), None).await;
+        assert_eq!(again.map(|p| p.0), Some(m.st().done.clone()));
+        assert!(m.consumed());
+        m.stop();
     }
 
     #[test]

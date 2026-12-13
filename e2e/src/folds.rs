@@ -336,3 +336,45 @@ pub fn report_line(rows: &[Value], recall_calls: usize) -> String {
         "folds: large replies {large}, thoughts {thoughts}, recalls {recall_calls}, recall replies {recalled}, refolds {refolds} (counted from the lead's history; the model decides, nothing is asserted)"
     )
 }
+
+/// THE LEDGER OF THE SCRIPTED TWINS (team #323): read off the lead's rows after both messages.
+/// Every answer is a metered request whose prompt tokens are shared out by the bytes of its
+/// context parts, summing to the endpoint's count exactly, and the steps add up to the lead's
+/// running totals. The fold counts are printed, not bounded: base counts a fold only when a
+/// row sent whole is later sent reduced, and the scripted run's lead sends none that way.
+pub async fn check_ledger(t: &TeamCtx, v: &mut V, pre: &str, lead: &str) {
+    let rows = cli::history_rows(t.team(), lead).await;
+    let book = crate::ledger::ledger(&rows);
+    println!("  {pre}{}", crate::ledger::report_line(&book));
+    let tot = &book["total"];
+    let reqs = book["requests"].as_array().cloned().unwrap_or_default();
+    v.check(
+        format!("{pre}the ledger has a request for every answer of the lead, each metered"),
+        !reqs.is_empty() && tot["unmetered"] == 0,
+        crate::cut(&tot.to_string(), 300),
+    );
+    let sums = reqs.iter().all(|r| {
+        let s: u64 = r["tokens"].as_object().map_or(0, |m| m.values().filter_map(Value::as_u64).sum());
+        Some(s) == r["prompt"].as_u64()
+    });
+    v.check(format!("{pre}each request's tokens per part sum to its prompt tokens"), sums, "");
+    // the steps add up to what the newest row keeps: no request lost, none counted twice
+    let newest = rows
+        .iter()
+        .filter(|r| r["attributes"]["totals"].is_object())
+        .max_by_key(|r| r["id"].as_i64().unwrap_or(0))
+        .map(|r| r["attributes"]["totals"].clone())
+        .unwrap_or_default();
+    let nonzero = |m: &Value| -> Value {
+        m.as_object()
+            .map(|o| o.iter().filter(|(_, n)| n.as_u64().unwrap_or(0) > 0).map(|(k, n)| (k.clone(), n.clone())).collect())
+            .unwrap_or_default()
+    };
+    let same = ["requests", "folds", "recalls", "refolds"].iter().all(|k| tot[*k] == newest[*k])
+        && nonzero(&tot["bytes"]) == nonzero(&newest["bytes"]);
+    v.check(
+        format!("{pre}the ledger's steps add up to the lead's running totals"),
+        same,
+        crate::cut(&format!("ledger {tot} · newest row {newest}"), 400),
+    );
+}

@@ -28,6 +28,7 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     v.check("A: it played every turn", ok, format!("served {}", t.model().served()));
     scenarios::single_end(t, v, "A", &before).await;
     folds::check(t, v, "A: ", at, &found, &lead).await;
+    folds::check_ledger(t, v, "A: ", &lead).await;
     t.team_mut().stop().await;
     println!("  B: skipped until fantastic#518 (the recipe makes a provider-only root)");
     let m = t.model();
