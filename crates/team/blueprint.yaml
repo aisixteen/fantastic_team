@@ -63,8 +63,9 @@ agents:
       # gives the store's key (its tree reaches the store by position, a git agent's does not)
       git_credentials: {call: [get]}
       # its own tree, by a line: the `send` and `status` a cadencer it makes gets on the
-      # lead's tree (a line on a literal id is handed out only from a tree-wide written line)
-      lead: {call: [send, status]}
+      # lead's tree, and the `status` and `diff_stat` a spec_reviewer gets on the git agent in
+      # it (#441) (a line on a literal id is handed out only from a tree-wide written line)
+      lead: {call: [send, status, diff_stat]}
       # it makes agents of the team's bundles: its children (spawn), a cadencer, a
       # dispatcher or its scheduler (its directive makes the last three), a git agent (and
       # writes the `can` of one in its tree, as the git store's line: a `can` is written only

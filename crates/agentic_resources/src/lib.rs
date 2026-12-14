@@ -500,13 +500,18 @@ fn provider_of(fields: &Map<String, Value>) -> Option<String> {
 /// makes agents in its own subtree only (a create line gives nothing on its target), and
 /// its own `send` is the written hold the `$parent` line of each child it makes needs. A
 /// card names no id of the agent made from it, so its create line names whatever id the
-/// card's author wrote (the main lead's).
+/// card's author wrote (the main lead's). The `call` beside it stays a line on that id.
 fn child_can(can: Map<String, Value>, tier: &Map<String, Value>) -> (Map<String, Value>, Option<Value>) {
     let mut out = Map::new();
     let mut create: Option<Value> = None;
     for (target, line) in can {
         match line.get("create") {
-            Some(c) => create = Some(c.clone()),
+            Some(c) => {
+                create = Some(c.clone());
+                if let Some(call) = line.get("call") {
+                    out.insert(target, json!({"call": call}));
+                }
+            }
             None => {
                 out.insert(target, line);
             }
