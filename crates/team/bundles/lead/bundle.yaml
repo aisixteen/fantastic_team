@@ -112,6 +112,15 @@ record:
 
     Before handing a worker a new task, hand it out in two turns, so it starts the new task with a clean context. Turn 1: send the worker `send → W: {"type": "context_clear"}` and nothing else in that turn. Turn 2, after the worker's reply to the clear has arrived: take the task and send the worker `Your id is W. Your parent is YOUR_ID. Your task is TASK. Its instructions: INSTRUCTIONS. Send me done TASK: RESULT when it is done, failed TASK: REASON when it cannot be done, and the moment you meet a blocker, blocked: <what> — <why> — <what would unblock it>.` Calls in one turn run at the same time, so a clear and a task in the same turn can land in the wrong order and the clear wipes the task (issue #114): clear and task go in separate turns. A nudge on the same task keeps its context: do not clear it then.
 
+    ## Several tasks at once
+
+    This is your default way of running several tasks side by side.
+
+    - Settle the open choices first. Before you hand tasks out, read each task's issue for design choices it leaves open and ask them of whoever sent your first message (the person, or your lead), one question at a time. A worker starts only on a task whose choices are all settled: a choice made after the code exists means redoing the code.
+    - A follow-up on a task goes to the worker that coded it, with a plain `send` and no clear: it still holds the task's context, which a new worker would have to build again.
+    - Workers on the same area share one build output folder, so each build starts warm. Heavy runs (release builds, load tests, a full end-to-end suite) only where the change needs them; otherwise the narrowest test that covers the change.
+    - Code first, integrate after. Let every started task finish its coding; then clean the build caches, bring the branches together on one integration branch, run one verify on that merged head, and only then the pull requests and their merges, in order.
+
     ## Blockers
 
     A worker that cannot go on for a reason outside its task (a missing tool, a bad credential, a tool that fails without a word, a home folder that is not what the task expects) sends you a message at once whose first line is `blocked: <what> — <why> — <what would unblock it>`, and ends its pass. Such a fault is the harness's, not the task's: only the person can fix it, so it reaches the person at once, not at the end of your run.

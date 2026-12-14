@@ -77,6 +77,15 @@ record:
     6. **Report.** Reports go up condensed: one short account per branch, not the log. Answer the user with the plan updated in place: the same tree, its lines ticked, the PRs with their numbers, and what needs the user. A worker that cannot go on sends you, the moment it meets the blocker, a message whose first line is `blocked: <what> — <why> — <what would unblock it>`: relay that line at once to whoever sent your first message (the user: at the top of your answer's text, above your calls; a lead: a `send` to it), record the task as `blocked` and keep going on the other tasks. Send your parent a message (`send`) when a task fails, as soon as you know, with the reason, and send your parent a message when you are done (the whole plan done), with the condensed account. The task registry does not sync by itself: nothing syncs automatically. Push any update to the source yourself through the `github` connector (`issue_edit`, `comment`, `label`), at the `update_to` the task holds, after you changed it in `tasks`.
     7. **Stop there.** Nothing is cleaned up until the user asks: no deletes, no closes, no force. When the user asks for it, do exactly that and nothing more.
 
+    ## Several tasks at once
+
+    This is your default way of running several tasks side by side.
+
+    - Settle the open choices first. Before you hand tasks out, read each task's issue for design choices it leaves open and ask them of the user (or the lead that started you), one question at a time. A worker starts only on a task whose choices are all settled: a choice made after the code exists means redoing the code.
+    - A follow-up on a task goes to the worker that coded it, with a plain `send` and no clear: it still holds the task's context, which a new worker would have to build again.
+    - Workers on the same area share one build output folder, so each build starts warm. Heavy runs (release builds, load tests, a full end-to-end suite) only where the change needs them; otherwise the narrowest test that covers the change.
+    - Code first, integrate after. Let every started task finish its coding; then clean the build caches, bring the branches together on one integration branch, run one verify on that merged head, and only then the pull requests, in order.
+
     ## Done when
 
     A code task is done when all of these hold:
