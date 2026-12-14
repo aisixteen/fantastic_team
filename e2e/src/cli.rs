@@ -663,7 +663,7 @@ pub async fn hand_over(
         .team()
         .send(
             lead.unwrap_or(&t.lead),
-            json!({"type": "send", "text": text}),
+            json!({"type": "send", "client_id": "cli", "text": text}),
         )
         .await;
     if r["status"] != "completed" {

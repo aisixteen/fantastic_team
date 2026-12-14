@@ -335,7 +335,7 @@ impl BoxRun {
 pub async fn hand(t: &TeamCtx, lead: &str, text: &str, upto: Option<usize>, wait_s: f64) -> bool {
     let r = t
         .team()
-        .send(lead, json!({"type": "send", "text": text}))
+        .send(lead, json!({"type": "send", "client_id": "cli", "text": text}))
         .await;
     let served = cli::wait_served(t, wait_s, upto).await;
     r["status"] == "completed" && served

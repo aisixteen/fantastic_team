@@ -322,7 +322,7 @@ async fn by_lead(t: &TeamCtx, what: &str, turns: usize) -> Result<()> {
             let vars: Map<String, Value> = t.vars.iter().map(|(k, v)| (k.clone(), json!(v))).collect();
             let pre = crate::scripted::Scripted::start(setup_turns(t, turns)?, vars).await?;
             r.set_prelude(pre.clone());
-            let sent = t.team().send(LEAD, json!({"type": "send", "text": what})).await;
+            let sent = t.team().send(LEAD, json!({"type": "send", "client_id": "cli", "text": what})).await;
             if sent["status"] != "completed" {
                 r.end_prelude();
                 return Err(format!("setup: the lead was not handed \"{what}\": {sent}").into());

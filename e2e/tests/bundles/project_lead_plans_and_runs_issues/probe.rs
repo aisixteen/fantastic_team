@@ -65,7 +65,7 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     admit(t, "pl", &pl, &[("github", &PL_GITHUB), ("tasks", &PL_TASKS)]).await?;
     // the lead's turns that spawned and admitted it come first in the script
     let o = t.model().served();
-    t.team().send(&pl, json!({"type": "send", "text": "do your best choice"})).await;
+    t.team().send(&pl, json!({"type": "send", "client_id": "cli", "text": "do your best choice"})).await;
     settle(t, o + 3, 60.0).await;
     v.check("it asked the model three times (read the issues, read its room, propose)", t.model().served() == o + 3, t.model().served().to_string());
     let seen = log_calls(&t.team().log());
@@ -79,7 +79,7 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     let mut handled: Vec<String> = Vec::new();
     for n in [1usize, 2] {
         let before = o + if n == 1 { 3 } else { 10 };
-        t.team().send(&pl, json!({"type": "send", "text": if n == 1 { "yes" } else { "continue" }})).await;
+        t.team().send(&pl, json!({"type": "send", "client_id": "cli", "text": if n == 1 { "yes" } else { "continue" }})).await;
         settle(t, before + 2, 60.0).await;
         let fresh: Vec<String> = workers(t.team()).await.into_iter().filter(|i| !handled.contains(i)).collect();
         v.check(format!("worker {n} was started"), fresh.len() == 1, format!("{fresh:?}"));
@@ -103,7 +103,7 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
         let opened = t.team().agents().await;
         v.check(format!("worker {n} holds its line on the connector after the admit"), holds(&opened[&wid], "github"), opened[&wid]["can"].to_string());
         let task = format!("Your id is the id in your own reflect. Your task is acme/widgets#{n}. Work on issue {n}. [lane:w{n}]");
-        t.team().send(&wid, json!({"type": "send", "text": task})).await;
+        t.team().send(&wid, json!({"type": "send", "client_id": "cli", "text": task})).await;
         settle(t, started + 3, 60.0).await;
         let bodies = t.model().raw_bodies();
         // the worker's send is acked without a pass for it: its message wakes the project_lead
@@ -120,7 +120,7 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
             format!("{mine:?}"),
         );
     }
-    t.team().send(&pl, json!({"type": "send", "text": "continue"})).await;
+    t.team().send(&pl, json!({"type": "send", "client_id": "cli", "text": "continue"})).await;
     let total = t.model().turn_count();
     settle(t, total, 60.0).await;
     let m = t.model().clone();

@@ -118,7 +118,7 @@ mod tests {
     }
 
     fantastic_kernel::stand_in_verbs!(caller_verbs {
-        SendV "send" { text: Option<String> },
+        SendV "send" { text: Option<String>, client_id: String },
         CallV "call" { target: String, payload: serde_json::Value },
     });
 
@@ -325,7 +325,7 @@ mod tests {
             .await;
         let _turn = REAL_LEAD.lock().await;
         let (_dir, kernel, _) = build(Some(&format!("{}/v1/messages", srv.uri()))).await;
-        let r = ask(&kernel, LEAD, json!({"type": "send", "text": "go"})).await;
+        let r = ask(&kernel, LEAD, json!({"type": "send", "client_id": "cli", "text": "go"})).await;
         assert!(r.get("error").is_none(), "{r}");
         let seen = requests(&srv, 1).await;
         assert_eq!(seen.len(), 1, "the model got no request: {r}");
@@ -397,7 +397,7 @@ mod tests {
             "{sub} may send its parent"
         );
         let text = format!("{sub}: my branch is done, the test passes");
-        let out = call_as(&kernel, &sub, LEAD, json!({"type": "send", "text": text})).await;
+        let out = call_as(&kernel, &sub, LEAD, json!({"type": "send", "client_id": sub, "text": text})).await;
         assert!(out.get("error").is_none(), "the send is admitted: {out}");
         // the message starts a lead pass that carries it (the child's create told the lead
         // too, a pass of its own)

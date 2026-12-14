@@ -184,7 +184,7 @@ pub fn hand_task(
         fantastic_e2e::mcp::session::call_settled(
             &state,
             &lead,
-            json!({"type": "send", "text": text}),
+            json!({"type": "send", "client_id": "cli", "text": text}),
             limit,
         )
         .await

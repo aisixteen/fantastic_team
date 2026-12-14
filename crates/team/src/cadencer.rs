@@ -742,9 +742,11 @@ fn deliver(
             shared.lock().expect("cadencer state").delivery_errors += 1;
             return deliver(shared, peers, digests, next).await;
         };
+        // a digest is the cadencer's own notice: it names the cadencer as its client
+        let me = shared.lock().expect("cadencer state").self_id.as_ref().map(|i| i.as_str().to_string());
         p.ask(
             &d.to,
-            json!({"type": "send", "text": text.clone()}),
+            json!({"type": "send", "text": text.clone(), "client_id": me}),
             then(move |r: Value| async move {
                 {
                     let mut g = shared.lock().expect("cadencer state");
@@ -961,7 +963,7 @@ impl Handler for CadencerBundle {
                 {
                     let mut g = self.inner.lock().expect("cadencer state");
                     if g.notice.as_ref().is_none_or(|h| h.is_finished()) {
-                        g.notice = Some(crate::team_notice::start(kernel));
+                        g.notice = Some(crate::team_notice::start(kernel, agent_id.as_str()));
                     }
                 }
                 Ok(Some(self.restore(agent_id, kernel)))

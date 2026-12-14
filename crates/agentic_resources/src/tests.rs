@@ -13,7 +13,7 @@ static SENT: std::sync::Mutex<Vec<(String, String)>> = std::sync::Mutex::new(Vec
 struct CallerBundle;
 
 fantastic_kernel::stand_in_verbs!(caller_verbs {
-    SendV "send" { text: Option<String> },
+    SendV "send" { text: Option<String>, client_id: String },
     HistoryV "history" {},
     PauseV "pause" {},
     ResumeV "resume" {},
@@ -74,7 +74,7 @@ impl Handler for CallerBundle {
 struct ForkBundle;
 
 fantastic_kernel::stand_in_verbs!(fork_verbs {
-    SendV "send" { text: Option<String> },
+    SendV "send" { text: Option<String>, client_id: String },
     HistoryV "history" {},
     PauseV "pause" {},
     ResumeV "resume" {},
@@ -673,7 +673,7 @@ async fn spawn_takes_no_task_creates_and_sends_nothing() {
     // the caller kick-starts it itself: its child, by position
     let text = format!("start {cid}");
     let out = r
-        .call(lead, &cid, json!({"type": "send", "text": text}))
+        .call(lead, &cid, json!({"type": "send", "client_id": lead, "text": text}))
         .await;
     assert_eq!(out, json!({"ok": true, "verb": "send"}), "{out}");
     assert!(got_send(&cid, &text), "the child got the caller's send");
@@ -687,7 +687,7 @@ async fn spawned_child_sends_its_parent_and_nobody_else() {
     let id = id_of(&r.spawn_as(lead, json!({"bundle": "writer"})).await);
     let text = format!("{id}: done, 120 words");
     let out = r
-        .call(&id, lead, json!({"type": "send", "text": text}))
+        .call(&id, lead, json!({"type": "send", "client_id": id, "text": text}))
         .await;
     assert_eq!(out, json!({"ok": true, "verb": "send"}), "{out}");
     assert!(got_send(lead, &text), "the parent got the message");
@@ -705,12 +705,12 @@ async fn spawned_child_sends_its_parent_and_nobody_else() {
         "kernel_state"
     ));
     assert!(r
-        .call(&id, other, json!({"type": "send", "text": "x"}))
+        .call(&id, other, json!({"type": "send", "client_id": id, "text": "x"}))
         .await
         .get("error")
         .is_some());
     assert!(r
-        .call(other, &id, json!({"type": "send", "text": "x"}))
+        .call(other, &id, json!({"type": "send", "client_id": other, "text": "x"}))
         .await
         .get("error")
         .is_some());
@@ -742,7 +742,7 @@ async fn who_runs_after_spawn_delete_restart() {
     both.sort();
     assert_eq!(r.running(&["writer"]).await, both);
     // a done message to the parent frees nothing; only delete_agent does
-    r.call(&a, lead, json!({"type": "send", "text": "done"}))
+    r.call(&a, lead, json!({"type": "send", "client_id": a, "text": "done"}))
         .await;
     assert_eq!(r.running(&["writer", "reviewer"]).await, both, "done frees nothing");
     let gone = send(

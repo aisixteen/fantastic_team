@@ -145,7 +145,7 @@ pub(crate) fn plan(kernel: &Kernel, lead: &str, why: &str) -> (Vec<String>, Stri
     (to, message(lead, &ms, why))
 }
 
-async fn notify(kernel: &Arc<Kernel>, lead: &str, why: &str) {
+async fn notify(kernel: &Arc<Kernel>, me: &str, lead: &str, why: &str) {
     let (to, text) = plan(kernel, lead, why);
     if to.is_empty() {
         return;
@@ -156,7 +156,7 @@ async fn notify(kernel: &Arc<Kernel>, lead: &str, why: &str) {
         .map(|id| {
             Item::new(
                 AgentId::from(id.as_str()),
-                json!({"type": "send", "text": text}),
+                json!({"type": "send", "text": text, "client_id": me}),
             )
         })
         .collect();
@@ -165,8 +165,10 @@ async fn notify(kernel: &Arc<Kernel>, lead: &str, why: &str) {
 
 /// Tap the state stream and send each changed team its notice, debounced. Returns the
 /// task; the caller keeps it so the tap is started once per cadencer. It runs as the code
-/// that starts it (the cadencer's boot): its notices are the cadencer's calls.
-pub fn start(kernel: &Arc<Kernel>) -> JoinHandle<()> {
+/// that starts it (the cadencer's boot): its notices are the cadencer's calls, and name the
+/// cadencer `me` as their client.
+pub fn start(kernel: &Arc<Kernel>, me: &str) -> JoinHandle<()> {
+    let me = me.to_string();
     let (tx, mut rx) = mpsc::unbounded_channel::<Change>();
     // The tap only queues: the kernel is not touched from inside its own publish.
     kernel.add_state_subscriber(Arc::new(move |ev: &Value, _body| {
@@ -208,7 +210,7 @@ pub fn start(kernel: &Arc<Kernel>) -> JoinHandle<()> {
         if let Some(k) = weak.upgrade() {
             let leads: BTreeSet<String> = parents.values().cloned().collect();
             for lead in leads.into_iter().filter(|l| is_ai(&k, l)) {
-                notify(&k, &lead, "booted up").await;
+                notify(&k, &me, &lead, "booted up").await;
             }
         }
         // EACH CHANGE IS READ THE MOMENT IT ARRIVES: whether the agent is an AI (and so
@@ -227,7 +229,7 @@ pub fn start(kernel: &Arc<Kernel>) -> JoinHandle<()> {
             let Some(k) = weak.upgrade() else { return };
             // a team is an AI lead and its subtree: a change under a non-AI agent (the user) tells nobody
             for lead in leads.into_iter().filter(|l| is_ai(&k, l)) {
-                notify(&k, &lead, "changed").await;
+                notify(&k, &me, &lead, "changed").await;
             }
         }
     })
@@ -429,7 +431,7 @@ mod tests {
         // the tap runs as the cadencer that starts it (its boot, in production)
         let mut heard = Heard::listen(&k);
         let _tap = fantastic_kernel::test_support::as_agent(crate::tree::CADENCER_ID, async {
-            Some(start(&k))
+            Some(start(&k, crate::tree::CADENCER_ID))
         })
         .await;
         let mk = json!({"type": "create_agent", "id": "b", "parent_id": "L", "handler_module": "ai_chat.tools"});
@@ -456,7 +458,7 @@ mod tests {
             .await;
         let mut heard = Heard::listen(&k);
         let _tap = fantastic_kernel::test_support::as_agent(crate::tree::CADENCER_ID, async {
-            Some(start(&k))
+            Some(start(&k, crate::tree::CADENCER_ID))
         })
         .await;
         // a worker spawned, done and deleted well inside one debounce window
@@ -487,7 +489,7 @@ mod tests {
         // the tap runs as the cadencer that starts it (its boot, in production)
         let mut heard = Heard::listen(&k);
         let _tap = fantastic_kernel::test_support::as_agent(crate::tree::CADENCER_ID, async {
-            Some(start(&k))
+            Some(start(&k, crate::tree::CADENCER_ID))
         })
         .await;
         heard.until(|h| ["L", "a", "c", "M", "x"].iter().all(|i| h.told(i))).await;

@@ -426,10 +426,12 @@ impl fantastic_kernel::bundle::Handler for DispatcherBundle {
                 verbs::ControlAction::HandTask => {
                     let task = a.task.as_deref().unwrap_or("").trim().to_string();
                     let to = node.clone();
+                    // the hand-off is the dispatcher's own message: it names itself as the client
+                    let me = at.me.clone();
                     peers
                         .ask(
                             &to,
-                            json!({"type": "send", "text": format!("task {task}")}),
+                            json!({"type": "send", "text": format!("task {task}"), "client_id": me}),
                             then(move |peer: Value| async move {
                                 done(relayed(reply, &node, action.as_str(), peer)).await;
                             }),
@@ -557,7 +559,7 @@ mod tests {
     /// Records every message it gets. It refuses `pause` as an unknown verb.
     struct ProbeBundle;
 
-    fantastic_kernel::stand_in_verbs!(probe_verbs { StartV "start" {}, PauseV "pause" {}, StopV "stop" {}, SendV "send" { text: Option<String> } });
+    fantastic_kernel::stand_in_verbs!(probe_verbs { StartV "start" {}, PauseV "pause" {}, StopV "stop" {}, SendV "send" { text: Option<String>, client_id: String } });
 
     #[async_trait::async_trait]
     impl fantastic_kernel::bundle::Handler for ProbeBundle {
@@ -735,7 +737,7 @@ mod tests {
         assert_eq!(out["sent"], json!(true), "{out}");
         assert_eq!(
             *seen.lock().unwrap(),
-            vec![json!({"type": "send", "text": "task fix r#5"})]
+            vec![json!({"type": "send", "text": "task fix r#5", "client_id": "dispatcher"})]
         );
         kernel.stop().await;
     }

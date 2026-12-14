@@ -159,7 +159,7 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
         let probe = t.team.take().expect("the probe's team");
         let before = cli::tree(&probe).await;
         let base = probe.runs_on(&[]).await;
-        let r = probe.send("lead", json!({"type": "send", "text": TASK})).await;
+        let r = probe.send("lead", json!({"type": "send", "client_id": "cli", "text": TASK})).await;
         v.check("the lead takes its task", r["status"] == "completed", r.to_string());
         t.team = Some(probe);
         let ok = cli::wait_served(t, 150.0, None).await;
