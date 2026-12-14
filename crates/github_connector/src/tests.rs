@@ -812,6 +812,14 @@ async fn push_refuses_a_remote_off_the_allowlist_or_off_github() {
             .contains("no `git` on the record"),
         "{r}"
     );
+    assert!(
+        r["error"]
+            .as_str()
+            .unwrap()
+            .contains("set `git: <id of a git agent>`"),
+        "{r}"
+    );
+    assert!(r["git"].is_null() && r.get("git").is_some(), "{r}");
     let creds = fx(json!({"git": "creds"})).await;
     let r = creds
         .call(json!({"type": "push", "path": "w", "branch": "work/gh"}))
