@@ -255,7 +255,7 @@ mod tests {
             "\"type\": \"get\"",
             "\"type\": \"assign\"",
             "\"status\": \"running\"",
-            "already_held",
+            "replaces its holder",
             "\"type\": \"issue_view\"",
             "\"type\": \"report\"",
             "gh:owner/name#N",
@@ -363,8 +363,8 @@ mod tests {
         let section = &l[start..end];
         assert!(section.contains("Read the bundles you may start first"));
         assert!(section.contains("\"type\": \"create\""));
-        assert!(section.contains("get_count"));
-        assert!(section.contains("fleet"));
+        assert!(section.contains("\"handler_modules\": [\"worker\"]"));
+        assert!(section.contains("read who runs below you"));
         assert!(section.contains("\"text\": \"Your parent is YOUR_ID"));
         assert!(section.contains("Your task is TASK. Its instructions: INSTRUCTIONS."));
         assert!(!section.contains("\"task\""));
@@ -372,7 +372,7 @@ mod tests {
         let g = card("lead.md").grants;
         assert_eq!(
             g["bundles"],
-            serde_json::json!({"call": ["bundle", "create", "get_count", "fleet", "reflect"]})
+            serde_json::json!({"call": ["create", "reflect"]})
         );
         // the main lead holds nothing on `kernel`, so a card granting it cannot be spawned (#227)
         assert!(!g.contains_key("kernel"));
@@ -414,7 +414,7 @@ mod tests {
             "Nothing is cleaned up until the user asks",
             "one pull request at a time",
             "pr_create",
-            "get_count",
+            "handler_modules",
         ] {
             assert!(c.directive.contains(s), "project_lead card lacks {s}");
         }
@@ -450,7 +450,7 @@ mod tests {
         for s in [
             "gh:",
             "update_to",
-            "reassign",
+            "call `assign` again with the new holder",
             "holder",
             "subtree",
             "nothing syncs automatically",

@@ -11,7 +11,7 @@ const TITLES: [&str; 4] = ["Add a greeting file", "Add a greeting file 2", "Add 
 /// The verbs each admitted agent holds: the project lead's on the connector and the registry (the lead's own
 /// lines in the blueprint), the worker's on the connector (the lead hands it at the admit).
 const PL_GITHUB: [&str; 11] = ["issues", "issue_view", "issue_edit", "issue_state", "comment", "label", "project_field_set", "pr_create", "pr_status", "staleness", "push"];
-const PL_TASKS: [&str; 8] = ["pull", "list", "get", "add", "assign", "reassign", "status", "report"];
+const PL_TASKS: [&str; 7] = ["pull", "list", "get", "add", "assign", "status", "report"];
 const WORKER_GITHUB: [&str; 3] = ["issue_view", "pr_create", "pr_status"];
 
 fantastic_team_e2e::probe!("project_lead_plans_and_runs_issues", body);
@@ -38,8 +38,8 @@ async fn admit(t: &TeamCtx, var: &str, who: &str, tools: &[(&str, &[&str])]) -> 
     }
 }
 
-async fn workers(team: &Team) -> Vec<Value> {
-    team.result("bundles", json!({"type": "fleet"})).await["bundles"]["worker"].as_array().cloned().unwrap_or_default()
+async fn workers(team: &Team) -> Vec<String> {
+    team.runs_on(&["worker"]).await
 }
 
 async fn settle(t: &TeamCtx, served: usize, limit: f64) -> usize {
@@ -54,8 +54,8 @@ fn holds(a: &Value, tool: &str) -> bool {
 async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     t.forge.set_extra_issues(3);
     cli::boot(t, Boot { cards: true }).await?;
-    // the shipped lead runs on a card: the registry's count right after start is the baseline
-    let at_start = t.team().result("bundles", json!({"type": "get_count"})).await["running"].as_u64().unwrap_or(0);
+    // the shipped lead runs on a card: how many run right after start is the baseline
+    let at_start = t.team().runs_on(&[]).await.len();
     let made = cli::spawn_project_lead(t).await?;
     let pl = made["id"].as_str().unwrap_or("").to_string();
     v.check("the registry spawned the project_lead", !pl.is_empty() && made["model"] == "scripted-model", made.to_string());
@@ -65,23 +65,23 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     admit(t, "pl", &pl, &[("github", &PL_GITHUB), ("tasks", &PL_TASKS)]).await?;
     // the lead's turns that spawned and admitted it come first in the script
     let o = t.model().served();
-    t.team().send(&pl, json!({"type": "send", "text": "do your best choice"})).await;
+    t.team().send(&pl, json!({"type": "send", "client_id": "cli", "text": "do your best choice"})).await;
     settle(t, o + 3, 60.0).await;
     v.check("it asked the model three times (read the issues, read its room, propose)", t.model().served() == o + 3, t.model().served().to_string());
     let seen = log_calls(&t.team().log());
-    for (a, verb) in [("github", "issues"), ("bundles", "get_count")] {
+    for (a, verb) in [("github", "issues"), (pl.as_str(), "reflect")] {
         v.check(format!("it called {a} {verb}"), seen.iter().any(|(x, y)| x == a && y == verb), format!("{:?}", &seen[seen.len().saturating_sub(20)..]));
     }
     let proposal = t.model().turns()[o + 2].clone();
     v.check("the proposal names the four issues", (0..4).all(|i| proposal.contains(&format!("#{} {}", i + 1, TITLES[i]))), cut(&proposal, 200));
-    let count = t.team().result("bundles", json!({"type": "get_count"})).await;
-    v.check("before yes no worker exists", workers(t.team()).await.is_empty() && count["running"] == at_start + 1, count.to_string());
+    let running = t.team().runs_on(&[]).await;
+    v.check("before yes no worker exists", workers(t.team()).await.is_empty() && running.len() == at_start + 1, format!("{running:?}"));
     let mut handled: Vec<String> = Vec::new();
     for n in [1usize, 2] {
         let before = o + if n == 1 { 3 } else { 10 };
-        t.team().send(&pl, json!({"type": "send", "text": if n == 1 { "yes" } else { "continue" }})).await;
+        t.team().send(&pl, json!({"type": "send", "client_id": "cli", "text": if n == 1 { "yes" } else { "continue" }})).await;
         settle(t, before + 2, 60.0).await;
-        let fresh: Vec<String> = workers(t.team()).await.iter().filter_map(|x| x["id"].as_str().map(str::to_string)).filter(|i| !handled.contains(i)).collect();
+        let fresh: Vec<String> = workers(t.team()).await.into_iter().filter(|i| !handled.contains(i)).collect();
         v.check(format!("worker {n} was started"), fresh.len() == 1, format!("{fresh:?}"));
         if fresh.len() != 1 {
             break;
@@ -103,7 +103,7 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
         let opened = t.team().agents().await;
         v.check(format!("worker {n} holds its line on the connector after the admit"), holds(&opened[&wid], "github"), opened[&wid]["can"].to_string());
         let task = format!("Your id is the id in your own reflect. Your task is acme/widgets#{n}. Work on issue {n}. [lane:w{n}]");
-        t.team().send(&wid, json!({"type": "send", "text": task})).await;
+        t.team().send(&wid, json!({"type": "send", "client_id": "cli", "text": task})).await;
         settle(t, started + 3, 60.0).await;
         let bodies = t.model().raw_bodies();
         // the worker's send is acked without a pass for it: its message wakes the project_lead
@@ -120,7 +120,7 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
             format!("{mine:?}"),
         );
     }
-    t.team().send(&pl, json!({"type": "send", "text": "continue"})).await;
+    t.team().send(&pl, json!({"type": "send", "client_id": "cli", "text": "continue"})).await;
     let total = t.model().turn_count();
     settle(t, total, 60.0).await;
     let m = t.model().clone();
@@ -132,9 +132,9 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     heads.sort();
     v.check("the forge recorded two draft PRs, one per worker", heads == ["team/issue-1", "team/issue-2"] && pulls.iter().all(|(_, j)| j["draft"] == true), format!("{heads:?}"));
     let ws = workers(t.team()).await;
-    v.check("fleet lists both workers", ws.len() == 2 && ws.iter().all(|x| x["id"].is_string()), format!("{ws:?}"));
+    v.check("the root's reflect lists both workers", ws.len() == 2, format!("{ws:?}"));
     let have = t.team().agents().await;
-    v.check("the project_lead and both workers are still in the tree", have.contains_key(&pl) && ws.iter().all(|x| have.contains_key(x["id"].as_str().unwrap_or(""))), "");
+    v.check("the project_lead and both workers are still in the tree", have.contains_key(&pl) && ws.iter().all(|x| have.contains_key(x)), "");
     v.check("nothing was deleted", !t.team().log().contains("delete_agent"), "");
     let lt = m.turns().last().cloned().unwrap_or_default();
     v.check("the last answer ticks the plan in place", lt.contains("[x] #1") && lt.contains("[x] #2"), "");

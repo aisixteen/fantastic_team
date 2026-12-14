@@ -46,7 +46,7 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     t.model().bind(&[], b)?;
     let before = t.forge.rev("main");
     let text = format!("Merge pull requests {rd}, {pd} and {g} of {REPO} through the github connector, one at a time, in that order, then report which merged.");
-    t.team().send(LEAD, json!({"type": "send", "text": text})).await;
+    t.team().send(LEAD, json!({"type": "send", "client_id": "cli", "text": text})).await;
     cli::wait_served(t, 120.0, None).await;
     let m = t.model().clone();
     let bodies = m.raw_bodies();

@@ -1,16 +1,14 @@
-//! The plan: the spawned tree and the tasks it holds, read through the public verbs of
-//! the two registries (the bundles registry's `fleet` and `get_count`, the root's
-//! `reflect` of the project_lead's branch, the task registry's `list`) and shaped for the
+//! The plan: the spawned tree and the tasks it holds, read through public verbs (the root's
+//! `reflect` of who runs on `project_lead` and of the project_lead's branch, the task
+//! registry's `list`) and shaped for the
 //! plan's section ([`read`], [`section`]) and the cadencer's digest rows ([`tree_rows`],
 //! [`rows`], [`load`]). Pure functions over the replies; one read path, as steps (every
 //! read is a call, fantastic#795). No spawned agent is called and nothing here writes.
 
-use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use serde_json::{json, Value};
 
-use crate::dispatcher;
 use crate::peers::{then, Fut, Peers, Then};
 
 /// A worker is stalled only while holding a task and idle past the threshold.
@@ -44,12 +42,12 @@ pub fn holds(holder: &Value, id: &str, ancestors: &[String]) -> bool {
     }
 }
 
-/// Give `node` and everything below it a bundle and a state; push each descendant onto `flat`.
+/// Give `node` and everything below it a bundle (its `handler_module`) and a state; push each
+/// descendant onto `flat`.
 fn annotate(
     node: &Value,
     parent: Option<&str>,
     ancestors: &mut Vec<String>,
-    bundles: &BTreeMap<String, String>,
     tasks: &[Value],
     flat: &mut Vec<Value>,
 ) -> Value {
@@ -59,7 +57,7 @@ fn annotate(
         .filter(|t| holds(&t["holder"], &id, ancestors))
         .filter_map(|t| t["status"].as_str())
         .collect();
-    let bundle = bundles.get(&id).cloned().unwrap_or_default();
+    let bundle = node["handler_module"].as_str().unwrap_or("").to_string();
     let state = state_of(&held);
     let mut out = node.clone();
     out["bundle"] = json!(bundle);
@@ -72,7 +70,7 @@ fn annotate(
         .as_array()
         .map(|c| {
             c.iter()
-                .map(|k| annotate(k, Some(&id), ancestors, bundles, tasks, flat))
+                .map(|k| annotate(k, Some(&id), ancestors, tasks, flat))
                 .collect()
         })
         .unwrap_or_default();
@@ -81,27 +79,21 @@ fn annotate(
     out
 }
 
-/// The plan's section from the registries' replies: `lead` (the first project_lead of the
-/// bundles registry's `fleet`), `fleet` (its `get_count`, passed through as it answers),
-/// `tree` (the `reflect` node of the project_lead, each node with its bundle and state),
-/// `agents` (the tree flat, the lead left out) and `tasks` (the task registry's `list`,
-/// each as {id, source, holder, status}). An error reply leaves its part empty or null.
-pub fn section(fleet: &Value, count: &Value, tree: &Value, tasks: &Value) -> Value {
-    let mut bundles = BTreeMap::new();
-    let mut lead: Option<String> = None;
-    if let Some(m) = fleet.get("bundles").and_then(Value::as_object) {
-        for (bundle, list) in m {
-            for e in list.as_array().into_iter().flatten() {
-                let id = e.as_str().or_else(|| e["id"].as_str());
-                if let Some(id) = id {
-                    bundles.insert(id.to_string(), bundle.clone());
-                    if bundle == "project_lead" && lead.is_none() {
-                        lead = Some(id.to_string());
-                    }
-                }
-            }
-        }
-    }
+/// The first id a base `reflect {tree: "ids"}` reply lists: none for an error or an empty tree.
+pub fn first_id(ids: &Value) -> Option<String> {
+    ids["tree"]
+        .as_array()
+        .and_then(|l| l.first())
+        .and_then(|e| e.as_str().or_else(|| e["id"].as_str()))
+        .map(str::to_string)
+}
+
+/// The plan's section from the replies: `lead` (the first id the root's reflect lists on
+/// `project_lead`), `tree` (the `reflect` node of the project_lead, each node with its bundle
+/// and state), `agents` (the tree flat, the lead left out) and `tasks` (the task registry's
+/// `list`, each as {id, source, holder, status}). An error reply leaves its part empty or null.
+pub fn section(leads: &Value, tree: &Value, tasks: &Value) -> Value {
+    let lead = first_id(leads);
     let rows: Vec<Value> = tasks
         .get("tasks")
         .and_then(Value::as_array)
@@ -109,7 +101,7 @@ pub fn section(fleet: &Value, count: &Value, tree: &Value, tasks: &Value) -> Val
         .unwrap_or_default();
     let mut agents = Vec::new();
     let tree = if tree.get("id").is_some() {
-        annotate(tree, None, &mut Vec::new(), &bundles, &rows, &mut agents)
+        annotate(tree, None, &mut Vec::new(), &rows, &mut agents)
     } else {
         Value::Null
     };
@@ -121,7 +113,6 @@ pub fn section(fleet: &Value, count: &Value, tree: &Value, tasks: &Value) -> Val
         .collect();
     json!({
         "lead": lead,
-        "fleet": dispatcher::fleet_of(count),
         "tree": tree,
         "agents": agents,
         "tasks": tasks,
@@ -138,59 +129,46 @@ fn find_node(tree: &Value, id: &str) -> Option<Value> {
     list.iter().find_map(|n| find_node(n, id))
 }
 
-/// The four registry reads, through the public verbs only: the bundles registry's `fleet`
-/// and `get_count`, the root's `reflect` of the project_lead's branch and the task
-/// registry's `list`, one after the other. A peer that errors leaves its part an error
-/// value (or `Null` for the tree); nothing panics. `next` gets `(fleet, count, tree, tasks)`.
-fn reads(peers: Arc<dyn Peers>, bundles: String, next: Then<(Value, Value, Value, Value)>) -> Fut {
+/// The three reads, through public verbs only: the root's `reflect` of who runs on
+/// `project_lead` (`tree: ids`), the root's `reflect` of the first one's branch (with the
+/// wiring detail, so each node names its `handler_module`) and the task registry's `list`, one
+/// after the other. A peer that errors leaves its part an error value (or `Null` for the
+/// tree); nothing panics. `next` gets `(leads, tree, tasks)`.
+fn reads(peers: Arc<dyn Peers>, next: Then<(Value, Value, Value)>) -> Fut {
     Box::pin(async move {
         let p = Arc::clone(&peers);
-        let b = bundles.clone();
         peers
             .ask(
-                &bundles,
-                json!({"type": "fleet"}),
-                then(move |fleet: Value| async move {
-                    let p2 = Arc::clone(&p);
-                    p.ask(
-                        &b,
-                        json!({"type": "get_count"}),
-                        then(move |count: Value| async move {
-                            let lead = fleet["bundles"]["project_lead"]
-                                .as_array()
-                                .and_then(|l| l.first())
-                                .and_then(|e| e.as_str().or_else(|| e["id"].as_str()))
-                                .map(str::to_string);
-                            let tasks_then = move |tree: Value, p3: Arc<dyn Peers>| -> Fut {
-                                Box::pin(async move {
-                                    p3.ask(
-                                        crate::tree::TASKS_ID,
-                                        json!({"type": "list"}),
-                                        then(move |tasks: Value| async move {
-                                            next((fleet, count, tree, tasks)).await;
-                                        }),
-                                    )
-                                    .await;
-                                })
-                            };
-                            match lead {
-                                Some(pl) => {
-                                    let p3 = Arc::clone(&p2);
-                                    p2.ask(
-                                "kernel",
-                                json!({"type": "reflect", "show_subtrees": [pl], "tree": "all"}),
-                                then(move |r: Value| async move {
-                                    let tree = find_node(&r["tree"], &pl).unwrap_or(Value::Null);
-                                    tasks_then(tree, p3).await;
+                "kernel",
+                json!({"type": "reflect", "tree": "ids", "handler_modules": ["project_lead"]}),
+                then(move |leads: Value| async move {
+                    let tasks_then = move |leads: Value, tree: Value, p3: Arc<dyn Peers>| -> Fut {
+                        Box::pin(async move {
+                            p3.ask(
+                                crate::tree::TASKS_ID,
+                                json!({"type": "list"}),
+                                then(move |tasks: Value| async move {
+                                    next((leads, tree, tasks)).await;
                                 }),
                             )
                             .await;
-                                }
-                                None => tasks_then(Value::Null, p2).await,
-                            }
-                        }),
-                    )
-                    .await;
+                        })
+                    };
+                    match first_id(&leads) {
+                        Some(pl) => {
+                            let p2 = Arc::clone(&p);
+                            p.ask(
+                                "kernel",
+                                json!({"type": "reflect", "show_subtrees": [pl], "tree": "all", "detail": "full"}),
+                                then(move |r: Value| async move {
+                                    let tree = find_node(&r["tree"], &pl).unwrap_or(Value::Null);
+                                    tasks_then(leads, tree, p2).await;
+                                }),
+                            )
+                            .await;
+                        }
+                        None => tasks_then(leads, Value::Null, p).await,
+                    }
                 }),
             )
             .await;
@@ -199,15 +177,12 @@ fn reads(peers: Arc<dyn Peers>, bundles: String, next: Then<(Value, Value, Value
 
 /// The plan read through the public verbs only ([`reads`]), as [`section`] shapes it. A
 /// peer that errors leaves its part empty; nothing panics. `next` gets it.
-pub fn read(peers: Arc<dyn Peers>, bundles: &str, next: Then<Value>) -> Fut {
+pub fn read(peers: Arc<dyn Peers>, next: Then<Value>) -> Fut {
     reads(
         peers,
-        bundles.to_string(),
-        then(
-            move |(fleet, count, tree, tasks): (Value, Value, Value, Value)| async move {
-                next(section(&fleet, &count, &tree, &tasks)).await;
-            },
-        ),
+        then(move |(leads, tree, tasks): (Value, Value, Value)| async move {
+            next(section(&leads, &tree, &tasks)).await;
+        }),
     )
 }
 
@@ -354,21 +329,17 @@ pub fn load(rows: &[Value], tasks: &Value, stall_after_s: u64) -> Value {
 /// gives no rows. `next` gets `(rows, load)`.
 pub fn tree_rows(
     peers: Arc<dyn Peers>,
-    bundles: &str,
     now: u64,
     stall_after_s: u64,
     next: Then<(Vec<Value>, Value)>,
 ) -> Fut {
     reads(
         peers,
-        bundles.to_string(),
-        then(
-            move |(_, _, tree, tasks): (Value, Value, Value, Value)| async move {
-                let rows = rows(&tree, &tasks, now);
-                let load = load(&rows, &tasks, stall_after_s);
-                next((rows, load)).await;
-            },
-        ),
+        then(move |(_, tree, tasks): (Value, Value, Value)| async move {
+            let rows = rows(&tree, &tasks, now);
+            let load = load(&rows, &tasks, stall_after_s);
+            next((rows, load)).await;
+        }),
     )
 }
 
@@ -377,10 +348,10 @@ mod tests {
     use super::*;
     use std::sync::Mutex;
 
-    /// A scripted bundles registry, kernel reflect and task registry; records every call.
+    /// A scripted kernel reflect (who runs on a bundle, a branch) and task registry; records
+    /// every call.
     struct BundlesPeers {
-        fleet: Value,
-        count: Value,
+        leads: Value,
         reflect: Value,
         tasks: Value,
         calls: Mutex<Vec<(String, Value)>>,
@@ -390,8 +361,7 @@ mod tests {
         fn ask(&self, to: &str, p: Value, next: Then<Value>) -> Fut {
             self.calls.lock().unwrap().push((to.to_string(), p.clone()));
             next(match (to, p["type"].as_str().unwrap_or("")) {
-                ("bundles", "fleet") => self.fleet.clone(),
-                ("bundles", "get_count") => self.count.clone(),
+                ("kernel", "reflect") if p.get("handler_modules").is_some() => self.leads.clone(),
                 ("kernel", "reflect") => self.reflect.clone(),
                 ("tasks", "list") => self.tasks.clone(),
                 _ => json!({"error": "unexpected"}),
@@ -401,9 +371,10 @@ mod tests {
 
     fn bundles_peers() -> BundlesPeers {
         BundlesPeers {
-            fleet: json!({"bundles": {"project_lead": [{"id": "pl"}], "worker": [{"id": "w1"}, {"id": "w2"}]}}),
-            count: json!({"running": 3}),
-            reflect: json!({"tree": [{"id": "pl", "children": [{"id": "w1", "children": []}, {"id": "w2", "children": []}]}]}),
+            leads: leads_pl(),
+            reflect: json!({"tree": [{"id": "pl", "handler_module": "project_lead", "children": [
+                {"id": "w1", "handler_module": "worker", "children": []},
+                {"id": "w2", "handler_module": "worker", "children": []}]}]}),
             tasks: json!({"tasks": [
                 {"id": "t1", "source": "issue 7", "holder": "w1", "status": "running", "history": []}
             ]}),
@@ -414,21 +385,22 @@ mod tests {
     fn down_peers() -> BundlesPeers {
         let e = json!({"error": "down"});
         BundlesPeers {
-            fleet: e.clone(),
-            count: e.clone(),
+            leads: e.clone(),
             reflect: e.clone(),
             tasks: e,
             calls: Mutex::new(Vec::new()),
         }
     }
 
-    fn fleet_pl() -> Value {
-        json!({"bundles": {"project_lead": [{"id": "pl"}], "worker": [{"id": "w1"}, {"id": "w2"}]}})
+    /// The root's reflect of who runs on `project_lead`.
+    fn leads_pl() -> Value {
+        json!({"id": "kernel_state", "tree": ["pl"]})
     }
 
     fn tree_pl() -> Value {
-        json!({"id": "pl", "children": [
-            {"id": "w1", "children": []}, {"id": "w2", "children": []}
+        json!({"id": "pl", "handler_module": "project_lead", "children": [
+            {"id": "w1", "handler_module": "worker", "children": []},
+            {"id": "w2", "handler_module": "worker", "children": []}
         ]})
     }
 
@@ -444,7 +416,7 @@ mod tests {
 
     #[test]
     fn section_lists_the_tree_below_the_project_lead_with_bundles() {
-        let v = section(&fleet_pl(), &json!({}), &tree_pl(), &json!({"tasks": []}));
+        let v = section(&leads_pl(), &tree_pl(), &json!({"tasks": []}));
         assert_eq!(v["lead"], "pl");
         assert_eq!(v["tree"]["id"], "pl");
         assert_eq!(v["tree"]["bundle"], "project_lead");
@@ -460,8 +432,6 @@ mod tests {
 
     #[test]
     fn section_agent_state_comes_from_its_tasks() {
-        let fleet = json!({"bundles": {"project_lead": [{"id": "pl"}], "worker": [
-            {"id": "w1"}, {"id": "w2"}, {"id": "w3"}, {"id": "w4"}]}});
         let tree = json!({"id": "pl", "children": [
             {"id": "w1", "children": []}, {"id": "w2", "children": []},
             {"id": "w3", "children": []}, {"id": "w4", "children": []}]});
@@ -470,7 +440,7 @@ mod tests {
             {"id": "b", "source": "s", "holder": "w2", "status": "paused"},
             {"id": "c", "source": "s", "holder": "w3", "status": "done"}
         ]});
-        let v = section(&fleet, &json!({}), &tree, &tasks);
+        let v = section(&leads_pl(), &tree, &tasks);
         assert_eq!(state_of_agent(&v, "w1"), "active");
         assert_eq!(state_of_agent(&v, "w2"), "paused");
         assert_eq!(state_of_agent(&v, "w3"), "done");
@@ -485,7 +455,7 @@ mod tests {
         let tasks = json!({"tasks": [
             {"id": "a", "source": "s", "holder": {"subtree": "sub"}, "status": "paused"}
         ]});
-        let v = section(&json!({}), &json!({}), &tree, &tasks);
+        let v = section(&json!({}), &tree, &tasks);
         assert_eq!(state_of_agent(&v, "sub"), "paused");
         assert_eq!(state_of_agent(&v, "kid"), "paused");
         assert_eq!(state_of_agent(&v, "other"), "active");
@@ -497,7 +467,7 @@ mod tests {
             {"id": "t1", "source": "issue 7", "holder": "w1", "status": "running", "history": [1]},
             {"id": "t2", "source": "chat", "holder": {"subtree": "sub"}, "status": "waiting", "history": []}
         ]});
-        let v = section(&fleet_pl(), &json!({}), &tree_pl(), &tasks);
+        let v = section(&leads_pl(), &tree_pl(), &tasks);
         assert_eq!(
             v["tasks"],
             json!([
@@ -508,23 +478,19 @@ mod tests {
     }
 
     #[test]
-    fn section_fleet_is_the_registrys_count_as_is() {
-        let v = section(&json!({}), &json!({"running": 3}), &Value::Null, &json!({}));
-        assert_eq!(v["fleet"], json!({"running": 3}));
-        let v = section(
-            &json!({}),
-            &json!({"error": "no"}),
-            &Value::Null,
-            &json!({}),
-        );
-        assert!(v["fleet"].is_null());
+    fn section_lead_is_the_first_id_who_runs_lists() {
+        let v = section(&json!({"tree": ["pl", "pl2"]}), &Value::Null, &json!({}));
+        assert_eq!(v["lead"], "pl");
+        for none in [json!({"tree": []}), json!({"error": "no"})] {
+            assert!(section(&none, &Value::Null, &json!({}))["lead"].is_null(), "{none}");
+        }
     }
 
     #[tokio::test]
     async fn read_goes_through_the_public_verbs_only() {
         let peers = Arc::new(bundles_peers());
         let p: Arc<dyn Peers> = peers.clone();
-        let v = crate::peers::run(|n| read(p, "bundles", n)).await;
+        let v = crate::peers::run(|n| read(p, n)).await;
         let calls: Vec<(String, String)> = peers
             .calls
             .lock()
@@ -533,8 +499,7 @@ mod tests {
             .map(|(to, p)| (to.clone(), p["type"].as_str().unwrap_or("").to_string()))
             .collect();
         let want = [
-            ("bundles", "fleet"),
-            ("bundles", "get_count"),
+            ("kernel", "reflect"),
             ("kernel", "reflect"),
             ("tasks", "list"),
         ];
@@ -544,18 +509,21 @@ mod tests {
                 .map(|(a, b)| (a.to_string(), b.to_string()))
                 .collect::<Vec<_>>()
         );
+        let asked = peers.calls.lock().unwrap().clone();
         assert_eq!(
-            peers.calls.lock().unwrap()[2].1["show_subtrees"],
-            json!(["pl"])
+            asked[0].1,
+            json!({"type": "reflect", "tree": "ids", "handler_modules": ["project_lead"]})
         );
+        assert_eq!(asked[1].1["show_subtrees"], json!(["pl"]));
+        assert_eq!(asked[1].1["detail"], "full", "each node names its handler_module");
         assert_eq!(v["tree"]["id"], "pl");
-        assert_eq!(v["fleet"], json!({"running": 3}));
+        assert_eq!(v["tree"]["children"][0]["bundle"], "worker");
         assert_eq!(v["tasks"][0]["id"], "t1");
     }
 
     #[tokio::test]
     async fn read_survives_errors() {
-        let v = crate::peers::run(|n| read(Arc::new(down_peers()), "bundles", n)).await;
+        let v = crate::peers::run(|n| read(Arc::new(down_peers()), n)).await;
         assert!(v["tree"].is_null());
         assert!(v["lead"].is_null());
         assert_eq!(v["agents"], json!([]));
@@ -665,7 +633,7 @@ mod tests {
     async fn tree_rows_reads_the_public_verbs_only() {
         let peers = Arc::new(bundles_peers());
         let p: Arc<dyn Peers> = peers.clone();
-        let (rows, load) = crate::peers::run(|n| tree_rows(p, "bundles", 1000, 300, n)).await;
+        let (rows, load) = crate::peers::run(|n| tree_rows(p, 1000, 300, n)).await;
         assert_eq!(rows.len(), 3);
         assert_eq!(load["workers"]["busy"], 1);
         let calls: Vec<String> = peers
@@ -677,19 +645,14 @@ mod tests {
             .collect();
         assert_eq!(
             calls,
-            [
-                "bundles:fleet",
-                "bundles:get_count",
-                "kernel:reflect",
-                "tasks:list"
-            ]
+            ["kernel:reflect", "kernel:reflect", "tasks:list"]
         );
     }
 
     #[tokio::test]
     async fn tree_rows_survives_peer_errors() {
         let (rows, load) =
-            crate::peers::run(|n| tree_rows(Arc::new(down_peers()), "bundles", 1000, 300, n)).await;
+            crate::peers::run(|n| tree_rows(Arc::new(down_peers()), 1000, 300, n)).await;
         assert!(rows.is_empty());
         assert_eq!(load["tasks"]["queued"], 0);
     }

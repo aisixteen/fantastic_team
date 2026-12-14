@@ -19,16 +19,6 @@ const MAN: &str = "The control of a worker or group: start, pause, stop, hand a 
 pub mod record;
 pub mod verbs;
 
-/// The plan's `fleet` {running} from a registry's `get_count` reply: none when the
-/// reply is an error or lacks a count.
-pub fn fleet_of(count: &Value) -> Option<Value> {
-    if count.get("error").is_some() {
-        return None;
-    }
-    let running = count.get("running")?.as_u64()?;
-    Some(json!({"running": running}))
-}
-
 /// `stop` and `remove_worker` need an explicit confirm; without it the answer is a question.
 pub fn control_reply(node: &str, action: verbs::ControlAction, confirm: bool) -> Value {
     use verbs::ControlAction::{RemoveWorker, Stop};
@@ -436,10 +426,12 @@ impl fantastic_kernel::bundle::Handler for DispatcherBundle {
                 verbs::ControlAction::HandTask => {
                     let task = a.task.as_deref().unwrap_or("").trim().to_string();
                     let to = node.clone();
+                    // the hand-off is the dispatcher's own message: it names itself as the client
+                    let me = at.me.clone();
                     peers
                         .ask(
                             &to,
-                            json!({"type": "send", "text": format!("task {task}")}),
+                            json!({"type": "send", "text": format!("task {task}"), "client_id": me}),
                             then(move |peer: Value| async move {
                                 done(relayed(reply, &node, action.as_str(), peer)).await;
                             }),
@@ -551,16 +543,6 @@ mod tests {
         assert_eq!(out["B"], vec!["w2".to_string()]);
     }
 
-    #[test]
-    fn fleet_of_reads_a_count_and_ignores_errors() {
-        assert_eq!(
-            fleet_of(&json!({"running": 1})),
-            Some(json!({"running": 1}))
-        );
-        assert_eq!(fleet_of(&json!({"error": "x", "running": 1})), None);
-        assert_eq!(fleet_of(&json!({})), None);
-    }
-
     const PROBE: &str = "probe_test.tools";
 
     type Seen = Arc<std::sync::Mutex<Vec<Value>>>;
@@ -577,7 +559,7 @@ mod tests {
     /// Records every message it gets. It refuses `pause` as an unknown verb.
     struct ProbeBundle;
 
-    fantastic_kernel::stand_in_verbs!(probe_verbs { StartV "start" {}, PauseV "pause" {}, StopV "stop" {}, SendV "send" { text: Option<String> } });
+    fantastic_kernel::stand_in_verbs!(probe_verbs { StartV "start" {}, PauseV "pause" {}, StopV "stop" {}, SendV "send" { text: Option<String>, client_id: String } });
 
     #[async_trait::async_trait]
     impl fantastic_kernel::bundle::Handler for ProbeBundle {
@@ -755,7 +737,7 @@ mod tests {
         assert_eq!(out["sent"], json!(true), "{out}");
         assert_eq!(
             *seen.lock().unwrap(),
-            vec![json!({"type": "send", "text": "task fix r#5"})]
+            vec![json!({"type": "send", "text": "task fix r#5", "client_id": "dispatcher"})]
         );
         kernel.stop().await;
     }

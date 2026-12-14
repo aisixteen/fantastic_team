@@ -38,7 +38,7 @@ pub const HANDLER_MODULE: &str = "team_cadencer.tools";
 const NAME: &str = "team_cadencer";
 /// What the bundle is for: its one short man text; how to call it is rendered from its
 /// declared verbs (`docs`, `reflect`).
-const MAN: &str = "The cadencer: on a cadence each lead gets a short digest of the level directly below it (changes since the last digest, every stall, a heartbeat while work waits), built from the tree a tick gives or from the bundles registry's spawned tree.";
+const MAN: &str = "The cadencer: on a cadence each lead gets a short digest of the level directly below it (changes since the last digest, every stall, a heartbeat while work waits), built from the tree a tick gives or from the spawned tree (the root's reflect).";
 
 pub mod record;
 pub mod verbs;
@@ -530,7 +530,8 @@ struct Inner {
     delivery_errors: u64,
     meter: CostMeter,
     peers: Option<Arc<dyn Peers>>,
-    /// The bundles registry (bundles mode): the digest tree is the spawned tree, read from it.
+    /// The bundles registry (bundles mode): set, the digest tree is the spawned tree, read from
+    /// the root's reflect.
     bundles: Option<String>,
     /// The kernel, for the grants to the spawned leads (set with the peers).
     kernel: Option<Arc<Kernel>>,
@@ -636,14 +637,13 @@ fn beat(inner: &mut Inner) -> Vec<Digest> {
     digests
 }
 
-/// The spawned tree (bundles mode) as nodes, with its load: the registries' reads
-/// through the public verbs ([`crate::plan::tree_rows`]), and the `status` of
+/// The spawned tree (bundles mode) as nodes, with its load: the reads through the public
+/// verbs ([`crate::plan::tree_rows`]), and the `status` of
 /// each lead, whose `inquiry_from` says an inquiry is open on it. `None` when the
 /// project_lead's branch could not be read, so the last tree stays. Steps (every read is a
 /// call, fantastic#795): `next` gets it.
 fn read_bundles(
     peers: Arc<dyn Peers>,
-    bundles: String,
     stall_after_s: u64,
     next: Then<Option<(Vec<Node>, Value)>>,
 ) -> Fut {
@@ -651,7 +651,6 @@ fn read_bundles(
     let p = Arc::clone(&peers);
     crate::plan::tree_rows(
         peers,
-        &bundles.clone(),
         now,
         stall_after_s,
         then(move |(rows, load): (Vec<Value>, Value)| async move {
@@ -661,11 +660,11 @@ fn read_bundles(
             let nodes: Vec<Node> = rows.iter().filter_map(node_from).collect();
             let p2 = Arc::clone(&p);
             p.ask(
-                &bundles,
-                json!({"type": "fleet"}),
-                then(move |fleet: Value| async move {
+                "kernel",
+                json!({"type": "reflect", "tree": "ids", "handler_modules": crate::tree::DIGEST_BUNDLES}),
+                then(move |ids: Value| async move {
                     let leads: std::collections::VecDeque<String> =
-                        crate::tree::digest_leads(&fleet)
+                        crate::tree::digest_leads(&ids)
                             .into_iter()
                             .filter(|l| nodes.iter().any(|n| &n.id == l))
                             .collect();
@@ -743,9 +742,11 @@ fn deliver(
             shared.lock().expect("cadencer state").delivery_errors += 1;
             return deliver(shared, peers, digests, next).await;
         };
+        // a digest is the cadencer's own notice: it names the cadencer as its client
+        let me = shared.lock().expect("cadencer state").self_id.as_ref().map(|i| i.as_str().to_string());
         p.ask(
             &d.to,
-            json!({"type": "send", "text": text.clone()}),
+            json!({"type": "send", "text": text.clone(), "client_id": me}),
             then(move |r: Value| async move {
                 {
                     let mut g = shared.lock().expect("cadencer state");
@@ -801,7 +802,7 @@ fn beat_once(shared: Arc<Mutex<Inner>>, next: Then<()>) -> Fut {
             }
         };
         match (peers, bundles) {
-            (Some(p), Some(r)) => read_bundles(p, r, stall_after_s, Box::new(rest)).await,
+            (Some(p), Some(_)) => read_bundles(p, stall_after_s, Box::new(rest)).await,
             _ => rest(None).await,
         }
     })
@@ -962,7 +963,7 @@ impl Handler for CadencerBundle {
                 {
                     let mut g = self.inner.lock().expect("cadencer state");
                     if g.notice.as_ref().is_none_or(|h| h.is_finished()) {
-                        g.notice = Some(crate::team_notice::start(kernel));
+                        g.notice = Some(crate::team_notice::start(kernel, agent_id.as_str()));
                     }
                 }
                 Ok(Some(self.restore(agent_id, kernel)))
@@ -1972,10 +1973,11 @@ mod tests {
             let t = p["type"].as_str().unwrap_or("").to_string();
             self.asked.lock().unwrap().push((to.to_string(), t.clone()));
             match (to, t.as_str()) {
-                ("bundles", "fleet") => json!({"bundles": {
-                    "project_lead": [{"id": "pl"}], "lead": [{"id": "sub"}],
-                    "worker": [{"id": "w1"}, {"id": "w2"}, {"id": "w3"}]}}),
-                ("bundles", "get_count") => json!({"running": 5}),
+                // who runs on a bundle: the project_lead and the sub-lead on the digest bundles
+                ("kernel", "reflect") if p["handler_modules"] == json!(crate::tree::DIGEST_BUNDLES) => {
+                    json!({"tree": ["pl", "sub"]})
+                }
+                ("kernel", "reflect") if p.get("handler_modules").is_some() => json!({"tree": ["pl"]}),
                 ("kernel", "reflect") => json!({"tree": [{"id": "pl", "children": [
                     {"id": "sub", "children": [{"id": "w1", "children": []}]},
                     {"id": "w2", "children": []},
@@ -2050,7 +2052,7 @@ mod tests {
             .unwrap()
             .insert("sub".into(), json!({"inquiry_from": ["operator"]}));
         let p: Arc<dyn Peers> = peers.clone();
-        let (nodes, _) = crate::peers::run(|n| read_bundles(p, "bundles".into(), 300, n))
+        let (nodes, _) = crate::peers::run(|n| read_bundles(p, 300, n))
             .await
             .expect("the tree");
         let open = |id: &str| nodes.iter().find(|n| n.id == id).unwrap().open_inquiry;
@@ -2076,7 +2078,7 @@ mod tests {
             st.insert("sub".into(), json!({}));
         }
         let p: Arc<dyn Peers> = peers.clone();
-        let (nodes, _) = crate::peers::run(|n| read_bundles(p, "bundles".into(), 300, n))
+        let (nodes, _) = crate::peers::run(|n| read_bundles(p, 300, n))
             .await
             .expect("the tree");
         for id in ["pl", "sub"] {

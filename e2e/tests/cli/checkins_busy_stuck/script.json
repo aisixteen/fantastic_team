@@ -87,7 +87,8 @@
      "target": "lead",
      "payload": {
       "type": "send",
-      "text": "[check-in agents] check your agents"
+      "text": "[check-in agents] check your agents",
+      "client_id": "lead"
      },
      "interval_seconds": 1
     }

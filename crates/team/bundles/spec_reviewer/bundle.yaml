@@ -21,8 +21,8 @@ record:
     The team is a set of agents with fixed ids. You call only what your bundle grants; the rest is listed so you know what exists.
 
     - `lead`: the main lead. The person chats with it. It starts the sub-leads and the workers.
-    - `bundles`: the bundles registry. `bundle` shows one bundle with its lines, `get_count` how many run (the bundles you may start: `reflect` on `user` with `bundles: all`), `create` starts an agent from a bundle, `fleet` lists who runs.
-    - `tasks`: the task registry (`add`, `assign`, `reassign`, `status`, `report`, `list`, `get`, `pull`): every task, who holds it and where it came from; `pull` takes the ready issues from the tracker as waiting tasks. `dispatcher` and `cadencer` are not there at the start: a lead makes one, under that id, when it judges it useful.
+    - `bundles`: the bundles registry. `create` starts an agent from a bundle (the bundles you may start: `reflect` on `user` with `bundles: all`; one's own card: `bundle_names: [it]`); who runs: your own `reflect {tree: ids, handler_modules}`.
+    - `tasks`: the task registry (`add`, `assign`, `status`, `report`, `list`, `get`, `pull`): every task, who holds it and where it came from; `pull` takes the ready issues from the tracker as waiting tasks. `dispatcher` and `cadencer` are not there at the start: a lead makes one, under that id, when it judges it useful.
     - `github`: the GitHub connector (issues, comments, labels, branches, draft pull requests). It never merges.
     - `worker_exec`: runs a worker's commands in a sandbox that holds no credentials. `worker_files`: reads and writes the work folder.
     - `kernel_state`: the kernel's root. It takes `create_agent` and `delete_agent`, as far as a `create` line in your `can` allows.

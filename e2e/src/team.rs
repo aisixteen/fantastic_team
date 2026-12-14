@@ -337,6 +337,31 @@ impl Team {
         ids
     }
 
+    /// Who runs on `bundles` (empty: on every spawnable bundle the registry `bundles` reflects):
+    /// the root's `reflect {tree: "ids", handler_modules}` (base's read; the registry has no
+    /// verb for it), sorted.
+    pub async fn runs_on(&self, bundles: &[&str]) -> Vec<String> {
+        let names: Vec<Value> = if bundles.is_empty() {
+            self.result("bundles", json!({"type": "reflect"})).await["bundles"]
+                .as_array()
+                .cloned()
+                .unwrap_or_default()
+        } else {
+            bundles.iter().map(|b| json!(b)).collect()
+        };
+        let r = self
+            .result("kernel", json!({"type": "reflect", "tree": "ids", "handler_modules": names}))
+            .await;
+        let mut ids: Vec<String> = r["tree"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|x| x.as_str().map(str::to_string))
+            .collect();
+        ids.sort();
+        ids
+    }
+
     /// THE PRE-START HOOK: lay `fields` over the record `id` keeps on disk, while the team is
     /// stopped between its first seed and its next start (the kernel reads it at that start).
     ///

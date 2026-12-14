@@ -40,24 +40,24 @@ create line of the stock `user`:
 $FANTASTIC user reflect bundles=all tree=none | jq -e '[.bundles[].name] | index("writer") != null'
 ```
 
-### Test 2: bundle returns the full card; an unknown name is not_found
+### Test 2: the kernel's reflect shows a bundle's own card; an unknown name lists nothing
 
 ```bash
-$FANTASTIC $AR bundle name=writer | jq -e '.directive == "You write clearly and briefly."'
-$FANTASTIC $AR bundle name=ghost | jq -e '.reason == "not_found"'
+$FANTASTIC user reflect bundles=all tree=none 'bundle_names=["writer"]' | jq -e '.bundles[0].record.post_system_prompt == "You write clearly and briefly."'
+$FANTASTIC user reflect bundles=all tree=none 'bundle_names=["ghost"]' | jq -e '.bundles | length == 0'
 ```
 
-### Test 3: create makes an agent on the bundle and get_count reads the tree
+### Test 3: create makes an agent on the bundle and the root's reflect lists it
 
 ```bash
 $FANTASTIC $AR create bundle=writer provider=prov model=m | jq -e '.id'
-$FANTASTIC $AR get_count bundle=writer | jq -e '.running == 1'
+$FANTASTIC kernel_state reflect tree=ids 'handler_modules=["writer"]' | jq -e '.tree | length == 1'
 ```
 
 ### Test 4: nothing is cleaned up on done; delete is the only way out
 
 ```bash
-$FANTASTIC $AR fleet | jq -e '.bundles.writer | length == 1'
+$FANTASTIC kernel_state reflect tree=ids 'handler_modules=["writer"]' | jq -e '.tree | length == 1'
 ```
 
 ## Cleanup
@@ -72,6 +72,6 @@ rm -rf /tmp/ar_test
 | Test | Pass / Fail | Notes |
 |---|---|---|
 | 1. reflect lists the bundle | | |
-| 2. bundle / not_found | | |
-| 3. create and count | | |
-| 4. fleet keeps finished | | |
+| 2. reflect card / unknown name | | |
+| 3. create and the root's reflect | | |
+| 4. the tree keeps finished | | |

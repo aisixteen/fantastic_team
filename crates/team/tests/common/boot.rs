@@ -39,13 +39,33 @@ async fn setup() {
         let scratch = tempfile::tempdir().unwrap();
         let state = scratch.path().join(".fantastic");
         fantastic_tui::seed_dir(&state).unwrap();
-        let k = fantastic_tui::boot_kernel(&state, scratch.path(), &[], None, None)
-            .await
-            .unwrap();
+        let k = boot_kernel(&state, scratch.path(), &[], None).await.unwrap();
         fantastic_tui::stop_kernel(&k).await;
         home
     })
     .await;
+}
+
+/// fantastic's `boot_kernel` as the test host: its `started` answer once the web record
+/// holds its port (`served`), so a test reads the kernel with its listener up.
+async fn boot_kernel(
+    state: &Path,
+    work: &Path,
+    extras: &[Extra],
+    web_port: Option<u16>,
+) -> Result<Arc<Kernel>, String> {
+    let (started_tx, started_rx) = tokio::sync::oneshot::channel();
+    let (served_tx, served_rx) = tokio::sync::oneshot::channel();
+    let started = fantastic_tui::done(move |r: Result<Arc<Kernel>, String>| async move {
+        let _ = started_tx.send(r);
+    });
+    let served = fantastic_tui::done(move |()| async move {
+        let _ = served_tx.send(());
+    });
+    fantastic_tui::boot_kernel(state, work, extras, web_port, None, started, served).await;
+    let kernel = started_rx.await.map_err(|_| "boot: no started answer".to_string())??;
+    served_rx.await.map_err(|_| "boot: no served answer".to_string())?;
+    Ok(kernel)
 }
 
 /// A kernel booted by [`boot_at`]; it derefs to the kernel.
@@ -134,7 +154,7 @@ pub async fn boot_at(dir: &Path, seed: Seed, extras: &[Extra], web_port: Option<
     };
     let mut all: Vec<Extra> = vec![fantastic_team::register_team];
     all.extend_from_slice(extras);
-    let kernel = fantastic_tui::boot_kernel(&dir.join(".fantastic"), dir, &all, web_port, None)
+    let kernel = boot_kernel(&dir.join(".fantastic"), dir, &all, web_port)
         .await
         .unwrap_or_else(|e| panic!("boot {}: {e}", dir.display()));
     Booted {

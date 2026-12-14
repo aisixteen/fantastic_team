@@ -146,7 +146,7 @@ function clockText(ts, now) {
   var same = d.getFullYear() === n.getFullYear() && d.getMonth() === n.getMonth() && d.getDate() === n.getDate();
   return same ? hm : d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate()) + " " + hm;
 }
-// the reassign history: each step as texts
+// the assign history: each change as texts
 function historyRows(entry, now) {
   var h = entry && Array.isArray(entry.history) ? entry.history : [];
   return h.filter(function (x) { return x && typeof x === "object"; }).map(function (x) {

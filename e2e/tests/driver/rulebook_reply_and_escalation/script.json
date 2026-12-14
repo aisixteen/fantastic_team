@@ -21,8 +21,6 @@
       },
       "bundles": {
        "call": [
-        "fleet",
-        "get_count",
         "reflect"
        ]
       },

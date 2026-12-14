@@ -41,7 +41,7 @@ pub struct Record {
     /// The agent that drives the cadencer (`parent` is a reserved record key).
     #[schemars(length(min = 1))]
     pub cadencer_parent: Option<String>,
-    /// The bundles registry agent (bundles mode): the digest tree is read from it.
+    /// The bundles registry agent (bundles mode): set, the digest tree is the spawned tree, read from the root's reflect.
     #[schemars(length(min = 1))]
     pub bundles: Option<String>,
 }

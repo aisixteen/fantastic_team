@@ -36,8 +36,8 @@ pub const MEMORY: &str = "memory";
 pub const FILES: &str = "files";
 
 /// What the lead may call on the bundles registry (`reflect`: the tiers, the line it hands a
-/// dispatcher it makes).
-pub const LEAD_BUNDLES_VERBS: [&str; 5] = ["bundle", "create", "get_count", "fleet", "reflect"];
+/// dispatcher it makes). Who runs is base's `reflect {tree: "ids", handler_modules}`.
+pub const LEAD_BUNDLES_VERBS: [&str; 2] = ["create", "reflect"];
 
 /// What the lead may call on the home's `files`: `read`,
 /// and the verbs its `system_prompt_file` is read and followed with through its
@@ -118,7 +118,7 @@ mod tests {
     }
 
     fantastic_kernel::stand_in_verbs!(caller_verbs {
-        SendV "send" { text: Option<String> },
+        SendV "send" { text: Option<String>, client_id: String },
         CallV "call" { target: String, payload: serde_json::Value },
     });
 
@@ -325,7 +325,7 @@ mod tests {
             .await;
         let _turn = REAL_LEAD.lock().await;
         let (_dir, kernel, _) = build(Some(&format!("{}/v1/messages", srv.uri()))).await;
-        let r = ask(&kernel, LEAD, json!({"type": "send", "text": "go"})).await;
+        let r = ask(&kernel, LEAD, json!({"type": "send", "client_id": "cli", "text": "go"})).await;
         assert!(r.get("error").is_none(), "{r}");
         let seen = requests(&srv, 1).await;
         assert_eq!(seen.len(), 1, "the model got no request: {r}");
@@ -397,7 +397,7 @@ mod tests {
             "{sub} may send its parent"
         );
         let text = format!("{sub}: my branch is done, the test passes");
-        let out = call_as(&kernel, &sub, LEAD, json!({"type": "send", "text": text})).await;
+        let out = call_as(&kernel, &sub, LEAD, json!({"type": "send", "client_id": sub, "text": text})).await;
         assert!(out.get("error").is_none(), "the send is admitted: {out}");
         // the message starts a lead pass that carries it (the child's create told the lead
         // too, a pass of its own)
@@ -476,6 +476,26 @@ mod tests {
         kernel.stop().await;
     }
 
+    /// Who runs on the team's cards: the registry view's read (a web `reflect` naming them,
+    /// which the registry sends on to the root through its blueprint line), sorted.
+    async fn running(kernel: &Arc<Kernel>) -> Vec<String> {
+        let names: Vec<&str> = bundles::ALL.iter().map(|(n, _)| *n).collect();
+        let r = ask(
+            kernel,
+            BUNDLES,
+            json!({"type": "web_call", "payload": {"type": "reflect", "tree": "ids", "handler_modules": names}}),
+        )
+        .await;
+        let mut ids: Vec<String> = r["tree"]
+            .as_array()
+            .unwrap_or_else(|| panic!("{r}"))
+            .iter()
+            .filter_map(|x| x.as_str().map(str::to_string))
+            .collect();
+        ids.sort();
+        ids
+    }
+
     async fn spawn_as(kernel: &Arc<Kernel>, caller: &str, bundle: &str) -> String {
         let r = call_as(
             kernel,
@@ -520,9 +540,10 @@ mod tests {
         for tool in [GITHUB, TASKS, BUNDLES] {
             assert!(pm["can"].get(tool).is_some(), "{tool}: {pm:?}");
         }
-        // the count reads the tree: the worker and the project_lead
-        let count = ask(&kernel, BUNDLES, json!({"type": "get_count"})).await;
-        assert_eq!(count["running"], 2, "{count}");
+        // who runs is the tree: the worker and the project_lead
+        let mut want = vec![worker.clone(), pl.clone()];
+        want.sort();
+        assert_eq!(running(&kernel).await, want);
         kernel.stop().await;
     }
 
@@ -547,8 +568,9 @@ mod tests {
             kernel.resolve_target(&w1).unwrap().parent_id,
             Some(AgentId::from(sub.as_str()))
         );
-        let count = ask(&kernel, BUNDLES, json!({"type": "get_count"})).await;
-        assert_eq!(count["running"], 4, "{count}");
+        let mut want = vec![sub.clone(), w1.clone(), pl.clone(), w2.clone()];
+        want.sort();
+        assert_eq!(running(&kernel).await, want);
         // each holds its `lead` line beside its create line, so it makes a spec_reviewer (#441)
         for spawner in [&sub, &pl] {
             let r = spawn_as(&kernel, spawner, "spec_reviewer").await;
@@ -640,7 +662,7 @@ mod tests {
             json!({"type": "create_agent", "id": "cadencer", "parent_id": ROOT_ID,
                    "handler_module": "team_cadencer.tools", "bundles": "bundles",
                    "group_settings": settings,
-                   "can": {"bundles": {"call": ["fleet", "get_count"]}, "tasks": {"call": ["list"]},
+                   "can": {"tasks": {"call": ["list"]},
                            (ROOT_ID): {"call": ["reflect"]}, "lead": {"call": ["send", "status"]}}}),
         )
         .await;

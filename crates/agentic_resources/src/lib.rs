@@ -2,18 +2,20 @@
 //!
 //! A spawnable bundle is a META BUNDLE: a fantastic `bundles/<name>/bundle.yaml` with a
 //! `base`, its directive (`record.post_system_prompt`) and its lines
-//! (`record.can`, grant model v9), and no model. The registry shows one card (`bundle`; the list comes from the base's filtered `reflect {bundles: "all"}` on the create target),
-//! creates an agent from one (`create`) and reports the agents that run on them (`fleet`,
-//! `get_count`).
+//! (`record.can`, grant model v9), and no model. The registry creates an agent from one
+//! (`create`). A bundle's card is base's `reflect {bundles: "all", bundle_names: [..]}`: each
+//! named meta bundle's OWN card (`sentence`, and its `record`: `post_system_prompt`, `can`); a
+//! field it inherits is read by reflecting its `base` the same way. No verb here. Who runs on them is base's `reflect {tree: "ids",
+//! handler_modules: [..]}` (on the root, or any agent whose tree holds them): no verb here.
 //!
 //! The child runs on its SPAWNER's backend (its handler and provider fields), with the
 //! `model` the spawner names in `create` (its own when it names none): the spawner says
 //! which model, from its own job prompt.
 //!
 //! NOTHING is counted or marked. An agent is its name and its bundle (`handler_module`),
-//! so `fleet` and `get_count` read the tree: every agent whose bundle is a spawnable
-//! meta bundle. A delete lowers the count and a restart rebuilds it. There are no
-//! limits. The task tree is not kept here: that is `task_registry`.
+//! so the tree says who runs: every agent whose bundle is a spawnable meta bundle. A
+//! delete takes it out and a restart rebuilds it. There are no limits. The task tree is
+//! not kept here: that is `task_registry`.
 //!
 //! A spawned agent tells its parent with plain `send`: its `can` holds `$parent: {call:
 //! [send]}`, so the message starts the parent's next pass. The child sits under its
@@ -32,14 +34,18 @@
 //! else is written. `create` sends nothing and has no task: the caller kick-starts the child
 //! with a plain `send`.
 //!
-//! Verbs: `boot`, `reflect`, `bundle`, `create`, `fleet`, `get_count`.
+//! Verbs: `boot`, `reflect`, `create`.
 //!
 //! WHAT IT PUBLISHES. The fleet is the tree, so the registry follows the kernel's own
 //! lifecycle stream (`added` / `removed`) from its `boot` on (the kernel sends it when it
 //! creates or loads the registry), and emits
 //! [`FLEET_CHANGED`] `{type, change: "added"|"removed", agent, bundle}` on its own id
 //! whenever an agent on a spawnable bundle is made (a `create`, a clone, a
-//! `create_agent`) or deleted. Its view watches the registry and re-reads on each one.
+//! `create_agent`) or deleted. Its view watches the registry and re-reads on each one: the
+//! kinds (its `reflect`), their cards (a web `reflect` naming `bundle_names`: base's reflect
+//! flags on the registry's own reflect, read as itself) and who runs on each (a web `reflect`
+//! naming `handler_modules`, which the registry sends on, as itself, to the root: base's
+//! reflect, read through the registry's line on the root).
 
 #![deny(missing_docs)]
 
@@ -64,12 +70,14 @@ pub const HANDLER_MODULE: &str = "agentic_resources.tools";
 
 /// What the bundle is for: its one short man text; how to call it is rendered from its
 /// declared verbs (`docs`, `reflect`).
-pub const MAN: &str = "A registry of spawnable bundles (meta bundles): list the card of a bundle, create an agent from one as a child of the caller and report the agents running on them. A spawnable bundle is a meta bundle whose record carries a directive and its grants; a child runs on its spawner's provider, and the caller controls it.";
+pub const MAN: &str = "A registry of spawnable bundles (meta bundles): create an agent from one as a child of the caller (a bundle's card is base's `reflect {bundles: all, bundle_names}`). A spawnable bundle is a meta bundle whose record carries a directive and its grants; a child runs on its spawner's provider, and the caller controls it.";
 
 /// The registry's own view (`view.html`): [`team_agent_view::renderer`] makes the module the page mounts.
 const VIEW: &str = include_str!("view.html");
-/// The `payload.type`s its `web_call` answers: the renderer's calls, each the verb it names.
-pub const WEB_TYPES: [&str; 4] = ["reflect", "bundle", "fleet", "get_count"];
+/// The `payload.type`s its `web_call` answers: the renderer's calls, each the verb it names. A
+/// `reflect` naming `handler_modules` is the root's reflect, sent on as the registry ([`who_runs`]);
+/// one naming `bundle_names` is the registry's own reflect with base's flags ([`own_cards`]).
+pub const WEB_TYPES: [&str; 1] = ["reflect"];
 
 /// The event the registry emits on its own id when its fleet changed.
 pub const FLEET_CHANGED: &str = "fleet_changed";
@@ -224,6 +232,8 @@ impl Handler for AgenticResourcesBundle {
     ) -> Result<Reply, BundleError> {
         let call = match call {
             verbs::Call::WebCall(w) => match team_agent_view::web_own::<verbs::Call>(agent_id.as_str(), w.payload.r#type, w.payload.rest, &WEB_TYPES) {
+                Ok(verbs::Call::Reflect(r)) if r.handler_modules.is_some() => return Ok(who_runs(kernel, &r).await),
+                Ok(verbs::Call::Reflect(r)) if r.bundle_names.is_some() => return Ok(own_cards(agent_id, kernel, &r).await),
                 Ok(own) => return self.handle(agent_id, own, kernel).await,
                 Err(refused) => return Ok(Some(refused)),
             },
@@ -255,7 +265,6 @@ impl Handler for AgenticResourcesBundle {
             }
             // answered above, as the verb it names
             verbs::Call::WebCall(_) => unreachable!("a web_call is answered before the match"),
-            verbs::Call::Bundle(a) => bundle_reply(kernel, &a.name),
             verbs::Call::Create(a) => {
                 // the create (or the fork) is a call made for the asker (#795): the verb
                 // defers its settle and the call's settle settles it
@@ -270,8 +279,6 @@ impl Handler for AgenticResourcesBundle {
                 make(agent_id, a, kernel, done).await;
                 return Ok(None);
             }
-            verbs::Call::Fleet(_) => fleet_reply(kernel),
-            verbs::Call::GetCount(a) => get_count_reply(kernel, a.bundle.as_deref()),
         };
         Ok(Some(reply))
     }
@@ -294,17 +301,6 @@ impl Handler for AgenticResourcesBundle {
 }
 
 // ── verbs ───────────────────────────────────────────────────────────
-
-fn bundle_reply(kernel: &Kernel, name: &str) -> Value {
-    let (cards, _) = cards_of(kernel);
-    match cards.iter().find(|c| c.name == name) {
-        Some(c) => c.to_value(),
-        None => refusal::refusal(
-            refusal::NOT_FOUND,
-            format!("bundle {} not found", quote_str(name)),
-        ),
-    }
-}
 
 /// `create`: a child of the asker, created FOR THE ASKER (`call_for`), so the kernel judges
 /// the create and every line it writes as the asker's own (grant model v9: an agent hands
@@ -580,23 +576,45 @@ async fn create_from<F, Fut>(
         .await;
 }
 
-fn fleet_reply(kernel: &Kernel) -> Value {
-    let mut bundles: BTreeMap<String, Vec<Value>> = BTreeMap::new();
-    for s in spawned(kernel) {
-        bundles
-            .entry(s.bundle)
-            .or_default()
-            .push(json!({"id": s.id.as_str()}));
-    }
-    json!({"bundles": bundles})
+/// The view's read of who runs (a web `reflect` naming `handler_modules`): base's `reflect`
+/// with those flags, sent on to the kernel's root AS THE REGISTRY (its line on the root), the
+/// root's settle answering (#795). The registry's own tree holds none of them.
+async fn who_runs(kernel: &Arc<Kernel>, flags: &fantastic_kernel::declared::common::Reflect) -> Reply {
+    let mut payload = match serde_json::to_value(flags) {
+        Ok(v) => v,
+        Err(e) => return Some(refusal::refusal(refusal::BAD_ARG, format!("reflect: {e}"))),
+    };
+    payload["type"] = json!("reflect");
+    let root = kernel
+        .root()
+        .map_or_else(|| AgentId::from("kernel"), |r| r.id.clone());
+    let d = match kernel.defer() {
+        Ok(d) => d,
+        Err(refused) => return Some(refused),
+    };
+    let k = Arc::clone(kernel);
+    kernel
+        .call_then(Item::new(root, payload), move |out| async move {
+            k.settle_deferred(d.pid(), Outcome::of_reply(Some(d.pid()), out.result));
+        })
+        .await;
+    None
 }
 
-fn get_count_reply(kernel: &Kernel, bundle: Option<&str>) -> Value {
-    let running = spawned(kernel)
-        .iter()
-        .filter(|s| bundle.is_none_or(|b| s.bundle == b))
-        .count();
-    json!({"running": running})
+/// THE CARDS of the bundles a web `reflect` names (`bundle_names`): base's reflect flags on the
+/// registry's own reflect, read as the registry itself (its own tree: the whole catalog), so
+/// each named meta bundle comes with its own card (`sentence`, `record`).
+async fn own_cards(
+    agent_id: &AgentId,
+    kernel: &Arc<Kernel>,
+    flags: &fantastic_kernel::declared::common::Reflect,
+) -> Reply {
+    let me = kernel.resolve_target(agent_id.as_str())?;
+    let mut reply = json!({"id": agent_id.as_str(), "sentence": MAN});
+    match fantastic_kernel::reflect::apply_reflect_flags(kernel, Some(agent_id), &me, flags, &mut reply).await {
+        Ok(()) => Some(reply),
+        Err(raised) => Some(raised),
+    }
 }
 
 /// The descriptions of this crate's verb and record schemas, by key (#760).

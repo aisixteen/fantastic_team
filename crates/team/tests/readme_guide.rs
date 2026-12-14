@@ -83,7 +83,7 @@ async fn every_record_field_the_readme_names_is_read_by_the_code() {
         );
     }
     // the bundles registry: made in a team whose kernel holds the stock bundles (embedded),
-    // it shows the card of each of them
+    // its view reads the own card of each of them through base's reflect (`bundle_names`)
     let dir = tempfile::TempDir::new().unwrap();
     let mut record = serde_json::Map::new();
     record.insert("type".into(), "create_agent".into());
@@ -104,11 +104,13 @@ async fn every_record_field_the_readme_names_is_read_by_the_code() {
                 &kernel,
                 vec![Item::new(
                     "bundles",
-                    serde_json::json!({"type": "bundle", "name": card}),
+                    serde_json::json!({"type": "web_call", "payload": {"type": "reflect", "bundles": "all", "bundle_names": [card]}}),
                 )],
             )
             .await;
-            assert_eq!(got[0].result["name"], card, "{card} has no card: {}", got[0].result);
+            let listed = &got[0].result["bundles"][0];
+            assert_eq!(listed["name"], card, "{card} is not listed: {}", got[0].result);
+            assert!(listed["record"]["post_system_prompt"].is_string(), "{card} has no card: {}", got[0].result);
         }
         kernel.stop().await;
     }

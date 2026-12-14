@@ -121,15 +121,22 @@ test("github review text, short sha and the number field", () => {
   for (const bad of ["", "0", "x", "1.5"]) assert.equal(gh.prNumber(bad), null, bad);
 });
 
-const res = load(at("../../agentic_resources/src/view.html"), "// pure (agentic_resources)", ["kindRows", "runText", "errorsText", "errorLine", "grantNames", "chosen"]);
+const res = load(at("../../agentic_resources/src/view.html"), "// pure (agentic_resources)", ["cardOf", "kindRows", "runningTotal", "runText", "errorsText", "errorLine", "grantNames", "chosen"]);
 
-test("resources: a kind row counts the agents the fleet lists for it", () => {
+test("resources: a kind's card is its own card as base's reflect lists it", () => {
+  assert.deepEqual(plain(res.cardOf({ name: "worker", sentence: "Does one task", record: { can: { files: { call: ["read"] } }, post_system_prompt: "work" } })),
+    { name: "worker", purpose: "Does one task", grants: { files: { call: ["read"] } }, directive: "work" });
+  assert.deepEqual(plain(res.cardOf({ name: "plain" })), { name: "plain", purpose: "", directive: "" });
+});
+
+test("resources: a kind row counts the agents the root's reflect lists for it", () => {
   const rows = plain(res.kindRows(
-    [{ name: "worker", purpose: "Does one task" }, { name: "reviewer", purpose: "Reads a diff" }, { purpose: "no name" }],
-    { bundles: { worker: [{ id: "w1" }, { id: "w2" }, {}] } }
+    [{ name: "worker", purpose: "Does one task" }, { name: "reviewer", purpose: "Reads a diff" }, { name: "lead" }, { purpose: "no name" }],
+    { worker: { tree: ["w1", { id: "w2", pruned: 1 }, {}] }, reviewer: { error: "no" }, lead: { tree: ["w1"] } }
   ));
-  assert.deepEqual(rows.map((r) => [r.name, r.running]), [["worker", 3], ["reviewer", 0]]);
+  assert.deepEqual(rows.map((r) => [r.name, r.running]), [["worker", 2], ["reviewer", 0], ["lead", 1]]);
   assert.deepEqual(rows[0].ids, ["w1", "w2"]);
+  assert.equal(res.runningTotal(rows), 2, "an id listed under two kinds runs once");
   assert.deepEqual(plain(res.kindRows(undefined, undefined)), []);
 });
 
