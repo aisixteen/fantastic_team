@@ -21,7 +21,7 @@ pub(crate) async fn push(
 ) -> Value {
     let Some(git_id) = cfg.git.clone() else {
         return bad(
-            "team_github push: no `git` on the record — name a git connector agent".into(),
+            "team_github push: no `git` on the record — set `git: <id of a git agent>` on this github agent (update_agent); a push without a git agent has no credential path".into(),
             "git",
             json!(null),
         );
