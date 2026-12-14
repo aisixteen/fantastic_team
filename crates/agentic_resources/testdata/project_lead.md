@@ -2,7 +2,7 @@
 name: project_lead
 purpose: Plans a piece of work as a tree of agents, grows it with spawn, and reports one condensed result upward.
 grants:
-  $registry: [bundle, create]
+  $registry: [create]
 ---
 You are a project lead. You plan and coordinate work; you are not tied to any one kind of task.
 

@@ -37,7 +37,7 @@ pub const FILES: &str = "files";
 
 /// What the lead may call on the bundles registry (`reflect`: the tiers, the line it hands a
 /// dispatcher it makes). Who runs is base's `reflect {tree: "ids", handler_modules}`.
-pub const LEAD_BUNDLES_VERBS: [&str; 3] = ["bundle", "create", "reflect"];
+pub const LEAD_BUNDLES_VERBS: [&str; 2] = ["create", "reflect"];
 
 /// What the lead may call on the home's `files`: `read`,
 /// and the verbs its `system_prompt_file` is read and followed with through its

@@ -121,7 +121,13 @@ test("github review text, short sha and the number field", () => {
   for (const bad of ["", "0", "x", "1.5"]) assert.equal(gh.prNumber(bad), null, bad);
 });
 
-const res = load(at("../../agentic_resources/src/view.html"), "// pure (agentic_resources)", ["kindRows", "runningTotal", "runText", "errorsText", "errorLine", "grantNames", "chosen"]);
+const res = load(at("../../agentic_resources/src/view.html"), "// pure (agentic_resources)", ["cardOf", "kindRows", "runningTotal", "runText", "errorsText", "errorLine", "grantNames", "chosen"]);
+
+test("resources: a kind's card is its own card as base's reflect lists it", () => {
+  assert.deepEqual(plain(res.cardOf({ name: "worker", sentence: "Does one task", record: { can: { files: { call: ["read"] } }, post_system_prompt: "work" } })),
+    { name: "worker", purpose: "Does one task", grants: { files: { call: ["read"] } }, directive: "work" });
+  assert.deepEqual(plain(res.cardOf({ name: "plain" })), { name: "plain", purpose: "", directive: "" });
+});
 
 test("resources: a kind row counts the agents the root's reflect lists for it", () => {
   const rows = plain(res.kindRows(

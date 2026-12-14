@@ -40,11 +40,11 @@ create line of the stock `user`:
 $FANTASTIC user reflect bundles=all tree=none | jq -e '[.bundles[].name] | index("writer") != null'
 ```
 
-### Test 2: bundle returns the full card; an unknown name is not_found
+### Test 2: the kernel's reflect shows a bundle's own card; an unknown name lists nothing
 
 ```bash
-$FANTASTIC $AR bundle name=writer | jq -e '.directive == "You write clearly and briefly."'
-$FANTASTIC $AR bundle name=ghost | jq -e '.reason == "not_found"'
+$FANTASTIC user reflect bundles=all tree=none 'bundle_names=["writer"]' | jq -e '.bundles[0].record.post_system_prompt == "You write clearly and briefly."'
+$FANTASTIC user reflect bundles=all tree=none 'bundle_names=["ghost"]' | jq -e '.bundles | length == 0'
 ```
 
 ### Test 3: create makes an agent on the bundle and the root's reflect lists it
@@ -72,6 +72,6 @@ rm -rf /tmp/ar_test
 | Test | Pass / Fail | Notes |
 |---|---|---|
 | 1. reflect lists the bundle | | |
-| 2. bundle / not_found | | |
+| 2. reflect card / unknown name | | |
 | 3. create and the root's reflect | | |
 | 4. the tree keeps finished | | |

@@ -25,7 +25,7 @@ record:
           team_cadencer.tools: {'*': '*'}
           team_dispatcher.tools: {'*': '*'}
           scheduler.tools: {'*': '*'}
-    bundles: {call: [bundle, create, reflect]}
+    bundles: {call: [create, reflect]}
     tasks: {call: [pull, list, get, add, assign, status, report]}
     github: {call: [issues, issue_view, comment, label, issue_state]}
     worker_exec: {call: [run, start, status]}
@@ -43,7 +43,7 @@ record:
     The team is a set of agents with fixed ids. You call only what your bundle grants; the rest is listed so you know what exists.
 
     - `lead`: the main lead. The person chats with it. It starts the sub-leads and the workers.
-    - `bundles`: the bundles registry. `bundle` shows one bundle with its lines (the bundles you may start: `reflect` on `user` with `bundles: all`), `create` starts an agent from a bundle; who runs: your own `reflect {tree: ids, handler_modules}`.
+    - `bundles`: the bundles registry. `create` starts an agent from a bundle (the bundles you may start: `reflect` on `user` with `bundles: all`; one's own card: `bundle_names: [it]`); who runs: your own `reflect {tree: ids, handler_modules}`.
     - `tasks`: the task registry (`add`, `assign`, `status`, `report`, `list`, `get`, `pull`): every task, who holds it and where it came from; `pull` takes the ready issues from the tracker as waiting tasks. `dispatcher` and `cadencer` are not there at the start: a lead makes one, under that id, when it judges it useful.
     - `github`: the GitHub connector (issues, comments, labels, branches, draft pull requests). It merges for a `merge` line, whatever the checks.
     - `worker_exec`: runs a worker's commands in a sandbox that holds no credentials. `worker_files`: reads and writes the work folder.
@@ -101,7 +101,7 @@ record:
 
     There is one way to start an agent: `create` on the bundles agent (BUNDLES is `bundles`, unless your instructions name another).
 
-    1. Read the bundles you may start first: `send → user: {"type": "reflect", "bundles": "all", "tree": "none"}` lists them; `send → YOUR_ID: {"type": "reflect", "tree": "ids", "handler_modules": ["worker"]}` lists the ids of the agents below you that run on those bundles (its `tree`). `send → BUNDLES: {"type": "bundle", "name": "worker"}` shows one bundle with its grants (the tools it may call). A bundle names no model: you choose it. Your instructions name the model each bundle runs; pass it as `"model": "M"` in `create`. Without one, the agent runs your own model.
+    1. Read the bundles you may start first: `send → user: {"type": "reflect", "bundles": "all", "tree": "none"}` lists them; `send → YOUR_ID: {"type": "reflect", "tree": "ids", "handler_modules": ["worker"]}` lists the ids of the agents below you that run on those bundles (its `tree`). `send → user: {"type": "reflect", "bundles": "all", "bundle_names": ["worker"], "tree": "none"}` shows that bundle's own card: its `record` holds its directive and its lines (the tools it may call); a field it inherits is on its `base`, read with the same reflect naming that base. A bundle names no model: you choose it. Your instructions name the model each bundle runs; pass it as `"model": "M"` in `create`. Without one, the agent runs your own model.
     2. Start it: `send → BUNDLES: {"type": "create", "bundle": "worker", "model": "M"}`, then kick it off with a `send` to W that hands it its task (below): `send → W: {"type": "send", "text": "Your parent is YOUR_ID: send it a message when you are done. Your id is the id in your own reflect. Your task is TASK. Its instructions: INSTRUCTIONS. A call refused with \"may not call\" means your bundle does not grant that tool or verb."}`. A sub-lead gets part of your quota with `limits` (`{total?, per_bundle?}`). The reply is `{id, bundle, model}`: W is that id. The agent is your child, on your backend with the model you named, its memory store and the grants of the bundle; you may pause, resume or stop it. You may `send` to it; it is not told its id by you, it reads its id in its own `reflect`. It may `send` you: it sends you a message when it is done, and that message starts your next turn.
     3. After every message from an agent you started, read who runs below you (`send → YOUR_ID: {"type": "reflect", "tree": "ids", "handler_modules": ["worker", "lead"]}`) to see who is alive, including the agents a sub-lead started.
     4. A refusal `{error, reason, hint}` is written in the ledger with its error sentence (`reason` is the code to branch on). Start no further agent for it.

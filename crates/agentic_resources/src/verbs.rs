@@ -4,15 +4,6 @@
 use schemars::JsonSchema;
 use serde::Deserialize;
 
-/// One spawnable bundle. Returns {name, purpose, grants, directive}; an unknown name is `not_found`.
-#[derive(Debug, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct Bundle {
-    /// The bundle's name.
-    #[schemars(length(min = 1))]
-    pub name: String,
-}
-
 /// A fork point of an existing agent.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -95,7 +86,6 @@ pub use fantastic_kernel::declared::web::WebCall;
 fantastic_kernel::verbs! {
     texts: crate::SCHEMA_TEXTS;
     "boot" => Boot,
-    "bundle" => Bundle,
     "create" => Create,
     "web_call" => WebCall,
 }

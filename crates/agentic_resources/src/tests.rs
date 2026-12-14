@@ -388,6 +388,21 @@ fn got_send(who: &str, text: &str) -> bool {
 
 // ── bundles ───────────────────────────────────────────────────────────
 
+/// A bundle's own card as base's reflect lists it (`bundles: all` with `bundle_names`): `Null`
+/// when no bundle of that name is listed.
+async fn card(r: &Rig, name: &str) -> Value {
+    let out = send(
+        &r.kernel,
+        "kernel_state",
+        json!({"type": "reflect", "tree": "none", "bundles": "all", "bundle_names": [name]}),
+    )
+    .await;
+    out["bundles"]
+        .as_array()
+        .and_then(|b| b.first().cloned())
+        .unwrap_or(Value::Null)
+}
+
 #[tokio::test]
 async fn bundles_lists_every_card_with_purpose() {
     let tmp = TempDir::new().unwrap();
@@ -401,22 +416,17 @@ async fn bundles_lists_every_card_with_purpose() {
         ],
     )
     .await;
-    let card = |n: &str| {
-        let r = &r;
-        let n = n.to_string();
-        async move { r.op(json!({"type": "bundle", "name": n})).await }
-    };
     assert_eq!(
-        card("writer").await["purpose"],
+        card(&r, "writer").await["sentence"],
         "Writes the first draft of a text."
     );
     assert_eq!(
-        card("reviewer").await["purpose"],
+        card(&r, "reviewer").await["sentence"],
         "Reads a draft and says what to fix."
     );
     assert_eq!(
-        card("project_lead").await["reason"],
-        "not_found",
+        card(&r, "project_lead").await,
+        Value::Null,
         "no card is built in"
     );
     // a bundle loaded later is a bundle added
@@ -428,33 +438,32 @@ async fn bundles_lists_every_card_with_purpose() {
             "---\nname: extra\npurpose: Added later.\n---\nd\n",
         )],
     );
-    assert_eq!(card("extra").await["purpose"], "Added later.");
+    assert_eq!(card(&r, "extra").await["sentence"], "Added later.");
 }
 
 #[tokio::test]
-async fn bundle_returns_full_card_and_unknown_is_not_found() {
+async fn reflect_lists_a_bundles_own_card_and_no_unknown_name() {
     let tmp = TempDir::new().unwrap();
     let r = rig(&tmp, &[], &[("writer.md", WRITER)]).await;
-    let c = r.op(json!({"type": "bundle", "name": "writer"})).await;
+    let c = card(&r, "writer").await;
     assert_eq!(c["name"], "writer");
     assert!(
-        c.get("tier").is_none(),
+        c["record"].get("tier").is_none() && c["record"].get("model").is_none(),
         "a bundle names no model and no tier: {c}"
     );
-    assert_eq!(c["directive"], "You write clearly and briefly.");
-    assert_eq!(c["grants"][NOTES], json!({"call": ["read"]}));
-    let n = r.op(json!({"type": "bundle", "name": "ghost"})).await;
-    assert_eq!(n["reason"], "not_found", "{n}");
+    assert_eq!(c["record"]["post_system_prompt"], "You write clearly and briefly.");
+    assert_eq!(c["record"]["can"][NOTES], json!({"call": ["read"]}));
+    assert_eq!(card(&r, "ghost").await, Value::Null);
+    // the registry has no card verb of its own
+    let n = r.op(json!({"type": "bundle", "name": "writer"})).await;
+    assert!(n["error"].is_string(), "{n}");
 }
 
 #[tokio::test]
 async fn no_card_is_built_in() {
     let tmp = TempDir::new().unwrap();
     let r = rig(&tmp, &["boss"], &[]).await;
-    let c = r
-        .op(json!({"type": "bundle", "name": "project_lead"}))
-        .await;
-    assert_eq!(c["reason"], "not_found", "{c}");
+    assert_eq!(card(&r, "project_lead").await, Value::Null);
     let out = r
         .spawn_as(&r.callers[0], json!({"bundle": "project_lead"}))
         .await;
@@ -462,16 +471,12 @@ async fn no_card_is_built_in() {
     // a lead card in a folder is a spawnable bundle like any other
     let tmp2 = TempDir::new().unwrap();
     let lead = rig(&tmp2, &["boss"], &[("project_lead.md", PROJECT_LEAD)]).await;
-    let c = lead
-        .op(json!({"type": "bundle", "name": "project_lead"}))
-        .await;
-    let grants = c["grants"][lead.reg.as_str()]["call"]
+    let c = card(&lead, "project_lead").await;
+    let grants = c["record"]["can"][lead.reg.as_str()]["call"]
         .as_array()
         .unwrap_or_else(|| panic!("{c}"))
         .clone();
-    for v in ["bundle", "create"] {
-        assert!(grants.contains(&json!(v)), "grants {v}");
-    }
+    assert!(grants.contains(&json!("create")), "grants create: {c}");
     let made = lead
         .spawn_as(&lead.callers[0], json!({"bundle": "project_lead"}))
         .await;
@@ -942,7 +947,11 @@ async fn the_registry_is_drawn_by_its_renderer_and_its_web_calls_never_create() 
     let r = rig(&tmp, &["lead"], &[("writer.md", WRITER)]).await;
     let out = send(&r.kernel, &r.reg, json!({"type": "reflect"})).await;
     assert!(out.get("view").is_none(), "{out}");
-    assert_eq!(crate::WEB_TYPES, ["reflect", "bundle"]);
+    assert_eq!(crate::WEB_TYPES, ["reflect"]);
+    // its view reads the cards through base's reflect flags on the registry's own reflect
+    let cards = send(&r.kernel, &r.reg, json!({"type": "web_call", "payload": {"type": "reflect", "bundles": "all", "bundle_names": ["writer"]}})).await;
+    assert_eq!(cards["bundles"][0]["record"]["post_system_prompt"], "You write clearly and briefly.", "{cards}");
+    assert_eq!(cards["bundles"].as_array().map(Vec::len), Some(1), "{cards}");
     let html = team_agent_view::renderer(crate::VIEW, &[]);
     assert!(html.contains("export function mount(ctx)"));
     assert!(!html.contains("{{"), "every placeholder is filled");
@@ -1025,7 +1034,7 @@ async fn an_agent_on_no_spawnable_bundle_changes_no_fleet_and_the_tap_starts_onc
             .is_none()
     );
     r.running(&["writer"]).await;
-    r.op(json!({"type": "bundle", "name": "writer"})).await;
+    card(&r, "writer").await;
     create(
         &r.kernel,
         json!({"handler_module": "caller.tools", "id": "plain"}),

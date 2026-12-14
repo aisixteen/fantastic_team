@@ -20,17 +20,6 @@ pub struct Card {
     pub directive: String,
 }
 
-impl Card {
-    /// The card as the `bundle` verb answers it.
-    #[must_use]
-    pub fn to_value(&self) -> Value {
-        serde_json::json!({
-            "name": self.name, "purpose": self.purpose,
-            "grants": Value::Object(self.grants.clone()), "directive": self.directive,
-        })
-    }
-}
-
 /// Every spawnable bundle the kernel holds, by name: each loaded meta bundle whose fields
 /// carry a directive.
 #[must_use]
