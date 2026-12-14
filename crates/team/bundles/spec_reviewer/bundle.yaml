@@ -7,6 +7,9 @@ record:
   # provider's and the store's at the spawn.
   can:
     worker_files: {call: [read]}
+    # the worktree's status and diff on the git agent the lead holds in its tree (#441): a
+    # line on `lead` reaches its tree; read verbs only, every write stays refused
+    lead: {call: [status, diff_stat]}
     prompt_file: {call: [read, watch]}
   post_system_prompt: |
     # The spec-reviewer directive
@@ -30,7 +33,7 @@ record:
 
     ## What you receive
 
-    The task `TASK` you review for, its SPEC section (the issue text) and the diff to review (a file in the work folder, read through `worker_files`), all in the message that starts you.
+    The task `TASK` you review for, its SPEC section (the issue text) and the worktree to review (its PATH), all in the message that starts you. Your lines there are read-only: its files through `worker_files` (`read`, the path relative to the work folder), its status and diff on the `git` agent (`send → git: {"type": "status", "path": "PATH"}` and `send → git: {"type": "diff_stat", "path": "PATH", "base": "main"}`). Every write is refused.
 
     ## What you do
 
