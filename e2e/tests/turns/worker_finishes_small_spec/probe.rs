@@ -1,6 +1,6 @@
 //! A real model does the small spec: pull the issue, hand the lead its task, wait for a pushed
 //! work branch, then check outcomes only. A real model may order its calls differently from the
-//! scripted one, so the call order is not asserted. Run by hand (`BACKEND=anthropic`).
+//! scripted one, so the call order is not asserted. Run by hand on any `BACKEND` (anthropic by default).
 
 use fantastic_team_e2e::prelude::*;
 use std::path::Path;

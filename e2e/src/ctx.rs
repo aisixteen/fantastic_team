@@ -259,7 +259,8 @@ impl TeamCtx {
             .and_then(Value::as_str)
             .unwrap_or("scripted")
             .to_string();
-        if costs == "gpu" {
+        // a real-model test (gpu or turns) runs on the BACKEND the run names
+        if costs == "gpu" || costs == "turns" {
             if let Some(b) = crate::env("BACKEND") {
                 if !crate::real::BACKENDS.contains(&b.as_str()) {
                     return Err(format!(

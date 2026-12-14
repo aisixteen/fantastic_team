@@ -75,7 +75,7 @@ sets `exclusive: true` in its `test.yaml`: it runs after the others, alone.
 | --- | --- | --- |
 | `free` | the scripted plug and the fake forge | `--free --no-model`, CI |
 | `gpu` | a real model: `BACKEND=vllm` (`VLLM_ENDPOINT`, `FANTASTIC_AI_MODEL`, `VLLM_KV_SLOTS`, `VLLM_KV_OVERFLOW`), `BACKEND=anthropic` (`ANTHROPIC_ENDPOINT`, `ANTHROPIC_API_KEY`, `FANTASTIC_AI_MODEL`), `BACKEND=openai` (`OPENAI_ENDPOINT`, `FANTASTIC_AI_MODEL`, `OPENAI_API_KEY`; through `probe <dir>`, base's launcher lists no `openai` plug) | by hand only |
-| `turns` | a real model through the anthropic relay (`only_backend: anthropic`) | by hand only |
+| `turns` | a real model: anthropic through the relay by default, or the `BACKEND` the run names (a test with `only_backend: anthropic` stays on it) | by hand only |
 
 The key of a `vllm` or `openai` plug is optional: with `VLLM_API_KEY` (vllm) or `OPENAI_API_KEY`
 (openai) set, its value reaches the team as `E2E_MODEL_KEY`, the provider gets a key store under it
