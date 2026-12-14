@@ -549,6 +549,11 @@ mod tests {
         );
         let count = ask(&kernel, BUNDLES, json!({"type": "get_count"})).await;
         assert_eq!(count["running"], 4, "{count}");
+        // each holds its `lead` line beside its create line, so it makes a spec_reviewer (#441)
+        for spawner in [&sub, &pl] {
+            let r = spawn_as(&kernel, spawner, "spec_reviewer").await;
+            assert_eq!(meta(&kernel, &r)["can"][LEAD], json!({"call": ["status", "diff_stat"]}));
+        }
         kernel.stop().await;
     }
 
@@ -567,6 +572,58 @@ mod tests {
             .await;
             assert!(r["id"].is_string(), "{name}: {r}");
         }
+        kernel.stop().await;
+    }
+
+    /// team#441: a spec_reviewer the lead spawns holds read-only lines on the worktree it is
+    /// given: it reads a file there (`worker_files`) and the worktree's status and diff (the
+    /// git agent in the lead's tree), and is refused every write (a file, a commit, a command).
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_spec_reviewer_reads_its_worktree_and_is_refused_a_write() {
+        let (dir, kernel) = team().await;
+        let git = |at: &Path, args: &[&str]| {
+            let out = std::process::Command::new("git")
+                .current_dir(at)
+                .args(["-c", "user.name=t", "-c", "user.email=t@t.test"])
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+        };
+        let repo = dir.path().join("repo");
+        std::fs::create_dir_all(&repo).unwrap();
+        git(&repo, &["init", "-b", "main"]);
+        std::fs::write(repo.join("README"), "one\n").unwrap();
+        git(&repo, &["add", "-A"]);
+        git(&repo, &["commit", "-m", "init"]);
+        // the worktrees sit in the work folder, as the git agent's workspace_root
+        let ws = crate::worker_exec::work_dir(dir.path()).join("wt");
+        std::fs::create_dir_all(&ws).unwrap();
+        let made = ask(&kernel, ROOT_ID, json!({"type": "create_agent", "id": "git", "parent_id": LEAD,
+            "handler_module": "team_git.tools", "repo_dir": repo.to_string_lossy(),
+            "workspace_root": ws.to_string_lossy(), "remote": "origin", "default_branch": "main",
+            "author_name": "Team Bot", "author_email": "bot@team.test"})).await;
+        assert_eq!(made["id"], "git", "{made}");
+        let wt = call_as(&kernel, LEAD, "git",
+            json!({"type": "worktree_add", "path": "t1", "branch": "team/t1", "base": "main"})).await;
+        assert!(wt.get("error").is_none(), "{wt}");
+        std::fs::write(ws.join("t1/README"), "one\ntwo\n").unwrap();
+        let rev = spawn_as(&kernel, LEAD, "spec_reviewer").await;
+        let read = call_as(&kernel, &rev, WORKER_FILES, json!({"type": "read", "path": "wt/t1/README"})).await;
+        assert!(read.to_string().contains("two"), "{rev} reads a file: {read}");
+        let st = call_as(&kernel, &rev, "git", json!({"type": "status", "path": "t1"})).await;
+        assert_eq!(st["clean"], false, "{rev} reads the status: {st}");
+        let diff = call_as(&kernel, &rev, "git", json!({"type": "diff_stat", "path": "t1"})).await;
+        assert!(diff["stat"].to_string().contains("README"), "{rev} reads the diff: {diff}");
+        for (target, p) in [
+            (WORKER_FILES, json!({"type": "write", "path": "wt/t1/README", "bytes": "x"})),
+            ("git", json!({"type": "commit", "path": "t1", "message": "x"})),
+            (WORKER_EXEC, json!({"type": "run", "command": "sh", "args": ["-c", "echo x > wt/t1/README"]})),
+        ] {
+            let r = call_as(&kernel, &rev, target, p.clone()).await;
+            assert!(r.get("error").is_some(), "{rev} is refused {p}: {r}");
+        }
+        assert_eq!(std::fs::read_to_string(ws.join("t1/README")).unwrap(), "one\ntwo\n");
         kernel.stop().await;
     }
 

@@ -9,8 +9,10 @@ record:
     # it makes agents of the team's bundles (its children, a dispatcher, its scheduler) in
     # its own subtree only: the registry moves this create line onto the agent it makes,
     # beside `send` on itself (the written hold the `$parent: {call: [send]}` of each child
-    # it spawns needs).
+    # it spawns needs). The `call` beside it stays on `lead`: the git agent's `status` and
+    # `diff_stat` in the main lead's tree, the line a spec_reviewer it makes holds (#441).
     lead:
+      call: [status, diff_stat]
       create:
         who: ['*']
         what:
