@@ -18,9 +18,8 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     let upto = t.model().served() + 3;
     let played = cli::hand_over(t, "Start two workers.", 120.0, Some(&pl), Some(upto)).await;
     v.check("the scripted lead spawned its two workers", played, format!("served {}", t.model().served()));
-    let fleet = t.team().result("bundles", json!({"type": "fleet"})).await;
-    let workers: Vec<String> = fleet["bundles"]["worker"].as_array().cloned().unwrap_or_default().iter().filter_map(|w| w["id"].as_str().map(str::to_string)).collect();
-    v.check("the registry's fleet lists two workers", workers.len() == 2, format!("{workers:?}"));
+    let workers = t.team().runs_on(&["worker"]).await;
+    v.check("the root's reflect lists two workers", workers.len() == 2, format!("{workers:?}"));
     let added = t.team().send("tasks", json!({"type": "add", "id": "queued-1", "source": "gh:acme/widgets#1"})).await;
     v.check("one task waits in the task registry", added["status"] == "completed" && added["result"]["status"] == "waiting", added.to_string());
     let m = t.model().clone();

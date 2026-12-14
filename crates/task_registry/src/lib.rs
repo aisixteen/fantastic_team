@@ -30,12 +30,12 @@
 //!
 //! RECORDED FACTS. An entry may also carry `versions` (`[{repo, branch, commit}]`),
 //! `source_version` (an opaque string) and `fork_from` (`{agent, mark}`), set by
-//! `add`/`assign`/`reassign`/`status` and kept in the reassign history, and `usage`
+//! `add`/`assign`/`status` and kept in the assign history, and `usage`
 //! (the last `report`'s token counts). All are opaque facts: nothing is checked
 //! against a repo or an agent. An entry stored before these existed loads with the
 //! defaults (`[]`, null, null, null).
 //!
-//! Verbs: `reflect`, `add`, `assign`, `reassign`,
+//! Verbs: `reflect`, `add`, `assign`,
 //! `status`, `report`, `list`, `get`, `pull`.
 //!
 //! HOW IT IS DRAWN. The bundle's renderer (`view.html` wrapped by `team_agent_view`,
@@ -47,7 +47,7 @@
 //! WHAT IT PUBLISHES. Every write that changed a task emits [`CHANGED`] on the
 //! registry's own id (the kernel's `emit`, so every watcher of the agent gets it):
 //! `{type: "task_changed", change: <verb>, task: <id>}` after `add`, `assign`,
-//! `reassign`, `status` and `report`, and `{type: "task_changed", change: "pull",
+//! `status` and `report`, and `{type: "task_changed", change: "pull",
 //! tasks: [<id>...]}` after a `pull` that created any. A refusal emits nothing. The
 //! view watches its agent and re-reads `list` (and the selected task) on each one.
 
@@ -471,7 +471,6 @@ impl Handler for TaskRegistryBundle {
                 let verb = match &write {
                     verbs::Call::Add(_) => "add",
                     verbs::Call::Assign(_) => "assign",
-                    verbs::Call::Reassign(_) => "reassign",
                     verbs::Call::Status(_) => "status",
                     verbs::Call::Report(_) => "report",
                     verbs::Call::Pull(_) => "pull",
@@ -491,11 +490,7 @@ impl Handler for TaskRegistryBundle {
                     verbs::Call::Add(a) => add(k, store, caller, a, done).await,
                     verbs::Call::Assign(a) => {
                         let f = facts_of(a.versions, a.source_version, a.fork_from);
-                        assign(k, store, caller, a.id, a.holder, f, false, done).await;
-                    }
-                    verbs::Call::Reassign(a) => {
-                        let f = facts_of(a.versions, a.source_version, a.fork_from);
-                        assign(k, store, caller, a.id, a.holder, f, true, done).await;
+                        assign(k, store, caller, a.id, a.holder, f, done).await;
                     }
                     verbs::Call::Status(a) => status(k, store, a, done).await,
                     verbs::Call::Report(a) => report(k, store, caller, a, done).await,
@@ -717,7 +712,7 @@ fn pull_step(mut p: Pull, done: Then<Result<Value, Value>>) -> Fut {
     })
 }
 
-#[allow(clippy::too_many_arguments)]
+/// `assign`: sets or replaces the task's holder; every change goes to its history.
 fn assign(
     kernel: Arc<Kernel>,
     store: String,
@@ -725,12 +720,10 @@ fn assign(
     id: String,
     holder: Holder,
     facts: Facts,
-    re: bool,
     done: Then<Result<Value, Value>>,
 ) -> Fut {
     Box::pin(async move {
-        let verb = if re { "reassign" } else { "assign" };
-        let to = match holder_arg(&kernel, verb, &holder) {
+        let to = match holder_arg(&kernel, "assign", &holder) {
             Ok(v) => v,
             Err(e) => return done(Err(e)).await,
         };
@@ -738,34 +731,15 @@ fn assign(
         load_one(
             kernel,
             store,
-            verb,
-            id.clone(),
+            "assign",
+            id,
             then(move |r: Result<Value, Value>| async move {
                 let mut entry = match r {
                     Ok(e) => e,
                     Err(e) => return done(Err(e)).await,
                 };
+                // set or replace: the holder before (null when none) goes to the history
                 let from = entry["holder"].clone();
-                match (re, from.is_null()) {
-                    (false, false) => {
-                        return done(Err(refusal::refusal(
-                            refusal::ALREADY_HELD,
-                            format!(
-                                "assign: task {} is held by {from}; use reassign",
-                                quote_str(&id)
-                            ),
-                        )))
-                        .await
-                    }
-                    (true, true) => {
-                        return done(Err(refusal::refusal(
-                            refusal::NOT_HELD,
-                            format!("reassign: task {} has no holder; use assign", quote_str(&id)),
-                        )))
-                        .await
-                    }
-                    _ => {}
-                }
                 set_facts(&mut entry, facts);
                 let item = history_item(&from, &to, &caller, &entry);
                 entry["history"]

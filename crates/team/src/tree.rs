@@ -15,16 +15,17 @@ pub const BUNDLES_ID: &str = "bundles";
 /// The task registry's conventional agent id (`task_registry`, crates/task_registry).
 pub const TASKS_ID: &str = "tasks";
 
-/// The ids the bundles registry's `fleet` lists under `project_lead` and `lead`: the
+/// The bundles whose agents get a digest.
+pub const DIGEST_BUNDLES: [&str; 2] = ["project_lead", "lead"];
+
+/// The ids the root's `reflect {tree: "ids", handler_modules: DIGEST_BUNDLES}` lists: the
 /// agents that get a digest. Pure; an error reply or any other shape gives none.
-pub fn digest_leads(fleet: &Value) -> Vec<String> {
+pub fn digest_leads(ids: &Value) -> Vec<String> {
     let mut out = Vec::new();
-    for bundle in ["project_lead", "lead"] {
-        for e in fleet["bundles"][bundle].as_array().into_iter().flatten() {
-            if let Some(id) = e.as_str().or_else(|| e["id"].as_str()) {
-                if !out.iter().any(|o| o == id) {
-                    out.push(id.to_string());
-                }
+    for e in ids["tree"].as_array().into_iter().flatten() {
+        if let Some(id) = e.as_str() {
+            if !out.iter().any(|o| o == id) {
+                out.push(id.to_string());
             }
         }
     }
@@ -37,11 +38,9 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn digest_leads_lists_project_leads_and_leads_only() {
-        let fleet = json!({"bundles": {
-            "project_lead": [{"id": "pl"}], "lead": [{"id": "sub"}, "sub2"],
-            "worker": [{"id": "w1"}]}});
-        assert_eq!(digest_leads(&fleet), ["pl", "sub", "sub2"]);
+    fn digest_leads_lists_the_ids_once_and_no_pruned_stub() {
+        let ids = json!({"id": "kernel_state", "tree": ["pl", "sub", {"id": "cut", "pruned": 2}, "sub2", "pl"]});
+        assert_eq!(digest_leads(&ids), ["pl", "sub", "sub2"]);
         assert!(digest_leads(&json!({"error": "down"})).is_empty());
     }
 }

@@ -19,16 +19,6 @@ const MAN: &str = "The control of a worker or group: start, pause, stop, hand a 
 pub mod record;
 pub mod verbs;
 
-/// The plan's `fleet` {running} from a registry's `get_count` reply: none when the
-/// reply is an error or lacks a count.
-pub fn fleet_of(count: &Value) -> Option<Value> {
-    if count.get("error").is_some() {
-        return None;
-    }
-    let running = count.get("running")?.as_u64()?;
-    Some(json!({"running": running}))
-}
-
 /// `stop` and `remove_worker` need an explicit confirm; without it the answer is a question.
 pub fn control_reply(node: &str, action: verbs::ControlAction, confirm: bool) -> Value {
     use verbs::ControlAction::{RemoveWorker, Stop};
@@ -549,16 +539,6 @@ mod tests {
         let out = groups_without(&g, "w1");
         assert!(out["A"].is_empty());
         assert_eq!(out["B"], vec!["w2".to_string()]);
-    }
-
-    #[test]
-    fn fleet_of_reads_a_count_and_ignores_errors() {
-        assert_eq!(
-            fleet_of(&json!({"running": 1})),
-            Some(json!({"running": 1}))
-        );
-        assert_eq!(fleet_of(&json!({"error": "x", "running": 1})), None);
-        assert_eq!(fleet_of(&json!({})), None);
     }
 
     const PROBE: &str = "probe_test.tools";

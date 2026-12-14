@@ -27,9 +27,9 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     let upto = t.model().served() + 3;
     let played = cli::hand_over(t, "[lane:pl] Start one worker and put it on the half_done task.", 120.0, Some(&pl), Some(upto)).await;
     v.check("the scripted driver started its worker and gave it a task", played, format!("served {}", t.model().served()));
-    let fleet = t.team().result("bundles", json!({"type": "fleet"})).await;
-    let w = fleet["bundles"]["worker"][0]["id"].as_str().unwrap_or("").to_string();
-    v.check("the registry's fleet lists the worker", !w.is_empty(), fleet.to_string());
+    let workers = t.team().runs_on(&["worker"]).await;
+    let w = workers.first().cloned().unwrap_or_default();
+    v.check("the root's reflect lists the worker", !w.is_empty(), format!("{workers:?}"));
     let agents = t.team().agents().await;
     v.check("the driver's parent is the lead", agents.get(&pl).is_some_and(|a| a["parent_id"] == LEAD), cut(&agents.get(&pl).cloned().unwrap_or_default().to_string(), 300));
     let r = t.team().send("cadencer", json!({"type": "set", "cadence": 2, "stall_after": 0})).await;

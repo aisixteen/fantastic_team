@@ -354,7 +354,7 @@ async fn dispatch(t: &mut TeamCtx, settings: Value, tier: bool) -> Result<()> {
         t.team(),
         json!({"id": "cadencer", "parent_id": "user", "handler_module": "team_cadencer.tools",
                "group_settings": settings, "bundles": "bundles",
-               "can": {LEAD: {"call": ["send", "status"]}, "bundles": {"call": ["fleet", "get_count"]},
+               "can": {LEAD: {"call": ["send", "status"]},
                        "tasks": {"call": ["list"]}, team::ROOT: {"call": ["reflect"]}}}),
     )
     .await?;

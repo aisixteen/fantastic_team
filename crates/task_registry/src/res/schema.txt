@@ -77,7 +77,7 @@ The agent.
 The mark.
 
 @@ verb.assign
-Give a task nobody holds to a holder; else `already_held`. Each fact given replaces the entry's value (`versions: []` clears it). Returns the entry.
+Give a task to a holder, or move it to another (agent to agent, to a subtree and back). Every change is kept in history {from, to, by, at}, plus the entry's non-empty versions, source_version and fork_from as set by that change. Each fact given replaces the entry's value (`versions: []` clears it). Returns the entry.
 
 @@ verb.assign.id
 The task.
@@ -119,51 +119,6 @@ Opaque.
 The agent.
 
 @@ verb.assign.fork_from.mark
-The mark.
-
-@@ verb.reassign
-Move a held task to another holder (agent to agent, to a subtree and back); else `not_held`. Every step is kept in history {from, to, by, at}, plus the entry's non-empty versions, source_version and fork_from as set by that step. Returns the entry.
-
-@@ verb.reassign.id
-The task.
-
-@@ verb.reassign.holder
-An existing agent id, or a subtree named by its root agent.
-
-@@ verb.reassign.holder.anyOf0
-An agent's id.
-
-@@ verb.reassign.holder.anyOf1
-A subtree.
-
-@@ verb.reassign.holder.anyOf1.subtree
-The subtree's root agent.
-
-@@ verb.reassign.versions
-One per repo the task touches.
-
-@@ verb.reassign.versions.[]
-One repo a task touches (opaque strings).
-
-@@ verb.reassign.versions.[].repo
-The repo.
-
-@@ verb.reassign.versions.[].branch
-The branch.
-
-@@ verb.reassign.versions.[].commit
-The commit.
-
-@@ verb.reassign.source_version
-Opaque.
-
-@@ verb.reassign.fork_from
-Opaque.
-
-@@ verb.reassign.fork_from.agent
-The agent.
-
-@@ verb.reassign.fork_from.mark
 The mark.
 
 @@ verb.status

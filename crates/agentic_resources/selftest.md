@@ -47,17 +47,17 @@ $FANTASTIC $AR bundle name=writer | jq -e '.directive == "You write clearly and 
 $FANTASTIC $AR bundle name=ghost | jq -e '.reason == "not_found"'
 ```
 
-### Test 3: create makes an agent on the bundle and get_count reads the tree
+### Test 3: create makes an agent on the bundle and the root's reflect lists it
 
 ```bash
 $FANTASTIC $AR create bundle=writer provider=prov model=m | jq -e '.id'
-$FANTASTIC $AR get_count bundle=writer | jq -e '.running == 1'
+$FANTASTIC kernel_state reflect tree=ids 'handler_modules=["writer"]' | jq -e '.tree | length == 1'
 ```
 
 ### Test 4: nothing is cleaned up on done; delete is the only way out
 
 ```bash
-$FANTASTIC $AR fleet | jq -e '.bundles.writer | length == 1'
+$FANTASTIC kernel_state reflect tree=ids 'handler_modules=["writer"]' | jq -e '.tree | length == 1'
 ```
 
 ## Cleanup
@@ -73,5 +73,5 @@ rm -rf /tmp/ar_test
 |---|---|---|
 | 1. reflect lists the bundle | | |
 | 2. bundle / not_found | | |
-| 3. create and count | | |
-| 4. fleet keeps finished | | |
+| 3. create and the root's reflect | | |
+| 4. the tree keeps finished | | |

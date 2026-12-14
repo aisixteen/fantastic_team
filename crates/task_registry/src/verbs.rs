@@ -141,28 +141,10 @@ pub struct Add {
     pub fork_from: Option<ForkFrom>,
 }
 
-/// Give a task nobody holds to a holder; else `already_held`. Each fact given replaces the entry's value (`versions: []` clears it). Returns the entry.
+/// Give a task to a holder, or move it to another (agent to agent, to a subtree and back). Every change is kept in history {from, to, by, at}, plus the entry's non-empty versions, source_version and fork_from as set by that change. Each fact given replaces the entry's value (`versions: []` clears it). Returns the entry.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Assign {
-    /// The task.
-    #[schemars(length(min = 1))]
-    pub id: String,
-    /// An existing agent id, or a subtree named by its root agent.
-    pub holder: Holder,
-    /// One per repo the task touches.
-    pub versions: Option<Vec<Version>>,
-    /// Opaque.
-    #[schemars(length(min = 1))]
-    pub source_version: Option<String>,
-    /// Opaque.
-    pub fork_from: Option<ForkFrom>,
-}
-
-/// Move a held task to another holder (agent to agent, to a subtree and back); else `not_held`. Every step is kept in history {from, to, by, at}, plus the entry's non-empty versions, source_version and fork_from as set by that step. Returns the entry.
-#[derive(Debug, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct Reassign {
     /// The task.
     #[schemars(length(min = 1))]
     pub id: String,
@@ -250,7 +232,6 @@ fantastic_kernel::verbs! {
     texts: crate::SCHEMA_TEXTS;
     "add" => Add,
     "assign" => Assign,
-    "reassign" => Reassign,
     "status" => Status,
     "report" => Report,
     "list" => List,

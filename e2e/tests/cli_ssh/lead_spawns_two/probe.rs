@@ -28,8 +28,8 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     let after = cli::tree(t.team()).await;
     let after = cli::without_new_schedulers(t.team(), &after, &before.keys().cloned().collect()).await;
     v.check("the records are the ones it started with (a lead's scheduler may stay) (both workers deleted)", after == before, format!("before {:?} after {:?}", before.keys(), after.keys()));
-    let count = t.team().result("bundles", json!({"type": "get_count"})).await;
-    v.check("the registry counts only what ran at start", count["running"] == scenarios::running_at_start(t), count.to_string());
+    let running = t.team().runs_on(&[]).await;
+    v.check("only what ran at start runs", json!(running.len()) == scenarios::running_at_start(t), format!("{running:?}"));
     let lanes = m.request_lanes();
     v.check("each worker asked the model, both here (w1, and w2 for the box)", ["w1", "w2"].iter().all(|l| lanes.iter().any(|x| x == l)), format!("{lanes:?}"));
     let last = m.raw_bodies().last().cloned().unwrap_or_default();

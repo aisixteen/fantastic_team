@@ -31,15 +31,6 @@ The agent to branch off.
 @@ verb.create.from.at
 The fork point (a row of its conversation).
 
-@@ verb.fleet
-The agents running on a spawnable bundle, per bundle, read from the tree (survives restart). Returns {bundles:{<bundle>:[{id}]}}.
-
-@@ verb.get_count
-How many agents run on spawnable bundles, read from the tree. Returns {running}.
-
-@@ verb.get_count.bundle
-The bundle to count; omitted = all spawnable bundles together.
-
 @@ verb.web_call
 THE WEB SIDE of this agent: the one way in from its renderer (`agent.call(payload)` in the page). `payload.type` names what the renderer asks; the agent answers only the types it codes, validates its own payload, and refuses the rest. Everything in one page is trusted (the user's responsibility).
 

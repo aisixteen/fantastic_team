@@ -157,7 +157,7 @@ const REVIEWER: &str =
 const PROJECT_LEAD: &str = include_str!("../testdata/project_lead.md");
 /// A card that may spawn in its turn: a create line (the registry moves it onto the agent
 /// made, beside `send` on itself: the source of its own children's `$parent` line).
-const SUBLEAD: &str = "---\nname: sublead\npurpose: Runs a branch of the work.\ngrants:\n  $registry: [bundle, create, get_count]\n  notes: [read]\n  kernel_state: {create: {who: ['*'], what: {writer: {'*': '*'}, sublead: {'*': '*'}}}}\n---\nYou run one branch.\n";
+const SUBLEAD: &str = "---\nname: sublead\npurpose: Runs a branch of the work.\ngrants:\n  $registry: [bundle, create]\n  notes: [read]\n  kernel_state: {create: {who: ['*'], what: {writer: {'*': '*'}, sublead: {'*': '*'}}}}\n---\nYou run one branch.\n";
 
 /// The card texts of these tests (a `---` yaml header: `name`, `purpose`, `grants`; then
 /// the directive) loaded as what spawnable bundles are: META BUNDLES over `forkable.tools`,
@@ -279,8 +279,9 @@ struct Rig {
 /// A kernel with `callers` (caller.tools agents under the root: each holds a line on the
 /// registry, the tool `notes`, its provider, `send` on itself (a target holds one level, and
 /// a create line gives nothing on its own target) and a create line one level up, on the
-/// root, so it may make children and hand them those lines) and a registry over `cards`. The registry holds
-/// no line: it creates for its asker.
+/// root, so it may make children and hand them those lines) and a registry over `cards`. The registry
+/// creates for its asker; its one line of its own is the root's `reflect`, which its view's read of
+/// who runs is sent on with.
 async fn rig(tmp: &TempDir, callers: &[&str], cards: &[(&str, &str)]) -> Rig {
     let kernel = Arc::new(new_kernel());
     root_of(&kernel, tmp);
@@ -309,9 +310,11 @@ async fn rig(tmp: &TempDir, callers: &[&str], cards: &[(&str, &str)]) -> Rig {
     }
     create(
         &kernel,
-        // the registry holds the lines a child it makes for the operator gets (the cap)
+        // the registry holds the lines a child it makes for the operator gets (the cap), and the
+        // root's reflect (who runs)
         json!({"handler_module": HANDLER_MODULE, "id": reg,
-               "can": {PROV: {"call": ["complete", "watch", "models"]}, NOTES: {"call": ["*"]}}}),
+               "can": {PROV: {"call": ["complete", "watch", "models"]}, NOTES: {"call": ["*"]},
+                       "kernel_state": {"call": ["reflect"]}}}),
     )
     .await;
     Rig {
@@ -344,12 +347,28 @@ impl Rig {
             .as_ref()
             .map(|p| p.as_str().to_string())
     }
-    async fn count(&self, bundle: Option<&str>) -> Value {
-        match bundle {
-            Some(r) => self.op(json!({"type": "get_count", "bundle": r})).await,
-            None => self.op(json!({"type": "get_count"})).await,
-        }
+    /// Who runs on `bundles`: the view's read, a web `reflect` naming them (the root's reflect).
+    async fn running(&self, bundles: &[&str]) -> Vec<String> {
+        running_on(&self.kernel, &self.reg, bundles).await
     }
+}
+
+/// Who runs on `bundles`, read through registry `reg`'s web `reflect` (sent on to the root), sorted.
+async fn running_on(kernel: &Arc<Kernel>, reg: &str, bundles: &[&str]) -> Vec<String> {
+    let r = send(
+        kernel,
+        reg,
+        json!({"type": "web_call", "payload": {"type": "reflect", "tree": "ids", "handler_modules": bundles}}),
+    )
+    .await;
+    let mut ids: Vec<String> = r["tree"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{r}"))
+        .iter()
+        .map(|x| x.as_str().unwrap_or_else(|| panic!("{r}")).to_string())
+        .collect();
+    ids.sort();
+    ids
 }
 
 fn id_of(v: &Value) -> String {
@@ -450,7 +469,7 @@ async fn no_card_is_built_in() {
         .as_array()
         .unwrap_or_else(|| panic!("{c}"))
         .clone();
-    for v in ["bundle", "create", "get_count", "fleet"] {
+    for v in ["bundle", "create"] {
         assert!(grants.contains(&json!(v)), "grants {v}");
     }
     let made = lead
@@ -713,17 +732,19 @@ async fn operator_spawn_makes_a_child_of_the_registry() {
 }
 
 #[tokio::test]
-async fn get_count_after_spawn_delete_restart() {
+async fn who_runs_after_spawn_delete_restart() {
     let tmp = TempDir::new().unwrap();
-    let r = rig(&tmp, &["lead"], &[("writer.md", WRITER)]).await;
+    let r = rig(&tmp, &["lead"], &[("writer.md", WRITER), ("reviewer.md", REVIEWER)]).await;
     let lead = &r.callers[0];
     let a = id_of(&r.spawn_as(lead, json!({"bundle": "writer"})).await);
-    id_of(&r.spawn_as(lead, json!({"bundle": "writer"})).await);
-    assert_eq!(r.count(Some("writer")).await, json!({"running": 2}));
+    let b = id_of(&r.spawn_as(lead, json!({"bundle": "writer"})).await);
+    let mut both = vec![a.clone(), b.clone()];
+    both.sort();
+    assert_eq!(r.running(&["writer"]).await, both);
     // a done message to the parent frees nothing; only delete_agent does
     r.call(&a, lead, json!({"type": "send", "text": "done"}))
         .await;
-    assert_eq!(r.count(None).await["running"], 2, "done frees nothing");
+    assert_eq!(r.running(&["writer", "reviewer"]).await, both, "done frees nothing");
     let gone = send(
         &r.kernel,
         "kernel_state",
@@ -731,7 +752,7 @@ async fn get_count_after_spawn_delete_restart() {
     )
     .await;
     assert_eq!(gone["deleted"], true, "{gone}");
-    assert_eq!(r.count(Some("writer")).await["running"], 1);
+    assert_eq!(r.running(&["writer"]).await, vec![b.clone()]);
     // a restart: a second kernel loaded from the persisted records
     let state = r.kernel.save();
     let k2 = Arc::new(new_kernel());
@@ -741,17 +762,11 @@ async fn get_count_after_spawn_delete_restart() {
         &[("writer.md", WRITER), ("reviewer.md", REVIEWER)],
     ); // the bundles load before the tree
     k2.load(state).unwrap();
-    let after = send(
-        &k2,
-        &r.reg,
-        json!({"type": "get_count", "bundle": "writer"}),
-    )
-    .await;
-    assert_eq!(after, json!({"running": 1}), "rebuilt from the records");
+    assert_eq!(running_on(&k2, &r.reg, &["writer"]).await, vec![b], "rebuilt from the records");
 }
 
 #[tokio::test]
-async fn fleet_groups_by_bundle_with_ids() {
+async fn who_runs_lists_each_bundles_agents_and_no_stray_one() {
     let tmp = TempDir::new().unwrap();
     let r = rig(
         &tmp,
@@ -760,29 +775,23 @@ async fn fleet_groups_by_bundle_with_ids() {
     )
     .await;
     let lead = &r.callers[0];
-    let w1 = r.spawn_as(lead, json!({"bundle": "writer"})).await["id"].clone();
-    let w2 = r.spawn_as(lead, json!({"bundle": "writer"})).await["id"].clone();
-    let v1 = r.spawn_as(lead, json!({"bundle": "reviewer"})).await["id"].clone();
+    let w1 = id_of(&r.spawn_as(lead, json!({"bundle": "writer"})).await);
+    let w2 = id_of(&r.spawn_as(lead, json!({"bundle": "writer"})).await);
+    let v1 = id_of(&r.spawn_as(lead, json!({"bundle": "reviewer"})).await);
     create(
         &r.kernel,
         json!({"handler_module": "caller.tools", "id": uid(&tmp, "stray")}),
     )
     .await;
-    let f = r.op(json!({"type": "fleet"})).await;
-    let ids = |bundle: &str| -> Vec<Value> {
-        let mut v: Vec<Value> = f["bundles"][bundle]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|x| x["id"].clone())
-            .collect();
-        v.sort_by_key(ToString::to_string);
-        v
-    };
     let mut want = vec![w1, w2];
-    want.sort_by_key(ToString::to_string);
-    assert_eq!(ids("writer"), want, "the stray agent is not listed: {f}");
-    assert_eq!(ids("reviewer"), vec![v1]);
+    want.sort();
+    assert_eq!(r.running(&["writer"]).await, want, "the stray agent is not listed");
+    assert_eq!(r.running(&["reviewer"]).await, vec![v1]);
+    // the registry's own reflect, with no `handler_modules`, is still its own answer
+    let own = send(&r.kernel, &r.reg, json!({"type": "web_call", "payload": {"type": "reflect"}})).await;
+    let names = own["bundles"].as_array().unwrap_or_else(|| panic!("{own}"));
+    assert!(names.contains(&json!("writer")) && names.contains(&json!("reviewer")), "{own}");
+    assert!(own.get("tree").is_none(), "{own}");
 }
 
 // ── spawn from a fork point ─────────────────────────────────────────
@@ -895,7 +904,7 @@ async fn spawn_from_passes_fork_refusals_through() {
         assert_eq!(out["hint"], "a hint");
         assert!(out["error"].as_str().unwrap().starts_with("fork:"), "{out}");
         assert!(forks_of(&r, &src).is_empty());
-        assert_eq!(r.count(None).await["running"], 1, "only the source runs");
+        assert_eq!(r.running(&["writer"]).await, vec![src.clone()], "only the source runs");
     }
 }
 
@@ -933,7 +942,7 @@ async fn the_registry_is_drawn_by_its_renderer_and_its_web_calls_never_create() 
     let r = rig(&tmp, &["lead"], &[("writer.md", WRITER)]).await;
     let out = send(&r.kernel, &r.reg, json!({"type": "reflect"})).await;
     assert!(out.get("view").is_none(), "{out}");
-    assert_eq!(crate::WEB_TYPES, ["reflect", "bundle", "fleet", "get_count"]);
+    assert_eq!(crate::WEB_TYPES, ["reflect", "bundle"]);
     let html = team_agent_view::renderer(crate::VIEW, &[]);
     assert!(html.contains("export function mount(ctx)"));
     assert!(!html.contains("{{"), "every placeholder is filled");
@@ -1015,7 +1024,7 @@ async fn an_agent_on_no_spawnable_bundle_changes_no_fleet_and_the_tap_starts_onc
             .await
             .is_none()
     );
-    r.op(json!({"type": "fleet"})).await;
+    r.running(&["writer"]).await;
     r.op(json!({"type": "bundle", "name": "writer"})).await;
     create(
         &r.kernel,

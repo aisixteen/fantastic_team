@@ -158,7 +158,7 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
         cli::add_provider(t).await?;
         let probe = t.team.take().expect("the probe's team");
         let before = cli::tree(&probe).await;
-        let base = probe.result("bundles", json!({"type": "get_count"})).await;
+        let base = probe.runs_on(&[]).await;
         let r = probe.send("lead", json!({"type": "send", "text": TASK})).await;
         v.check("the lead takes its task", r["status"] == "completed", r.to_string());
         t.team = Some(probe);
@@ -178,8 +178,8 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
         let orphans: Vec<&String> = after.iter().filter(|(_, (_, p))| !p.is_empty() && !after.contains_key(p)).map(|(i, _)| i).collect();
         v.check("no orphans: every agent's parent exists", orphans.is_empty(), format!("{orphans:?}"));
         v.check("the records are the ones the app made", after == before, format!("before {:?} after {:?}", before.keys(), after.keys()));
-        let count = probe.result("bundles", json!({"type": "get_count"})).await;
-        v.check("the registry counts only the app's own agents, as before the task", count == base, format!("before {base} after {count}"));
+        let running = probe.runs_on(&[]).await;
+        v.check("only the app's own agents run, as before the task", running == base, format!("before {base:?} after {running:?}"));
     }
     proc.p.stop().await;
     Ok(())
