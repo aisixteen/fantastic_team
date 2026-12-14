@@ -76,8 +76,8 @@ impl Handler for SpyBundle {
     }
 }
 
-const WRITE_VERBS: [&str; 8] = [
-    "add", "assign", "reassign", "status", "report", "list", "get", "pull",
+const WRITE_VERBS: [&str; 7] = [
+    "add", "assign", "status", "report", "list", "get", "pull",
 ];
 
 /// A complete call of `verb` (the entry refuses an incomplete one before the registry
@@ -89,7 +89,7 @@ fn whole(verb: &str) -> Value {
     }
     match verb {
         "add" => p["source"] = json!("gh:o/r#1"),
-        "assign" | "reassign" => p["holder"] = json!("lead"),
+        "assign" => p["holder"] = json!("lead"),
         "status" => p["status"] = json!("done"),
         _ => {}
     }
@@ -365,16 +365,22 @@ async fn assign_sets_holder_and_history() {
         (Value::Null, json!("sublead"), json!("lead"))
     );
     assert!(h[0]["at"].as_f64().unwrap() > 0.0);
+    // a held task: assign replaces its holder, and the change goes to the history
     let again = r
         .call(
             "lead",
             json!({"type": "assign", "id": "t1", "holder": "worker"}),
         )
         .await;
-    assert_eq!(again["reason"], "already_held", "{again}");
+    assert_eq!(again["holder"], "worker", "{again}");
     let got = r.call("lead", json!({"type": "get", "id": "t1"})).await;
-    assert_eq!(got["holder"], "sublead");
-    assert_eq!(got["history"].as_array().unwrap().len(), 1);
+    assert_eq!(got["holder"], "worker");
+    let h = got["history"].as_array().unwrap();
+    assert_eq!(h.len(), 2);
+    assert_eq!(
+        (h[1]["from"].clone(), h[1]["to"].clone(), h[1]["by"].clone()),
+        (json!("sublead"), json!("worker"), json!("lead"))
+    );
     // the operator assigns as null
     r.add("lead", "t2", json!({})).await;
     let op = r
@@ -384,24 +390,7 @@ async fn assign_sets_holder_and_history() {
 }
 
 #[tokio::test]
-async fn reassign_requires_a_holder() {
-    let tmp = TempDir::new().unwrap();
-    let r = rig(&tmp).await;
-    r.add("lead", "t1", json!({})).await;
-    let out = r
-        .call(
-            "lead",
-            json!({"type": "reassign", "id": "t1", "holder": "worker"}),
-        )
-        .await;
-    assert_eq!(out["reason"], "not_held", "{out}");
-    let got = r.call("lead", json!({"type": "get", "id": "t1"})).await;
-    assert_eq!(got["holder"], Value::Null);
-    assert_eq!(got["history"], json!([]));
-}
-
-#[tokio::test]
-async fn reassign_agent_to_agent_and_to_subtree_and_back_keeps_history() {
+async fn assign_agent_to_agent_and_to_subtree_and_back_keeps_history() {
     let tmp = TempDir::new().unwrap();
     let r = rig(&tmp).await;
     r.add("lead", "t1", json!({})).await;
@@ -413,14 +402,14 @@ async fn reassign_agent_to_agent_and_to_subtree_and_back_keeps_history() {
     let two = r
         .call(
             "sublead",
-            json!({"type": "reassign", "id": "t1", "holder": {"subtree": "lead"}}),
+            json!({"type": "assign", "id": "t1", "holder": {"subtree": "lead"}}),
         )
         .await;
     assert_eq!(two["holder"], json!({"subtree": "lead"}), "{two}");
     let three = r
         .call(
             "lead",
-            json!({"type": "reassign", "id": "t1", "holder": "worker"}),
+            json!({"type": "assign", "id": "t1", "holder": "worker"}),
         )
         .await;
     assert_eq!(three["holder"], "worker", "{three}");
@@ -473,7 +462,7 @@ async fn holder_must_exist() {
     let re = r
         .call(
             "lead",
-            json!({"type": "reassign", "id": "t1", "holder": "nobody"}),
+            json!({"type": "assign", "id": "t1", "holder": "nobody"}),
         )
         .await;
     assert_eq!(re["reason"], "not_found", "{re}");
@@ -647,7 +636,7 @@ async fn get_lists_children_and_history() {
     .await;
     r.call(
         "lead",
-        json!({"type": "reassign", "id": "mid", "holder": "worker"}),
+        json!({"type": "assign", "id": "mid", "holder": "worker"}),
     )
     .await;
     let top = r.call("lead", json!({"type": "get", "id": "top"})).await;
@@ -890,7 +879,7 @@ async fn fork_from_needs_agent_and_mark() {
 }
 
 #[tokio::test]
-async fn assign_sets_the_facts_and_reassign_keeps_them_in_history() {
+async fn assign_sets_the_facts_and_keeps_them_in_history() {
     let tmp = TempDir::new().unwrap();
     let r = rig(&tmp).await;
     r.add("lead", "t1", json!({})).await;
@@ -905,7 +894,7 @@ async fn assign_sets_the_facts_and_reassign_keeps_them_in_history() {
     let b = r
         .call(
             "lead",
-            json!({"type": "reassign", "id": "t1", "holder": "worker", "versions": vers(2),
+            json!({"type": "assign", "id": "t1", "holder": "worker", "versions": vers(2),
                    "source_version": "v2"}),
         )
         .await;
@@ -922,7 +911,7 @@ async fn assign_sets_the_facts_and_reassign_keeps_them_in_history() {
     let c = r
         .call(
             "lead",
-            json!({"type": "reassign", "id": "t1", "holder": "sublead", "versions": []}),
+            json!({"type": "assign", "id": "t1", "holder": "sublead", "versions": []}),
         )
         .await;
     assert_eq!(c["versions"], json!([]), "{c}");
@@ -942,7 +931,7 @@ async fn history_item_omits_facts_when_none_were_given() {
     let b = r
         .call(
             "lead",
-            json!({"type": "reassign", "id": "t1", "holder": "worker"}),
+            json!({"type": "assign", "id": "t1", "holder": "worker"}),
         )
         .await;
     for item in b["history"].as_array().unwrap() {
@@ -1217,41 +1206,6 @@ async fn disabled_refusal_reason_is_code_error_is_sentence() {
 }
 
 #[tokio::test]
-async fn already_held_refusal_reason_is_code() {
-    let tmp = TempDir::new().unwrap();
-    let r = rig(&tmp).await;
-    r.add("lead", "t1", json!({})).await;
-    let first = json!({"type": "assign", "id": "t1", "holder": "sublead"});
-    r.call("lead", first).await;
-    let again = r
-        .call(
-            "lead",
-            json!({"type": "assign", "id": "t1", "holder": "worker"}),
-        )
-        .await;
-    assert_shape(&again, "already_held");
-    assert!(
-        again["error"].as_str().unwrap().contains("reassign"),
-        "{again}"
-    );
-}
-
-#[tokio::test]
-async fn not_held_refusal_reason_is_code() {
-    let tmp = TempDir::new().unwrap();
-    let r = rig(&tmp).await;
-    r.add("lead", "t1", json!({})).await;
-    let out = r
-        .call(
-            "lead",
-            json!({"type": "reassign", "id": "t1", "holder": "worker"}),
-        )
-        .await;
-    assert_shape(&out, "not_held");
-    assert!(out["error"].as_str().unwrap().contains("assign"), "{out}");
-}
-
-#[tokio::test]
 async fn not_in_subtree_refusal_reason_is_code() {
     let tmp = TempDir::new().unwrap();
     let r = rig(&tmp).await;
@@ -1346,14 +1300,15 @@ async fn every_write_publishes_task_changed_naming_the_task_and_the_change() {
         changes(&mut rx),
         vec![json!({"type": CHANGED, "change": "assign", "task": "t1"})]
     );
+    // a second assign (the holder replaced) is one more change
     r.call(
         "lead",
-        json!({"type": "reassign", "id": "t1", "holder": "sublead"}),
+        json!({"type": "assign", "id": "t1", "holder": "sublead"}),
     )
     .await;
     assert_eq!(
         changes(&mut rx),
-        vec![json!({"type": CHANGED, "change": "reassign", "task": "t1"})]
+        vec![json!({"type": CHANGED, "change": "assign", "task": "t1"})]
     );
     r.call(
         "lead",

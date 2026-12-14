@@ -98,8 +98,8 @@ agents:
       # its tools, beside it under `user` (an agent calls its own tree by position, so a tool
       # under the lead would be wholly the lead's): only these verbs. `merge` is the main lead's
       # alone; the cards hand the agents it spawns the rest.
-      bundles: {call: [bundle, create, get_count, fleet, reflect]}
-      tasks: {call: [pull, list, get, add, assign, reassign, status, report]}
+      bundles: {call: [bundle, create, reflect]}
+      tasks: {call: [pull, list, get, add, assign, status, report]}
       github: {call: [issues, issue_view, issue_edit, issue_state, comment, label, project_field_set, pr_create, pr_status, staleness, push, merge]}
       worker_exec: {call: [run, start, status]}
       worker_files: {call: [read, write]}
@@ -135,8 +135,12 @@ agents:
     can:
       github_credentials: {call: [get]}
   - id: bundles
-    # it makes each child FOR ITS ASKER: the asker's lines write the child, so it holds none
+    # it makes each child FOR ITS ASKER: the asker's lines write the child, so it holds none for
+    # that. Its one line: the root's reflect, which its view's read of who runs (a web `reflect`
+    # naming `handler_modules`) is sent on with, as the stock agent list reads the tree
     handler_module: agentic_resources.tools
+    can:
+      '@root': {call: [reflect]}
   - id: tasks
     # the team's one tasks agent: its tables in the home's `memory`, its tracker the github
     # connector (`pull` reads the ready issues through it: its `reflect` for the repos, then

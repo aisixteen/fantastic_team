@@ -141,11 +141,11 @@ pub async fn single_end(
 
 // ---- lead_spawns_two -----------------------------------------------------------------------
 
-/// The `t.vars` key of the registry's count right after start: the shipped lead runs on a card,
+/// The `t.vars` key of how many run on the spawnable bundles right after start: the shipped lead runs on a card,
 /// so a test's count returns to it, not to zero.
 pub const RUNNING_AT_START: &str = "running_at_start";
 
-/// The registry's count right after start ([`RUNNING_AT_START`]).
+/// How many run on the spawnable bundles right after start ([`RUNNING_AT_START`]).
 #[must_use]
 pub fn running_at_start(t: &TeamCtx) -> Value {
     t.vars
@@ -169,8 +169,8 @@ async fn registry_lead(
     )
     .await?;
     check_in_leads(t, &[LEAD]);
-    let start = t.team().result("bundles", json!({"type": "get_count"})).await;
-    t.vars.insert(RUNNING_AT_START.into(), start["running"].to_string());
+    let start = t.team().runs_on(&[]).await;
+    t.vars.insert(RUNNING_AT_START.into(), start.len().to_string());
     let mut expect = provider_there(t);
     expect.insert(LEAD.into(), hp(LEAD_BUNDLE, "user"));
     expect.insert("bundles".into(), hp("agentic_resources.tools", "user"));
@@ -184,14 +184,11 @@ async fn registry_lead(
 /// The start failed.
 pub async fn spawn_two_start(t: &mut TeamCtx, v: &mut V) -> Result<Shape> {
     let before = registry_lead(t, v, cli::spawn_bundles("lead_spawns_two")).await?;
-    let count = t
-        .team()
-        .result("bundles", json!({"type": "get_count"}))
-        .await;
+    let running = t.team().runs_on(&[]).await;
     v.check(
-        "the registry is on and counts what ran at start",
-        count == json!({"running": running_at_start(t)}),
-        count.to_string(),
+        "the registry is on and what runs is what ran at start",
+        json!(running.len()) == running_at_start(t),
+        format!("{running:?}"),
     );
     Ok(before)
 }
@@ -262,14 +259,11 @@ pub async fn spawn_two_end(t: &TeamCtx, v: &mut V, before: &Shape) {
         &after == before,
         format!("before {:?} after {:?}", keys(before), keys(&after)),
     );
-    let count = t
-        .team()
-        .result("bundles", json!({"type": "get_count"}))
-        .await;
+    let running = t.team().runs_on(&[]).await;
     v.check(
-        "the registry counts only what ran at start",
-        count["running"] == running_at_start(t),
-        count.to_string(),
+        "only what ran at start runs",
+        json!(running.len()) == running_at_start(t),
+        format!("{running:?}"),
     );
     // the cadencer's word comes on its own clock, after the team changed: it wakes the lead, a
     // request the plug answers as a notice (the plug's event); 10 s is a failure guard
@@ -431,11 +425,11 @@ pub async fn spawn_leads_end(t: &TeamCtx, v: &mut V, before: &Shape) {
         &after == before,
         format!("before {:?} after {:?}", keys(before), keys(&after)),
     );
-    let count = team.result("bundles", json!({"type": "get_count"})).await;
+    let running = team.runs_on(&[]).await;
     v.check(
-        "the registry counts only what ran at start",
-        count["running"] == running_at_start(t),
-        count.to_string(),
+        "only what ran at start runs",
+        json!(running.len()) == running_at_start(t),
+        format!("{running:?}"),
     );
 }
 
@@ -454,7 +448,7 @@ pub const S1_REPORT: &str = "s1 done: adder.py is fixed and committed";
 
 /// The outcome of the busy/stuck run: the lead read the slow sub-lead `generating` on both
 /// check-ins and left it; it read the idle one NOT generating with no new row on both, stopped it
-/// and said `task failed: …`; both are deleted and the registry counts none.
+/// and said `task failed: …`; both are deleted and none of them runs.
 pub async fn busy_stuck_end(t: &TeamCtx, v: &mut V, before: &Shape, report: &str) {
     let team = t.team();
     let m = t.model();
@@ -557,16 +551,16 @@ pub async fn busy_stuck_end(t: &TeamCtx, v: &mut V, before: &Shape, report: &str
         &tree == before,
         format!("before {:?} after {:?}", keys(before), keys(&tree)),
     );
-    let count = team.result("bundles", json!({"type": "get_count"})).await;
+    let running = team.runs_on(&[]).await;
     v.check(
-        "the registry counts only what ran at start",
-        count["running"] == running_at_start(t),
-        count.to_string(),
+        "only what ran at start runs",
+        json!(running.len()) == running_at_start(t),
+        format!("{running:?}"),
     );
 }
 
 /// The tree a spawning run leaves (the real-model twins): no spawned agent, no orphan, the
-/// records the run started with (a lead's scheduler may stay), the registry's count at start.
+/// records the run started with (a lead's scheduler may stay), as many running as at start.
 pub async fn spawned_cleaned_up(t: &TeamCtx, v: &mut V, before: &Shape) {
     let team = t.team();
     let after = cli::tree(team).await;
@@ -590,8 +584,8 @@ pub async fn spawned_cleaned_up(t: &TeamCtx, v: &mut V, before: &Shape) {
         &after == before,
         format!("before {:?} after {:?}", keys(before), keys(&after)),
     );
-    let count = team.result("bundles", json!({"type": "get_count"})).await;
-    v.check("the registry counts only what ran at start", count["running"] == running_at_start(t), count.to_string());
+    let running = team.runs_on(&[]).await;
+    v.check("only what ran at start runs", json!(running.len()) == running_at_start(t), format!("{running:?}"));
 }
 
 #[cfg(test)]

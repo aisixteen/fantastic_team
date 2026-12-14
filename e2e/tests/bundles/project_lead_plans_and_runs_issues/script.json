@@ -21,8 +21,6 @@
       },
       "bundles": {
        "call": [
-        "fleet",
-        "get_count",
         "reflect"
        ]
       },
@@ -112,8 +110,14 @@
   "say": "Reading my room.",
   "calls": [
    {
-    "target": "bundles",
-    "type": "get_count"
+    "target": "{{pl}}",
+    "type": "reflect",
+    "args": {
+     "tree": "ids",
+     "handler_modules": [
+      "worker"
+     ]
+    }
    }
   ]
  },

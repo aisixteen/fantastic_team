@@ -84,20 +84,6 @@ impl JsonSchema for Create {
     }
 }
 
-/// The agents running on a spawnable bundle, per bundle, read from the tree (survives restart). Returns {bundles:{<bundle>:[{id}]}}.
-#[derive(Debug, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct Fleet {}
-
-/// How many agents run on spawnable bundles, read from the tree. Returns {running}.
-#[derive(Debug, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct GetCount {
-    /// The bundle to count; omitted = all spawnable bundles together.
-    #[schemars(length(min = 1))]
-    pub bundle: Option<String>,
-}
-
 /// The kernel starts the registry (it creates or loads it): from here on it follows the kernel's lifecycle stream and publishes `fleet_changed` on its own id for each agent made or deleted on a spawnable bundle. Idempotent. Returns {following: true}.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -111,7 +97,5 @@ fantastic_kernel::verbs! {
     "boot" => Boot,
     "bundle" => Bundle,
     "create" => Create,
-    "fleet" => Fleet,
-    "get_count" => GetCount,
     "web_call" => WebCall,
 }

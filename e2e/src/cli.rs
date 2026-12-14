@@ -785,7 +785,7 @@ pub async fn bundles_served(team: &Team) -> bool {
 /// The registry's spawned tree rooted at a `project_lead` (what the cadencer digests, in
 /// bundles mode): the shipped lead spawns it through the registry, on its own lines (the test's
 /// script opens with that turn and the lead's `done`). Returns `{id, bundle, provider, model}`
-/// of the agent the registry made, from its fleet.
+/// of the agent the registry made, from who runs on `project_lead` (the root's reflect).
 ///
 /// # Errors
 /// The lead's turns were not played.
@@ -794,8 +794,7 @@ pub async fn spawn_project_lead(t: &mut TeamCtx) -> Result<Value> {
     if !hand_over(t, "Start a project lead.", 60.0, None, Some(upto)).await {
         return Err(format!("the lead did not spawn the project lead: served {}", t.model().served()).into());
     }
-    let fleet = t.team().result("bundles", json!({"type": "fleet"})).await;
-    let id = fleet["bundles"]["project_lead"][0]["id"].as_str().unwrap_or("").to_string();
+    let id = t.team().runs_on(&["project_lead"]).await.into_iter().next().unwrap_or_default();
     let rec = t.team().agents().await.get(&id).cloned().unwrap_or(Value::Null);
     Ok(json!({"id": id, "bundle": "project_lead", "provider": rec["provider_id"], "model": rec["model"]}))
 }
