@@ -31,17 +31,16 @@ pub fn page_url(host: &str, port: u16, canvas: &str) -> String {
     )
 }
 
-/// The main canvas the root of seeded state folder `state` names (its `canvas_id`, as base's
-/// shell reads it: the field, never an id).
-pub fn main_canvas(state: &std::path::Path) -> Result<String, String> {
-    let p = state.join("agent.yaml");
-    let text = std::fs::read_to_string(&p).map_err(|e| format!("{}: {e}", p.display()))?;
-    let root: serde_yaml::Value = serde_yaml::from_str(&text).map_err(|e| format!("{}: {e}", p.display()))?;
-    root.get(fantastic_tui::ids::CANVAS)
-        .and_then(serde_yaml::Value::as_str)
+/// The main canvas: the root's `canvas_id`, as base's stock blueprint gives it to the root at
+/// boot (the field, never an id); read before the boot, when a fresh folder has no root yet.
+pub fn main_canvas() -> Result<String, String> {
+    let field = fantastic_tui::ids::CANVAS;
+    fantastic_tui::root_fields()?
+        .get(field)
+        .and_then(serde_json::Value::as_str)
         .filter(|s| !s.is_empty())
         .map(str::to_string)
-        .ok_or_else(|| format!("{}: the root names no `{}`", p.display(), fantastic_tui::ids::CANVAS))
+        .ok_or_else(|| format!("the blueprint's root names no `{field}`"))
 }
 
 /// Cut `webui [--port N] [--host ADDR]` out of `argv`. Returns what it was given (none
@@ -190,12 +189,7 @@ mod tests {
     }
 
     #[test]
-    fn the_main_canvas_is_the_one_the_root_names() {
-        let dir = tempfile::TempDir::new().unwrap();
-        assert!(main_canvas(dir.path()).is_err(), "no root record");
-        std::fs::write(dir.path().join("agent.yaml"), "handler_module: kernel\ncanvas_id: c9\n").unwrap();
-        assert_eq!(main_canvas(dir.path()).unwrap(), "c9");
-        std::fs::write(dir.path().join("agent.yaml"), "handler_module: kernel\n").unwrap();
-        assert!(main_canvas(dir.path()).unwrap_err().contains("canvas_id"));
+    fn the_main_canvas_is_the_one_the_blueprint_root_names() {
+        assert_eq!(main_canvas().unwrap(), "canvas_root");
     }
 }

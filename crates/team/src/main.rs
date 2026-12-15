@@ -44,7 +44,7 @@ fn main() -> ExitCode {
             .as_ref()
             .and_then(|w| w.bind.as_deref())
             .unwrap_or(fantastic_web::DEFAULT_HOST);
-        match fantastic_tui::state_dir_of(&argv).and_then(|s| fantastic_team::webui::main_canvas(&s)) {
+        match fantastic_team::webui::main_canvas() {
             Ok(canvas) => println!(
                 "the team page: {}",
                 fantastic_team::webui::page_url(host, port, &canvas)
