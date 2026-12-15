@@ -209,6 +209,7 @@ agents:
   can:
     '@root': {call: [reflect]}
     user:
+      call: [reflect, watch, history, rows, status, send, stop, context_clear, inquiries, set, list, get, pr_status]
       create:
         who: ['*']
         what:
@@ -227,7 +228,6 @@ agents:
           sublead: {'*': '*'}
           remote_sublead: {'*': '*'}
           scheduler.tools: {'*': '*'}
-    user: {call: [reflect, watch, history, rows, status, send, stop, context_clear, inquiries, set, list, get, pr_status]}
     lead: {update: [provider_id, model, max_tokens, call_form, post_system_prompt, can]}
     github: {update: [api_url, git, repos, directive, can]}
     cli_credentials: {call: [set]}
