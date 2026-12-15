@@ -620,19 +620,18 @@ mod tests {
         k.stop().await;
     }
 
-    /// The worker's tools are children of `user`, outside the lead's tree: the page's leg holds a
-    /// `reflect` line on the lead (and so its whole tree), and it must not reach them. The lead
-    /// holds its own lines on them.
+    /// The worker's tools are children of `user`, outside the lead's tree: the page's leg holds
+    /// lines on the lead (and so its whole tree), and it may call none of their verbs (its stock
+    /// `answer_inquiry` line on `user` lets it read them, as base's reflect does). The lead holds
+    /// its own lines on them.
     #[tokio::test(flavor = "multi_thread")]
     async fn the_page_leg_is_refused_on_the_workers_tools() {
         let dir = tempfile::TempDir::new().unwrap();
         assert!(seed(dir.path()).unwrap());
         let k = boot_at(dir.path(), Seed::Team, &[], None).await;
-        for tool in [WORKER_EXEC, WORKER_FILES] {
+        for (tool, verb) in [(WORKER_EXEC, "run"), (WORKER_FILES, "write")] {
             assert!(k.exists(tool), "{tool} is made");
-            // a caller with no line reaches no agent: the refusal reads as an unknown agent
-            let r = as_caller(&k, WS_ID, tool, json!({"type": "reflect"})).await;
-            assert!(r.get("error").is_some(), "{WS_ID} -> {tool} reflect: {r}");
+            assert!(!k.may_call(&AgentId::from(WS_ID), verb, &AgentId::from(tool)), "{WS_ID} -> {tool} {verb}");
             // the lead holds its own line on the tool
             let ok = as_caller(&k, LEAD, tool, json!({"type": "reflect"})).await;
             assert!(ok.get("error").is_none(), "{LEAD} -> {tool} reflect: {ok}");

@@ -793,11 +793,10 @@ async fn who_runs_lists_each_bundles_agents_and_no_stray_one() {
     want.sort();
     assert_eq!(r.running(&["writer"]).await, want, "the stray agent is not listed");
     assert_eq!(r.running(&["reviewer"]).await, vec![v1]);
-    // the registry's own reflect, with no `handler_modules`, is still its own answer
+    // the registry's own reflect names its kinds
     let own = send(&r.kernel, &r.reg, json!({"type": "reflect"})).await;
     let names = own["bundles"].as_array().unwrap_or_else(|| panic!("{own}"));
     assert!(names.contains(&json!("writer")) && names.contains(&json!("reviewer")), "{own}");
-    assert!(own.get("tree").is_none(), "{own}");
 }
 
 // ── spawn from a fork point ─────────────────────────────────────────
