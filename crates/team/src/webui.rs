@@ -22,12 +22,26 @@ pub struct WebUi {
 /// Why the two are refused together.
 pub const WITH_CANVAS: &str = "`webui` and `canvas` cannot run together: both put a socket leg on the web host's one /{host_id}/ws route and the second would win; run one of them";
 
-/// The page the web host serves for `webui`, at the authority a browser dials for `host`.
-pub fn page_url(host: &str, port: u16) -> String {
+/// The page the web host serves for `webui`, at the authority a browser dials for `host`, open on
+/// canvas `canvas`: base's page names its canvas in the URL and has no default (fantastic#1125).
+pub fn page_url(host: &str, port: u16, canvas: &str) -> String {
     format!(
-        "http://{}{PAGE_PATH}",
+        "http://{}{PAGE_PATH}?canvas={canvas}",
         fantastic_tui::canvas_authority(host, port)
     )
+}
+
+/// The main canvas the root of seeded state folder `state` names (its `canvas_id`, as base's
+/// shell reads it: the field, never an id).
+pub fn main_canvas(state: &std::path::Path) -> Result<String, String> {
+    let p = state.join("agent.yaml");
+    let text = std::fs::read_to_string(&p).map_err(|e| format!("{}: {e}", p.display()))?;
+    let root: serde_yaml::Value = serde_yaml::from_str(&text).map_err(|e| format!("{}: {e}", p.display()))?;
+    root.get(fantastic_tui::ids::CANVAS)
+        .and_then(serde_yaml::Value::as_str)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .ok_or_else(|| format!("{}: the root names no `{}`", p.display(), fantastic_tui::ids::CANVAS))
 }
 
 /// Cut `webui [--port N] [--host ADDR]` out of `argv`. Returns what it was given (none
@@ -162,16 +176,26 @@ mod tests {
     #[test]
     fn the_page_url_names_a_dialable_host() {
         assert_eq!(
-            page_url("127.0.0.1", 8123),
-            "http://127.0.0.1:8123/canvas_page/file/index.html"
+            page_url("127.0.0.1", 8123, "canvas_root"),
+            "http://127.0.0.1:8123/canvas_page/file/index.html?canvas=canvas_root"
         );
         assert_eq!(
-            page_url("0.0.0.0", 8123),
-            "http://localhost:8123/canvas_page/file/index.html"
+            page_url("0.0.0.0", 8123, "c2"),
+            "http://localhost:8123/canvas_page/file/index.html?canvas=c2"
         );
         assert_eq!(
-            page_url("::1", 8123),
-            "http://[::1]:8123/canvas_page/file/index.html"
+            page_url("::1", 8123, "canvas_root"),
+            "http://[::1]:8123/canvas_page/file/index.html?canvas=canvas_root"
         );
+    }
+
+    #[test]
+    fn the_main_canvas_is_the_one_the_root_names() {
+        let dir = tempfile::TempDir::new().unwrap();
+        assert!(main_canvas(dir.path()).is_err(), "no root record");
+        std::fs::write(dir.path().join("agent.yaml"), "handler_module: kernel\ncanvas_id: c9\n").unwrap();
+        assert_eq!(main_canvas(dir.path()).unwrap(), "c9");
+        std::fs::write(dir.path().join("agent.yaml"), "handler_module: kernel\n").unwrap();
+        assert!(main_canvas(dir.path()).unwrap_err().contains("canvas_id"));
     }
 }

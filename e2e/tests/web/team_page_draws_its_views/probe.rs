@@ -123,7 +123,7 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     let mut chrome = Chrome::launch(argv, &t.run_dir.join("chrome.log"), cdp)?;
     let pg = attach(&mut chrome, Duration::from_secs(30)).await?;
     pg.keep_ws_log();
-    pg.open(&format!("http://127.0.0.1:{port}{PAGE}")).await?;
+    pg.open(&format!("http://127.0.0.1:{port}{PAGE}?canvas={}", fantastic_e2e::browser::canvas::CANVAS)).await?;
 
     let ui = &Ui::new(&pg);
     // 1: the kernel list draws and shows the current kernel (its row keyed `here`)

@@ -302,7 +302,7 @@ fn webui_announces_the_page_it_serves() {
         }
     }
     assert!(
-        seen.contains(&format!("the team page: http://127.0.0.1:{port}{PAGE}")),
+        seen.contains(&format!("the team page: http://127.0.0.1:{port}{PAGE}?canvas=canvas_root")),
         "{seen}"
     );
 }
