@@ -121,7 +121,7 @@ test("github review text, short sha and the number field", () => {
   for (const bad of ["", "0", "x", "1.5"]) assert.equal(gh.prNumber(bad), null, bad);
 });
 
-const res = load(at("../../agentic_resources/src/view.html"), "// pure (agentic_resources)", ["cardOf", "kindRows", "runningTotal", "runText", "errorsText", "errorLine", "grantNames", "chosen"]);
+const res = load(at("../../agentic_resources/src/view.html"), "// pure (agentic_resources)", ["cardOf", "kindRows", "errorsText", "errorLine", "grantNames", "chosen"]);
 
 test("resources: a kind's card is its own card as base's reflect lists it", () => {
   assert.deepEqual(plain(res.cardOf({ name: "worker", sentence: "Does one task", record: { can: { files: { call: ["read"] } }, post_system_prompt: "work" } })),
@@ -129,20 +129,13 @@ test("resources: a kind's card is its own card as base's reflect lists it", () =
   assert.deepEqual(plain(res.cardOf({ name: "plain" })), { name: "plain", purpose: "", directive: "" });
 });
 
-test("resources: a kind row counts the agents the root's reflect lists for it", () => {
-  const rows = plain(res.kindRows(
-    [{ name: "worker", purpose: "Does one task" }, { name: "reviewer", purpose: "Reads a diff" }, { name: "lead" }, { purpose: "no name" }],
-    { worker: { tree: ["w1", { id: "w2", pruned: 1 }, {}] }, reviewer: { error: "no" }, lead: { tree: ["w1"] } }
-  ));
-  assert.deepEqual(rows.map((r) => [r.name, r.running]), [["worker", 2], ["reviewer", 0], ["lead", 1]]);
-  assert.deepEqual(rows[0].ids, ["w1", "w2"]);
-  assert.equal(res.runningTotal(rows), 2, "an id listed under two kinds runs once");
-  assert.deepEqual(plain(res.kindRows(undefined, undefined)), []);
+test("resources: a kind row is a named kind and its purpose", () => {
+  const rows = plain(res.kindRows([{ name: "worker", purpose: "Does one task" }, { name: "lead" }, { purpose: "no name" }]));
+  assert.deepEqual(rows, [{ name: "worker", purpose: "Does one task" }, { name: "lead", purpose: "" }]);
+  assert.deepEqual(plain(res.kindRows(undefined)), []);
 });
 
-test("resources: the chip, the errors line, the grants and the chosen kind", () => {
-  assert.equal(res.runText(7), "7 running");
-  assert.equal(res.runText(undefined), "0 running");
+test("resources: the errors line, the grants and the chosen kind", () => {
   assert.equal(res.errorsText([]), "");
   assert.equal(res.errorsText(["x"]), "1 error");
   assert.equal(res.errorsText(["x", "y"]), "2 errors");

@@ -349,15 +349,16 @@ impl Rig {
     }
     /// Who runs on `bundles`: the view's read, a web `reflect` naming them (the root's reflect).
     async fn running(&self, bundles: &[&str]) -> Vec<String> {
-        running_on(&self.kernel, &self.reg, bundles).await
+        running_on(&self.kernel, bundles).await
     }
 }
 
-/// Who runs on `bundles`, read through registry `reg`'s `reflect` (sent on to the root), sorted.
-async fn running_on(kernel: &Arc<Kernel>, reg: &str, bundles: &[&str]) -> Vec<String> {
+/// Who runs on `bundles`: the root's `reflect` naming them, sorted.
+async fn running_on(kernel: &Arc<Kernel>, bundles: &[&str]) -> Vec<String> {
+    let root = kernel.root().expect("a root").id.as_str().to_string();
     let r = send(
         kernel,
-        reg,
+        &root,
         json!({"type": "reflect", "tree": "ids", "handler_modules": bundles}),
     )
     .await;
@@ -767,7 +768,7 @@ async fn who_runs_after_spawn_delete_restart() {
         &[("writer.md", WRITER), ("reviewer.md", REVIEWER)],
     ); // the bundles load before the tree
     k2.load(state).unwrap();
-    assert_eq!(running_on(&k2, &r.reg, &["writer"]).await, vec![b], "rebuilt from the records");
+    assert_eq!(running_on(&k2, &["writer"]).await, vec![b], "rebuilt from the records");
 }
 
 #[tokio::test]

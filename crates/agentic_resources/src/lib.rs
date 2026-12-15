@@ -226,13 +226,12 @@ impl Handler for AgenticResourcesBundle {
         call: Self::Call,
         kernel: &Arc<Kernel>,
     ) -> Result<Reply, BundleError> {
-        // the view's reads (#1125: its renderer calls `reflect` here, as itself): one naming
-        // `handler_modules` is the root's reflect, sent on as the registry ([`who_runs`]); one
-        // naming `bundle_names` is the registry's own reflect with base's flags ([`own_cards`])
-        match &call {
-            verbs::Call::Reflect(r) if r.handler_modules.is_some() => return Ok(who_runs(kernel, r).await),
-            verbs::Call::Reflect(r) if r.bundle_names.is_some() => return Ok(own_cards(agent_id, kernel, r).await),
-            _ => {}
+        // the view's read (#1125: its renderer calls `reflect` here): one naming `bundle_names`
+        // is the registry's own reflect with base's flags ([`own_cards`])
+        if let verbs::Call::Reflect(r) = &call {
+            if r.bundle_names.is_some() {
+                return Ok(own_cards(agent_id, kernel, r).await);
+            }
         }
         if kernel.resolve_target(agent_id.as_str()).is_none() {
             return Ok(None);
@@ -567,31 +566,6 @@ async fn create_from<F, Fut>(
             .await;
         })
         .await;
-}
-
-/// The view's read of who runs (a `reflect` naming `handler_modules`): base's `reflect`
-/// with those flags, sent on to the kernel's root AS THE REGISTRY (its line on the root), the
-/// root's settle answering (#795). The registry's own tree holds none of them.
-async fn who_runs(kernel: &Arc<Kernel>, flags: &fantastic_kernel::declared::common::Reflect) -> Reply {
-    let mut payload = match serde_json::to_value(flags) {
-        Ok(v) => v,
-        Err(e) => return Some(refusal::refusal(refusal::BAD_ARG, format!("reflect: {e}"))),
-    };
-    payload["type"] = json!("reflect");
-    let root = kernel
-        .root()
-        .map_or_else(|| AgentId::from("kernel"), |r| r.id.clone());
-    let d = match kernel.defer() {
-        Ok(d) => d,
-        Err(refused) => return Some(refused),
-    };
-    let k = Arc::clone(kernel);
-    kernel
-        .call_then(Item::new(root, payload), move |out| async move {
-            k.settle_deferred(d.pid(), Outcome::of_reply(Some(d.pid()), out.result));
-        })
-        .await;
-    None
 }
 
 /// THE CARDS of the bundles a `reflect` names (`bundle_names`): base's reflect flags on the

@@ -203,7 +203,8 @@ agents:
     github: {call: [reflect, watch, pr_status]}
     bundles: {call: [reflect, watch]}
 # THE STOCK `web`, above `mcp` and `canvas_ws`, holds the cap of their lines (its tree holds
-# none of the targets): the CLI leg's, and the page leg's (its call lines). It calls nothing with them.
+# none of the targets): the CLI leg's, and on `user`'s tree (the lead, tasks, github, bundles) the
+# page leg's call lines. It calls nothing with them.
 - id: web
   can:
     '@root': {call: [reflect]}
@@ -226,11 +227,12 @@ agents:
           sublead: {'*': '*'}
           remote_sublead: {'*': '*'}
           scheduler.tools: {'*': '*'}
-    lead: {call: [reflect, watch, history, rows, status, send, stop, context_clear, inquiries, set], update: [provider_id, model, max_tokens, call_form, post_system_prompt, can]}
-    github: {call: [reflect, watch, pr_status], update: [api_url, git, repos, directive, can]}
+    user: {call: [reflect, watch, history, rows, status, send, stop, context_clear, inquiries, set, list, get, pr_status]}
+    lead: {update: [provider_id, model, max_tokens, call_form, post_system_prompt, can]}
+    github: {update: [api_url, git, repos, directive, can]}
     cli_credentials: {call: [set]}
     worker_exec: {update: [cwd, env, inherit_env]}
-    bundles: {call: [reflect, watch], update: [tiers]}
+    bundles: {update: [tiers]}
     tasks: {call: [pull, add, list, get, reflect, watch]}
     memory: {call: [append, read, search]}
 # THE CODING CLI'S LEG: the stock `mcp` (every `fantastic_team send` and every MCP client runs as

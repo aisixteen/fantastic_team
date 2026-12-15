@@ -1,36 +1,19 @@
-<span class="chip" id="run" hidden>-</span>
 <div class="pg" id="pg"></div>
 <script>
 {{helpers}}
 // pure (agentic_resources)
-// the ids of a base `reflect {tree: "ids"}` reply (an id, or a pruned stub by its id)
-function treeIds(r) {
-  var t = r && Array.isArray(r.tree) ? r.tree : [];
-  return t.map(function (x) { return typeof x === "string" ? x : txt(x && x.id); }).filter(function (x) { return x !== ""; });
-}
 // a kind as base's reflect lists it (`bundles: all` with `bundle_names`): its name, its own card's
 // purpose (`sentence`), lines (`record.can`) and directive (`record.post_system_prompt`)
 function cardOf(entry) {
   var rec = entry && entry.record && typeof entry.record === "object" ? entry.record : {};
   return { name: txt(entry && entry.name), purpose: txt(entry && entry.sentence), grants: rec.can, directive: txt(rec.post_system_prompt) };
 }
-// the rows of the kinds table: a kind {name, purpose} with how many of its agents run (the ids
-// the root's reflect lists for it, by kind name)
-function kindRows(bundles, running) {
-  var by = running && typeof running === "object" ? running : {};
+// the rows of the kinds table: a kind {name, purpose}
+function kindRows(bundles) {
   return (Array.isArray(bundles) ? bundles : []).filter(function (b) { return b && typeof b.name === "string"; }).map(function (b) {
-    var ids = treeIds(by[b.name]);
-    return { name: b.name, purpose: txt(b.purpose), running: ids.length, ids: ids };
+    return { name: b.name, purpose: txt(b.purpose) };
   });
 }
-// how many agents run: every id of the rows once
-function runningTotal(rows) {
-  var seen = {};
-  rows.forEach(function (r) { r.ids.forEach(function (id) { seen[id] = true; }); });
-  return Object.keys(seen).length;
-}
-// the chip: how many agents run
-function runText(n) { return count(n) + " running"; }
 // "1 error" / "3 errors", or "" for none
 function errorsText(errors) {
   var n = Array.isArray(errors) ? errors.length : 0;
@@ -52,7 +35,6 @@ function chosen(rows, name) {
 // end pure
 var AGENT = "{{agent}}";
 var pg = document.getElementById("pg");
-var runChip = document.getElementById("run");
 var pick = "";
 var last = null;
 
@@ -68,23 +50,21 @@ function kindDetail(row, card) {
   put(inn, dl, h("div", "sub", "directive"), put(h("div", "code"), h("pre", null, txt(card.directive))));
   return put(sec, inn);
 }
-function render(bundles, running) {
-  var rows = kindRows(bundles && bundles.bundles, running);
-  runChip.textContent = runText(runningTotal(rows));
+function render(bundles) {
+  var rows = kindRows(bundles && bundles.bundles);
   var sel = chosen(rows, pick);
   pg.textContent = "";
   // the chip sits at the end of the name row (the page's title bar says the path)
-  put(pg, put(h("div", "ttl"), h("h1", null, AGENT), pillOf("tool"), h("span", "gap"), runChip));
-  runChip.hidden = false;
+  put(pg, put(h("div", "ttl"), h("h1", null, AGENT), pillOf("tool"), h("span", "gap")));
 
-  var kinds = section("Kinds", "kinds · reflect {tree: ids, handler_modules}");
+  var kinds = section("Kinds", "kinds · reflect {bundles: all, bundle_names}");
   var tbl = h("div", "tbl");
-  tbl.style.setProperty("--c", "1fr 1.7fr 70px");
-  put(tbl, put(h("div", "tr th"), h("span", null, "kind"), h("span", null, "purpose"), h("span", null, "running")));
+  tbl.style.setProperty("--c", "1fr 1.7fr");
+  put(tbl, put(h("div", "tr th"), h("span", null, "kind"), h("span", null, "purpose")));
   rows.forEach(function (r) {
     var b = h("button", "tr" + (sel && sel.name === r.name ? " on" : ""));
     b.setAttribute("aria-label", "kind " + r.name);
-    put(b, put(h("span", "m"), h("b", null, r.name)), h("span", "t2 ell", r.purpose), h("span", "m", r.running));
+    put(b, put(h("span", "m"), h("b", null, r.name)), h("span", "t2 ell", r.purpose));
     b.addEventListener("click", function () { pick = r.name; paint(); });
     put(tbl, b);
   });
@@ -102,31 +82,22 @@ function render(bundles, running) {
     var slot = h("div", "col");
     put(right, slot);
     slot.appendChild(kindDetail(sel, last && last.cards[sel.name]));
-    var run = section("Running agents", "reflect {tree: ids, handler_modules}");
-    var pills = h("div", "row2");
-    pills.style.gap = "4px";
-    sel.ids.forEach(function (id) { put(pills, pillOf(id)); });
-    if (sel.ids.length === 0) put(pills, h("span", "dim", "none running"));
-    slot.appendChild(put(run, put(h("div", "in"), pills)));
   }
   put(pg, put(h("div", "two"), left, right));
 }
-function paint() { if (last) render(last.bundles, last.running); }
+function paint() { if (last) render(last.bundles); }
 function refresh() {
   // the kinds are the names the registry reflects; their cards base's reflect of those bundles
-  // (`bundle_names`), and who runs on each the root's reflect of that kind (sent on by the registry)
+  // (`bundle_names`)
   return call(AGENT, { type: "reflect" }).then(function (r) {
     if (!r || r.error) { pg.textContent = ""; put(pg, h("div", "err", "The registry does not answer.")); return; }
     var names = Array.isArray(r.bundles) ? r.bundles : [];
     var cards = call(AGENT, { type: "reflect", tree: "none", bundles: "all", bundle_names: names });
-    var runs = Promise.all(names.map(function (n) { return call(AGENT, { type: "reflect", tree: "ids", handler_modules: [n] }); }));
-    return Promise.all([cards, runs]).then(function (got) {
+    return cards.then(function (got) {
       var byName = {};
-      (got[0] && Array.isArray(got[0].bundles) ? got[0].bundles : []).forEach(function (b) { var c = cardOf(b); if (c.name) byName[c.name] = c; });
+      (got && Array.isArray(got.bundles) ? got.bundles : []).forEach(function (b) { var c = cardOf(b); if (c.name) byName[c.name] = c; });
       var list = names.map(function (n) { return { name: n, purpose: byName[n] ? byName[n].purpose : "" }; });
-      var running = {};
-      names.forEach(function (n, i) { running[n] = got[1][i]; });
-      last = { bundles: { bundles: list, errors: [] }, running: running, cards: byName };
+      last = { bundles: { bundles: list, errors: [] }, cards: byName };
       paint();
     });
   });
