@@ -74,10 +74,6 @@ pub const MAN: &str = "A registry of spawnable bundles (meta bundles): create an
 
 /// The registry's own view (`view.html`): [`team_agent_view::renderer`] makes the module the page mounts.
 const VIEW: &str = include_str!("view.html");
-/// The `payload.type`s its `web_call` answers: the renderer's calls, each the verb it names. A
-/// `reflect` naming `handler_modules` is the root's reflect, sent on as the registry ([`who_runs`]);
-/// one naming `bundle_names` is the registry's own reflect with base's flags ([`own_cards`]).
-pub const WEB_TYPES: [&str; 1] = ["reflect"];
 
 /// The event the registry emits on its own id when its fleet changed.
 pub const FLEET_CHANGED: &str = "fleet_changed";
@@ -230,15 +226,13 @@ impl Handler for AgenticResourcesBundle {
         call: Self::Call,
         kernel: &Arc<Kernel>,
     ) -> Result<Reply, BundleError> {
-        let call = match call {
-            verbs::Call::WebCall(w) => match team_agent_view::web_own::<verbs::Call>(agent_id.as_str(), w.payload.r#type, w.payload.rest, &WEB_TYPES) {
-                Ok(verbs::Call::Reflect(r)) if r.handler_modules.is_some() => return Ok(who_runs(kernel, &r).await),
-                Ok(verbs::Call::Reflect(r)) if r.bundle_names.is_some() => return Ok(own_cards(agent_id, kernel, &r).await),
-                Ok(own) => return self.handle(agent_id, own, kernel).await,
-                Err(refused) => return Ok(Some(refused)),
-            },
-            other => other,
-        };
+        // the view's read (#1125: its renderer calls `reflect` here): one naming `bundle_names`
+        // is the registry's own reflect with base's flags ([`own_cards`])
+        if let verbs::Call::Reflect(r) = &call {
+            if r.bundle_names.is_some() {
+                return Ok(own_cards(agent_id, kernel, r).await);
+            }
+        }
         if kernel.resolve_target(agent_id.as_str()).is_none() {
             return Ok(None);
         }
@@ -263,8 +257,6 @@ impl Handler for AgenticResourcesBundle {
                     "enabled": true, "bundles": names, "tiers": tiers,
                 })
             }
-            // answered above, as the verb it names
-            verbs::Call::WebCall(_) => unreachable!("a web_call is answered before the match"),
             verbs::Call::Create(a) => {
                 // the create (or the fork) is a call made for the asker (#795): the verb
                 // defers its settle and the call's settle settles it
@@ -576,32 +568,7 @@ async fn create_from<F, Fut>(
         .await;
 }
 
-/// The view's read of who runs (a web `reflect` naming `handler_modules`): base's `reflect`
-/// with those flags, sent on to the kernel's root AS THE REGISTRY (its line on the root), the
-/// root's settle answering (#795). The registry's own tree holds none of them.
-async fn who_runs(kernel: &Arc<Kernel>, flags: &fantastic_kernel::declared::common::Reflect) -> Reply {
-    let mut payload = match serde_json::to_value(flags) {
-        Ok(v) => v,
-        Err(e) => return Some(refusal::refusal(refusal::BAD_ARG, format!("reflect: {e}"))),
-    };
-    payload["type"] = json!("reflect");
-    let root = kernel
-        .root()
-        .map_or_else(|| AgentId::from("kernel"), |r| r.id.clone());
-    let d = match kernel.defer() {
-        Ok(d) => d,
-        Err(refused) => return Some(refused),
-    };
-    let k = Arc::clone(kernel);
-    kernel
-        .call_then(Item::new(root, payload), move |out| async move {
-            k.settle_deferred(d.pid(), Outcome::of_reply(Some(d.pid()), out.result));
-        })
-        .await;
-    None
-}
-
-/// THE CARDS of the bundles a web `reflect` names (`bundle_names`): base's reflect flags on the
+/// THE CARDS of the bundles a `reflect` names (`bundle_names`): base's reflect flags on the
 /// registry's own reflect, read as the registry itself (its own tree: the whole catalog), so
 /// each named meta bundle comes with its own card (`sentence`, `record`).
 async fn own_cards(

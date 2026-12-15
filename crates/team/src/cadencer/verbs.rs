@@ -94,8 +94,6 @@ pub struct Configure {
 #[serde(deny_unknown_fields)]
 pub struct Status {}
 
-/// The web side: its renderer's `agent.call(payload)`.
-pub use fantastic_kernel::declared::web::WebCall;
 
 fantastic_kernel::verbs! {
     texts: crate::cadencer::SCHEMA_TEXTS;
@@ -104,5 +102,4 @@ fantastic_kernel::verbs! {
     "set" => Set,
     "configure" => Configure,
     "status" => Status,
-    "web_call" => WebCall,
 }

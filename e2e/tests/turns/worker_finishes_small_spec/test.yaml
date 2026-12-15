@@ -10,4 +10,3 @@ timeout: 1800
 plug: anthropic
 setup: provider_{{provider_shape}} team_forge
 hard_stop_minutes: 32
-only_backend: anthropic

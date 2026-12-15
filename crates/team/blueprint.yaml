@@ -14,8 +14,8 @@
 # (the cap). An agent hands out (to a child it makes) only what its own written lines hold.
 # Nothing in the team's code writes a line. A line a parent entry adds to a stock record is
 # checked by the seed writer as the kernel checks a line handed out: each ancestor of that
-# record whose tree does not hold the target holds the line too (the stock `web` holds
-# `web_call`, `reflect` and `watch` on `user`'s tree).
+# record whose tree does not hold the target holds the line too (the team's `web` entry adds
+# the cap of the page leg's lines below).
 #
 # ONE PLACEHOLDER is filled by the first run: `@work` is the team folder's work dir (an
 # absolute path, not the same on every machine). The worker's exec record (`cwd`,
@@ -177,7 +177,7 @@ agents:
         host: api.github.com
         env:
           token: GH_TOKEN
-# THE STOCK SIDEBAR'S agent list reads, as itself (its renderer's `web_call` types `tree`, `chats`,
+# THE STOCK SIDEBAR'S agent list reads, as itself (the verbs its renderer calls: `tree`, `chats`,
 # `inquiries`, `list`, `watch_path`, `unwatch_path`): the root's reflect, the person's questions and
 # the files agent's listing and watches. The sidebar caps its child `agents`.
 - id: sidebar
@@ -192,21 +192,24 @@ agents:
     files: {call: [list, watch_path, unwatch_path]}
 # THE PAGE'S LEG: the stock `canvas_ws`, every socket of the canvas page runs as it. Its lines on the
 # lead (its tree: every chat it spawns, and the cadencer, dispatcher and scheduler a lead makes under
-# itself) and the lead's tools beside it: what a renderer of those agents reads (`reflect`, `watch`)
-# and what the canvas's `renderer {id}` and the views' own `web_call` need.
+# itself) and the lead's tools beside it: `reflect` and `watch` (the kernel's `renderer {id}` needs a
+# line on the agent) and the verbs each view calls on its own agent (#1125): a chat's (`history`,
+# `rows`, `status`, `send`, `stop`, `context_clear`, `inquiries`) and the cadencer's (`status`, `set`)
+# on the lead's tree, the task registry's `list` and `get`, the connector's `pr_status`.
 - id: canvas_ws
   can:
-    lead: {call: [reflect, watch, web_call]}
-    tasks: {call: [reflect, watch, web_call]}
-    github: {call: [reflect, watch, web_call]}
-    bundles: {call: [reflect, watch, web_call]}
+    lead: {call: [reflect, watch, history, rows, status, send, stop, context_clear, inquiries, set]}
+    tasks: {call: [reflect, watch, list, get]}
+    github: {call: [reflect, watch, pr_status]}
+    bundles: {call: [reflect, watch]}
 # THE STOCK `web`, above `mcp` and `canvas_ws`, holds the cap of their lines (its tree holds
-# none of the targets): the CLI leg's, and with its `tasks` verbs (its update lines cover the
-# rest) the page leg's. It calls nothing with them.
+# none of the targets): the CLI leg's, and on `user`'s tree (the lead, tasks, github, bundles) the
+# page leg's call lines. It calls nothing with them.
 - id: web
   can:
     '@root': {call: [reflect]}
     user:
+      call: [reflect, watch, history, rows, status, send, stop, context_clear, inquiries, set, list, get, pr_status]
       create:
         who: ['*']
         what:
@@ -225,12 +228,12 @@ agents:
           sublead: {'*': '*'}
           remote_sublead: {'*': '*'}
           scheduler.tools: {'*': '*'}
-    lead: {update: [provider_id, model, max_tokens, post_system_prompt, can]}
+    lead: {update: [provider_id, model, max_tokens, call_form, post_system_prompt, can]}
     github: {update: [api_url, git, repos, directive, can]}
     cli_credentials: {call: [set]}
     worker_exec: {update: [cwd, env, inherit_env]}
     bundles: {update: [tiers]}
-    tasks: {call: [pull, add, list, get, reflect, watch, web_call]}
+    tasks: {call: [pull, add, list, get, reflect, watch]}
     memory: {call: [append, read, search]}
 # THE CODING CLI'S LEG: the stock `mcp` (every `fantastic_team send` and every MCP client runs as
 # it) sets a team up by calls, as a person does: the shipped provider's fields and its key
@@ -260,7 +263,7 @@ agents:
           sublead: {'*': '*'}
           remote_sublead: {'*': '*'}
           scheduler.tools: {'*': '*'}
-    lead: {update: [provider_id, model, max_tokens, post_system_prompt, can]}
+    lead: {update: [provider_id, model, max_tokens, call_form, post_system_prompt, can]}
     github: {update: [api_url, git, repos, directive, can]}
     cli_credentials: {call: [set]}
     worker_exec: {update: [cwd, env, inherit_env]}

@@ -123,7 +123,7 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     let mut chrome = Chrome::launch(argv, &t.run_dir.join("chrome.log"), cdp)?;
     let pg = attach(&mut chrome, Duration::from_secs(30)).await?;
     pg.keep_ws_log();
-    pg.open(&format!("http://127.0.0.1:{port}{PAGE}")).await?;
+    pg.open(&format!("http://127.0.0.1:{port}{PAGE}?canvas={}", fantastic_e2e::browser::canvas::CANVAS)).await?;
 
     let ui = &Ui::new(&pg);
     // 1: the kernel list draws and shows the current kernel (its row keyed `here`)
@@ -177,7 +177,7 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     // 6: the light and the dark skin both draw (set on the canvas through the page's own socket route)
     for (name, light) in [("day", true), ("dark", false)] {
         // the page's own socket route, as the page's leg: the canvas's `skin`
-        let set = fantastic_e2e::browser::canvas::web_call(port, "canvas_root", "canvas_root", json!({"type": "skin", "name": name}), 30.0).await.map_err(|e| e.to_string());
+        let set = fantastic_e2e::browser::canvas::page_call(port, "canvas_root", "canvas_root", json!({"type": "skin", "name": name}), 30.0).await.map_err(|e| e.to_string());
         let skinned = ui.until(20.0, || async { Ok(ui.skin().await?.as_deref() == Some(name)) }).await?;
         let drawn = ui.until(20.0, || async { ui.cell("cadencer").drawn().await }).await?;
         let readable = ui.sidebar().readable("agents", light).await?;

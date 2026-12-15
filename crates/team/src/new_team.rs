@@ -476,14 +476,14 @@ mod tests {
         kernel.stop().await;
     }
 
-    /// Who runs on the team's cards: the registry view's read (a web `reflect` naming them,
-    /// which the registry sends on to the root through its blueprint line), sorted.
+    /// Who runs on the team's cards: the root's `reflect` naming them, sorted.
     async fn running(kernel: &Arc<Kernel>) -> Vec<String> {
         let names: Vec<&str> = bundles::ALL.iter().map(|(n, _)| *n).collect();
+        let root = kernel.root().expect("a root").id.as_str().to_string();
         let r = ask(
             kernel,
-            BUNDLES,
-            json!({"type": "web_call", "payload": {"type": "reflect", "tree": "ids", "handler_modules": names}}),
+            &root,
+            json!({"type": "reflect", "tree": "ids", "handler_modules": names}),
         )
         .await;
         let mut ids: Vec<String> = r["tree"]

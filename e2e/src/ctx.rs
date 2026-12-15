@@ -36,10 +36,6 @@ impl Plug {
                 m.insert("handler_module".into(), json!("anthropic_backend.tools"));
                 m.insert("model".into(), json!(scripted::MODEL));
                 m.insert("endpoint".into(), json!(s.endpoint()));
-                // the call form the script's turns are written in (scripted.rs renders them in it)
-                if let Some(f) = crate::env("CALL_FORM") {
-                    m.insert("call_form".into(), json!(f));
-                }
                 m
             }
             Self::Real(r) => r.ai_record(),
@@ -259,7 +255,8 @@ impl TeamCtx {
             .and_then(Value::as_str)
             .unwrap_or("scripted")
             .to_string();
-        if costs == "gpu" {
+        // a real-model test (gpu or turns) runs on the BACKEND the run names
+        if costs == "gpu" || costs == "turns" {
             if let Some(b) = crate::env("BACKEND") {
                 if !crate::real::BACKENDS.contains(&b.as_str()) {
                     return Err(format!(

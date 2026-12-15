@@ -80,12 +80,9 @@ impl JsonSchema for Create {
 #[serde(deny_unknown_fields)]
 pub struct Boot {}
 
-/// The web side: its renderer's `agent.call(payload)`.
-pub use fantastic_kernel::declared::web::WebCall;
 
 fantastic_kernel::verbs! {
     texts: crate::SCHEMA_TEXTS;
     "boot" => Boot,
     "create" => Create,
-    "web_call" => WebCall,
 }

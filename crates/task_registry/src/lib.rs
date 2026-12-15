@@ -40,8 +40,8 @@
 //!
 //! HOW IT IS DRAWN. The bundle's renderer (`view.html` wrapped by `team_agent_view`,
 //! compiled in, no record field): the tasks by state, the holders, the grouped table,
-//! one task's facts, history and last report. The view reads `list` and `get` on its
-//! own agent (`web_call` [`WEB_TYPES`]) and nothing else; a page mounts it the way it mounts
+//! one task's facts, history and last report. The view calls `list` and `get` on its
+//! own agent and nothing else (the page leg's line, #1125); a page mounts it the way it mounts
 //! the base sidebar and chat views.
 //!
 //! WHAT IT PUBLISHES. Every write that changed a task emits [`CHANGED`] on the
@@ -79,9 +79,6 @@ const PAGE: u64 = 500;
 /// The registry's own view (`view.html`), a template on the team's shared view look
 /// (`team_agent_view`): [`team_agent_view::renderer`] makes the module the page mounts.
 const VIEW: &str = include_str!("view.html");
-
-/// The `payload.type`s its `web_call` answers: the renderer's calls, each the verb it names.
-pub const WEB_TYPES: [&str; 2] = ["list", "get"];
 
 /// The event a write that changed a task emits on the registry's own id.
 pub const CHANGED: &str = "task_changed";
@@ -417,13 +414,6 @@ impl Handler for TaskRegistryBundle {
         call: Self::Call,
         kernel: &Arc<Kernel>,
     ) -> Result<Reply, BundleError> {
-        let call = match call {
-            verbs::Call::WebCall(w) => match team_agent_view::web_own::<verbs::Call>(agent_id.as_str(), w.payload.r#type, w.payload.rest, &WEB_TYPES) {
-                Ok(own) => return self.handle(agent_id, own, kernel).await,
-                Err(refused) => return Ok(Some(refused)),
-            },
-            other => other,
-        };
         let Some(me) = kernel.resolve_target(agent_id.as_str()) else {
             return Ok(None);
         };

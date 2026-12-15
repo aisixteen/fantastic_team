@@ -44,10 +44,13 @@ fn main() -> ExitCode {
             .as_ref()
             .and_then(|w| w.bind.as_deref())
             .unwrap_or(fantastic_web::DEFAULT_HOST);
-        println!(
-            "the team page: {}",
-            fantastic_team::webui::page_url(host, port)
-        );
+        match fantastic_team::webui::main_canvas() {
+            Ok(canvas) => println!(
+                "the team page: {}",
+                fantastic_team::webui::page_url(host, port, &canvas)
+            ),
+            Err(e) => eprintln!("fantastic_team: the team page: {e}"),
+        }
     }
     // Everything else is fantastic's own command line, parsed by fantastic.
     let extras: &[fantastic_tui::Extra] = &[register_team];

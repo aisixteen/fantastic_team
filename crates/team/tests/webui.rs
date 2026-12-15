@@ -234,13 +234,13 @@ fn webui_port_serves_the_canvas_page_and_its_socket() {
         page.contains("<html") || page.contains("<!DOCTYPE"),
         "{page}"
     );
-    // the socket: the handshake and the page client's first call, `web_call renderer {id}` on the
-    // canvas, answered under the call's id with the renderer source of the stock `sidebar` the page
+    // the socket: the handshake and the page client's first call, `renderer {id}` on the
+    // kernel, answered under the call's id with the renderer source of the stock `sidebar` the page
     // mounts in its left column
     let (head, reply) = ws_call(
         port,
-        "canvas_root",
-        serde_json::json!({"type": "web_call", "payload": {"type": "renderer", "id": "sidebar"}}),
+        "kernel",
+        serde_json::json!({"type": "renderer", "id": "sidebar"}),
     );
     assert!(head.starts_with("HTTP/1.1 101"), "{head}");
     assert!(reply["id"].as_str().is_some_and(|i| i.starts_with('p')), "{reply}");
@@ -249,11 +249,11 @@ fn webui_port_serves_the_canvas_page_and_its_socket() {
         reply["data"]["source"].as_str().is_some_and(|s| s.contains("export function mount")),
         "{reply}"
     );
-    // a team agent the canvas does not hold is served too (a guest), through the leg's line on it
+    // a team agent the canvas does not hold is served too, through the leg's line on it
     let (_, reply) = ws_call(
         port,
-        "canvas_root",
-        serde_json::json!({"type": "web_call", "payload": {"type": "renderer", "id": "lead"}}),
+        "kernel",
+        serde_json::json!({"type": "renderer", "id": "lead"}),
     );
     assert!(reply["data"]["error"].is_null(), "{reply}");
     // the sidebar's agent list reads the kernel tree as itself, through its own lines
@@ -263,11 +263,7 @@ fn webui_port_serves_the_canvas_page_and_its_socket() {
         serde_json::json!({"type": "inquiries"}),
         serde_json::json!({"type": "list", "path": ""}),
     ] {
-        let (_, r) = ws_call(
-            port,
-            "agents",
-            serde_json::json!({"type": "web_call", "payload": payload}),
-        );
+        let (_, r) = ws_call(port, "agents", payload.clone());
         assert!(r["data"]["error"].is_null(), "{payload}: {r}");
     }
     // the base thin client the page imports is served beside it (the canvas page's own file)
@@ -306,7 +302,7 @@ fn webui_announces_the_page_it_serves() {
         }
     }
     assert!(
-        seen.contains(&format!("the team page: http://127.0.0.1:{port}{PAGE}")),
+        seen.contains(&format!("the team page: http://127.0.0.1:{port}{PAGE}?canvas=canvas_root")),
         "{seen}"
     );
 }
