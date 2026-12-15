@@ -1248,15 +1248,6 @@ async fn reflect_carries_the_html_view_with_its_two_read_calls() {
     assert_eq!(bare["enabled"], false, "{bare}");
 }
 
-#[test]
-fn the_view_calls_only_read_verbs_of_this_bundle() {
-    let names: Vec<&str> = verbs::VERBS.iter().map(|v| v.name).collect();
-    for v in WEB_TYPES {
-        assert!(names.contains(&v), "`{v}` is not a verb of the registry");
-        assert!(matches!(v, "list" | "get"), "`{v}` writes");
-    }
-}
-
 // ---- what the registry publishes (one model, many view-models) ----
 
 /// A watcher of the registry: every payload its inbox got that is a `task_changed`.

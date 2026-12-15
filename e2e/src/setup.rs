@@ -232,12 +232,17 @@ async fn merge_lead(t: &mut TeamCtx) -> Result<()> {
 }
 
 /// The lead's chat fields the CLI's leg may write (its shipped `update` line on the lead).
-const LEAD_FIELDS: [&str; 3] = ["provider_id", "model", "max_tokens"];
+const LEAD_FIELDS: [&str; 4] = ["provider_id", "model", "max_tokens", "call_form"];
 
-/// The chat fields of the run's plug: its provider, its model and its request knobs.
+/// The chat fields of the run's plug: its provider, its model, its request knobs and the call
+/// form the run names (`CALL_FORM`: a chat's field since fantastic#1149; the scripted plug renders
+/// its turns in it).
 fn chat_fields(t: &TeamCtx, model: &str) -> Map<String, Value> {
     let (_, knobs) = split_knobs(&t.plug.ai_record());
     let mut f = knobs;
+    if let Some(form) = crate::env("CALL_FORM") {
+        f.insert("call_form".into(), json!(form));
+    }
     f.insert("provider_id".into(), json!(cli::PROVIDER));
     f.insert("model".into(), json!(model));
     f

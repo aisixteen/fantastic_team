@@ -5,23 +5,6 @@
 #![deny(missing_docs)]
 
 
-/// A renderer's `web_call` of type `ty` as the agent's own verb `C` (its crate's `verbs::Call`), parsed
-/// and checked as any call to it is; a type outside `allowed` is refused. One function for every
-/// agent that serves a view.
-pub fn web_own<C: fantastic_kernel::verbs::Parse>(
-    agent_id: &str,
-    ty: String,
-    rest: serde_json::Map<String, serde_json::Value>,
-    allowed: &[&str],
-) -> Result<C, serde_json::Value> {
-    if !allowed.contains(&ty.as_str()) {
-        return Err(fantastic_kernel::declared::web::unknown_web(agent_id, &ty, allowed));
-    }
-    let mut args = rest;
-    args.insert("type".to_string(), serde_json::Value::String(ty));
-    C::parse(agent_id, &serde_json::Value::Object(args), &[])
-}
-
 /// The parts every view draws with, all on the skin's tokens.
 pub const COMPONENTS: &str = include_str!("components.css");
 /// The shared script: a `// pure` block (tested in node) and the small DOM helpers.
@@ -48,7 +31,7 @@ fn shadow_css() -> String {
 /// The renderer of an agent whose view is `template` (an ES module, `export function mount(ctx)`,
 /// what the page's thin client mounts): the template's markup is parsed into the host's body, its
 /// script runs inside `mount` on a `document` that reads the shadow root and a `fantastic` that
-/// is the agent's own `ctx.agent` (`send` is its `web_call`, `watch` its events), `{{agent}}` is
+/// is the agent's own `ctx.agent` (`send` calls its own verb `payload.type`, `watch` its events), `{{agent}}` is
 /// `ctx.id`, and `fill` gives any other placeholder (`"{{name}}"` as written, its text).
 pub fn renderer(template: &str, fill: &[(&str, &str)]) -> String {
     let open = template.find("<script>").expect("a view has a script");

@@ -370,10 +370,10 @@ mod tests {
         assert_eq!(user["can"][DEFAULT_ROOT_ID], json!({"call": ["reflect"]}));
         // the page leg (the stock `canvas_ws`) holds the team's lines on the lead and its tools
         let leg = disk_record(dir.path(), WS_ID);
-        assert_eq!(leg["can"][LEAD], json!({"call": ["reflect", "watch", "web_call"]}));
-        for tool in [TASKS, GITHUB, BUNDLES] {
-            assert_eq!(leg["can"][tool], leg["can"][LEAD], "{tool}");
-        }
+        assert_eq!(leg["can"][LEAD], json!({"call": ["reflect", "watch", "history", "rows", "status", "send", "stop", "context_clear", "inquiries", "set"]}));
+        assert_eq!(leg["can"][TASKS], json!({"call": ["reflect", "watch", "list", "get"]}));
+        assert_eq!(leg["can"][GITHUB], json!({"call": ["reflect", "watch", "pr_status"]}));
+        assert_eq!(leg["can"][BUNDLES], json!({"call": ["reflect", "watch"]}));
         assert_eq!(leg["can"]["canvas_root"], stock_leg()["canvas_root"], "the stock line stays");
         let web = disk_record(dir.path(), WEB_ID);
         assert!(
@@ -565,18 +565,18 @@ mod tests {
 
     /// The page leg is the stock `canvas_ws`: its stock lines stay and the team adds its lines on the
     /// lead (whose tree holds every chat it spawns and the agents a lead makes under itself) and on
-    /// the lead's tools beside it: each `reflect`, `watch` and `web_call`. Nothing else and never
-    /// `*` from the team. The seed checks that the stock `web` above it holds the cap.
+    /// the lead's tools beside it: each `reflect`, `watch` and the verbs its view calls (#1125).
+    /// Nothing else and never `*` from the team. The seed checks that the stock `web` above it holds the cap.
     #[test]
     fn the_seeded_page_leg_holds_exactly_its_stock_and_team_lines() {
         let dir = tempfile::TempDir::new().unwrap();
         seed(dir.path()).unwrap();
         let can = disk_record(dir.path(), WS_ID)["can"].clone();
-        let drawn = json!({"call": ["reflect", "watch", "web_call"]});
         let mut want = stock_leg();
-        for id in [LEAD, TASKS, GITHUB, BUNDLES] {
-            want.insert(id.to_string(), drawn.clone());
-        }
+        want.insert(LEAD.to_string(), json!({"call": ["reflect", "watch", "history", "rows", "status", "send", "stop", "context_clear", "inquiries", "set"]}));
+        want.insert(TASKS.to_string(), json!({"call": ["reflect", "watch", "list", "get"]}));
+        want.insert(GITHUB.to_string(), json!({"call": ["reflect", "watch", "pr_status"]}));
+        want.insert(BUNDLES.to_string(), json!({"call": ["reflect", "watch"]}));
         assert_eq!(can, Value::Object(want), "{can}");
         for id in [LEAD, TASKS, GITHUB, BUNDLES] {
             assert!(!can[id].to_string().contains("\"*\""), "never `*`: {can}");
@@ -621,18 +621,18 @@ mod tests {
     }
 
     /// The worker's tools are children of `user`, outside the lead's tree: the page's leg holds a
-    /// `web_call` line on the lead (and so its whole tree), and it must not reach them. The lead
+    /// `reflect` line on the lead (and so its whole tree), and it must not reach them. The lead
     /// holds its own lines on them.
     #[tokio::test(flavor = "multi_thread")]
-    async fn the_page_leg_is_refused_web_call_on_the_workers_tools() {
+    async fn the_page_leg_is_refused_on_the_workers_tools() {
         let dir = tempfile::TempDir::new().unwrap();
         assert!(seed(dir.path()).unwrap());
         let k = boot_at(dir.path(), Seed::Team, &[], None).await;
         for tool in [WORKER_EXEC, WORKER_FILES] {
             assert!(k.exists(tool), "{tool} is made");
             // a caller with no line reaches no agent: the refusal reads as an unknown agent
-            let r = as_caller(&k, WS_ID, tool, json!({"type": "web_call", "payload": {"type": "reflect"}})).await;
-            assert!(r.get("error").is_some(), "{WS_ID} -> {tool} web_call: {r}");
+            let r = as_caller(&k, WS_ID, tool, json!({"type": "reflect"})).await;
+            assert!(r.get("error").is_some(), "{WS_ID} -> {tool} reflect: {r}");
             // the lead holds its own line on the tool
             let ok = as_caller(&k, LEAD, tool, json!({"type": "reflect"})).await;
             assert!(ok.get("error").is_none(), "{LEAD} -> {tool} reflect: {ok}");

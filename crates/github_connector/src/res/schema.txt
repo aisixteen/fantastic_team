@@ -244,15 +244,6 @@ The file's path, relative, with no empty or `..` segment.
 @@ verb.read_file.ref
 A branch, tag or commit; absent, the default branch.
 
-@@ verb.web_call
-THE WEB SIDE of this agent: the one way in from its renderer (`agent.call(payload)` in the page). `payload.type` names what the renderer asks; the agent answers only the types it codes, validates its own payload, and refuses the rest. Everything in one page is trusted (the user's responsibility).
-
-@@ verb.web_call.payload
-What the renderer asks: an object whose `type` names it.
-
-@@ verb.web_call.payload.type
-What the renderer asks.
-
 @@ record.Record
 A github connector's own record fields.
 

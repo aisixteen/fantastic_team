@@ -54,9 +54,6 @@ pub const HANDLER_MODULE: &str = "team_github.tools";
 /// `{{verbs}}` with the connector's own verbs.
 const VIEW: &str = include_str!("view.html");
 
-/// The `payload.type`s its `web_call` answers: the renderer's calls, each the verb it names.
-pub const WEB_TYPES: [&str; 2] = ["reflect", "pr_status"];
-
 /// The event every logged call emits on the connector's own id once it is served: the
 /// recent calls (and the rate and auth state the call read) changed.
 pub const CALL_SERVED: &str = "call_served";
@@ -66,7 +63,7 @@ fn renderer_source() -> String {
     let verbs: Vec<&str> = verbs::VERBS
         .iter()
         .map(|v| v.name)
-        .filter(|n| !matches!(*n, "reflect" | "docs" | "web_call"))
+        .filter(|n| !matches!(*n, "reflect" | "docs"))
         .collect();
     team_agent_view::renderer(VIEW, &[("{{verbs}}", &serde_json::json!(verbs).to_string())])
 }
@@ -249,13 +246,6 @@ impl Handler for GithubConnectorBundle {
         call: Self::Call,
         kernel: &Arc<Kernel>,
     ) -> Result<Reply, BundleError> {
-        let call = match call {
-            verbs::Call::WebCall(w) => match team_agent_view::web_own::<verbs::Call>(agent_id.as_str(), w.payload.r#type, w.payload.rest, &WEB_TYPES) {
-                Ok(own) => return self.handle(agent_id, own, kernel).await,
-                Err(refused) => return Ok(Some(refused)),
-            },
-            other => other,
-        };
         let mut cfg = Self::cfg(&agent_meta(agent_id, kernel));
         // boot is kernel bookkeeping (no settle to defer) and directive reads no key
         let keyless = matches!(call, verbs::Call::Boot(_) | verbs::Call::Directive(_));

@@ -104,7 +104,7 @@ async fn every_record_field_the_readme_names_is_read_by_the_code() {
                 &kernel,
                 vec![Item::new(
                     "bundles",
-                    serde_json::json!({"type": "web_call", "payload": {"type": "reflect", "bundles": "all", "bundle_names": [card]}}),
+                    serde_json::json!({"type": "reflect", "bundles": "all", "bundle_names": [card]}),
                 )],
             )
             .await;

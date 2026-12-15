@@ -353,12 +353,12 @@ impl Rig {
     }
 }
 
-/// Who runs on `bundles`, read through registry `reg`'s web `reflect` (sent on to the root), sorted.
+/// Who runs on `bundles`, read through registry `reg`'s `reflect` (sent on to the root), sorted.
 async fn running_on(kernel: &Arc<Kernel>, reg: &str, bundles: &[&str]) -> Vec<String> {
     let r = send(
         kernel,
         reg,
-        json!({"type": "web_call", "payload": {"type": "reflect", "tree": "ids", "handler_modules": bundles}}),
+        json!({"type": "reflect", "tree": "ids", "handler_modules": bundles}),
     )
     .await;
     let mut ids: Vec<String> = r["tree"]
@@ -793,7 +793,7 @@ async fn who_runs_lists_each_bundles_agents_and_no_stray_one() {
     assert_eq!(r.running(&["writer"]).await, want, "the stray agent is not listed");
     assert_eq!(r.running(&["reviewer"]).await, vec![v1]);
     // the registry's own reflect, with no `handler_modules`, is still its own answer
-    let own = send(&r.kernel, &r.reg, json!({"type": "web_call", "payload": {"type": "reflect"}})).await;
+    let own = send(&r.kernel, &r.reg, json!({"type": "reflect"})).await;
     let names = own["bundles"].as_array().unwrap_or_else(|| panic!("{own}"));
     assert!(names.contains(&json!("writer")) && names.contains(&json!("reviewer")), "{own}");
     assert!(own.get("tree").is_none(), "{own}");
@@ -942,22 +942,18 @@ async fn spawn_from_unknown_source_is_not_found() {
 }
 
 #[tokio::test]
-async fn the_registry_is_drawn_by_its_renderer_and_its_web_calls_never_create() {
+async fn the_registry_is_drawn_by_its_renderer_and_reads_its_cards() {
     let tmp = TempDir::new().unwrap();
     let r = rig(&tmp, &["lead"], &[("writer.md", WRITER)]).await;
     let out = send(&r.kernel, &r.reg, json!({"type": "reflect"})).await;
     assert!(out.get("view").is_none(), "{out}");
-    assert_eq!(crate::WEB_TYPES, ["reflect"]);
     // its view reads the cards through base's reflect flags on the registry's own reflect
-    let cards = send(&r.kernel, &r.reg, json!({"type": "web_call", "payload": {"type": "reflect", "bundles": "all", "bundle_names": ["writer"]}})).await;
+    let cards = send(&r.kernel, &r.reg, json!({"type": "reflect", "bundles": "all", "bundle_names": ["writer"]})).await;
     assert_eq!(cards["bundles"][0]["record"]["post_system_prompt"], "You write clearly and briefly.", "{cards}");
     assert_eq!(cards["bundles"].as_array().map(Vec::len), Some(1), "{cards}");
     let html = team_agent_view::renderer(crate::VIEW, &[]);
     assert!(html.contains("export function mount(ctx)"));
     assert!(!html.contains("{{"), "every placeholder is filled");
-    // a web_call of `create` is refused: the view only reads
-    let web = send(&r.kernel, &r.reg, json!({"type": "web_call", "payload": {"type": "create", "bundle": "writer"}})).await;
-    assert!(web["error"].is_string(), "{web}");
 }
 
 // ── what the registry publishes (one model, many view-models) ────────

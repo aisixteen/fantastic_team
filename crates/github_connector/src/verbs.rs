@@ -355,8 +355,6 @@ pub struct ReadFile {
     pub r#ref: Option<String>,
 }
 
-/// The web side: its renderer's `agent.call(payload)`.
-pub use fantastic_kernel::declared::web::WebCall;
 
 fantastic_kernel::verbs! {
     texts: crate::SCHEMA_TEXTS;
@@ -378,5 +376,4 @@ fantastic_kernel::verbs! {
     "staleness" => Staleness,
     "project_field_set" => ProjectFieldSet,
     "read_file" => ReadFile,
-    "web_call" => WebCall,
 }

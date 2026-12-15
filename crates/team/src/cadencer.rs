@@ -47,9 +47,6 @@ pub mod verbs;
 /// makes the module the page mounts.
 const VIEW: &str = include_str!("cadencer/view.html");
 
-/// The `payload.type`s its `web_call` answers: the renderer's calls, each the verb it names.
-pub const WEB_TYPES: [&str; 2] = ["status", "set"];
-
 /// The event a `set` or `configure` that took emits on the cadencer's own id.
 pub const SETTINGS_CHANGED: &str = "settings_changed";
 /// The event every beat emits on the cadencer's own id.
@@ -881,7 +878,7 @@ fn dispatch(shared: &Arc<Mutex<Inner>>, call: verbs::Call) -> Value {
                 "load": load,
             })
         }
-        verbs::Call::Reflect(_) | verbs::Call::Boot(_) | verbs::Call::WebCall(_) => Value::Null,
+        verbs::Call::Reflect(_) | verbs::Call::Boot(_) => Value::Null,
     }
 }
 
@@ -945,13 +942,6 @@ impl Handler for CadencerBundle {
         call: Self::Call,
         kernel: &Arc<Kernel>,
     ) -> Result<Reply, BundleError> {
-        let call = match call {
-            verbs::Call::WebCall(w) => match team_agent_view::web_own::<verbs::Call>(agent_id.as_str(), w.payload.r#type, w.payload.rest, &WEB_TYPES) {
-                Ok(own) => return self.handle(agent_id, own, kernel).await,
-                Err(refused) => return Ok(Some(refused)),
-            },
-            other => other,
-        };
         {
             let mut g = self.inner.lock().expect("cadencer state");
             g.peers = Some(Arc::new(KernelPeers(kernel.clone())));

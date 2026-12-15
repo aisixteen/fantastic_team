@@ -73,15 +73,6 @@ The parent's id.
 @@ verb.status
 The cadencer's state. Returns {settings, ticks, last_beat_s, next_beat_s, digests_sent, digest_bytes_per_hour, load}; load is the bundles registry's counts (workers busy/idle/stalled per group, tasks held/in_review/done/blocked/queued, done_last_hour) and carries no mode.
 
-@@ verb.web_call
-THE WEB SIDE of this agent: the one way in from its renderer (`agent.call(payload)` in the page). `payload.type` names what the renderer asks; the agent answers only the types it codes, validates its own payload, and refuses the rest. Everything in one page is trusted (the user's responsibility).
-
-@@ verb.web_call.payload
-What the renderer asks: an object whose `type` names it.
-
-@@ verb.web_call.payload.type
-What the renderer asks.
-
 @@ record.Record
 The cadencer's own record fields.
 

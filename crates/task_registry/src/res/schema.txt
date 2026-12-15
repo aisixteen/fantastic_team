@@ -286,15 +286,6 @@ The task.
 @@ verb.pull
 One pass over the tracker's issues (the record's `task_tracker_id`): every open issue (no label, no spec comment) on each repo the tracker's `reflect` lists becomes a waiting task with no holder, id `owner/name#N` and source `gh:owner/name#N`; an issue that is a task already is skipped. Refused `disabled` without a task_tracker_id. Returns {created: [id], skipped: [[id or repo, reason]]}.
 
-@@ verb.web_call
-THE WEB SIDE of this agent: the one way in from its renderer (`agent.call(payload)` in the page). `payload.type` names what the renderer asks; the agent answers only the types it codes, validates its own payload, and refuses the rest. Everything in one page is trusted (the user's responsibility).
-
-@@ verb.web_call.payload
-What the renderer asks: an object whose `type` names it.
-
-@@ verb.web_call.payload.type
-What the renderer asks.
-
 @@ record.Record
 A task registry's own record fields.
 
