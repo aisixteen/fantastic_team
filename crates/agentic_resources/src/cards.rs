@@ -1,10 +1,10 @@
 //! Spawnable bundles are META BUNDLES (fantastic's `bundles/<name>/bundle.yaml` with a
 //! `base` and no program): one whose `record` carries a `post_system_prompt` (its
-//! directive) and a `can` (its lines, grant model v9). The registry reads them from the
-//! kernel's bundles on every call; there is no card file and no folder of its own.
+//! directive); its lines are the registry's `rules`, not the card's. The registry reads them
+//! from the kernel's bundles on every call; there is no card file and no folder of its own.
 
 use fantastic_kernel::Kernel;
-use serde_json::{Map, Value};
+use serde_json::Value;
 
 /// One spawnable bundle: a meta bundle that is an AI agent's directive.
 #[derive(Debug, Clone, PartialEq)]
@@ -13,9 +13,6 @@ pub struct Card {
     pub name: String,
     /// One line: what the bundle is for (the bundle's `sentence`).
     pub purpose: String,
-    /// The child's lines (the bundle's `record.can`, as written: a bundle's default record
-    /// is a record, so every target is a real id).
-    pub grants: Map<String, Value>,
     /// The directive (the bundle's `record.post_system_prompt`).
     pub directive: String,
 }
@@ -36,11 +33,6 @@ pub fn of(kernel: &Kernel) -> Vec<Card> {
             }
             let fields = kernel.bundles.defaults(&name);
             let directive = fields.get("post_system_prompt")?.as_str()?.to_string();
-            let grants = fields
-                .get("can")
-                .and_then(Value::as_object)
-                .cloned()
-                .unwrap_or_default();
             Some(Card {
                 purpose: r
                     .get("sentence")
@@ -48,7 +40,6 @@ pub fn of(kernel: &Kernel) -> Vec<Card> {
                     .unwrap_or("")
                     .to_string(),
                 name,
-                grants,
                 directive,
             })
         })

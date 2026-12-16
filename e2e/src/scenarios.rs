@@ -5,7 +5,7 @@
 //! a `*_end` that checks the outcome.
 
 use crate::check::V;
-use crate::cli::{self, Start, CHAT, LEAD, LEAD_BUNDLE, PROVIDER, PROVIDER_STORE, SCHEDULER};
+use crate::cli::{self, Start, LEAD, LEAD_BUNDLE, PROVIDER, PROVIDER_STORE, SCHEDULER};
 use crate::ctx::TeamCtx;
 use crate::scripted;
 use crate::team;
@@ -209,7 +209,8 @@ pub fn spawns_of(t: &TeamCtx) -> Vec<String> {
     spawned_ids(&s.raw_bodies())
 }
 
-/// The ids of the `bundles spawn` replies in request bodies, each once, in order.
+/// The ids of the AI agents the `bundles create` replies in request bodies name, each once, in
+/// order (a tool the lead starts there, its check-ins scheduler, is no spawn).
 #[must_use]
 pub fn spawned_ids(bodies: &[String]) -> Vec<String> {
     fn texts(v: &Value, out: &mut Vec<String>) {
@@ -220,7 +221,7 @@ pub fn spawned_ids(bodies: &[String]) -> Vec<String> {
             _ => {}
         }
     }
-    let reply = Regex::new(r#"\[reply to [^\]]*· bundles create\b[^\]]*\]\s*\{[^}]*?"id":\s*"(\w+)""#)
+    let reply = Regex::new(r#"\[reply to [^\]]*· bundles create\b[^\]]*\]\s*(\{[^}]*\})"#)
         .expect("a valid pattern");
     let mut ids: Vec<String> = Vec::new();
     for b in bodies {
@@ -231,8 +232,11 @@ pub fn spawned_ids(bodies: &[String]) -> Vec<String> {
         );
         for s in &all {
             for c in reply.captures_iter(s) {
-                if !ids.iter().any(|i| i == &c[1]) {
-                    ids.push(c[1].to_string());
+                let made: Value = serde_json::from_str(&c[1]).unwrap_or(Value::Null);
+                let Some(id) = made["id"].as_str() else { continue };
+                let tool = made["bundle"].as_str().is_some_and(|b| b.ends_with(".tools"));
+                if !tool && !ids.iter().any(|i| i == id) {
+                    ids.push(id.to_string());
                 }
             }
         }
@@ -312,7 +316,8 @@ pub async fn precreate(t: &mut TeamCtx, v: &mut V, expect: &[(&str, &str)]) -> R
     check_in_leads(t, &leads);
     let mut shape = provider_there(t);
     for (i, p) in expect {
-        let h = if *i == LEAD { LEAD_BUNDLE } else { CHAT };
+        // a lead or sub-lead runs the `lead` bundle, a worker the `worker` one
+        let h = if parents.contains(i) { LEAD_BUNDLE } else { "worker" };
         shape.insert((*i).into(), hp(h, p));
     }
     shape.insert("cadencer".into(), hp("team_cadencer.tools", "user"));
@@ -590,7 +595,7 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn spawned_ids_reads_each_spawn_reply_once_from_every_lane() {
+    fn spawned_ids_reads_each_ai_spawn_reply_once_from_every_lane() {
         let reply = |n: u32, id: &str| {
             format!(
                 "[reply to {n} · bundles create · ↑{}]\n{{\"id\": \"{id}\", \"bundle\": \"w\"}}",
@@ -608,6 +613,8 @@ mod tests {
             body(&[
                 reply(7, "worker_02a483"),
                 "[reply to 8 · tasks list · ↑7]\n{\"id\": \"t1\"}".into(),
+                // a tool started there is no spawn
+                "[reply to 10 · bundles create · ↑9]\n{\"id\": \"lead_checkins\", \"bundle\": \"scheduler.tools\"}".into(),
             ]),
         ];
         assert_eq!(

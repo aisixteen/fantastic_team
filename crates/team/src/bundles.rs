@@ -45,7 +45,6 @@ pub fn register(reg: &BundleRegistry) -> Result<(), String> {
 pub(crate) struct Card {
     pub name: String,
     pub base: String,
-    pub grants: serde_json::Map<String, serde_json::Value>,
     pub directive: String,
 }
 
@@ -53,11 +52,6 @@ pub(crate) struct Card {
 pub(crate) fn parse_card(text: &str, name: &str) -> Result<Card, String> {
     let v: serde_json::Value = serde_yaml::from_str(text).map_err(|e| format!("{name}: {e}"))?;
     let rec = v.get("record").ok_or(format!("{name}: no record"))?;
-    let grants = rec
-        .get("can")
-        .and_then(|g| g.as_object())
-        .cloned()
-        .unwrap_or_default();
     Ok(Card {
         name: name.to_string(),
         base: v
@@ -65,7 +59,6 @@ pub(crate) fn parse_card(text: &str, name: &str) -> Result<Card, String> {
             .and_then(|b| b.as_str())
             .unwrap_or("")
             .to_string(),
-        grants,
         directive: rec
             .get("post_system_prompt")
             .and_then(|d| d.as_str())
@@ -79,6 +72,34 @@ mod tests {
     use super::*;
     use crate::test_boot::{boot_at, Seed};
     use std::collections::BTreeSet;
+
+    /// The registry's `rules` (the blueprint's `bundles` entry): a card holds no lines of its
+    /// own; these give them.
+    fn rules() -> serde_json::Value {
+        fn find(v: &serde_json::Value) -> Option<&serde_json::Value> {
+            match v {
+                serde_json::Value::Object(o) if o.get("id").and_then(serde_json::Value::as_str) == Some("bundles") => Some(v),
+                serde_json::Value::Array(a) => a.iter().find_map(find),
+                serde_json::Value::Object(o) => o.values().find_map(find),
+                _ => None,
+            }
+        }
+        let doc: serde_json::Value = serde_yaml::from_str(crate::hydrate::BLUEPRINT).unwrap();
+        find(&doc).unwrap()["rules"].clone()
+    }
+
+    /// The lines the registry's rules give a child of `bundle`.
+    fn rule(bundle: &str) -> serde_json::Map<String, serde_json::Value> {
+        rules()["lines"][bundle].as_object().cloned().unwrap_or_else(|| panic!("no rule lines for {bundle}"))
+    }
+
+    /// The bundles the registry's rules let an agent of `bundle` start.
+    fn spawns(bundle: &str) -> Vec<String> {
+        rules()["spawn"][bundle]
+            .as_array()
+            .map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect())
+            .unwrap_or_default()
+    }
 
     fn card(file: &str) -> Card {
         let name = file.trim_end_matches(".md");
@@ -282,8 +303,8 @@ mod tests {
         }
         let ww = words(&w.directive);
         assert!(!ww.iter().any(|x| x == "git" || x == "github"));
-        // the lead card grants what its text calls on the registry and the connector
-        let g = l.grants;
+        // the registry's rules give the lead what its text calls on the registry and the connector
+        let g = rule("lead");
         for v in ["pull", "list", "get", "assign", "status", "report"] {
             assert!(
                 g["tasks"]["call"]
@@ -297,7 +318,8 @@ mod tests {
             .as_array()
             .unwrap()
             .contains(&serde_json::json!("issue_view")));
-        assert!(!w.grants.contains_key("tasks") && !w.grants.contains_key("github"));
+        let wr = rule("worker");
+        assert!(!wr.contains_key("tasks") && !wr.contains_key("github"));
     }
 
     /// Base #952, decision C: the lead's text says who the person is (the page leg
@@ -368,21 +390,21 @@ mod tests {
         assert!(section.contains("\"text\": \"Your parent is YOUR_ID"));
         assert!(section.contains("Your task is TASK. Its instructions: INSTRUCTIONS."));
         assert!(!section.contains("\"task\""));
-        assert!(l.contains("Read the bundles you may start (`reflect` on `user` with `bundles: all`) before starting an agent"));
-        let g = card("lead.md").grants;
+        assert!(l.contains("Read the bundles you may start (`reflect` on `bundles`) before starting an agent"));
+        let g = rule("lead");
         assert_eq!(
             g["bundles"],
             serde_json::json!({"call": ["create", "reflect"]})
         );
-        // the main lead holds nothing on `kernel`, so a card granting it cannot be spawned (#227)
         assert!(!g.contains_key("kernel"));
     }
 
     #[test]
     fn project_lead_card_grants_the_connector() {
         let c = card("project_lead.md");
+        let g = rule("project_lead");
         assert_eq!(
-            c.grants["github"]["call"],
+            g["github"]["call"],
             serde_json::json!([
                 "issues",
                 "issue_view",
@@ -398,12 +420,10 @@ mod tests {
             ])
         );
         assert!(
-            c.grants["lead"]["create"]["what"]
-                .get("project_lead")
-                .is_some(),
-            "it makes agents of the team's bundles"
+            spawns("project_lead").iter().any(|b| b == "project_lead"),
+            "it starts agents of the team's bundles"
         );
-        assert!(c.grants["bundles"]["call"]
+        assert!(g["bundles"]["call"]
             .as_array()
             .unwrap()
             .contains(&serde_json::json!("create")));
@@ -423,7 +443,7 @@ mod tests {
     #[test]
     fn project_lead_card_records_versions_and_checks_staleness() {
         let c = card("project_lead.md");
-        assert!(c.grants["github"]["call"]
+        assert!(rule("project_lead")["github"]["call"]
             .as_array()
             .unwrap()
             .contains(&serde_json::json!("staleness")));
@@ -534,10 +554,9 @@ mod tests {
         let names: BTreeSet<String> = loaded.iter().map(|c| c.name.clone()).collect();
         let want: BTreeSet<String> = ALL.iter().map(|(n, _)| n.to_string()).collect();
         assert_eq!(names, want);
-        let pl = loaded.iter().find(|c| c.name == "project_lead").unwrap();
         assert!(
-            pl.grants.contains_key("github"),
-            "the coder project_lead grants the connector"
+            rule("project_lead").contains_key("github"),
+            "the registry gives the coder project_lead the connector"
         );
         assert!(
             kernel.bundles.get("lead").is_some(),
@@ -615,7 +634,7 @@ mod tests {
             ("dispatcher", "team_dispatcher.tools"),
             ("cadencer", "team_cadencer.tools"),
         ] {
-            assert!(section.contains(&format!("`{id}` (`{module}`)")), "{id}");
+            assert!(section.contains(&format!("\"id\": \"{id}\"")) && section.contains(module), "{id}");
             assert!(
                 booted.bundles.get(module).is_some(),
                 "{module} is registered"

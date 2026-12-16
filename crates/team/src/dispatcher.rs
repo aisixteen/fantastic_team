@@ -170,8 +170,8 @@ struct Membership {
 
 /// `add_worker {node: group, id, template}`: create the worker UNDER THE DISPATCHER (so it
 /// controls it by position) from the tier `template` of the bundles registry's record
-/// (`tiers`, in the dispatcher's `bundles` field), with its lines on the store and the provider
-/// that tier names, and list it. No memory agent is made.
+/// (`tiers`, in the dispatcher's `bundles` field), MADE BY THE REGISTRY (`create`, its rules
+/// give the lines), and list it. No memory agent is made.
 async fn add_worker(
     at: Membership,
     group: String,
@@ -258,25 +258,21 @@ async fn make_worker(
         ))
         .await;
     }
-    let root = fantastic_kernel::bootstrap::DEFAULT_ROOT_ID;
-    // the tier's fields first: where and what is made are the dispatcher's alone
-    let mut rec = tier.clone();
-    rec.insert("type".into(), json!("create_agent"));
-    rec.insert("parent_id".into(), json!(at.me));
-    rec.insert("id".into(), json!(id));
-    // the lines a chat of the tier runs on: its provider and its store
-    rec.insert(
-        "can".into(),
-        Value::Object(team_agentic_resources::tier_lines(
-            serde_json::Map::new(),
-            &tier,
-        )),
-    );
+    // THE REGISTRY MAKES IT (under the dispatcher, its asker), from the tier's fields: its
+    // rules give its lines
+    let Some(registry) = at.bundles.clone() else {
+        return done(refused(&group, action, "team_dispatcher: no registry".into())).await;
+    };
+    let mut fields = tier.clone();
+    let bundle = fields
+        .remove("handler_module")
+        .and_then(|v| v.as_str().map(str::to_string))
+        .unwrap_or_default();
     let peers = Arc::clone(&at.peers);
     peers
         .ask(
-            root,
-            Value::Object(rec),
+            &registry,
+            json!({"type": "create", "bundle": bundle, "id": id, "fields": fields}),
             then(move |made: Value| async move {
                 if let Some(e) = fantastic_kernel::error_text(&made) {
                     return done(refused(
@@ -742,25 +738,30 @@ mod tests {
         kernel.stop().await;
     }
 
-    /// A kernel with a dispatcher (`bundles` naming the registry, and its `reflect` line on it;
-    /// a create line on itself and lines on the stock store and the tier's provider `prov`, the
-    /// lines it hands its workers), a bundles registry whose `tiers` field holds the tier `t`, and one group `g`
-    /// with `w1`.
+    /// A kernel with a dispatcher (`bundles` naming the registry, and its `reflect` and `create`
+    /// lines on it; the lines on the stock store and the tier's provider `prov` its workers get
+    /// are within its own, the cap), a bundles registry whose `tiers` field holds the tier `t`, and
+    /// one group `g` with `w1`. The registry makes the workers: it holds the create line on the
+    /// dispatcher's tree and the lines it hands out, and its rules let a dispatcher start a chat.
     async fn kernel_with_groups(dir: &std::path::Path) -> Booted {
         let kernel = boot_at(dir, Seed::Stock, &[], None).await;
+        let store = json!({"call": ["append", "read", "search"]});
+        let model = json!({"call": ["complete", "watch", "models"]});
         for item in [
             json!({"type": "create_agent", "parent_id": DEFAULT_ROOT_ID, "id": "prov",
                 "handler_module": "ai_chat.tools"}),
             json!({"type": "create_agent", "parent_id": DEFAULT_ROOT_ID, "id": "dispatcher",
                 "handler_module": HANDLER_MODULE, "bundles": "bundles", "groups": {"g": ["w1"]},
-                "can": {"dispatcher": {"create": {"who": ["*"], "what": "*"}},
-                        "memory": {"call": ["append", "read", "search"]},
-                        "prov": {"call": ["complete", "watch", "models"]},
-                        "bundles": {"call": ["reflect"]}}}),
+                "can": {"memory": store, "prov": model,
+                        "bundles": {"call": ["reflect", "create"]}}}),
             json!({"type": "create_agent", "parent_id": DEFAULT_ROOT_ID, "id": "bundles",
                 "handler_module": "agentic_resources.tools",
                 "tiers": {"t": {"handler_module": "ai_chat.tools", "model": "m",
-                    "provider_id": "prov", "memory_store_id": "memory"}}}),
+                    "provider_id": "prov", "memory_store_id": "memory"}},
+                "rules": {"spawn": {HANDLER_MODULE: ["ai_chat.tools"]},
+                          "lines": {"ai_chat.tools": {"$provider": model, "$store": store}}},
+                "can": {"dispatcher": {"create": {"who": ["*"], "what": {"ai_chat.tools": {"*": "*"}}}},
+                        "memory": store, "prov": model}}),
         ] {
             let o = op(&kernel, DEFAULT_ROOT_ID, item).await;
             assert!(o.get("error").is_none(), "{o}");

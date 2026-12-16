@@ -193,9 +193,13 @@ mod tests {
         let mut doc: Value =
             serde_yaml::from_str(&crate::hydrate::blueprint_text(dir).unwrap()).unwrap();
         let list = &mut doc["agents"];
-        let lead = entry_mut(list, LEAD).unwrap();
+        let reg = entry_mut(list, BUNDLES).unwrap();
+        let lead_rules = reg["rules"]["spawn"]["lead"].clone();
         match real_lead {
             None => {
+                // the lead on the stand-in starts what the lead bundle starts
+                reg["rules"]["spawn"]["caller.tools"] = lead_rules;
+                let lead = entry_mut(list, LEAD).unwrap();
                 lead["handler_module"] = json!("caller.tools");
                 entry_mut(list, PROV).unwrap()["handler_module"] = json!("caller.tools");
             }
@@ -206,10 +210,13 @@ mod tests {
                     .next()
                     .unwrap()
                     .to_string();
+                // the sub-lead stand-in's bundle (made below) is one the lead may start: the
+                // registry's rules name it, with the lead's lines
+                reg["rules"]["spawn"]["lead"].as_array_mut().unwrap().push(json!("lead_stand_in"));
+                reg["rules"]["lines"]["lead_stand_in"] = reg["rules"]["lines"]["lead"].clone();
+                let lead = entry_mut(list, LEAD).unwrap();
                 lead["model"] = json!("claude-test-5"); // the user's choice for this chat
                 lead["max_tokens"] = json!(1000); // a request knob: the chat's own (fantastic#632)
-                // the sub-lead stand-in's bundle (made below) is one it may make
-                lead["can"]["user"]["create"]["what"]["lead_stand_in"] = json!({"*": "*"});
                 // the shipped provider filled in, its key store under it (reached by position)
                 let prov = entry_mut(list, PROV).unwrap();
                 prov["endpoint"] = json!(endpoint);
@@ -416,10 +423,11 @@ mod tests {
         kernel.stop().await;
     }
 
-    /// Bundles mode: the lead holds the registry's verbs and its create line, the registry
-    /// reads the cards, and the tasks agent's lines reach the home's store and the connector.
+    /// Bundles mode: the lead holds the registry's verbs and no create line (the registry holds
+    /// the team's one, and the root says position creates nothing), the registry reads the
+    /// cards, and the tasks agent's lines reach the home's store and the connector.
     #[tokio::test(flavor = "multi_thread")]
-    async fn bundles_mode_the_lead_holds_the_registry_and_its_create_line() {
+    async fn bundles_mode_the_lead_holds_the_registry_and_no_create_line() {
         let (_dir, kernel) = team().await;
         for id in [LEAD, GITHUB, BUNDLES, TASKS, WORKER_EXEC, WORKER_FILES] {
             assert!(kernel.exists(id), "{id}");
@@ -451,28 +459,42 @@ mod tests {
         }
         // and the git key store empty beneath the lead, which holds the line on it it hands out
         assert_eq!(shipped_lead["can"]["git_credentials"], json!({"call": ["get"]}));
-        // and writes a git agent's `can`, that line among them, by its create line
+        // the root: no agent creates by position
+        assert_eq!(shipped["root"]["position_creates"], json!(false));
+        // and writes a git agent's `can`, its key store's line among them, by its create line
         assert!(shipped_lead["can"]["user"]["create"]["what"].get("team_git.tools").is_some(), "{shipped_lead}");
         let shipped_git = entry_mut(&mut shipped["agents"], "git_credentials").unwrap().clone();
         assert_eq!(shipped_git["handler_module"], "credential_store.tools", "{shipped_git}");
         assert!(shipped_git.get("refs").is_none(), "its refs are the person's: {shipped_git}");
         assert_eq!(lead["can"]["bundles"], json!({"call": LEAD_BUNDLES_VERBS}));
         assert_eq!(lead["can"]["files"], json!({"call": LEAD_FILES_VERBS}));
-        assert!(
-            lead["can"]["user"]["create"]["what"]
-                .get("worker")
-                .is_some(),
+        let creates = |m: &Value| {
+            m["can"].as_object().is_some_and(|c| c.values().any(|l| l.get("create").is_some()))
+        };
+        // the lead's one create line names the git connector only: no AI agent
+        assert_eq!(
+            lead["can"]["user"]["create"]["what"],
+            json!({"team_git.tools": {"*": "*"}}),
             "{lead:?}"
         );
+        assert!(creates(&meta(&kernel, BUNDLES)), "the registry holds the team's create line");
+        // a plain `create_agent` by the lead is refused, even under itself
+        let own = call_as(&kernel, LEAD, "kernel", json!({"type": "create_agent", "parent_id": LEAD,
+            "handler_module": "worker", "id": "w_by_hand"})).await;
+        assert!(own.get("error").is_some(), "{own}");
+        assert!(!kernel.exists("w_by_hand"));
         assert!(
             meta(&kernel, BUNDLES).get("tiers").is_none(),
             "the bundles are bundles; the spawner names the model"
         );
-        // the lead lists the bundles it may create from the base's filtered `reflect` on the create target
-        let all = call_as(&kernel, LEAD, "user", json!({"type": "reflect", "bundles": "all", "tree": "none"})).await;
+        // the lead lists the bundles it may start from the registry's `reflect`: the cards its
+        // rules name, each with its purpose and directive
+        let all = call_as(&kernel, LEAD, BUNDLES, json!({"type": "reflect"})).await;
+        let names: Vec<&str> = all["bundles"].as_array().unwrap_or_else(|| panic!("{all}")).iter().filter_map(|b| b["name"].as_str()).collect();
         for (name, _) in bundles::ALL {
-            assert!(all.to_string().contains(name), "{name}: {all}");
+            assert!(names.contains(&name), "{name}: {all}");
         }
+        assert!(all["bundles"][0]["directive"].as_str().is_some_and(|d| !d.is_empty()), "{all}");
         kernel.stop().await;
     }
 

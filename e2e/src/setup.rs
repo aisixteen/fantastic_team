@@ -22,7 +22,8 @@ pub const GITHUB_REF: &str = "github";
 
 /// The create set a test lead holds on `user`: the test cards, a lead's scheduler and, as the
 /// shipped lead, the git agent (whose `can` it writes by this line).
-const LEAD_KINDS: [&str; 6] = ["worker", "remote_worker", "sublead", "remote_sublead", "scheduler.tools", "team_git.tools"];
+/// The test cards a lead may start, beside the shipped ones (the registry's `rules.spawn`).
+const LEAD_KINDS: [&str; 3] = ["remote_worker", "sublead", "remote_sublead"];
 
 fn obj(v: Value) -> Map<String, Value> {
     v.as_object().cloned().unwrap_or_default()
@@ -60,19 +61,18 @@ pub async fn run(t: &mut TeamCtx, key: &str) -> Result<()> {
             "github_git" => github_git(t).await?,
             "github_personal" => github_personal(t).await?,
             "team_forge" => team_forge(t).await?,
-            "lead_single" | "lead_spawn_ssh" => lead(t, false, &[]).await?,
-            "lead_spawn" | "lead_spawn_gpu_ssh" => lead(t, true, &[]).await?,
+            "lead_single" | "lead_spawn_ssh" => lead(t, false).await?,
+            "lead_spawn" | "lead_spawn_gpu_ssh" => lead(t, true).await?,
             "verify_lead" => verify_lead(t).await?,
             "merge_lead" => merge_lead(t).await?,
             "lead_one_two" => {
-                lead(t, true, &[cli::CHAT]).await?;
+                lead(t, true).await?;
                 by_lead(t, ONE_TWO_ASK, 3, &crate::scenarios::ONE_TWO[1..]).await?;
             }
             "lead_tree" => {
-                lead(t, true, &[cli::CHAT]).await?;
-                // the sub-lead's line on itself comes once it exists (a line on an id not made yet is
-                // refused), as the registry gives a spawned lead its own: an update by the lead
-                by_lead(t, TREE_ASK, 5, &crate::scenarios::TREE[1..]).await?;
+                lead(t, true).await?;
+                // the registry gives the sub-lead its lines (its line on itself among them)
+                by_lead(t, TREE_ASK, 4, &crate::scenarios::TREE[1..]).await?;
             }
             "team_bundles" => dispatch(t, json!({}), false).await?,
             "team_dispatch" => dispatch(t, json!({"g": {"enabled": false}}), true).await?,
@@ -249,31 +249,44 @@ fn chat_fields(t: &TeamCtx, model: &str) -> Map<String, Value> {
 }
 
 /// The lead on the run's provider and model; `check_ins` its check-ins paragraph (a model test
-/// only); its create line on the test cards and `more` kinds (it replaces the shipped one on
-/// `user`).
-async fn lead(t: &mut TeamCtx, check_ins: bool, more: &[&str]) -> Result<()> {
+/// only); the registry's rules for the test cards (who starts them, their lines).
+async fn lead(t: &mut TeamCtx, check_ins: bool) -> Result<()> {
     lead_chat(t).await?;
     if check_ins && cli::check_ins_on(t) {
         team::update(t.team(), LEAD, obj(json!({"post_system_prompt": CHECK_INS}))).await?;
     }
-    let what: Map<String, Value> = LEAD_KINDS
-        .iter()
-        .chain(more)
-        .map(|k| ((*k).to_string(), json!({"*": "*"})))
-        .collect();
-    let mut l = Map::new();
-    l.insert("user".into(), json!({"create": {"who": ["*"], "what": what}}));
-    team::merge_can(t.team(), LEAD, l).await?;
+    let chat = |more: Value| {
+        let mut l = json!({"$parent": {"call": ["send"]}, "$provider": {"call": ["complete", "watch", "models"]},
+                           "$store": {"call": ["append", "read", "search"]}, "worker_exec": {"call": ["run", "start", "status"]}});
+        for (k, v) in more.as_object().cloned().unwrap_or_default() {
+            l[k] = v;
+        }
+        l
+    };
+    // a sub-lead holds every line its workers get (the cap): the files and the prompt file too
+    let sub = chat(json!({"bundles": {"call": ["create", "reflect"]}, "worker_files": {"call": ["read", "write"]},
+                          "prompt_file": {"call": ["read", "watch"]}}));
+    team::merge_rules(
+        t.team(),
+        &[
+            ("lead", &LEAD_KINDS),
+            ("sublead", &["sublead", "worker", "remote_worker", "scheduler.tools"]),
+            ("remote_sublead", &["remote_sublead", "remote_worker", "scheduler.tools"]),
+        ],
+        &[("sublead", sub.clone()), ("remote_sublead", sub), ("remote_worker", chat(json!({})))],
+    )
+    .await?;
     Ok(())
 }
 
 /// The person's ask that has the lead make its two workers (`lead_one_two`).
-const ONE_TWO_ASK: &str = "Make your two workers here, under you: `w1` and `w2`, each on your own provider \
-and model. Give them no task yet; end with `done`.";
+const ONE_TWO_ASK: &str = "Start your two workers through `bundles`, under you: `w1` and `w2` (bundle `worker`), \
+each on your own provider and model. Give them no task yet; end with `done`.";
 
 /// The person's ask that has the lead make its sub-lead and that sub-lead's workers (`lead_tree`).
-const TREE_ASK: &str = "Make your sub-lead `s1` here, under you, and its two workers `w1` and `w2` under \
-`s1`, all on your own provider and model. Give them no task yet; end with `done`.";
+const TREE_ASK: &str = "Start your sub-lead `s1` through `bundles`, under you (bundle `lead`), and its two workers \
+`w1` and `w2` under `s1` (bundle `worker`, `parent_id` `s1`), all on your own provider and model. Give them no task yet; \
+end with `done`.";
 
 /// How long a real lead may take to make the agents a setup asks for.
 const BY_LEAD_S: f64 = 900.0;
@@ -318,7 +331,7 @@ async fn dispatch(t: &mut TeamCtx, settings: Value, tier: bool) -> Result<()> {
             "model": "scripted-model", "memory_store_id": "memory"}}));
         team::update(t.team(), "bundles", obj(json!({"tiers": tiers}))).await?;
     }
-    by_lead(t, "Make the dispatcher.", 2, &[("dispatcher", "user")]).await?;
+    by_lead(t, "Make the dispatcher.", 2, &[("dispatcher", LEAD)]).await?;
     team::create(
         t.team(),
         json!({"id": "cadencer", "parent_id": "user", "handler_module": "team_cadencer.tools",

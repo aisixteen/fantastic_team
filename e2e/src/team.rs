@@ -342,10 +342,14 @@ impl Team {
     /// verb for it), sorted.
     pub async fn runs_on(&self, bundles: &[&str]) -> Vec<String> {
         let names: Vec<Value> = if bundles.is_empty() {
+            // the registry's cards, by name
             self.result("bundles", json!({"type": "reflect"})).await["bundles"]
                 .as_array()
                 .cloned()
                 .unwrap_or_default()
+                .iter()
+                .map(|c| c["name"].clone())
+                .collect()
         } else {
             bundles.iter().map(|b| json!(b)).collect()
         };
@@ -550,6 +554,36 @@ pub async fn merge_can(team: &Team, agent: &str, lines: Map<String, Value>) -> R
     let mut f = Map::new();
     f.insert("can".into(), Value::Object(cur));
     update(team, agent, f).await
+}
+
+/// Add to the registry's rules (`bundles`' `rules`, which `update_agent` replaces whole):
+/// `spawn` bundles each asker bundle may start, and `lines` by child bundle (its create line
+/// covers any bundle).
+///
+/// # Errors
+/// The kernel refused it.
+pub async fn merge_rules(team: &Team, spawn: &[(&str, &[&str])], lines: &[(&str, Value)]) -> Result<Value> {
+    let have = team.agents().await;
+    let mut rules = have.get("bundles").map(|a| a["rules"].clone()).unwrap_or(Value::Null);
+    if !rules.is_object() {
+        rules = json!({"spawn": {}, "lines": {}});
+    }
+    for (asker, kinds) in spawn {
+        let list = rules["spawn"][*asker].as_array().cloned().unwrap_or_default();
+        let mut list: Vec<Value> = list;
+        for k in *kinds {
+            if !list.iter().any(|v| v == k) {
+                list.push(json!(k));
+            }
+        }
+        rules["spawn"][*asker] = Value::Array(list);
+    }
+    for (bundle, l) in lines {
+        rules["lines"][*bundle] = l.clone();
+    }
+    let mut f = Map::new();
+    f.insert("rules".into(), rules);
+    update(team, "bundles", f).await
 }
 
 /// A `{call: [verbs]}` line.

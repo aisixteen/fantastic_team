@@ -768,7 +768,7 @@ pub async fn bundles_served(team: &Team) -> bool {
         .cloned()
         .unwrap_or_default()
         .iter()
-        .filter_map(|b| b.as_str().map(str::to_string))
+        .filter_map(|b| b["name"].as_str().map(str::to_string))
         .collect();
     names.sort();
     let mut want: Vec<String> = std::fs::read_dir(repo_bundles())

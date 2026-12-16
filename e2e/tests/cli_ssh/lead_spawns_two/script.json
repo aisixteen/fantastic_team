@@ -52,19 +52,11 @@
  {
   "calls": [
    {
-    "target": "kernel",
-    "type": "create_agent",
+    "target": "bundles",
+    "type": "create",
     "args": {
-     "id": "lead_checkins",
-     "parent_id": "lead",
-     "handler_module": "scheduler.tools",
-     "can": {
-      "$parent": {
-       "call": [
-        "send"
-       ]
-      }
-     }
+     "bundle": "scheduler.tools",
+     "id": "lead_checkins"
     }
    }
   ]
