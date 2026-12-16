@@ -15,7 +15,7 @@ pub struct ForkFrom {
     pub at: i64,
 }
 
-const CREATE_DOC: &str = "Creates an agent in one of two shapes. {bundle, name?, model?, provider?} creates it from the bundle (its directive after the default system block, its lines), an AI chat completing through `provider` on `model`, as a CHILD OF THE CALLER (who controls it by position), with `$parent: {call: [send]}`, so it tells its parent with a message when it is done, and lines on its provider and its memory store. The create is made FOR THE CALLER: every line the child gets must be one the caller holds, or the spawn is refused. Spawn sends nothing and takes no task: AFTER SPAWNING, send each child its work yourself (`send` with `text`), telling it you are its parent (your id, the one it reports to with `send` when done) and who its siblings are. {from:{agent, at}} makes a CLONE of `agent` at a fork point (ai_core `fork {at}`, made for the caller, same memory store, so it starts with that conversation up to `at`) and takes no other field: the clone keeps every setting of the chat (its bundle is the source's own, and its directive, model, name, provider and lines are the source's, none is applied or changed) and sits BESIDE its source; a call giving `from` with `bundle` is refused; a refusal from fork (the caller may not fork `agent`, cuts_turn, cuts_fold, no_such_row, parent_mid_turn, ...) passes through unchanged and nothing is left behind. Then the reply also has from:{agent, at} and copied. Returns {id, bundle, provider, model}.";
+const CREATE_DOC: &str = "THE ONE WAY TO START AN AGENT. Two shapes. {bundle, name?, id?, parent_id?, model?, provider?, fields?} starts an agent of `bundle` (a spawnable bundle, or one of the team's tools the registry may make: a scheduler, a dispatcher, a cadencer, a git agent) as a CHILD OF THE CALLER, or of `parent_id` in the caller's tree (the caller controls it by position). The REGISTRY makes it and gives its lines: a spawnable bundle's own lines, `$parent: {call: [send]}` so it tells its parent with a message when it is done, and lines on its provider and its memory store; a tool gets `send` on its parent. An AI chat completes through `provider` on `model` and takes your call form, repeat check and request settings; `fields` are set over its bundle's record and what it takes from you, and never name `can`. Spawn sends nothing and takes no task: AFTER SPAWNING, send each child its work yourself (`send` with `text`), telling it you are its parent (your id, the one it reports to with `send` when done) and who its siblings are. {from:{agent, at}} makes a CLONE of `agent` at a fork point (ai_core `fork {at}`, made for the caller, same memory store, so it starts with that conversation up to `at`) and takes no other field: the clone keeps every setting of the chat (its bundle is the source's own, and its directive, model, name, provider and lines are the source's, none is applied or changed) and sits BESIDE its source; a call giving `from` with `bundle` is refused; a refusal from fork (the caller may not fork `agent`, cuts_turn, cuts_fold, no_such_row, parent_mid_turn, ...) passes through unchanged and nothing is left behind. Then the reply also has from:{agent, at} and copied. Returns {id, bundle, provider, model}.";
 
 /// A new agent from a bundle.
 #[derive(Debug, Deserialize)]
@@ -29,6 +29,12 @@ pub struct Fresh {
     pub model: Option<String>,
     /// The child's display name.
     pub name: Option<String>,
+    /// The child's id (made up when absent).
+    pub id: Option<String>,
+    /// Where the child goes: you, or an agent in your tree (you when absent).
+    pub parent_id: Option<String>,
+    /// Record fields of the child, set over its bundle's record and what it takes from you. Never `can`: the registry gives the lines.
+    pub fields: Option<serde_json::Map<String, serde_json::Value>>,
 }
 
 /// A clone of an existing agent at a fork point.
@@ -66,6 +72,9 @@ impl JsonSchema for Create {
                 "provider": {"type": "string", "minLength": 1, "description": "The provider agent the child completes through; yours when omitted."},
                 "model": {"type": "string", "minLength": 1, "description": "The model it runs there; yours when omitted, else the provider's default."},
                 "name": {"type": "string", "minLength": 1, "description": "The child's display name."},
+                "id": {"type": "string", "minLength": 1, "description": "The child's id (made up when absent)."},
+                "parent_id": {"type": "string", "minLength": 1, "description": "Where the child goes: you, or an agent in your tree (you when absent)."},
+                "fields": {"type": "object", "description": "Record fields of the child, set over its bundle's record and what it takes from you. Never `can`: the registry gives the lines."},
                 "from": from,
             },
             "oneOf": [{"required": ["bundle"]}, {"required": ["from"]}],

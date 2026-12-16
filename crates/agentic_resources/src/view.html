@@ -2,11 +2,12 @@
 <script>
 {{helpers}}
 // pure (agentic_resources)
-// a kind as base's reflect lists it (`bundles: all` with `bundle_names`): its name, its own card's
-// purpose (`sentence`), lines (`record.can`) and directive (`record.post_system_prompt`)
-function cardOf(entry) {
-  var rec = entry && entry.record && typeof entry.record === "object" ? entry.record : {};
-  return { name: txt(entry && entry.name), purpose: txt(entry && entry.sentence), grants: rec.can, directive: txt(rec.post_system_prompt) };
+// a kind as the registry's reflect lists it (`bundles`: name, purpose, directive); its lines are
+// the registry's rules for it (`rules.lines[name]`)
+function cardOf(entry, rules) {
+  var name = txt(entry && entry.name);
+  var lines = rules && rules.lines && typeof rules.lines === "object" ? rules.lines[name] : undefined;
+  return { name: name, purpose: txt(entry && entry.purpose), grants: lines, directive: txt(entry && entry.directive) };
 }
 // the rows of the kinds table: a kind {name, purpose}
 function kindRows(bundles) {
@@ -87,19 +88,14 @@ function render(bundles) {
 }
 function paint() { if (last) render(last.bundles); }
 function refresh() {
-  // the kinds are the names the registry reflects; their cards base's reflect of those bundles
-  // (`bundle_names`)
+  // the kinds and their cards are the registry's reflect (`bundles`), their lines its `rules`
   return call(AGENT, { type: "reflect" }).then(function (r) {
     if (!r || r.error) { pg.textContent = ""; put(pg, h("div", "err", "The registry does not answer.")); return; }
-    var names = Array.isArray(r.bundles) ? r.bundles : [];
-    var cards = call(AGENT, { type: "reflect", tree: "none", bundles: "all", bundle_names: names });
-    return cards.then(function (got) {
-      var byName = {};
-      (got && Array.isArray(got.bundles) ? got.bundles : []).forEach(function (b) { var c = cardOf(b); if (c.name) byName[c.name] = c; });
-      var list = names.map(function (n) { return { name: n, purpose: byName[n] ? byName[n].purpose : "" }; });
-      last = { bundles: { bundles: list, errors: [] }, cards: byName };
-      paint();
-    });
+    var byName = {};
+    (Array.isArray(r.bundles) ? r.bundles : []).forEach(function (b) { var c = cardOf(b, r.rules); if (c.name) byName[c.name] = c; });
+    var list = Object.keys(byName).map(function (n) { return { name: n, purpose: byName[n].purpose }; });
+    last = { bundles: { bundles: list, errors: [] }, cards: byName };
+    paint();
   });
 }
 refresh();

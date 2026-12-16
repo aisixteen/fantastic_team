@@ -227,20 +227,21 @@ mod tests {
     }
 
     #[test]
-    fn every_card_line_names_an_agent_the_team_or_the_stock_tree_declares() {
+    fn every_rule_line_names_an_agent_the_team_or_the_stock_tree_declares() {
         let doc = declared(Path::new("/team"));
         let mut out = Vec::new();
         walk(&doc["agents"], DEFAULT_ROOT_ID, &mut out);
         let ids: Vec<&str> = out.iter().map(|(i, _, _)| *i).collect();
-        for (file, text) in crate::bundles::ALL {
-            let c = crate::bundles::parse_card(text, file).unwrap();
-            for target in c.grants.keys() {
+        let reg = out.iter().find(|(i, _, _)| *i == "bundles").map(|(_, _, r)| (*r).clone()).unwrap();
+        let lines = reg["rules"]["lines"].as_object().cloned().unwrap();
+        assert!(!lines.is_empty());
+        for (bundle, l) in lines {
+            for target in l.as_object().unwrap().keys() {
+                // a placeholder the registry fills from the child (`$parent`, `$provider`, `$store`,
+                // `$self`) or the root, or an id the trees declare
                 let known = ids.contains(&target.as_str())
-                    || ["user", "prompt_file", "memory"].contains(&target.as_str());
-                assert!(
-                    known,
-                    "{file} holds a line on `{target}`, which the team does not declare"
-                );
+                    || ["user", "prompt_file", "memory", "@root", "$parent", "$provider", "$store", "$self"].contains(&target.as_str());
+                assert!(known, "the rules give `{bundle}` a line on `{target}`, which the team does not declare");
             }
         }
     }
@@ -617,6 +618,10 @@ mod tests {
         let other = as_caller(&k, "mcp", DEFAULT_ROOT_ID, json!({"type": "create_agent", "parent_id": "user",
             "id": "shell", "handler_module": "exec_bridge.tools"})).await;
         assert!(other.get("error").is_some(), "no exec bridge: {other}");
+        // the person sets the registry's rules
+        let rules = json!({"spawn": {"lead": ["worker"]}, "lines": {"worker": {"$parent": {"call": ["send"]}}}});
+        let set = as_caller(&k, "mcp", DEFAULT_ROOT_ID, json!({"type": "update_agent", "id": "bundles", "rules": rules})).await;
+        assert!(set.get("error").is_none(), "{set}");
         k.stop().await;
     }
 
