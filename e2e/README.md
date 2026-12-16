@@ -65,8 +65,7 @@ sets `exclusive: true` in its `test.yaml`: it runs after the others, alone.
   commits on the git server, the fixture solved there, no exec job left on the host, nothing left
   running on the box, no fantastic and no model key on the box. Without podman an ssh twin is a
   SKIP.
-- `real.rs`, `gpu.rs`: the real-model plugs (base's `vllm` and `anthropic` records; the team's
-  `openai` one; nothing between the team and the model; a request cap) and the real-model twins' waits
+- `real.rs`, `gpu.rs`: the real-model plugs (base's `vllm`, `anthropic` and `openai` records; nothing between the team and the model; a request cap) and the real-model twins' waits
   and report.
 
 ## Tiers
@@ -74,18 +73,20 @@ sets `exclusive: true` in its `test.yaml`: it runs after the others, alone.
 | costs | what answers | runs |
 | --- | --- | --- |
 | `free` | the scripted plug and the fake forge | `--free --no-model`, CI |
-| `gpu` | a real model: `BACKEND=vllm` (`VLLM_ENDPOINT`, `FANTASTIC_AI_MODEL`, `VLLM_KV_SLOTS`, `VLLM_KV_OVERFLOW`), `BACKEND=anthropic` (`ANTHROPIC_ENDPOINT`, `ANTHROPIC_API_KEY`, `FANTASTIC_AI_MODEL`), `BACKEND=openai` (`OPENAI_ENDPOINT`, `FANTASTIC_AI_MODEL`, `OPENAI_API_KEY`; through `probe <dir>`, base's launcher lists no `openai` plug) | by hand only |
+| `gpu` | a real model: `BACKEND=vllm` (`VLLM_ENDPOINT`, `FANTASTIC_AI_MODEL`, `VLLM_KV_SLOTS`, `VLLM_KV_OVERFLOW`), `BACKEND=anthropic` (`ANTHROPIC_ENDPOINT`, `ANTHROPIC_API_KEY`, `FANTASTIC_AI_MODEL`), `BACKEND=openai` (`OPENAI_ENDPOINT`, `FANTASTIC_AI_MODEL`, `OPENAI_API_KEY`) | by hand only |
 | `turns` | a real model: anthropic by default, or the `BACKEND` the run names (a test with `only_backend: anthropic` stays on it) | by hand only |
 
 The key of a `vllm` or `openai` plug is optional: with `VLLM_API_KEY` (vllm) or `OPENAI_API_KEY`
 (openai) set, its value reaches the team as `E2E_MODEL_KEY`, the provider gets a key store under it
 and `credentials` on a ref to that variable (provider shape `vllm_keyed`, `openai_keyed`); unset or
-empty, the server is reached keyless and the provider names no `credentials`. The `openai` plug
-also reads `MAX_TOKENS`, `OPENAI_TEMPERATURE` (a number) and `OPENAI_STOP` (a JSON list of strings).
+empty, the server is reached keyless and the provider names no `credentials` (base's `openai` plug
+requires its key). Every plug is base's: `MAX_TOKENS`, `CALL_FORM`, and the sampling knobs of
+`e2e/sampling.json` (gitignored; vllm its runner knobs, openai `temperature` and `top_p`), as base's
+suite reads them.
 An openai run:
 
 ```
-BACKEND=openai OPENAI_ENDPOINT=http://127.0.0.1:8080/v1 FANTASTIC_AI_MODEL=<served model> \
+BACKEND=openai OPENAI_ENDPOINT=http://127.0.0.1:8080/v1 OPENAI_API_KEY=… FANTASTIC_AI_MODEL=<served model> \
   cargo run --manifest-path e2e/Cargo.toml -- probe e2e/tests/gpu_cli/single_lead
 ```
 
