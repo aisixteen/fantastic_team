@@ -200,13 +200,28 @@ pub async fn spawn_two_start(t: &mut TeamCtx, v: &mut V) -> Result<Shape> {
 #[must_use]
 pub fn spawns_of(t: &TeamCtx) -> Vec<String> {
     let crate::ctx::Plug::Scripted(s) = &t.plug else {
-        return team::log_calls(&t.team().log())
+        // a real model's `bundles create` calls, less the schedulers they made (a tool the
+        // lead starts there, its check-ins: each runs its `tick_loop` task)
+        let log = t.team().log();
+        let mut creates: Vec<String> = team::log_calls(&log)
             .into_iter()
             .filter(|(a, b)| a == "bundles" && b == "create")
             .map(|(a, b)| format!("{a} {b}"))
             .collect();
+        creates.truncate(creates.len().saturating_sub(schedulers_in(&log)));
+        return creates;
     };
     spawned_ids(&s.raw_bodies())
+}
+
+/// How many distinct schedulers the team log shows running (`[n] <id> task tick_loop`).
+#[must_use]
+pub fn schedulers_in(log: &str) -> usize {
+    let r = Regex::new(r"\[\d+\] (\w+) task tick_loop").expect("a valid pattern");
+    let mut ids: Vec<&str> = r.captures_iter(log).map(|c| c.get(1).map_or("", |m| m.as_str())).collect();
+    ids.sort_unstable();
+    ids.dedup();
+    ids.len()
 }
 
 /// The ids of the AI agents the `bundles create` replies in request bodies name, each once, in
@@ -591,8 +606,15 @@ pub async fn spawned_cleaned_up(t: &TeamCtx, v: &mut V, before: &Shape) {
 
 #[cfg(test)]
 mod tests {
-    use super::spawned_ids;
+    use super::{schedulers_in, spawned_ids};
     use serde_json::json;
+
+    #[test]
+    fn schedulers_in_counts_each_ticking_scheduler_once() {
+        let log = "[1] scheduler_4f2ec3 task tick_loop\n[2] bundles call create by lead\n\
+                   [9] scheduler_4f2ec3 task tick_loop\n[12] lead_checkins task tick_loop\n[13] lead task pass";
+        assert_eq!(schedulers_in(log), 2);
+    }
 
     #[test]
     fn spawned_ids_reads_each_ai_spawn_reply_once_from_every_lane() {
