@@ -28,10 +28,10 @@
 //!
 //! `create` may branch `from` a fork point of an existing agent (`from:{agent, at}`):
 //! the registry forks it (ai_core `fork {at}`). The result is a CLONE with every setting of
-//! the source chat (its bundle is the source's own), its record untouched, beside the
-//! source. That call takes only `from`: the declaration is a `oneOf` of the two
-//! shapes, so mixing them is refused by the engine. The caller gets control of it; nothing
-//! else is written. `create` sends nothing and has no task: the caller kick-starts the child
+//! the source chat (its bundle is the source's own), beside the source; its lines are the
+//! rules' for that bundle (never the source's copy), and the rules must let the caller start
+//! it. That call takes only `from`: the declaration is a `oneOf` of the two shapes, so
+//! mixing them is refused by the engine. `create` sends nothing and has no task: the caller kick-starts the child
 //! with a plain `send`.
 //!
 //! Verbs: `boot`, `reflect`, `create`.
@@ -353,7 +353,16 @@ where
                 ))
                 .await;
             }
-            return create_from(kernel, bundle, c.from.agent, c.from.at, done).await;
+            // a clone is started by the rules as a fresh child is: may the asker start its
+            // bundle, and the lines it gets are the bundle's (never the source's copied ones)
+            let rules = rules_of(kernel, reg);
+            if let Err(r) = may_start(kernel, &rules, caller.as_ref(), &bundle) {
+                return done(r).await;
+            }
+            let Some(lines) = rules.lines.get(&bundle).cloned() else {
+                return done(not_ruled(&bundle, "no lines for it in the registry's rules (`rules.lines`)")).await;
+            };
+            return create_from(kernel, bundle, lines, c.from.agent, c.from.at, done).await;
         }
         verbs::Create::Fresh(f) => f,
     };
@@ -604,10 +613,13 @@ fn resolve_lines(kernel: &Kernel, lines: Map<String, Value>, fields: &Map<String
 
 /// `create {from:{agent, at}}`: `fork {at}` of `src`, sent by the registry as itself, makes a CLONE
 /// of it — same bundle, same record, same level (beside its source, in the source's
-/// store). Nothing is written over the copy; whatever the fork refuses passes through.
+/// store). Its `can` is then the registry's `lines` for the bundle (resolved for the clone, its
+/// `$self` the clone's id), never the source's copy; whatever the fork or that write refuses
+/// passes through (a refused write with the clone's id).
 async fn create_from<F, Fut>(
     kernel: &Arc<Kernel>,
     bundle: String,
+    lines: Map<String, Value>,
     src: String,
     at: i64,
     done: F,
@@ -627,13 +639,24 @@ async fn create_from<F, Fut>(
                 return done(out).await;
             };
             let copied = out.get("copied").cloned().unwrap_or(Value::Null);
-            let model = k.resolve_target(&child)
-                .and_then(|f| f.record().meta.get("model").cloned())
-                .unwrap_or(Value::Null);
-            done(json!({
+            let meta = k.resolve_target(&child).map(|f| f.record().meta).unwrap_or_default();
+            let model = meta.get("model").cloned().unwrap_or(Value::Null);
+            let can = resolve_lines(&k, lines, &meta, &child);
+            let answer = json!({
                 "id": child, "bundle": bundle, "model": model,
                 "from": {"agent": src, "at": at}, "copied": copied,
-            }))
+            });
+            let write = json!({"type": "update_agent", "id": child, "can": can});
+            k.call_then(Item::new("kernel", write), move |out| async move {
+                match out.result.get("error") {
+                    Some(_) => {
+                        let mut r = out.result;
+                        r["id"] = json!(child);
+                        done(r).await
+                    }
+                    None => done(answer).await,
+                }
+            })
             .await;
         })
         .await;

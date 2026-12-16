@@ -949,13 +949,47 @@ async fn spawn_from_makes_a_clone_of_its_source() {
     let rest = |who: &str| {
         let mut m = r.meta(who);
         m.remove("forked_from");
+        m.remove("can");
         m
     };
     assert_eq!(rest(&id), rest(&src), "the record is the source's");
+    // its lines are the rules' for its bundle (no provider or store on this source), not a copy
+    let mut want = r.meta(&r.reg)["rules"]["lines"]["writer"].as_object().cloned().unwrap();
+    want.remove("$provider");
+    want.remove("$store");
+    assert_eq!(r.meta(&id)["can"], Value::Object(want));
     // it sits at the source's level, under the caller
     assert_eq!(r.parent(&id), r.parent(&src));
     // the source is untouched
     assert_eq!(r.meta(&src)["task"]["label"], "old task");
+}
+
+/// A clone meets the rules as a fresh child does: its bundle must be one the asker may start,
+/// and a line the source holds on its own id is no line of the clone (it would reach the
+/// source's tree from below); a `$self` rule line names the clone.
+#[tokio::test]
+async fn spawn_from_meets_the_rules_and_never_copies_the_sources_lines() {
+    let tmp = TempDir::new().unwrap();
+    let (r, src) = fork_rig(&tmp, &["lead"], &[("writer.md", WRITER), ("reviewer.md", REVIEWER)]).await;
+    let lead = &r.callers[0];
+    let up = send(&r.kernel, "kernel_state", json!({"type": "update_agent", "id": src, "can": {src.as_str(): {"update": ["can"]}}})).await;
+    assert!(up.get("error").is_none(), "{up}");
+    let mut rules = r.meta(&r.reg)["rules"].clone();
+    rules["lines"]["writer"]["$self"] = json!({"update": ["can"]});
+    let up = send(&r.kernel, "kernel_state", json!({"type": "update_agent", "id": r.reg, "rules": rules.clone()})).await;
+    assert!(up.get("error").is_none(), "{up}");
+    let id = id_of(&r.spawn_as(lead, json!({"from": from(&src, 5)})).await);
+    let can = r.meta(&id)["can"].clone();
+    assert!(can.get(src.as_str()).is_none(), "no line on its source: {can}");
+    assert_eq!(can[id.as_str()], json!({"update": ["can"]}), "{can}");
+    // the rules no longer let the lead start a writer: no clone of one either
+    rules["spawn"]["caller.tools"] = json!(["reviewer"]);
+    let up = send(&r.kernel, "kernel_state", json!({"type": "update_agent", "id": r.reg, "rules": rules})).await;
+    assert!(up.get("error").is_none(), "{up}");
+    let before = forks_of(&r, &src).len();
+    let out = r.spawn_as(lead, json!({"from": from(&src, 5)})).await;
+    assert_eq!(out["reason"], "not_allowed", "{out}");
+    assert_eq!(forks_of(&r, &src).len(), before, "nothing forked");
 }
 
 #[tokio::test]
