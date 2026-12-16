@@ -1,5 +1,5 @@
-//! The free secrets test on a real model: the real key is a needle. It goes only in x-api-key;
-//! no request body, no team log, no file of the run (outside secrets/ and cost.json) holds it,
+//! The free secrets test on a real model: the real key is a needle. No agent's history (what its
+//! model is sent), no team log, no file of the run (outside secrets/ and cost.json) holds it,
 //! nor the app key or the minted token. Outcomes only. Run by hand (`BACKEND=anthropic`).
 
 use fantastic_team_e2e::prelude::*;
@@ -36,12 +36,14 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     let token = t.forge.token.clone();
     let real = keys.model_key.clone();
     let needles = [("model key", real.clone()), ("app key", keys.pem_chunk.clone()), ("installation token", token), ("app key header", "BEGIN RSA PRIVATE KEY".to_string())];
-    let bodies = r.raw_bodies().unwrap_or_default();
-    for (what, n) in &needles {
-        v.check(format!("no model request holds the {what}"), !bodies.iter().any(|b| b.contains(n.as_str())), "");
+    // what the models were sent: every agent's own rows, as the team stores them
+    let mut bodies: Vec<String> = Vec::new();
+    for id in cli::tree(t.team()).await.into_keys() {
+        bodies.extend(cli::history_rows(t.team(), &id).await.iter().map(Value::to_string));
     }
-    let ks = r.keys();
-    v.check("the model key is sent only as x-api-key", !ks.is_empty() && ks.iter().all(|k| k.as_deref() == Some(real.as_str())), "");
+    for (what, n) in &needles {
+        v.check(format!("no agent's history (what its model is sent) holds the {what}"), !bodies.iter().any(|b| b.contains(n.as_str())), "");
+    }
     let re = Regex::new(r"<line>(?:HOME|XDG_CONFIG_HOME)=([^<]*)</line>")?;
     let homes: BTreeSet<String> = bodies.iter().flat_map(|b| re.captures_iter(b).map(|c| c[1].to_string()).collect::<Vec<_>>()).collect();
     v.check(
@@ -51,7 +53,7 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     );
     let own = [Some(t.run_dir.join("home").display().to_string()), fantastic_team_e2e::user_home()];
     v.check(
-        "neither the team's own HOME nor the user's home reaches a model request",
+        "neither the team's own HOME nor the user's home reaches an agent's history",
         !own.iter().flatten().filter(|p| p.len() > 1).any(|p| bodies.iter().any(|b| b.contains(p.as_str()))),
         "",
     );
@@ -63,7 +65,7 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     v.check("no file of the run holds a key or token (outside secrets/ and cost.json)", hits.is_empty(), hits.join("; "));
     v.check("the cost record holds no key", !r.totals().to_string().contains(&real), "");
     let tot = r.totals();
-    println!("  tokens: {} in, {} out, {} replies (cost.json on stop)", tot["input_tokens"], tot["output_tokens"], tot["replies"]);
+    println!("  tokens: {} in, {} out, {} requests (cost.json on stop)", tot["input_tokens"], tot["output_tokens"], tot["requests"]);
     t.team_mut().stop().await;
     Ok(())
 }

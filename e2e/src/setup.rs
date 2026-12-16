@@ -66,13 +66,13 @@ pub async fn run(t: &mut TeamCtx, key: &str) -> Result<()> {
             "merge_lead" => merge_lead(t).await?,
             "lead_one_two" => {
                 lead(t, true, &[cli::CHAT]).await?;
-                by_lead(t, "Make your two workers.", 3).await?;
+                by_lead(t, ONE_TWO_ASK, 3, &crate::scenarios::ONE_TWO[1..]).await?;
             }
             "lead_tree" => {
                 lead(t, true, &[cli::CHAT]).await?;
                 // the sub-lead's line on itself comes once it exists (a line on an id not made yet is
                 // refused), as the registry gives a spawned lead its own: an update by the lead
-                by_lead(t, "Make your sub-lead and its two workers.", 5).await?;
+                by_lead(t, TREE_ASK, 5, &crate::scenarios::TREE[1..]).await?;
             }
             "team_bundles" => dispatch(t, json!({}), false).await?,
             "team_dispatch" => dispatch(t, json!({"g": {"enabled": false}}), true).await?,
@@ -267,81 +267,45 @@ async fn lead(t: &mut TeamCtx, check_ins: bool, more: &[&str]) -> Result<()> {
     Ok(())
 }
 
-/// Does a `setup:` text have the lead make agents by its own calls ([`by_lead`])?
-#[must_use]
-pub fn lead_makes_agents(setup: &str) -> bool {
-    setup
-        .split_whitespace()
-        .any(|s| matches!(s, "lead_one_two" | "lead_tree" | "team_bundles" | "team_dispatch"))
-}
+/// The person's ask that has the lead make its two workers (`lead_one_two`).
+const ONE_TWO_ASK: &str = "Make your two workers here, under you: `w1` and `w2`, each on your own provider \
+and model. Give them no task yet; end with `done`.";
 
-/// The scripted twin's first `turns` turns (the test's own script on a scripted plug; on a real
-/// one the script of the twin in the cli group: `gpu_cli/x` plays `cli/x`, `gpu_cli_ssh/x`
-/// plays `cli_ssh/x`), with each created agent's `model` the run's (a worker's, `w<N>`:
-/// `E2E_WORKER_MODEL`, else the run's too).
-fn setup_turns(t: &TeamCtx, turns: usize) -> Result<Vec<Value>> {
-    let (group, id) = t.name.split_once('/').ok_or_else(|| format!("setup: no group in `{}`", t.name))?;
-    let twin = group.strip_prefix("gpu_").ok_or_else(|| format!("setup: `{group}` has no scripted twin"))?;
-    let path = crate::e2e_dir().join("tests").join(twin).join(id).join("script.json");
-    let all: Vec<Value> = serde_json::from_str(
-        &std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?,
-    )?;
-    let run = t.plug.model_name();
-    let worker = cli::worker_model().unwrap_or_else(|| run.clone());
-    let check_ins = cli::check_ins_on(t);
-    let vars: Map<String, Value> = t.vars.iter().map(|(k, v)| (k.clone(), json!(v))).collect();
-    let mut out: Vec<Value> = all.into_iter().take(turns).collect();
-    for turn in &mut out {
-        for c in turn["calls"].as_array_mut().into_iter().flatten() {
-            let id = c["args"]["id"].as_str().unwrap_or("");
-            let is_worker = id.strip_prefix('w').is_some_and(|n| !n.is_empty() && n.chars().all(|ch| ch.is_ascii_digit()));
-            if c["args"]["model"] == crate::scripted::MODEL {
-                c["args"]["model"] = json!(if is_worker { &worker } else { &run });
-                // a sub-lead takes the lead's check-ins paragraph, as the lead's own setup gives
-                // it (a scripted twin plays its scheduler; a real model reads the paragraph)
-                if !is_worker && check_ins {
-                    c["args"]["post_system_prompt"] = json!(CHECK_INS);
-                }
-            }
-        }
-    }
-    Ok(out.iter().map(|t| crate::scripted::fill(t, &vars)).collect())
-}
+/// The person's ask that has the lead make its sub-lead and that sub-lead's workers (`lead_tree`).
+const TREE_ASK: &str = "Make your sub-lead `s1` here, under you, and its two workers `w1` and `w2` under \
+`s1`, all on your own provider and model. Give them no task yet; end with `done`.";
+
+/// How long a real lead may take to make the agents a setup asks for.
+const BY_LEAD_S: f64 = 900.0;
 
 /// The lead makes agents itself, as the product's lead does: it holds the lines they need
-/// (its provider's among them) and hands them on. `what` is its message; its scripted turns
-/// (`turns` of them, a script's first) make the agents. On a real plug the turns are played
-/// from the scripted twin's script, in the provider's own wire form, then the real model
-/// answers every later request.
-async fn by_lead(t: &TeamCtx, what: &str, turns: usize) -> Result<()> {
-    match &t.plug {
-        crate::ctx::Plug::Scripted(_) => {
-            let upto = t.model().served() + turns;
-            if cli::hand_over(t, what, 60.0, Some(LEAD), Some(upto)).await {
-                Ok(())
-            } else {
-                Err(format!("setup: the lead did not play \"{what}\": served {}", t.model().served()).into())
-            }
+/// (its provider's among them) and hands them on. `what` is the person's message. A scripted
+/// twin plays its script's first `turns` turns; on a real plug the real model decides every
+/// call, and the setup waits until each `(id, parent)` of `made` is in the tree.
+async fn by_lead(t: &TeamCtx, what: &str, turns: usize, made: &[(&str, &str)]) -> Result<()> {
+    if let crate::ctx::Plug::Scripted(_) = &t.plug {
+        let upto = t.model().served() + turns;
+        return if cli::hand_over(t, what, 60.0, Some(LEAD), Some(upto)).await {
+            Ok(())
+        } else {
+            Err(format!("setup: the lead did not play \"{what}\": served {}", t.model().served()).into())
+        };
+    }
+    let sent = t.team().send(LEAD, json!({"type": "send", "client_id": "cli", "text": what})).await;
+    if sent["status"] != "completed" {
+        return Err(format!("setup: the lead was not handed \"{what}\": {sent}").into());
+    }
+    // NO EVENT for "an agent was made" reaches the harness: the tree is read on a 5 s grain
+    let end = crate::now() + BY_LEAD_S;
+    loop {
+        let tree = cli::tree(t.team()).await;
+        if made.iter().all(|(i, p)| tree.get(*i).is_some_and(|(_, at)| at == p)) {
+            return Ok(());
         }
-        crate::ctx::Plug::Real(r) => {
-            let vars: Map<String, Value> = t.vars.iter().map(|(k, v)| (k.clone(), json!(v))).collect();
-            let pre = crate::scripted::Scripted::start(setup_turns(t, turns)?, vars).await?;
-            r.set_prelude(pre.clone());
-            let sent = t.team().send(LEAD, json!({"type": "send", "client_id": "cli", "text": what})).await;
-            if sent["status"] != "completed" {
-                r.end_prelude();
-                return Err(format!("setup: the lead was not handed \"{what}\": {sent}").into());
-            }
-            pre.until(|m| m.served() >= turns, 120.0).await;
-            let done = pre.served() >= turns;
-            cli::wait_model_quiet(&pre, 0.8, 2.0).await;
-            r.end_prelude();
-            if done {
-                Ok(())
-            } else {
-                Err(format!("setup: the lead did not play \"{what}\" from its script: {} of {turns} turns", pre.served()).into())
-            }
+        if crate::now() > end || t.real().capped() {
+            return Err(format!("setup: the lead did not make {made:?} from \"{what}\": the tree has {:?}", tree.keys().collect::<Vec<_>>()).into());
         }
+        crate::sleep(5.0).await;
     }
 }
 
@@ -354,7 +318,7 @@ async fn dispatch(t: &mut TeamCtx, settings: Value, tier: bool) -> Result<()> {
             "model": "scripted-model", "memory_store_id": "memory"}}));
         team::update(t.team(), "bundles", obj(json!({"tiers": tiers}))).await?;
     }
-    by_lead(t, "Make the dispatcher.", 2).await?;
+    by_lead(t, "Make the dispatcher.", 2, &[("dispatcher", "user")]).await?;
     team::create(
         t.team(),
         json!({"id": "cadencer", "parent_id": "user", "handler_module": "team_cadencer.tools",

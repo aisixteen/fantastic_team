@@ -9,7 +9,7 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     let mut w = gpu::play(t, v, LEAD, "lead_spawns_two", "").await;
     gpu::check_ins_ran(t, v, "").await;
     gpu::lead_on_default(t, v, "").await;
-    gpu::workers_on_model(t, v, "");
+    gpu::workers_on_model(t, v, "").await;
     // at least the two workers: a lead may replace a stuck one (its check-ins); none is left
     let spawns = scenarios::spawns_of(t);
     v.check("the lead spawned at least its 2 workers", spawns.len() >= 2, format!("{spawns:?}"));

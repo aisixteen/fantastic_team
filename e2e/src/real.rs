@@ -15,28 +15,18 @@
 //! THE VLLM KNOBS are base's (`sampling.default.json` in the `fantastic-e2e` checkout), with a
 //! local `e2e/sampling.json` (gitignored) laid over them for a knob sweep.
 //!
-//! THE ANTHROPIC RELAY (the turns tier): the records point at a recording relay on 127.0.0.1
-//! that forwards to `ANTHROPIC_ENDPOINT` with the team's own `x-api-key` and passes the reply
-//! back; it records every body and key (a probe checks the key went ONLY as `x-api-key`), counts
-//! the usage, and answers 429 past `E2E_MAX_REQUESTS` (default 60), so a loop cannot run up the
-//! bill. It never stores the key.
+//! NOTHING BETWEEN THE TEAM AND THE MODEL: every plug's records name the real endpoint, so the
+//! team reaches the model directly; the harness never answers, records or forwards a request.
+//! What a run did is read from the team's own data: the provider's `usage`, the agents' rows.
 //!
-//! THE SETUP PRELUDE (every plug): a test whose lead makes agents by its own calls (so they inherit
-//! the provider line only the lead holds) has the lead's first completions played from the
-//! scripted twin's script, in the provider's own wire form ([`RealPlug::set_prelude`]); then every
-//! request goes to the real model. For that the records point at the relay on every plug (vllm and
-//! openai too, when the test asks: `start` with `relay`): it forwards what the prelude does not answer.
-//!
-//! THE CAP on vllm/openai: a poller reads the provider's `usage` while the run goes; past
-//! `E2E_MAX_REQUESTS` (default 200) it stops the team, so the run ends and the test fails.
-//! `cost.json` in the run folder: tokens, requests, the model, a USD estimate when
+//! THE CAP (every plug): a poller reads the provider's `usage` while the run goes; past
+//! `E2E_MAX_REQUESTS` (default 60 on anthropic, 200 else) it stops the team, so the run ends and
+//! the test fails. `cost.json` in the run folder: tokens, requests, the model, a USD estimate when
 //! `E2E_PRICE_IN_PER_MTOK` and `E2E_PRICE_OUT_PER_MTOK` are both set. It holds no key.
 
-use crate::scripted::Scripted;
 use crate::team::Team;
 use crate::Result;
 use fantastic_e2e::ai::backends::Env;
-use fantastic_e2e::mocks::httpd::{Conn, Handled, Request, Server};
 use serde_json::{json, Map, Value};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -47,10 +37,7 @@ pub const BACKENDS: [&str; 3] = ["vllm", "anthropic", "openai"];
 
 #[derive(Default)]
 struct Seen {
-    bodies: Vec<String>,
-    keys: Vec<Option<String>>,
-    input: u64,
-    output: u64,
+    /// The provider's last `usage` reply.
     agents: Option<Value>,
 }
 
@@ -58,7 +45,7 @@ struct Seen {
 pub struct RealPlug {
     pub name: String,
     pub model: String,
-    /// The endpoint the AI records name (the relay's, for anthropic).
+    /// The endpoint the AI records name: the model's own.
     pub endpoint: String,
     pub host: String,
     /// The variable holding the key (none for a keyless server).
@@ -68,58 +55,13 @@ pub struct RealPlug {
     cap: u64,
     served: AtomicU64,
     capped: AtomicBool,
-    failed: AtomicBool,
     seen: Mutex<Seen>,
-    relay: Mutex<Option<Server>>,
-    /// The lead's setup turns, played in place of the model until [`RealPlug::end_prelude`].
-    prelude: Mutex<Option<Arc<Scripted>>>,
     poller: Mutex<Option<tokio::task::JoinHandle<()>>>,
 }
 
 fn host_of(url: &str) -> String {
     let rest = url.split_once("://").map_or(url, |(_, r)| r);
     rest.split('/').next().unwrap_or("").to_ascii_lowercase()
-}
-
-/// `http://host:port` of a URL.
-fn origin_of(url: &str) -> String {
-    let (scheme, rest) = url.split_once("://").unwrap_or(("http", url));
-    format!("{scheme}://{}", rest.split('/').next().unwrap_or(""))
-}
-
-/// The path of a URL (`/v1/messages`, `/v1`), none: empty.
-fn path_of(url: &str) -> String {
-    let rest = url.split_once("://").map_or(url, |(_, r)| r);
-    rest.find('/').map_or(String::new(), |i| rest[i..].to_string())
-}
-
-/// The OpenAI-compatible stream of one answer (`chat.completion.chunk`s, the usage chunk, `[DONE]`).
-#[must_use]
-pub fn openai_frames(text: &str, model: &str) -> String {
-    let id = format!("chatcmpl-{}", fantastic_e2e::fixtures::token_hex(16));
-    let chunk = |delta: Value, finish: Value| {
-        format!(
-            "data: {}\n\n",
-            json!({"id": id, "object": "chat.completion.chunk", "created": 0, "model": model,
-                   "choices": [{"index": 0, "delta": delta, "logprobs": null, "finish_reason": finish}]})
-        )
-    };
-    let mut out = chunk(json!({"role": "assistant", "content": ""}), Value::Null);
-    let c: Vec<char> = text.chars().collect();
-    let mid = c.len() / 2;
-    for part in [c[..mid].iter().collect::<String>(), c[mid..].iter().collect::<String>()] {
-        if !part.is_empty() {
-            out += &chunk(json!({"content": part}), Value::Null);
-        }
-    }
-    out += &chunk(json!({}), json!("stop"));
-    out += &format!(
-        "data: {}\n\n",
-        json!({"id": id, "object": "chat.completion.chunk", "created": 0, "model": model, "choices": [],
-               "usage": {"prompt_tokens": 10, "completion_tokens": (text.chars().count() / 4).max(1),
-                         "total_tokens": 10 + (text.chars().count() / 4).max(1)}})
-    );
-    out + "data: [DONE]\n\n"
 }
 
 /// The variable a plug's key is read from: always `ANTHROPIC_API_KEY` on anthropic; on vllm
@@ -185,12 +127,11 @@ fn local_sampling() -> Map<String, Value> {
 }
 
 impl RealPlug {
-    /// The plug `name` from this process's environment; `relay`: the records point at the
-    /// relay (always so on anthropic), which a setup prelude is played through.
+    /// The plug `name` from this process's environment: its records name the model's own endpoint.
     ///
     /// # Errors
-    /// An unknown plug, a missing variable (named), a relay that cannot start.
-    pub async fn start(name: &str, run_dir: &Path, relay: bool) -> Result<Arc<Self>> {
+    /// An unknown plug, a missing variable (named).
+    pub fn start(name: &str, run_dir: &Path) -> Result<Arc<Self>> {
         let process = |k: &str| crate::env(k);
         let record = if name == "openai" {
             openai_record(&process)?
@@ -210,45 +151,23 @@ impl RealPlug {
             r
         };
         let model = record["model"].as_str().unwrap_or("").to_string();
-        let upstream = record["endpoint"].as_str().unwrap_or("").to_string();
         let key_env = key_env(name, &process);
         let cap = crate::env("E2E_MAX_REQUESTS")
             .and_then(|v| v.parse().ok())
             .unwrap_or(if name == "anthropic" { 60 } else { 200 });
-        Self::assemble(name, model, record, upstream, key_env, cap, run_dir, relay).await
+        Ok(Self::assemble(name, model, record, key_env, cap, run_dir))
     }
 
-    #[allow(clippy::too_many_arguments)]
-    async fn assemble(
+    fn assemble(
         name: &str,
         model: String,
-        mut record: Map<String, Value>,
-        upstream: String,
+        record: Map<String, Value>,
         key_env: Option<String>,
         cap: u64,
         run_dir: &Path,
-        relay: bool,
-    ) -> Result<Arc<Self>> {
-        // the relay (anthropic, or a plug a prelude is played on): the records point at it
-        let cell: Arc<std::sync::OnceLock<Arc<Self>>> = Arc::new(std::sync::OnceLock::new());
-        let mut relay_server = None;
-        let mut endpoint = upstream.clone();
-        if name == "anthropic" || relay {
-            let (c2, up) = (cell.clone(), upstream.clone());
-            let server = Server::start(None, move |req: Request, conn: Conn| -> Handled {
-                let (me, up) = (c2.get().cloned(), up.clone());
-                Box::pin(async move {
-                    if let Some(me) = me {
-                        me.relay_one(req, conn, &up).await;
-                    }
-                })
-            })
-            .await?;
-            endpoint = format!("http://127.0.0.1:{}{}", server.port, path_of(&upstream));
-            record.insert("endpoint".into(), json!(endpoint));
-            relay_server = Some(server);
-        }
-        let me = Arc::new(Self {
+    ) -> Arc<Self> {
+        let endpoint = record["endpoint"].as_str().unwrap_or("").to_string();
+        Arc::new(Self {
             name: name.into(),
             model,
             host: host_of(&endpoint),
@@ -259,203 +178,9 @@ impl RealPlug {
             cap,
             served: AtomicU64::new(0),
             capped: AtomicBool::new(false),
-            failed: AtomicBool::new(false),
             seen: Mutex::default(),
-            relay: Mutex::new(relay_server),
-            prelude: Mutex::new(None),
             poller: Mutex::new(None),
-        });
-        let _ = cell.set(me.clone());
-        Ok(me)
-    }
-
-    /// The lead's setup turns in place of the model: the first completions are answered from
-    /// `script` (in the provider's wire form), until [`RealPlug::end_prelude`].
-    pub fn set_prelude(&self, script: Arc<Scripted>) {
-        *self.prelude.lock().expect("prelude") = Some(script);
-    }
-
-    /// The prelude, while there is one.
-    #[must_use]
-    pub fn prelude(&self) -> Option<Arc<Scripted>> {
-        self.prelude.lock().expect("prelude").clone()
-    }
-
-    /// From now on every request goes to the real model.
-    pub fn end_prelude(&self) {
-        if let Some(p) = self.prelude.lock().expect("prelude").take() {
-            p.stop();
-        }
-    }
-
-    /// Is this request one completion pass (a POST of the plug's wire)?
-    fn is_completion(&self, req: &Request) -> bool {
-        req.method == "POST"
-            && if self.name == "anthropic" {
-                req.path.ends_with("/v1/messages")
-            } else {
-                req.path.ends_with("/chat/completions")
-            }
-    }
-
-    /// Answer a completion from the prelude; true when it did.
-    async fn answer_from_prelude(&self, req: &Request, conn: &mut Conn) -> bool {
-        let Some(pre) = self.prelude() else {
-            return false;
-        };
-        let raw = String::from_utf8_lossy(&req.body).to_string();
-        let key = req.header("x-api-key").map(str::to_string);
-        let Some((text, thinking)) = pre.play(&raw, key).await else {
-            return false;
-        };
-        let (data, ctype) = if self.name == "anthropic" {
-            (crate::scripted::stream_frames(&text, &self.model, thinking.as_deref()), "text/event-stream; charset=utf-8")
-        } else {
-            (openai_frames(&text, &self.model), "text/event-stream; charset=utf-8")
-        };
-        let _ = conn.bytes(200, Some(ctype), data.as_bytes(), &[]).await;
-        true
-    }
-
-    /// Pass a request to the real server as it came, the answer back as it comes (vllm, openai).
-    async fn pass(&self, req: Request, mut conn: Conn, upstream: &str) {
-        use futures_util::StreamExt;
-        let url = format!("{}{}", origin_of(upstream), req.path);
-        let method = reqwest::Method::from_bytes(req.method.as_bytes()).unwrap_or(reqwest::Method::GET);
-        let mut rb = reqwest::Client::new().request(method, url).body(req.body.clone());
-        for (k, v) in &req.headers {
-            if !["host", "content-length", "connection", "transfer-encoding", "accept-encoding"].contains(&k.as_str()) {
-                rb = rb.header(k, v);
-            }
-        }
-        match rb.send().await {
-            Ok(resp) => {
-                let status = resp.status().as_u16();
-                let ctype = resp
-                    .headers()
-                    .get("content-type")
-                    .and_then(|v| v.to_str().ok())
-                    .unwrap_or("application/json")
-                    .to_string();
-                if conn.chunked_head(status, &[("Content-Type".into(), ctype)]).await.is_err() {
-                    return;
-                }
-                let mut body = resp.bytes_stream();
-                while let Some(Ok(b)) = body.next().await {
-                    if conn.chunk(&b).await.is_err() {
-                        return;
-                    }
-                }
-                let _ = conn.finish().await;
-            }
-            Err(e) => {
-                self.failed.store(true, Ordering::SeqCst);
-                let _ = conn.json(502, &json!({"error": {"message": e.to_string()}}), &[]).await;
-            }
-        }
-    }
-
-    async fn relay_one(self: Arc<Self>, req: Request, mut conn: Conn, upstream: &str) {
-        if self.is_completion(&req) && self.answer_from_prelude(&req, &mut conn).await {
-            return;
-        }
-        if self.name != "anthropic" {
-            self.pass(req, conn, upstream).await;
-            return;
-        }
-        // the model's own limits (`GET /v1/models/<id>`, read once for the context window):
-        // passed through with the agent's headers, outside the cap and the recorded bodies
-        // the relay is addressed by the upstream's own path (a meter's `/m/<tag>` prefix
-        // included), so the request's path is the upstream's
-        if req.method == "GET" && req.path.contains("/v1/models/") {
-            let url = format!("{}{}", origin_of(upstream), req.path);
-            let mut rb = reqwest::Client::new().get(url);
-            for (k, v) in &req.headers {
-                if ["x-api-key", "anthropic-version", "anthropic-beta"].contains(&k.as_str()) {
-                    rb = rb.header(k, v);
-                }
-            }
-            match rb.send().await {
-                Ok(resp) => {
-                    let status = resp.status().as_u16();
-                    let body = resp.bytes().await.map(|b| b.to_vec()).unwrap_or_default();
-                    let _ = conn.bytes(status, Some("application/json"), &body, &[]).await;
-                }
-                Err(e) => {
-                    let _ = conn.json(502, &json!({"type": "error", "error": {"type": "api_error", "message": e.to_string()}}), &[]).await;
-                }
-            }
-            return;
-        }
-        if req.method != "POST" {
-            let _ = conn.json(404, &json!({"type": "error", "error": {"type": "not_found_error", "message": "no"}}), &[]).await;
-            return;
-        }
-        let n = self.served.fetch_add(1, Ordering::SeqCst) + 1;
-        if n > self.cap {
-            self.capped.store(true, Ordering::SeqCst);
-            let _ = conn.json(429, &json!({"type": "error", "error": {"type": "rate_limit_error", "message": "E2E_MAX_REQUESTS reached"}}), &[]).await;
-            return;
-        }
-        {
-            let mut s = self.seen.lock().expect("seen");
-            s.bodies
-                .push(String::from_utf8_lossy(&req.body).to_string());
-            s.keys.push(req.header("x-api-key").map(str::to_string));
-        }
-        let client = reqwest::Client::new();
-        let mut rb = client.post(upstream).body(req.body.clone());
-        for (k, v) in &req.headers {
-            if ![
-                "host",
-                "content-length",
-                "connection",
-                "transfer-encoding",
-                "accept-encoding",
-            ]
-            .contains(&k.as_str())
-            {
-                rb = rb.header(k, v);
-            }
-        }
-        match rb.send().await {
-            Ok(resp) => {
-                let status = resp.status().as_u16();
-                let ctype = resp
-                    .headers()
-                    .get("content-type")
-                    .and_then(|v| v.to_str().ok())
-                    .unwrap_or("application/json")
-                    .to_string();
-                let body = resp.bytes().await.map(|b| b.to_vec()).unwrap_or_default();
-                if status >= 400 {
-                    self.failed.store(true, Ordering::SeqCst);
-                }
-                self.count_usage(&String::from_utf8_lossy(&body));
-                let _ = conn.bytes(status, Some(&ctype), &body, &[]).await;
-            }
-            Err(e) => {
-                self.failed.store(true, Ordering::SeqCst);
-                let _ = conn.json(502, &json!({"type": "error", "error": {"type": "api_error", "message": e.to_string()}}), &[]).await;
-            }
-        }
-    }
-
-    fn count_usage(&self, sse: &str) {
-        let mut s = self.seen.lock().expect("seen");
-        for line in sse.lines() {
-            let Some(d) = line.strip_prefix("data: ") else {
-                continue;
-            };
-            let Ok(v) = serde_json::from_str::<Value>(d) else {
-                continue;
-            };
-            if v["type"] == "message_start" {
-                s.input += v["message"]["usage"]["input_tokens"].as_u64().unwrap_or(0);
-            } else if v["type"] == "message_delta" {
-                s.output += v["usage"]["output_tokens"].as_u64().unwrap_or(0);
-            }
-        }
+        })
     }
 
     /// The fields of an AI record on this plug.
@@ -463,7 +188,7 @@ impl RealPlug {
     pub fn ai_record(&self) -> Map<String, Value> {
         self.record.clone()
     }
-    /// Requests the plug saw (relay) or the agents counted (poller).
+    /// Requests the provider counted (the poller's last read).
     #[must_use]
     pub fn served(&self) -> u64 {
         self.served.load(Ordering::SeqCst)
@@ -473,22 +198,11 @@ impl RealPlug {
     pub fn capped(&self) -> bool {
         self.capped.load(Ordering::SeqCst)
     }
-    /// Capped, or an upstream error.
+    /// The run was cut (the cap); a model error is the team's own, in its rows and log.
     #[must_use]
     pub fn errored(&self) -> bool {
-        self.capped() || self.failed.load(Ordering::SeqCst)
+        self.capped()
     }
-    /// The relay's request bodies (none on a direct plug).
-    #[must_use]
-    pub fn raw_bodies(&self) -> Option<Vec<String>> {
-        (self.name == "anthropic").then(|| self.seen.lock().expect("seen").bodies.clone())
-    }
-    /// The relay's `x-api-key`s.
-    #[must_use]
-    pub fn keys(&self) -> Vec<Option<String>> {
-        self.seen.lock().expect("seen").keys.clone()
-    }
-
     /// Count the agents' own `usage` while the run goes; past the cap, stop the team.
     pub fn watch(self: &Arc<Self>, team: &Team) {
         let state = team.state();
@@ -497,21 +211,19 @@ impl RealPlug {
         let task = tokio::spawn(async move {
             loop {
                 // NO EVENT: the agents' `usage` is kept by the provider agent and pushed to
-                // nobody (a vllm/openai model is reached directly, past the harness), so the
-                // count is read on a 5 s grain; the cap it guards is a failure bound
+                // nobody (the model is reached directly, past the harness), so the count is
+                // read on a 5 s grain; the cap it guards is a failure bound
                 crate::sleep(5.0).await;
                 let total = me.read_usage(&state).await;
-                if me.name != "anthropic" {
-                    me.served
-                        .store(total["requests"].as_u64().unwrap_or(0), Ordering::SeqCst);
-                    if me.served() > me.cap {
-                        println!("  {} plug: request cap of {} reached (E2E_MAX_REQUESTS); stopping the team", me.name, me.cap);
-                        me.capped.store(true, Ordering::SeqCst);
-                        if let Some(p) = pid {
-                            fantastic_e2e::oslayer::stop_one(p);
-                        }
-                        return;
+                me.served
+                    .store(total["requests"].as_u64().unwrap_or(0), Ordering::SeqCst);
+                if me.served() > me.cap {
+                    println!("  {} plug: request cap of {} reached (E2E_MAX_REQUESTS); stopping the team", me.name, me.cap);
+                    me.capped.store(true, Ordering::SeqCst);
+                    if let Some(p) = pid {
+                        fantastic_e2e::oslayer::stop_one(p);
                     }
+                    return;
                 }
             }
         });
@@ -553,29 +265,28 @@ impl RealPlug {
         );
     }
 
-    /// requests, tokens, the model, the USD estimate when priced, the agents' own usage.
+    /// requests, tokens, the model, the USD estimate when priced: the provider's own `usage`.
     #[must_use]
     pub fn totals(&self) -> Value {
         let s = self.seen.lock().expect("seen");
+        let agents = s.agents.clone().unwrap_or_else(|| json!({}));
+        let count = |k: &str| agents[k].as_u64().unwrap_or(0);
+        let (input, output) = (count("input_tokens"), count("output_tokens"));
         let price = |k: &str| crate::env(k).and_then(|v| v.parse::<f64>().ok());
         #[allow(clippy::cast_precision_loss)]
         let usd = match (
             price("E2E_PRICE_IN_PER_MTOK"),
             price("E2E_PRICE_OUT_PER_MTOK"),
         ) {
-            (Some(i), Some(o)) => json!((s.input as f64 * i + s.output as f64 * o) / 1e6),
+            (Some(i), Some(o)) => json!((input as f64 * i + output as f64 * o) / 1e6),
             _ => Value::Null,
         };
-        json!({"model": self.model, "requests": self.served(), "replies": s.bodies.len(), "input_tokens": s.input,
-               "output_tokens": s.output, "usd_estimate": usd, "agents": s.agents})
+        json!({"model": self.model, "requests": self.served(), "input_tokens": input,
+               "output_tokens": output, "usd_estimate": usd, "agents": agents})
     }
 
-    /// Stop the relay and the poller.
+    /// Stop the poller.
     pub fn stop(&self) {
-        if let Some(s) = self.relay.lock().expect("relay").take() {
-            s.stop();
-        }
-        self.end_prelude();
         if let Some(p) = self.poller.lock().expect("poller").take() {
             p.abort();
         }
@@ -585,37 +296,6 @@ impl RealPlug {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// A prelude is answered in each plug's wire form, then the request goes upstream.
-    #[tokio::test]
-    async fn the_prelude_answers_then_the_upstream_does() {
-        let up = fantastic_e2e::mocks::Mock::vllm("m").await.expect("mock");
-        // one queued answer for each plug on the /chat/completions wire (vllm, openai)
-        up.reply(&["from upstream", "from upstream"]);
-        for name in ["vllm", "anthropic", "openai"] {
-            let (path, upstream) = if name != "anthropic" {
-                ("/v1/chat/completions", format!("{}/v1", up.url()))
-            } else {
-                ("/v1/messages", format!("{}/v1/messages", up.url()))
-            };
-            let dir = std::env::temp_dir();
-            let me = RealPlug::assemble(name, "m".into(), Map::new(), upstream, None, 60, &dir, true).await.expect("plug");
-            let script = vec![json!({"calls": [{"name": "done"}]})];
-            me.set_prelude(Scripted::start(script, Map::new()).await.expect("script"));
-            let body = json!({"model": "m", "stream": true, "messages": [{"role": "user", "content": "hi"}]});
-            let url = format!("http://127.0.0.1:{}{path}", me.relay.lock().unwrap().as_ref().unwrap().port);
-            let post = || reqwest::Client::new().post(&url).body(body.to_string()).send();
-            let first = post().await.expect("first").text().await.expect("text");
-            assert!(first.contains("done"), "{name}: {first}");
-            me.end_prelude();
-            if name != "anthropic" {
-                let second = post().await.expect("second").text().await.expect("text");
-                assert!(second.contains("pstream"), "{second}");
-            }
-            me.stop();
-        }
-        up.stop();
-    }
 
     fn env_of(pairs: &[(&str, &str)]) -> impl Fn(&str) -> Option<String> {
         let m: std::collections::BTreeMap<String, String> =
@@ -690,14 +370,12 @@ mod tests {
     }
 
     /// The openai plug's provider shape: `openai` keyless, `openai_keyed` with a key, as vllm's.
-    #[tokio::test]
-    async fn an_openai_plug_gives_its_provider_shape() {
+    #[test]
+    fn an_openai_plug_gives_its_provider_shape() {
         let rec = openai_record(&env_of(&[("OPENAI_ENDPOINT", "http://h:1/v1"), ("FANTASTIC_AI_MODEL", "m")])).unwrap();
         let dir = std::env::temp_dir();
         for (key, shape) in [(None, "openai"), (Some("OPENAI_API_KEY".to_string()), "openai_keyed")] {
-            let me = RealPlug::assemble("openai", "m".into(), rec.clone(), "http://h:1/v1".into(), key, 200, &dir, false)
-                .await
-                .expect("plug");
+            let me = RealPlug::assemble("openai", "m".into(), rec.clone(), key, 200, &dir);
             let vars = crate::ctx::provides_vars(&crate::ctx::Plug::Real(me.clone()));
             assert_eq!(vars["provider_shape"], shape);
             assert_eq!((vars["model_name"].as_str(), me.host.as_str()), ("m", "h:1"));

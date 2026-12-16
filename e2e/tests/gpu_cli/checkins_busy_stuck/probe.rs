@@ -11,7 +11,7 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     let mut w = gpu::play(t, v, LEAD, "checkins_busy_stuck", "").await;
     gpu::check_ins_ran(t, v, "").await;
     gpu::lead_on_default(t, v, "").await;
-    gpu::workers_on_model(t, v, "");
+    gpu::workers_on_model(t, v, "").await;
     let (ok, why) = cli::solved(t, &t.repo);
     v.check("solved (the test passes on HEAD, the fix is committed)", ok, why);
     let spawns = scenarios::spawns_of(t);

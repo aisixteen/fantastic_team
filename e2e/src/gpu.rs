@@ -285,40 +285,17 @@ pub async fn lead_on_default(t: &TeamCtx, v: &mut V, label: &str) {
         m["result"]["default"] == want.as_str(),
         m["result"].to_string(),
     );
-    let Some(bodies) = t.real().raw_bodies() else {
-        return;
-    };
-    let seen: Vec<String> = bodies
-        .iter()
-        .filter_map(|b| serde_json::from_str::<Value>(b).ok())
-        .filter_map(|r| r["model"].as_str().map(str::to_string))
-        .collect();
-    v.check(
-        format!("{label}the lead's first turn ran on the default ({want})"),
-        seen.first() == Some(&want),
-        format!("{:?}", &seen[..seen.len().min(3)]),
-    );
 }
 
-/// The workers ran on the model the lead was told to give them (`E2E_WORKER_MODEL`).
-pub fn workers_on_model(t: &TeamCtx, v: &mut V, label: &str) {
-    let Some(bodies) = t.real().raw_bodies() else {
-        return;
-    };
+/// The workers ran on the model the lead was told to give them (`E2E_WORKER_MODEL`): a model
+/// the provider's own `usage` counts requests for.
+pub async fn workers_on_model(t: &TeamCtx, v: &mut V, label: &str) {
     // without E2E_WORKER_MODEL every agent runs the lead's own model
     let worker = cli::worker_model().unwrap_or_else(|| t.plug.model_name());
-    let mut seen: Vec<String> = bodies
-        .iter()
-        .filter_map(|b| serde_json::from_str::<Value>(b).ok())
-        .filter_map(|r| r["model"].as_str().map(str::to_string))
-        .collect();
-    seen.sort();
-    seen.dedup();
+    let u = t.team().send_t(PROVIDER, json!({"type": "usage"}), 60.0).await;
+    let seen: Vec<String> = u["result"]["by_model"].as_object().map(|m| m.keys().cloned().collect()).unwrap_or_default();
     v.check(
-        format!(
-            "{label}the workers ran on {}, as the task told the lead",
-            worker
-        ),
+        format!("{label}the workers ran on {worker}, as the task told the lead"),
         seen.contains(&worker),
         format!("{seen:?}"),
     );
@@ -445,7 +422,7 @@ pub async fn precreated_run(
     let mut w = play(t, v, LEAD, name, "").await;
     check_ins_ran(t, v, "").await;
     lead_on_default(t, v, "").await;
-    workers_on_model(t, v, "");
+    workers_on_model(t, v, "").await;
     scenarios::precreated_end(t, v, &before).await;
     check_key_not_on_disk(t, v);
     report(t, Some(&mut w)).await;
@@ -515,7 +492,7 @@ pub async fn ssh_spawn_run(t: &mut TeamCtx, v: &mut V, name: &str) -> Result<()>
     let mut w = play_text(t, v, LEAD, &text, "").await;
     check_ins_ran(t, v, "").await;
     lead_on_default(t, v, "").await;
-    workers_on_model(t, v, "");
+    workers_on_model(t, v, "").await;
     let (ok, why) = cli::solved(t, &t.repo);
     v.check(
         "solved in the local clone (the test passes on HEAD, the fix is committed)",
@@ -578,7 +555,7 @@ pub async fn ssh_precreated_run(
     let mut w = play_text(t, v, LEAD, &text, "").await;
     check_ins_ran(t, v, "").await;
     lead_on_default(t, v, "").await;
-    workers_on_model(t, v, "");
+    workers_on_model(t, v, "").await;
     scenarios::precreated_end(t, v, &before).await;
     b.end(t, v, "", true, true).await;
     report(t, Some(&mut w)).await;
