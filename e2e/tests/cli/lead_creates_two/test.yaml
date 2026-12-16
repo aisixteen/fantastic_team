@@ -1,0 +1,11 @@
+id: lead_creates_two
+group: cli
+title: 'the lead creates two workers through the bundles registry, they solve the fixture (one file each), the lead deletes them'
+runner: probe.rs
+runtimes: [rust]
+costs: free
+timeout: 240
+plug: scripted
+setup: cli_base provider_{{provider_shape}} lead_create cadencer
+duration: 9
+hard_stop_minutes: 6

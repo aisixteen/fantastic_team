@@ -565,7 +565,7 @@ mod tests {
     }
 
     /// The page leg is the stock `canvas_ws`: its stock lines stay and the team adds its lines on the
-    /// lead (whose tree holds every chat it spawns and the agents a lead makes under itself) and on
+    /// lead (whose tree holds every chat it creates and the agents a lead makes under itself) and on
     /// the lead's tools beside it: each `reflect`, `watch` and the verbs its view calls (#1125).
     /// Nothing else and never `*` from the team. The seed checks that the stock `web` above it holds the cap.
     #[test]
@@ -619,7 +619,7 @@ mod tests {
             "id": "shell", "handler_module": "exec_bridge.tools"})).await;
         assert!(other.get("error").is_some(), "no exec bridge: {other}");
         // the person sets the registry's rules
-        let rules = json!({"spawn": {"lead": ["worker"]}, "lines": {"worker": {"$parent": {"call": ["send"]}}}});
+        let rules = json!({"create": {"lead": ["worker"]}, "lines": {"worker": {"$parent": {"call": ["send"]}}}});
         let set = as_caller(&k, "mcp", DEFAULT_ROOT_ID, json!({"type": "update_agent", "id": "bundles", "rules": rules})).await;
         assert!(set.get("error").is_none(), "{set}");
         k.stop().await;

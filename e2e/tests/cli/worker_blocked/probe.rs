@@ -15,13 +15,13 @@ const BLOCKED_HEAD: &str = "blocked: esbuild-e2e-absent is not installed — the
 fantastic_team_e2e::probe!("worker_blocked", body);
 
 async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
-    let before = scenarios::spawn_two_start(t, v).await?;
+    let before = scenarios::create_two_start(t, v).await?;
     t.team().send(LEAD, json!({"type": "send", "client_id": "cli", "text": TASK})).await;
     cli::wait_served(t, 120.0, None).await;
     let m = t.model().clone();
     v.check("the scripted model played every turn, none past the end", m.consumed(), format!("served {} of {}", m.served(), m.turn_count()));
-    let spawns = scenarios::spawns_of(t);
-    v.check("the lead spawned 1 worker", spawns.len() == 1, format!("{spawns:?}"));
+    let creates = scenarios::creates_of(t);
+    v.check("the lead created 1 worker", creates.len() == 1, format!("{creates:?}"));
     // the worker's own requests: the first starts its task, the second reads the failed command
     let w1: Vec<String> = m.raw_bodies().into_iter().zip(m.request_lanes()).filter(|(_, l)| l == "w1").map(|(b, _)| b).collect();
     let missing = Regex::new(r#"exit_code\\?"\s*:\s*127"#)?;
@@ -40,7 +40,7 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     let relay_rows: Vec<String> = rows.iter().filter(|r| r["role"] == "assistant").map(|r| cut(&head_of(r), 80)).collect();
     v.check("the lead relayed the blocked line to the person: its answer's text starts with it", relayed, format!("{relay_rows:?}"));
     let tree = cli::tree(t.team()).await;
-    v.check("the blocked worker is deleted", !spawns.iter().any(|s| tree.contains_key(s)), format!("{spawns:?}"));
-    scenarios::spawned_cleaned_up(t, v, &before).await;
+    v.check("the blocked worker is deleted", !creates.iter().any(|s| tree.contains_key(s)), format!("{creates:?}"));
+    scenarios::created_cleaned_up(t, v, &before).await;
     Ok(())
 }

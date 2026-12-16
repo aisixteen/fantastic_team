@@ -1,29 +1,5 @@
 [
  {
-  "calls": [
-   {
-    "target": "bundles",
-    "type": "create",
-    "args": {
-     "bundle": "team_dispatcher.tools",
-     "id": "dispatcher",
-     "fields": {
-      "groups": {},
-      "team": "lead",
-      "bundles": "bundles"
-     }
-    }
-   }
-  ]
- },
- {
-  "calls": [
-   {
-    "name": "done"
-   }
-  ]
- },
- {
   "say": "Starting a worker.",
   "calls": [
    {

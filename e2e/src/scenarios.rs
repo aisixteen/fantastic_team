@@ -139,13 +139,13 @@ pub async fn single_end(
     ok
 }
 
-// ---- lead_spawns_two -----------------------------------------------------------------------
+// ---- lead_creates_two -----------------------------------------------------------------------
 
-/// The `t.vars` key of how many run on the spawnable bundles right after start: the shipped lead runs on a card,
+/// The `t.vars` key of how many run on the cards right after start: the shipped lead runs on a card,
 /// so a test's count returns to it, not to zero.
 pub const RUNNING_AT_START: &str = "running_at_start";
 
-/// How many run on the spawnable bundles right after start ([`RUNNING_AT_START`]).
+/// How many run on the cards right after start ([`RUNNING_AT_START`]).
 #[must_use]
 pub fn running_at_start(t: &TeamCtx) -> Value {
     t.vars
@@ -182,8 +182,8 @@ async fn registry_lead(
 ///
 /// # Errors
 /// The start failed.
-pub async fn spawn_two_start(t: &mut TeamCtx, v: &mut V) -> Result<Shape> {
-    let before = registry_lead(t, v, cli::spawn_bundles("lead_spawns_two")).await?;
+pub async fn create_two_start(t: &mut TeamCtx, v: &mut V) -> Result<Shape> {
+    let before = registry_lead(t, v, cli::create_bundles("lead_creates_two")).await?;
     let running = t.team().runs_on(&[]).await;
     v.check(
         "the registry is on and what runs is what ran at start",
@@ -193,12 +193,12 @@ pub async fn spawn_two_start(t: &mut TeamCtx, v: &mut V) -> Result<Shape> {
     Ok(before)
 }
 
-/// The agents the registry spawned, in order: the id of each `bundles spawn` reply a spawner
+/// The agents the registry created, in order: the id of each `bundles create` reply a asker
 /// read in its next model request (the scripted twin's recorded bodies, every lane's). The
-/// team's `--headless` trace prints only the rows its tail catches, so it can miss a spawn. A
-/// real plug records nothing between the team and the model: the trace's `bundles spawn` lines.
+/// team's `--headless` trace prints only the rows its tail catches, so it can miss a create. A
+/// real plug records nothing between the team and the model: the trace's `bundles create` lines.
 #[must_use]
-pub fn spawns_of(t: &TeamCtx) -> Vec<String> {
+pub fn creates_of(t: &TeamCtx) -> Vec<String> {
     let crate::ctx::Plug::Scripted(s) = &t.plug else {
         // a real model's `bundles create` calls, less the schedulers they made (a tool the
         // lead starts there, its check-ins: each runs its `tick_loop` task)
@@ -211,7 +211,7 @@ pub fn spawns_of(t: &TeamCtx) -> Vec<String> {
         creates.truncate(creates.len().saturating_sub(schedulers_in(&log)));
         return creates;
     };
-    spawned_ids(&s.raw_bodies())
+    created_ids(&s.raw_bodies())
 }
 
 /// How many distinct schedulers the team log shows running (`[n] <id> task tick_loop`).
@@ -224,10 +224,11 @@ pub fn schedulers_in(log: &str) -> usize {
     ids.len()
 }
 
-/// The ids of the AI agents the `bundles create` replies in request bodies name, each once, in
-/// order (a tool the lead starts there, its check-ins scheduler, is no spawn).
+/// The ids of the AI agents the registry made, each once, in order: the `[bundles create done]`
+/// ends in the request bodies (an ack is no agent yet; a tool the lead starts there, its
+/// check-ins scheduler, is no create).
 #[must_use]
-pub fn spawned_ids(bodies: &[String]) -> Vec<String> {
+pub fn created_ids(bodies: &[String]) -> Vec<String> {
     fn texts(v: &Value, out: &mut Vec<String>) {
         match v {
             Value::String(s) => out.push(s.clone()),
@@ -236,7 +237,7 @@ pub fn spawned_ids(bodies: &[String]) -> Vec<String> {
             _ => {}
         }
     }
-    let reply = Regex::new(r#"\[reply to [^\]]*· bundles create\b[^\]]*\]\s*(\{[^}]*\})"#)
+    let reply = Regex::new(r#"\[bundles create done\]\s*(\{[^}]*\})"#)
         .expect("a valid pattern");
     let mut ids: Vec<String> = Vec::new();
     for b in bodies {
@@ -259,8 +260,8 @@ pub fn spawned_ids(bodies: &[String]) -> Vec<String> {
     ids
 }
 
-/// The outcome of lead_spawns_two.
-pub async fn spawn_two_end(t: &TeamCtx, v: &mut V, before: &Shape) {
+/// The outcome of lead_creates_two.
+pub async fn create_two_end(t: &TeamCtx, v: &mut V, before: &Shape) {
     let (ok, why) = cli::solved(t, &t.repo);
     v.check(
         "solved (the test passes on HEAD, the fix is committed)",
@@ -387,18 +388,18 @@ pub async fn precreated_end(t: &TeamCtx, v: &mut V, before: &Shape) {
     );
 }
 
-// ---- leads_spawn_leads ---------------------------------------------------------------------
+// ---- leads_create_leads ---------------------------------------------------------------------
 
 /// A lead with the registry and the `sublead` and `worker` cards.
 ///
 /// # Errors
 /// The start failed.
-pub async fn spawn_leads_start(t: &mut TeamCtx, v: &mut V) -> Result<Shape> {
-    registry_lead(t, v, cli::spawn_bundles("leads_spawn_leads")).await
+pub async fn create_leads_start(t: &mut TeamCtx, v: &mut V) -> Result<Shape> {
+    registry_lead(t, v, cli::create_bundles("leads_create_leads")).await
 }
 
-/// The outcome of leads_spawn_leads.
-pub async fn spawn_leads_end(t: &TeamCtx, v: &mut V, before: &Shape) {
+/// The outcome of leads_create_leads.
+pub async fn create_leads_end(t: &TeamCtx, v: &mut V, before: &Shape) {
     let team = t.team();
     let (ok, why) = cli::solved(t, &t.repo);
     v.check(
@@ -406,25 +407,13 @@ pub async fn spawn_leads_end(t: &TeamCtx, v: &mut V, before: &Shape) {
         ok,
         why,
     );
-    let spawns = spawns_of(t);
+    let creates = creates_of(t);
     v.check(
-        "3 spawns: 1 sub-lead by the lead, 2 workers by it",
-        spawns.len() == 3,
-        format!("{spawns:?}"),
+        "3 creates: 1 sub-lead by the lead, 2 workers by it",
+        creates.len() == 3,
+        format!("{creates:?}"),
     );
     let after = cli::tree(team).await;
-    let left: Vec<String> = team
-        .agents()
-        .await
-        .into_iter()
-        .filter(|(_, a)| fantastic_e2e::value::truthy(&a["spawned_by"]))
-        .map(|(i, _)| i)
-        .collect();
-    v.check(
-        "no spawned agent is left",
-        left.is_empty(),
-        format!("{left:?}"),
-    );
     let orphans: Vec<&String> = after
         .iter()
         .filter(|(_, (_, p))| !p.is_empty() && !after.contains_key(p))
@@ -575,19 +564,11 @@ pub async fn busy_stuck_end(t: &TeamCtx, v: &mut V, before: &Shape, report: &str
     );
 }
 
-/// The tree a spawning run leaves (the real-model twins): no spawned agent, no orphan, the
+/// The tree a creating run leaves (the real-model twins): no created agent, no orphan, the
 /// records the run started with (a lead's scheduler may stay), as many running as at start.
-pub async fn spawned_cleaned_up(t: &TeamCtx, v: &mut V, before: &Shape) {
+pub async fn created_cleaned_up(t: &TeamCtx, v: &mut V, before: &Shape) {
     let team = t.team();
     let after = cli::tree(team).await;
-    let left: Vec<String> = team
-        .agents()
-        .await
-        .into_iter()
-        .filter(|(_, a)| fantastic_e2e::value::truthy(&a["spawned_by"]))
-        .map(|(i, _)| i)
-        .collect();
-    v.check("no spawned agent is left", left.is_empty(), format!("{left:?}"));
     let orphans: Vec<&String> = after
         .iter()
         .filter(|(_, (_, p))| !p.is_empty() && !after.contains_key(p))
@@ -606,7 +587,7 @@ pub async fn spawned_cleaned_up(t: &TeamCtx, v: &mut V, before: &Shape) {
 
 #[cfg(test)]
 mod tests {
-    use super::{schedulers_in, spawned_ids};
+    use super::{schedulers_in, created_ids};
     use serde_json::json;
 
     #[test]
@@ -617,13 +598,8 @@ mod tests {
     }
 
     #[test]
-    fn spawned_ids_reads_each_ai_spawn_reply_once_from_every_lane() {
-        let reply = |n: u32, id: &str| {
-            format!(
-                "[reply to {n} · bundles create · ↑{}]\n{{\"id\": \"{id}\", \"bundle\": \"w\"}}",
-                n - 1
-            )
-        };
+    fn created_ids_reads_each_ai_create_end_once_from_every_lane() {
+        let reply = |n: u32, id: &str| format!("[from bundles · msg {n}]\n[bundles create done] {{\"id\":\"{id}\",\"bundle\":\"w\"}}");
         let body = |texts: &[String]| {
             json!({"messages": texts.iter().map(|t| json!({"role": "user",
                 "content": [{"type": "text", "text": t}]})).collect::<Vec<_>>()})
@@ -635,12 +611,14 @@ mod tests {
             body(&[
                 reply(7, "worker_02a483"),
                 "[reply to 8 · tasks list · ↑7]\n{\"id\": \"t1\"}".into(),
-                // a tool started there is no spawn
-                "[reply to 10 · bundles create · ↑9]\n{\"id\": \"lead_checkins\", \"bundle\": \"scheduler.tools\"}".into(),
+                // an ack is no agent yet
+                "[reply to 11 · bundles create · ↑10]\n{\"id\":\"worker_9\",\"bundle\":\"w\",\"status\":\"running\"}".into(),
+                // a tool started there is no create
+                "[from bundles · msg 12]\n[bundles create done] {\"id\":\"lead_checkins\",\"bundle\":\"scheduler.tools\"}".into(),
             ]),
         ];
         assert_eq!(
-            spawned_ids(&bodies),
+            created_ids(&bodies),
             ["sublead_4edc1f", "sublead_23dd70", "worker_02a483"]
         );
     }

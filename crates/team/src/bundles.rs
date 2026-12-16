@@ -1,7 +1,7 @@
 //! The STOCK BUNDLES of the coder team, as EMBEDDED META BUNDLES over the AI agent
 //! (`base: ai_chat.tools`): each is its directive (`record.post_system_prompt`) and its
 //! lines (`record.can`, grant model v9), and names no provider and no model (the chat's own
-//! `provider_id` and `model`, set at spawn). Registered from here into the kernel's bundle
+//! `provider_id` and `model`, set at create). Registered from here into the kernel's bundle
 //! registry, in RAM ([`register`]): nothing is written to a team's folder. A team's own
 //! `.fantastic/bundles/<name>/bundle.yaml` overrides a stock bundle of that name, or adds a
 //! new one; the bundles registry reads whatever meta bundles the kernel holds.
@@ -94,8 +94,8 @@ mod tests {
     }
 
     /// The bundles the registry's rules let an agent of `bundle` start.
-    fn spawns(bundle: &str) -> Vec<String> {
-        rules()["spawn"][bundle]
+    fn creates(bundle: &str) -> Vec<String> {
+        rules()["create"][bundle]
             .as_array()
             .map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect())
             .unwrap_or_default()
@@ -110,8 +110,8 @@ mod tests {
     #[test]
     fn the_lead_deletes_a_worker_that_is_done() {
         // the registry never deletes a finished worker (agentic_resources: "NO CLEANUP",
-        // `delete_agent` is the only way out), so the spawner must: the worker card says
-        // the spawner deletes, and the lead card must say it does so as soon as the
+        // `delete_agent` is the only way out), so the asker must: the worker card says
+        // the asker deletes, and the lead card must say it does so as soon as the
         // worker is done, not only at the end of the queue.
         let lead = card("lead").directive;
         let (_, end) = lead
@@ -128,7 +128,7 @@ mod tests {
         );
         assert!(card("worker")
             .directive
-            .contains("The agent that spawned an agent deletes it"));
+            .contains("The agent that created an agent deletes it"));
     }
 
     /// The check-in paragraph of one bundle text, from "Check-ins" on (a lead's own text).
@@ -149,14 +149,14 @@ mod tests {
     #[test]
     fn the_five_check_in_copies_say_the_same() {
         // the lead and project_lead bundles, the e2e helper's CHECK_INS and the two sub-lead cards
-        // of cli/leads_spawn_leads carry one paragraph; a copy that drifts is a lead that waits differently
+        // of cli/leads_create_leads carry one paragraph; a copy that drifts is a lead that waits differently
         let copies = [
             LEAD,
             PROJECT_LEAD,
             include_str!("../../../e2e/src/cli.rs"),
-            include_str!("../../../e2e/tests/cli/leads_spawn_leads/bundles/sublead/bundle.yaml"),
+            include_str!("../../../e2e/tests/cli/leads_create_leads/bundles/sublead/bundle.yaml"),
             include_str!(
-                "../../../e2e/tests/cli/leads_spawn_leads/bundles/remote_sublead/bundle.yaml"
+                "../../../e2e/tests/cli/leads_create_leads/bundles/remote_sublead/bundle.yaml"
             ),
         ];
         let rule = "Never end your run while an agent you started is still working; its report or your next check-in wakes you. To wait, end your pass with the `done` call; never start a timer or sleep job to wait.";
@@ -370,7 +370,7 @@ mod tests {
             for k in ["model", "endpoint", "credentials", "tier"] {
                 assert!(
                     v["record"].get(k).is_none(),
-                    "{name} sets {k}: the spawner chooses it"
+                    "{name} sets {k}: the asker chooses it"
                 );
             }
             assert!(c.base.ends_with(".tools"), "{name}: base {}", c.base);
@@ -378,7 +378,7 @@ mod tests {
     }
 
     #[test]
-    fn lead_card_spawns_and_asks_bundles_without_an_admit_step() {
+    fn lead_card_creates_and_asks_bundles_without_an_admit_step() {
         let l = card("lead.md").directive;
         let start = l.find("## Starting an agent").unwrap();
         let end = l.find("## Handing out tasks").unwrap();
@@ -420,7 +420,7 @@ mod tests {
             ])
         );
         assert!(
-            spawns("project_lead").iter().any(|b| b == "project_lead"),
+            creates("project_lead").iter().any(|b| b == "project_lead"),
             "it starts agents of the team's bundles"
         );
         assert!(g["bundles"]["call"]
@@ -503,7 +503,7 @@ mod tests {
 
     #[test]
     fn cards_tell_the_parent_with_send_not_report() {
-        // `report` on the bundles registry is gone (team#247): a spawned agent tells its
+        // `report` on the bundles registry is gone (team#247): a created agent tells its
         // parent with a plain `send`, which starts the parent's next turn
         for (file, _) in ALL {
             let c = card(file);
@@ -566,7 +566,7 @@ mod tests {
     }
 
     /// The "how the system works" brief: every card carries it, with the fixed ids of the
-    /// agents, what each tool agent is for, who spawns and deletes, and who grants keys.
+    /// agents, what each tool agent is for, who creates and deletes, and who grants keys.
     #[test]
     fn every_card_carries_the_how_the_system_works_brief() {
         for (file, text) in ALL {
@@ -582,7 +582,6 @@ mod tests {
                 "`bundles`",
                 "`tasks`",
                 "`pull`",
-                "`dispatcher`",
                 "`cadencer`",
                 "`worker_exec`",
                 "`worker_files`",
@@ -590,19 +589,19 @@ mod tests {
             ] {
                 assert!(brief.contains(id), "{file}: the brief lacks {id}");
             }
-            // who spawns, who deletes (the spawner, its own decision), what keys do
+            // who creates, who deletes (the asker, its own decision), what keys do
             assert!(brief.contains("`create`"), "{file}");
             assert!(
-                brief.contains("The agent that spawned an agent deletes it"),
+                brief.contains("The agent that created an agent deletes it"),
                 "{file}"
             );
-            assert!(brief.contains("the spawner's own decision"), "{file}");
+            assert!(brief.contains("the asker's own decision"), "{file}");
             assert!(
                 brief.contains("there is nothing to grant or to ask for"),
                 "{file}: the brief says keys reach every agent"
             );
             assert!(
-                brief.contains("`dispatcher` and `cadencer` are not there at the start: a lead makes one, under that id, when it judges it useful."),
+                brief.contains("`cadencer` is not there at the start: a lead makes it, under that id, when it judges it useful."),
                 "{file}"
             );
             assert!(brief.len() < 2500, "{file}: the brief stays short");
@@ -627,19 +626,12 @@ mod tests {
         let rest = &l[start + 3..];
         let section = &rest[..rest.find("\n## ").unwrap_or(rest.len())];
         assert!(section.contains("in your own context"));
-        // the registry is there from the start; the two it may make are named with their modules
+        // the registry is there from the start; the cadencer it may make is named with its module
         assert!(section.contains("`tasks`, the task registry, which is there from the start"));
         assert!(booted.bundles.get("task_registry.tools").is_some());
-        for (id, module) in [
-            ("dispatcher", "team_dispatcher.tools"),
-            ("cadencer", "team_cadencer.tools"),
-        ] {
-            assert!(section.contains(&format!("\"id\": \"{id}\"")) && section.contains(module), "{id}");
-            assert!(
-                booted.bundles.get(module).is_some(),
-                "{module} is registered"
-            );
-        }
+        let (id, module) = ("cadencer", "team_cadencer.tools");
+        assert!(section.contains(&format!("\"id\": \"{id}\"")) && section.contains(module), "{id}");
+        assert!(booted.bundles.get(module).is_some(), "{module} is registered");
         for v in ["pull", "list", "get", "assign", "status", "report"] {
             assert!(section.contains(&format!("`{v}`")), "the section names {v}");
         }

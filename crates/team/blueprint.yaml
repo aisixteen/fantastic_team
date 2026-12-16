@@ -54,8 +54,8 @@ agents:
   agents:
   - id: lead
     # the lead is an AI chat (the `lead` bundle, base `ai_chat.tools`) on the shipped `provider`
-    # (its written line below). Every chat the lead spawns takes that provider and the lead's
-    # line on it unless the spawn names another, on the model the spawn names.
+    # (its written line below). Every chat the lead creates takes that provider and the lead's
+    # line on it unless the create names another, on the model the create names.
     handler_module: lead
     provider_id: provider
     caching: provider_cache
@@ -64,7 +64,7 @@ agents:
     file_bridge_id: files
     can:
       # the verbs a chat calls on its provider: a written line, so the lead hands it to the
-      # chats it spawns
+      # chats it creates
       provider: {call: [complete, watch, models]}
       # the git key store beneath it: a written line, so the lead hands it to a git agent it
       # gives the store's key (its tree reaches the store by position, a git agent's does not)
@@ -90,7 +90,7 @@ agents:
       '@root': {call: [reflect]}
       # its tools, beside it under `user` (an agent calls its own tree by position, so a tool
       # under the lead would be wholly the lead's): only these verbs. `merge` is the main lead's
-      # alone; the cards hand the agents it spawns the rest.
+      # alone; the cards hand the agents it creates the rest.
       bundles: {call: [create, reflect]}
       tasks: {call: [pull, list, get, add, assign, status, report]}
       github: {call: [issues, issue_view, issue_edit, issue_state, comment, label, project_field_set, pr_create, pr_status, staleness, push, merge]}
@@ -150,14 +150,13 @@ agents:
       github: {call: [issues, issue_view, issue_edit, issue_state, comment, label, project_field_set, pr_create, pr_status, staleness, push]}
       worker_exec: {call: [run, start, status]}
       worker_files: {call: [read, write]}
-    # THE RULES. `spawn`: by the asker's bundle, the bundles it may start. `lines`: by the
+    # THE RULES. `create`: by the asker's bundle, the bundles it may start. `lines`: by the
     # child's bundle, its `can`; `$provider` and `$store` become the child's provider and memory
     # store, `$parent` its parent (the kernel's own name).
     rules:
-      spawn:
-        lead: [lead, project_lead, worker, issue_keeper, issue_writer, spec_reviewer, team_cadencer.tools, team_dispatcher.tools, scheduler.tools]
-        project_lead: [lead, project_lead, worker, issue_keeper, issue_writer, spec_reviewer, team_cadencer.tools, team_dispatcher.tools, scheduler.tools]
-        team_dispatcher.tools: [ai_chat.tools]
+      create:
+        lead: [lead, project_lead, worker, issue_keeper, issue_writer, spec_reviewer, team_cadencer.tools, scheduler.tools]
+        project_lead: [lead, project_lead, worker, issue_keeper, issue_writer, spec_reviewer, team_cadencer.tools, scheduler.tools]
       lines:
         lead:
           $parent: {call: [send]}
@@ -215,17 +214,6 @@ agents:
           lead: {call: [send, status]}
           tasks: {call: [list]}
           '@root': {call: [reflect]}
-        team_dispatcher.tools:
-          $parent: {call: [send]}
-          # its workers' provider and store: a child holds no line its parent lacks (the cap)
-          provider: {call: [complete, watch, models]}
-          memory: {call: [append, read, search]}
-          bundles: {call: [create, reflect]}
-          tasks: {call: [list]}
-          '@root': {call: [reflect]}
-        ai_chat.tools:
-          $provider: {call: [complete, watch, models]}
-          $store: {call: [append, read, search]}
   - id: tasks
     # the team's one tasks agent: its tables in the home's `memory`, its tracker the github
     # connector (`pull` reads the ready issues through it: its `reflect` for the repos, then
@@ -275,7 +263,7 @@ agents:
     user: {call: [inquiries]}
     files: {call: [list, watch_path, unwatch_path]}
 # THE PAGE'S LEG: the stock `canvas_ws`, every socket of the canvas page runs as it. Its lines on the
-# lead (its tree: every chat it spawns, and the cadencer, dispatcher and scheduler a lead makes under
+# lead (its tree: every chat it creates, and the cadencer and scheduler a lead makes under
 # itself) and the lead's tools beside it: `reflect` and `watch` (the kernel's `renderer {id}` needs a
 # line on the agent) and the verbs each view calls on its own agent (#1125): a chat's (`history`,
 # `rows`, `status`, `send`, `stop`, `context_clear`, `inquiries`) and the cadencer's (`status`, `set`)
@@ -304,7 +292,6 @@ agents:
           credential_store.tools: {'*': '*'}
           team_git.tools: {'*': '*'}
           team_cadencer.tools: {'*': '*'}
-          team_dispatcher.tools: {'*': '*'}
           ai_chat.tools: {'*': '*'}
           setup.tools: {'*': '*'}
           worker: {'*': '*'}
@@ -316,16 +303,16 @@ agents:
     github: {update: [api_url, git, repos, directive, can]}
     cli_credentials: {call: [set]}
     worker_exec: {update: [cwd, env, inherit_env]}
-    # the registry's worker tiers, and its rules: who starts what, the lines each child gets
-    bundles: {update: [tiers, rules]}
+    # the registry's rules: who starts what, the lines each child gets
+    bundles: {update: [rules]}
     tasks: {call: [pull, add, list, get, reflect, watch]}
     memory: {call: [append, read, search]}
 # THE CODING CLI'S LEG: the stock `mcp` (every `fantastic_team send` and every MCP client runs as
 # it) sets a team up by calls, as a person does: the shipped provider's fields and its key
-# store, the shipped git key store's refs, the git agent in the lead's tree (the lead and what it spawns reach
-# it by position: a create line hands out no line on the agents it makes), a cadencer or
-# dispatcher, the lead's lines, the connector's forge, the worker's sandbox, the registry's
-# tiers; and it reads and fills the tasks. Nothing on the stock `exec`, `files` or `store`.
+# store, the shipped git key store's refs, the git agent in the lead's tree (the lead and what it creates reach
+# it by position: a create line hands out no line on the agents it makes), a cadencer,
+# the lead's lines, the connector's forge, the worker's sandbox, the registry's
+# rules; and it reads and fills the tasks. Nothing on the stock `exec`, `files` or `store`.
 - id: mcp
   can:
     '@root': {call: [reflect]}
@@ -340,7 +327,6 @@ agents:
           credential_store.tools: {'*': '*'}
           team_git.tools: {'*': '*'}
           team_cadencer.tools: {'*': '*'}
-          team_dispatcher.tools: {'*': '*'}
           ai_chat.tools: {'*': '*'}
           setup.tools: {'*': '*'}
           worker: {'*': '*'}
@@ -352,7 +338,7 @@ agents:
     github: {update: [api_url, git, repos, directive, can]}
     cli_credentials: {call: [set]}
     worker_exec: {update: [cwd, env, inherit_env]}
-    # the registry's worker tiers, and its rules: who starts what, the lines each child gets
-    bundles: {update: [tiers, rules]}
+    # the registry's rules: who starts what, the lines each child gets
+    bundles: {update: [rules]}
     tasks: {call: [pull, add, list, get]}
     memory: {call: [append, read, search]}

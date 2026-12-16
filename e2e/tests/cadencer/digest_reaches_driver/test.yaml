@@ -1,0 +1,10 @@
+id: digest_reaches_driver
+group: cadencer
+title: 'The cadencer''s own timer sends the created tree''s lead a digest: it arrives as a model request'
+runner: probe.rs
+runtimes: [rust]
+costs: free
+timeout: 120
+plug: scripted
+setup: provider_{{provider_shape}} team_forge team_bundles
+hard_stop_minutes: 4

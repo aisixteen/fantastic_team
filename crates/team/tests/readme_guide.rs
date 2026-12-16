@@ -61,27 +61,8 @@ fn every_script_the_readme_names_exists() {
     assert!(found > 0, "README should name at least one script");
 }
 
-/// The README's yaml blocks that are record fields (not a whole blueprint), by their first key.
-fn record_block(text: &str, first_key: &str) -> serde_json::Value {
-    let block = readme_yaml_blocks(text)
-        .into_iter()
-        .find(|b| b.lines().next().is_some_and(|l| l.starts_with(first_key)))
-        .unwrap_or_else(|| panic!("README must show a yaml block starting with `{first_key}`"));
-    serde_yaml::from_str(&block).unwrap_or_else(|e| panic!("`{first_key}` block is YAML: {e}"))
-}
-
 #[tokio::test(flavor = "multi_thread")]
-async fn every_record_field_the_readme_names_is_read_by_the_code() {
-    let text = readme();
-    // the dispatcher's `groups`, `repos` and `github`
-    let code = rust_sources(&root().join("crates/team/src"));
-    let groups = record_block(&text, "groups:");
-    for key in groups.as_object().unwrap().keys() {
-        assert!(
-            code.contains(&format!("\"{key}\"")),
-            "README example uses the record field `{key}`, which the code does not read"
-        );
-    }
+async fn the_bundles_registry_reads_each_stock_card() {
     // the bundles registry: made in a team whose kernel holds the stock bundles (embedded),
     // its view reads the own card of each of them through base's reflect (`bundle_names`)
     let dir = tempfile::TempDir::new().unwrap();
@@ -122,30 +103,6 @@ fn readme_examples_hold_no_secret_values() {
     for bad in ["ghp_", "-----BEGIN", "sk-"] {
         assert!(!text.contains(bad), "README must not contain `{bad}`");
     }
-}
-
-/// The fenced ```yaml blocks of the README, without their fences.
-fn readme_yaml_blocks(text: &str) -> Vec<String> {
-    let mut blocks = Vec::new();
-    let mut current: Option<String> = None;
-    for line in text.lines() {
-        match current.as_mut() {
-            None => {
-                if line.trim_end() == "```yaml" {
-                    current = Some(String::new());
-                }
-            }
-            Some(body) => {
-                if line.trim_end() == "```" {
-                    blocks.push(current.take().unwrap());
-                } else {
-                    body.push_str(line);
-                    body.push('\n');
-                }
-            }
-        }
-    }
-    blocks
 }
 
 /// Every `.rs` file under `dir` outside a `tests` folder, concatenated.
@@ -209,20 +166,8 @@ fn readme_record_fields_are_the_ones_the_code_reads() {
     let text = readme();
     // each field the README sends a former config key to is read by the code
     let sources = rust_sources(&root().join("crates/team/src"));
-    for (field, needle) in [
-        ("tiers", "\"tiers\""),
-        ("group_settings", "\"group_settings\""),
-        ("groups", "\"groups\""),
-    ] {
-        assert!(
-            text.contains(&format!("`{field}`")),
-            "README must document the `{field}` field"
-        );
-        assert!(
-            sources.contains(needle),
-            "`{field}` is not read by the code (`{needle}`)"
-        );
-    }
+    assert!(text.contains("`group_settings`"), "README must document the `group_settings` field");
+    assert!(sources.contains("\"group_settings\""), "`group_settings` is not read by the code");
     assert!(
         text.contains("crates/team/src/new_team.rs") && text.contains("templates/"),
         "README must point to new_team.rs and templates/"

@@ -9,7 +9,6 @@ const LOAD_SOURCES: &[(&str, &str)] = &[
     ("plan.rs", include_str!("../src/plan.rs")),
     ("cadencer.rs", include_str!("../src/cadencer.rs")),
     ("cadence_feed.rs", include_str!("../src/cadence_feed.rs")),
-    ("dispatcher.rs", include_str!("../src/dispatcher.rs")),
 ];
 
 #[test]

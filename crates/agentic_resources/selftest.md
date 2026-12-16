@@ -9,7 +9,7 @@
 > no env var needed); send the same verbs with
 > `fantastic_team send '{"target": "<id>", "payload": {"type": "<verb>", ...}}'`.
 
-A generic bundles registry. A spawnable bundle is a meta bundle (`.fantastic/bundles/<name>/bundle.yaml`:
+A generic bundles registry. A card is a meta bundle (`.fantastic/bundles/<name>/bundle.yaml`:
 a `base`, no program, `record.post_system_prompt` and `record.can`). One-shot CLI: `fantastic <id> <verb> [k=v ...]`; JSON-valued
 args are coerced.
 

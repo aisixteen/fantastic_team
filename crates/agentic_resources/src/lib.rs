@@ -1,6 +1,6 @@
-//! `agentic_resources` — a generic registry of spawnable BUNDLES.
+//! `agentic_resources` — a generic registry of CARDS (meta bundles).
 //!
-//! A spawnable bundle is a META BUNDLE: a fantastic `bundles/<name>/bundle.yaml` with a
+//! A card is a META BUNDLE: a fantastic `bundles/<name>/bundle.yaml` with a
 //! `base`, its directive (`record.post_system_prompt`) and its lines
 //! (`record.can`, grant model v9), and no model. The registry creates an agent from one
 //! (`create`). A bundle's card is base's `reflect {bundles: "all", bundle_names: [..]}`: each
@@ -8,17 +8,17 @@
 //! field it inherits is read by reflecting its `base` the same way. No verb here. Who runs on them is base's `reflect {tree: "ids",
 //! handler_modules: [..]}` (on the root, or any agent whose tree holds them): no verb here.
 //!
-//! The child runs on its SPAWNER's backend (its handler and provider fields), with the
-//! `model` the spawner names in `create` (its own when it names none): the spawner says
+//! The child runs on its ASKER's backend (its handler and provider fields), with the
+//! `model` the asker names in `create` (its own when it names none): the asker says
 //! which model, from its own job prompt.
 //!
-//! THE LEDGER: `reflect` counts, for each parent, the agents on each spawnable bundle under
+//! THE LEDGER: `reflect` counts, for each parent, the agents on each card under
 //! it (the tree is the account: a delete takes one out, a restart rebuilds it). No limits
 //! yet. The task tree is not kept here: that is `task_registry`.
 //!
-//! A spawned agent tells its parent with plain `send`: its `can` holds `$parent: {call:
+//! A created agent tells its parent with plain `send`: its `can` holds `$parent: {call:
 //! [send]}`, so the message starts the parent's next pass. The child sits under its
-//! spawner, which controls it by position. THE REGISTRY MAKES IT, as itself: it holds the
+//! asker, which controls it by position. THE REGISTRY MAKES IT, as itself: it holds the
 //! team's one create line and every line it hands out (its record), so it alone decides which
 //! lines a child gets, knowing the parent, the child and the bundle. The kernel judges the
 //! create and its lines as the registry's.
@@ -40,7 +40,7 @@
 //! lifecycle stream (`added` / `removed`) from its `boot` on (the kernel sends it when it
 //! creates or loads the registry), and emits
 //! [`FLEET_CHANGED`] `{type, change: "added"|"removed", agent, bundle}` on its own id
-//! whenever an agent on a spawnable bundle is made (a `create`, a clone, a
+//! whenever an agent on a card is made (a `create`, a clone, a
 //! `create_agent`) or deleted. Its view watches the registry and re-reads on each one: the
 //! kinds (its `reflect`), their cards (a web `reflect` naming `bundle_names`: base's reflect
 //! flags on the registry's own reflect, read as itself) and who runs on each (a web `reflect`
@@ -70,7 +70,7 @@ pub const HANDLER_MODULE: &str = "agentic_resources.tools";
 
 /// What the bundle is for: its one short man text; how to call it is rendered from its
 /// declared verbs (`docs`, `reflect`).
-pub const MAN: &str = "A registry of spawnable bundles (meta bundles): create an agent from one as a child of the caller (`reflect` lists the cards the caller may start). A spawnable bundle is a meta bundle whose record carries a directive; the registry's rules give each child its lines; a child runs on its spawner's provider, and the caller controls it.";
+pub const MAN: &str = "A registry of cards (meta bundles): create an agent from one as a child of the caller (`reflect` lists the cards the caller may start). A card is a meta bundle whose record carries a directive; the registry's rules give each child its lines; a child runs on its asker's provider, and the caller controls it.";
 
 /// The registry's own view (`view.html`): [`team_agent_view::renderer`] makes the module the page mounts.
 const VIEW: &str = include_str!("view.html");
@@ -131,11 +131,11 @@ fn lifecycle_of(ev: &Value) -> Option<(&'static str, String)> {
 }
 
 /// THE FLEET TAP: the kernel's lifecycle stream (fantastic's `publish_changes`), each add or
-/// removal of an agent on a spawnable bundle emitted as [`FLEET_CHANGED`] on the registry's
+/// removal of an agent on a card emitted as [`FLEET_CHANGED`] on the registry's
 /// own id. A removal names no bundle, so the tap remembers the bundle of every fleet member
 /// it has seen.
 fn follow_fleet(kernel: &Arc<Kernel>, me: AgentId) -> SubscriberToken {
-    let mut known: BTreeMap<String, String> = spawned(kernel)
+    let mut known: BTreeMap<String, String> = created(kernel)
         .into_iter()
         .map(|s| (s.id.as_str().to_string(), s.bundle))
         .collect();
@@ -157,33 +157,33 @@ fn follow_fleet(kernel: &Arc<Kernel>, me: AgentId) -> SubscriberToken {
     })
 }
 
-/// One agent running on a spawnable bundle.
-struct Spawned {
+/// One agent running on a card.
+struct Created {
     id: AgentId,
     bundle: String,
 }
 
-/// Every agent whose bundle (`handler_module`) is one of the kernel's spawnable meta
+/// Every agent whose bundle (`handler_module`) is one of the kernel's card (meta
 /// bundles, by id.
-fn spawned(kernel: &Kernel) -> Vec<Spawned> {
+fn created(kernel: &Kernel) -> Vec<Created> {
     let names: Vec<String> = cards::of(kernel).into_iter().map(|c| c.name).collect();
-    let mut out: Vec<Spawned> = kernel
+    let mut out: Vec<Created> = kernel
         .agent_ids()
         .into_iter()
         .filter_map(|id| {
             let bundle = kernel.resolve_target(id.as_str())?.handler_module.clone()?;
-            names.contains(&bundle).then_some(Spawned { id, bundle })
+            names.contains(&bundle).then_some(Created { id, bundle })
         })
         .collect();
     out.sort_by(|a, b| a.id.as_str().cmp(b.id.as_str()));
     out
 }
 
-/// THE LEDGER: for each parent, how many agents on each spawnable bundle run under it
+/// THE LEDGER: for each parent, how many agents on each card run under it
 /// (`{parent: {bundle: n}}`); the tree is the account.
 fn ledger(kernel: &Kernel) -> Value {
     let mut out: BTreeMap<String, BTreeMap<String, u64>> = BTreeMap::new();
-    for s in spawned(kernel) {
+    for s in created(kernel) {
         let parent = kernel
             .resolve_target(s.id.as_str())
             .and_then(|a| a.parent_id.clone())
@@ -193,7 +193,7 @@ fn ledger(kernel: &Kernel) -> Value {
     json!(out)
 }
 
-/// The spawnable bundles, and the bundles that failed to load (their errors).
+/// The cards, and the bundles that failed to load (their errors).
 fn cards_of(kernel: &Kernel) -> (Vec<Card>, Vec<String>) {
     let errors = kernel
         .bundles
@@ -255,7 +255,7 @@ impl Handler for AgenticResourcesBundle {
                 json!({"following": true})
             }
             verbs::Call::Reflect(_) => {
-                // THE CARDS THE ASKER MAY START: an agent whose bundle the rules name (`rules.spawn`)
+                // THE CARDS THE ASKER MAY START: an agent whose bundle the rules name (`rules.create`)
                 // sees those; any other reader (the operator, the page) sees every card
                 let rules = rules_of(kernel, agent_id);
                 let asker = current_origin();
@@ -263,23 +263,20 @@ impl Handler for AgenticResourcesBundle {
                     .as_ref()
                     .and_then(|a| kernel.resolve_target(a.as_str()))
                     .and_then(|a| a.handler_module.clone())
-                    .and_then(|b| rules.spawn.get(&b).and_then(Value::as_array).cloned());
+                    .and_then(|b| rules.create.get(&b).and_then(Value::as_array).cloned());
                 let names: Vec<Value> = cards_of(kernel)
                     .0
                     .into_iter()
                     .filter(|c| mine.as_ref().is_none_or(|l| l.iter().any(|b| b.as_str() == Some(c.name.as_str()))))
                     .map(|c| json!({"name": c.name, "purpose": c.purpose, "directive": c.directive}))
                     .collect();
-                // its own `tiers` (the worker records a team may make): a caller holding a line
-                // here reads them, as every reflect shows a record's keys to whoever holds a line
                 let meta = kernel.resolve_target(agent_id.as_str()).map(|a| a.record().meta).unwrap_or_default();
-                let tiers = meta.get("tiers").cloned().unwrap_or(Value::Null);
                 // its `rules`: who starts what, and the lines each child gets (a card holds none)
                 let rules = meta.get("rules").cloned().unwrap_or(Value::Null);
                 json!({
                     "id": agent_id.as_str(),
                     "sentence": MAN,
-                    "enabled": true, "bundles": names, "tiers": tiers, "rules": rules,
+                    "enabled": true, "bundles": names, "rules": rules,
                     "ledger": ledger(kernel),
                 })
             }
@@ -362,12 +359,20 @@ where
             let Some(lines) = rules.lines.get(&bundle).cloned() else {
                 return done(not_ruled(&bundle, "no lines for it in the registry's rules (`rules.lines`)")).await;
             };
-            return create_from(kernel, bundle, lines, c.from.agent, c.from.at, done).await;
+            let asker = fantastic_kernel::Asker::current();
+            let started = json!({"bundle": bundle, "from": {"agent": c.from.agent, "at": c.from.at}, "status": "running"});
+            done(started.clone()).await;
+            let mut ev = started;
+            ev["type"] = json!(AGENT_STARTED);
+            kernel.emit(reg, ev).await;
+            let (k, reg) = (Arc::clone(kernel), reg.clone());
+            let end = move |result: Value| async move { finish(&k, &reg, asker, result).await };
+            return create_from(kernel, bundle, lines, c.from.agent, c.from.at, end).await;
         }
         verbs::Create::Fresh(f) => f,
     };
     let bundle = fresh.bundle.clone();
-    // THE BUNDLE IS MANDATORY AND CHECKED: a spawnable bundle (a card) or a tool bundle the
+    // THE BUNDLE IS MANDATORY AND CHECKED: a card (a card) or a tool bundle the
     // kernel runs; the registry's own create line says which of them it may make
     let card = cards.iter().find(|c| c.name == bundle);
     if card.is_none() && kernel.bundles.get(&bundle).is_none() {
@@ -397,8 +402,8 @@ where
         Err(r) => return done(r).await,
     };
     let child = fresh.id.clone().unwrap_or_else(|| fantastic_kernel::lifecycle::mint_id(&bundle));
-    // a spawnable bundle is a chat: on the spawner's provider (or the one named), with the
-    // model named (or the spawner's)
+    // a card is a chat: on the asker's provider (or the one named), with the
+    // model named (or the asker's)
     if card.is_some() {
         match chat_of(kernel, &caller, &fresh) {
             Ok(tier) => {
@@ -414,7 +419,7 @@ where
         fields.insert("display_name".to_string(), json!(n));
     }
     fields.insert("handler_module".to_string(), json!(bundle));
-    // a chat of the spawner's kind runs as it runs: its call form, repeat check and request
+    // a chat of the asker's kind runs as it runs: its call form, repeat check and request
     // settings, unless named here or by the bundle (base's carry)
     if let Some(me) = &caller {
         fantastic_ai::carry::into_create(kernel, me, &mut fields);
@@ -430,36 +435,77 @@ where
     fields.insert("id".to_string(), json!(child));
     let provider = provider_of(&fields);
     let model = fields.get("model").cloned().unwrap_or(Value::Null);
+    // ACKED AT ONCE (as exec's `start`): the id it will make; the make's end reaches the
+    // asker later as its own message, and every watcher as `agent_done` ([`finish`])
+    let asker = fantastic_kernel::Asker::current();
+    let started = json!({"id": child, "bundle": bundle, "status": "running"});
+    done(started.clone()).await;
+    let mut ev = started;
+    ev["type"] = json!(AGENT_STARTED);
+    kernel.emit(reg, ev).await;
     // THE REGISTRY MAKES IT, as itself: its create line and its lines are the ones judged
     let k = Arc::clone(kernel);
+    let reg = reg.clone();
     kernel
         .call_then(Item::new("kernel", Value::Object(fields)), move |out| async move {
             let made = out.result;
             let Some(id) = made.get("id").and_then(Value::as_str).map(String::from) else {
-                return done(made).await;
+                return finish(&k, &reg, asker, made).await;
             };
             let answer = json!({"id": id, "bundle": bundle, "provider": provider, "model": model});
             let Some(full) = full else {
-                return done(answer).await;
+                return finish(&k, &reg, asker, answer).await;
             };
             let write = json!({"type": "update_agent", "id": id, "can": full});
+            let k2 = Arc::clone(&k);
             k.call_then(Item::new("kernel", write), move |out| async move {
                 // the child is made either way: a refused write comes back with its id
-                match out.result.get("error") {
+                let r = match out.result.get("error") {
                     Some(_) => {
                         let mut r = out.result;
                         r["id"] = json!(id);
-                        done(r).await
+                        r
                     }
-                    None => done(answer).await,
-                }
+                    None => answer,
+                };
+                finish(&k2, &reg, asker, r).await;
             })
             .await;
         })
         .await;
 }
 
-/// The chat fields a child takes from its spawner: where its conversation lives and how it
+/// The event `create` publishes on the registry when it starts a make (its ack).
+pub const AGENT_STARTED: &str = "agent_started";
+/// The event `create` publishes on the registry when a make ends: `status` `done` or `error`.
+pub const AGENT_DONE: &str = "agent_done";
+
+/// The message text the asker reads at a make's end: the model reads it, so it lives in a
+/// resource (#760).
+const DONE_MESSAGE: &str = include_str!("res/done_message.txt");
+
+/// A MAKE ENDED: `result` (the child's `{id, bundle, …}`, or a refusal) is published on the
+/// registry as `agent_done` (`status` `done` or `error`) for every watcher, and reaches the
+/// asker as ONE message (`send`, with the asker's own standing, as exec's job end does). An
+/// asker with no id (the operator) has no inbox: it watches `agent_done`.
+async fn finish(k: &Arc<Kernel>, reg: &AgentId, asker: Option<fantastic_kernel::Asker>, result: Value) {
+    let status = if result.get("error").is_some() { "error" } else { "done" };
+    k.emit(reg, json!({"type": AGENT_DONE, "status": status, "result": result})).await;
+    let Some((asker, to)) = asker.and_then(|a| a.id().cloned().map(|s| (a, s))) else {
+        return;
+    };
+    let text = DONE_MESSAGE.replace("{status}", status).replace("{result}", &result.to_string());
+    let item = Item::new(to.clone(), json!({"type": "send", "text": text, "client_id": reg.as_str()}));
+    let who = reg.clone();
+    k.call_for_then(&asker, item, move |out| async move {
+        if out.status != fantastic_kernel::Status::Completed {
+            eprintln!("  [agentic_resources] {who}: the end of a create was not taken by {to}: {}", out.result);
+        }
+    })
+    .await;
+}
+
+/// The chat fields a child takes from its asker: where its conversation lives and how it
 /// is kept. Never a provider's (model kind, endpoint, key, prices): those are its provider's.
 const CHAT_FIELDS: [&str; 4] = [
     "memory_store_id",
@@ -470,7 +516,7 @@ const CHAT_FIELDS: [&str; 4] = [
 
 /// The child's chat record: an AI chat (its bundle's base, `ai_chat.tools`) that
 /// completes through `provider_id` on `model`. `provider` and `model` in the create name
-/// them; absent, the spawner's own (an AI spawner is a chat with a `provider_id`); no
+/// them; absent, the asker's own (an AI asker is a chat with a `provider_id`); no
 /// `model` anywhere, the provider's default. A caller that is no chat (the operator, a
 /// tool) names the `provider`.
 fn chat_of(
@@ -479,11 +525,11 @@ fn chat_of(
     a: &verbs::Fresh,
 ) -> Result<Map<String, Value>, Value> {
     let mut out = Map::new();
-    let spawner = caller
+    let asker = caller
         .as_ref()
         .and_then(|c| kernel.resolve_target(c.as_str()))
         .map(|a| a.record().meta);
-    if let Some(meta) = &spawner {
+    if let Some(meta) = &asker {
         for k in CHAT_FIELDS {
             if let Some(v) = meta.get(k) {
                 out.insert(k.to_string(), v.clone());
@@ -491,7 +537,7 @@ fn chat_of(
         }
     }
     let own = |k: &str| {
-        spawner
+        asker
             .as_ref()
             .and_then(|m| m.get(k))
             .and_then(Value::as_str)
@@ -505,7 +551,7 @@ fn chat_of(
     else {
         return Err(refusal::missing(
             "create",
-            "provider (the provider agent the child completes through; a chat spawner's is its own)",
+            "provider (the provider agent the child completes through; a chat asker's is its own)",
         ));
     };
     out.insert(
@@ -534,12 +580,12 @@ fn rules_of(kernel: &Kernel, reg: &AgentId) -> RulesNow {
         .and_then(|a| a.record().meta.get("rules").cloned())
         .unwrap_or(Value::Null);
     let map = |k: &str| rules.get(k).and_then(Value::as_object).cloned().unwrap_or_default();
-    RulesNow { spawn: map("spawn"), lines: map("lines").into_iter().filter_map(|(b, l)| Some((b, l.as_object()?.clone()))).collect() }
+    RulesNow { create: map("create"), lines: map("lines").into_iter().filter_map(|(b, l)| Some((b, l.as_object()?.clone()))).collect() }
 }
 
 /// The rules as read for one create.
 struct RulesNow {
-    spawn: Map<String, Value>,
+    create: Map<String, Value>,
     lines: BTreeMap<String, Map<String, Value>>,
 }
 
@@ -573,20 +619,20 @@ fn not_ruled(bundle: &str, why: &str) -> Value {
     refusal::refusal(refusal::NOT_ALLOWED, format!("create: the registry starts no {}: {why}", quote_str(bundle)))
 }
 
-/// May `asker` start `bundle`: its bundle's `rules.spawn` names it. The operator (no asker)
+/// May `asker` start `bundle`: its bundle's `rules.create` names it. The operator (no asker)
 /// starts any.
 fn may_start(kernel: &Kernel, rules: &RulesNow, asker: Option<&AgentId>, bundle: &str) -> Result<(), Value> {
     let Some(asker) = asker else { return Ok(()) };
     let mine = kernel.resolve_target(asker.as_str()).and_then(|a| a.handler_module.clone()).unwrap_or_default();
     let named = rules
-        .spawn
+        .create
         .get(&mine)
         .and_then(Value::as_array)
         .is_some_and(|l| l.iter().any(|b| b.as_str() == Some(bundle)));
     if named {
         Ok(())
     } else {
-        Err(not_ruled(bundle, &format!("`rules.spawn.{mine}` does not name it")))
+        Err(not_ruled(bundle, &format!("`rules.create.{mine}` does not name it")))
     }
 }
 

@@ -69,7 +69,7 @@ function render(bundles) {
     b.addEventListener("click", function () { pick = r.name; paint(); });
     put(tbl, b);
   });
-  if (rows.length === 0) put(tbl, h("div", "empty", "No spawnable kinds."));
+  if (rows.length === 0) put(tbl, h("div", "empty", "No cards."));
   put(kinds, tbl);
   var et = errorsText(bundles && bundles.errors);
   if (et) {
@@ -99,7 +99,7 @@ function refresh() {
   });
 }
 refresh();
-// the registry publishes `fleet_changed` on its own id when an agent on a spawnable bundle is
+// the registry publishes `fleet_changed` on its own id when an agent on a card is
 // added or removed: re-read then, never on a timer
 follow(AGENT, ["fleet_changed"], refresh);
 </script>

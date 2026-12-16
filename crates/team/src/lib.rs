@@ -23,7 +23,6 @@ macro_rules! stand_in_body {
 
 pub mod cadence_feed;
 pub mod cadencer;
-pub mod dispatcher;
 pub mod hydrate;
 pub mod new_team;
 pub mod peers;
@@ -40,7 +39,7 @@ pub mod worker_exec;
 /// stock set (an `fantastic_tui::Extra`): the git and github connectors. The
 /// worker exec restriction ([`worker_exec`]) is a record, not a bundle; the bundles
 /// ([`bundles`]) are META bundles (yaml over an AI backend, no code) that the bundles
-/// registry (`agentic_resources.tools`, crates/agentic_resources) spawns from; the task
+/// registry (`agentic_resources.tools`, crates/agentic_resources) creates from; the task
 /// registry (`task_registry.tools`, crates/task_registry) is the team's one tasks agent
 /// (`tasks`: the tasks, their holders and the `pull` from the tracker its record names),
 /// inert in a team whose registry record has no `task_store_id`.
@@ -65,7 +64,6 @@ pub fn register_team(reg: &mut BundleRegistry) {
         team_task_registry::HANDLER_MODULE,
         team_task_registry::TaskRegistryBundle::default(),
     );
-    reg.register(dispatcher::HANDLER_MODULE, dispatcher::DispatcherBundle);
     reg.register(
         cadencer::HANDLER_MODULE,
         cadencer::CadencerBundle::default(),

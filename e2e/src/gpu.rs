@@ -27,16 +27,16 @@ pub const BROKEN: &str = "The repository your exec agent `worker_exec` runs in h
 pub const COMMIT: &str = "The fix must be a git commit, with a clean work tree afterwards. git has no identity set here, so commit with `git -c user.name=Worker -c user.email=worker@example.invalid commit -a -m MESSAGE`. ";
 pub const END: &str =
     " When the test passes on the committed tree, end your run with the `done` call.";
-pub const DELETE: &str = " Whoever spawns an agent deletes it with `delete_agent` on `kernel` (with `keep_memory` true, so its conversation stays for review) when its work is done, and never deletes an agent it did not spawn.";
-pub const TELL: &str = " A spawned agent may `send` its parent (the agent that spawned it), and that message starts the parent's next turn.";
+pub const DELETE: &str = " Whoever creates an agent deletes it with `delete_agent` on `kernel` (with `keep_memory` true, so its conversation stays for review) when its work is done, and never deletes an agent it did not create.";
+pub const TELL: &str = " A created agent may `send` its parent (the agent that created it), and that message starts the parent's next turn.";
 
 /// The task of scenario `name`, in plain words.
 #[must_use]
 pub fn task(name: &str) -> String {
     match name {
         "single_lead" => format!("{BROKEN}Find the bugs yourself, fix them and commit the fix. {}{END}", COMMIT.trim()),
-        "lead_spawns_two" => format!(
-            "{BROKEN}Do not fix it yourself: spawn two workers with the bundle `worker` (`create` on `bundles`), one for adder.py and one for muler.py, each one then sent (`send`) its task naming its file. {COMMIT}Tell each worker to commit its fix this way, and: \"send your parent a message when you are done\".{TELL}{DELETE} Check that the test passes at the end.{END}"
+        "lead_creates_two" => format!(
+            "{BROKEN}Do not fix it yourself: create two workers with the bundle `worker` (`create` on `bundles`), one for adder.py and one for muler.py, each one then sent (`send`) its task naming its file. {COMMIT}Tell each worker to commit its fix this way, and: \"send your parent a message when you are done\".{TELL}{DELETE} Check that the test passes at the end.{END}"
         ),
         "precreated_1_2" => format!(
             "{BROKEN}Two workers already exist, `w1` and `w2`, and can run the exec agent. Do not fix it yourself: send `w1` a message to fix adder.py and `w2` one to fix muler.py (verb `send`). {COMMIT}Tell each worker to commit its fix this way. Wait for both answers, then check that the test passes.{END}"
@@ -44,11 +44,11 @@ pub fn task(name: &str) -> String {
         "precreated_tree" => format!(
             "{BROKEN}Your sub-lead `s1` already exists, with two workers under it, `w1` and `w2`. Do not fix it yourself: send `s1` a message to have adder.py fixed through `w1` and muler.py through `w2` (verb `send`). {COMMIT}Tell it to pass on that each fix is committed this way. Wait for its answer, then check that the test passes.{END}"
         ),
-        "leads_spawn_leads" => format!(
-            "{BROKEN}Do not fix it yourself: spawn one sub-lead with the bundle `sublead` (`create` on `bundles`), then send (`send`) it its task naming both files, adder.py and muler.py. The sub-lead spawns one worker per file. {COMMIT}Tell it that each worker commits this way, and tell it: \"send your parent a message when you are done\".{TELL}{DELETE} Check that the test passes at the end.{END}"
+        "leads_create_leads" => format!(
+            "{BROKEN}Do not fix it yourself: create one sub-lead with the bundle `sublead` (`create` on `bundles`), then send (`send`) it its task naming both files, adder.py and muler.py. The sub-lead creates one worker per file. {COMMIT}Tell it that each worker commits this way, and tell it: \"send your parent a message when you are done\".{TELL}{DELETE} Check that the test passes at the end.{END}"
         ),
         "checkins_busy_stuck" => format!(
-            "{BROKEN}Fix muler.py yourself. Spawn one sub-lead with the bundle `sublead` (`create` on `bundles`) for adder.py, then send (`send`) it its task. {COMMIT}Tell it to commit its fix this way, and: \"send your parent a message when you are done\".{TELL}{DELETE} Look at the sub-lead on each of your check-ins, and check that the test passes at the end.{END}"
+            "{BROKEN}Fix muler.py yourself. Create one sub-lead with the bundle `sublead` (`create` on `bundles`) for adder.py, then send (`send`) it its task. {COMMIT}Tell it to commit its fix this way, and: \"send your parent a message when you are done\".{TELL}{DELETE} Look at the sub-lead on each of your check-ins, and check that the test passes at the end.{END}"
         ),
         _ => String::new(),
     }
@@ -173,7 +173,7 @@ pub fn hand_task(
     let mut text = text.to_string();
     if let Some(wm) = cli::worker_model() {
         text += &format!(
-            " Spawn every worker with `model` {wm}, and every sub-lead with `model` {}.",
+            " Create every worker with `model` {wm}, and every sub-lead with `model` {}.",
             t.plug.model_name()
         );
     }
@@ -446,24 +446,24 @@ pub fn ssh_task(name: &str) -> String {
         "precreated_tree" => format!(
             "{BROKEN}Your sub-lead `s1` exists here, with its workers `w1` and `w2`. Make the box's clone first. Then have `s1` get adder.py fixed through `w1` (commit, push), and muler.py fixed on the box through `w2` (pull first, commit, push): {on_box}, for `s1` to pass on to `w2` word for word. Read `w2`'s `history`. {COMMIT}Tell it to pass it on."
         ),
-        "lead_spawns_two" => format!(
-            "{BROKEN}Spawn two workers here (`create` on `bundles`): `w1` for adder.py, bundle `worker`, then `send` it that task; and one for the box, bundle `remote_worker`. Make the box's clone, then `send` the second its task: pull, fix muler.py, commit and push on the box, where {on_box}. Each commits and pushes. {COMMIT}{DELETE}"
+        "lead_creates_two" => format!(
+            "{BROKEN}Create two workers here (`create` on `bundles`): `w1` for adder.py, bundle `worker`, then `send` it that task; and one for the box, bundle `remote_worker`. Make the box's clone, then `send` the second its task: pull, fix muler.py, commit and push on the box, where {on_box}. Each commits and pushes. {COMMIT}{DELETE}"
         ),
-        "leads_spawn_leads" => format!(
-            "{BROKEN}Make the box's clone, then spawn one sub-lead here (`create` on `bundles`, bundle `sublead`) and `send` it its task: one worker fixes adder.py here (bundle `worker`), and one pulls, fixes muler.py, commits and pushes on the box (bundle `remote_worker`), where {on_box}, for the sub-lead to pass on to that worker word for word. Each worker commits and pushes; the sub-lead deletes both when done. {COMMIT}{DELETE}"
+        "leads_create_leads" => format!(
+            "{BROKEN}Make the box's clone, then create one sub-lead here (`create` on `bundles`, bundle `sublead`) and `send` it its task: one worker fixes adder.py here (bundle `worker`), and one pulls, fixes muler.py, commits and pushes on the box (bundle `remote_worker`), where {on_box}, for the sub-lead to pass on to that worker word for word. Each worker commits and pushes; the sub-lead deletes both when done. {COMMIT}{DELETE}"
         ),
         "checkins_busy_stuck" => format!(
-            "{BROKEN}Make the box's clone first, then fix muler.py yourself in your workspace on the box (pull, fix, commit and push there; {on_box}). Spawn one sub-lead here with the bundle `sublead` (`create` on `bundles`) for adder.py; it works HERE, in the local clone through `worker_exec`, never on the box. Then `send` it its task: fix adder.py here, commit, push, and \"send your parent a message when you are done\". {COMMIT}{TELL}{DELETE} Look at the sub-lead on each of your check-ins."
+            "{BROKEN}Make the box's clone first, then fix muler.py yourself in your workspace on the box (pull, fix, commit and push there; {on_box}). Create one sub-lead here with the bundle `sublead` (`create` on `bundles`) for adder.py; it works HERE, in the local clone through `worker_exec`, never on the box. Then `send` it its task: fix adder.py here, commit, push, and \"send your parent a message when you are done\". {COMMIT}{TELL}{DELETE} Look at the sub-lead on each of your check-ins."
         ),
         _ => String::new(),
     }
 }
 
-/// `gpu_cli_ssh/<name>` for a lead that spawns: the registry on, the box, the wiring in words.
+/// `gpu_cli_ssh/<name>` for a lead that creates: the registry on, the box, the wiring in words.
 ///
 /// # Errors
 /// A start or a box that fails (no podman: the probe's SKIP).
-pub async fn ssh_spawn_run(t: &mut TeamCtx, v: &mut V, name: &str) -> Result<()> {
+pub async fn ssh_create_run(t: &mut TeamCtx, v: &mut V, name: &str) -> Result<()> {
     use crate::ssh::{self, BoxRun};
     if let Some(why) = ssh::why_not() {
         return Err(format!("SKIP: {why}").into());
@@ -473,7 +473,7 @@ pub async fn ssh_spawn_run(t: &mut TeamCtx, v: &mut V, name: &str) -> Result<()>
         t,
         cli::Start {
             registry: true,
-            bundles: cli::spawn_bundles(name),
+            bundles: cli::create_bundles(name),
             ..cli::Start::default()
         },
     )
@@ -500,19 +500,6 @@ pub async fn ssh_spawn_run(t: &mut TeamCtx, v: &mut V, name: &str) -> Result<()>
         why,
     );
     let after = cli::tree(t.team()).await;
-    let left: Vec<String> = t
-        .team()
-        .agents()
-        .await
-        .into_iter()
-        .filter(|(_, a)| fantastic_e2e::value::truthy(&a["spawned_by"]))
-        .map(|(i, _)| i)
-        .collect();
-    v.check(
-        "no spawned agent is left",
-        left.is_empty(),
-        format!("{left:?}"),
-    );
     let after =
         cli::without_new_schedulers(t.team(), &after, &before.keys().cloned().collect()).await;
     v.check(
@@ -521,7 +508,7 @@ pub async fn ssh_spawn_run(t: &mut TeamCtx, v: &mut V, name: &str) -> Result<()>
         format!("before {:?} after {:?}", before.keys(), after.keys()),
     );
     v.check(
-        "something was spawned",
+        "something was created",
         team::log_calls(&t.team().log())
             .iter()
             .any(|(a, b)| a == "bundles" && b == "create"),

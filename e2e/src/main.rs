@@ -1,6 +1,6 @@
 //! THE TEAM'S E2E RUNNER — base's launcher (`fantastic_e2e::runner`) over this repo's tests:
 //! `init` with the team's harness (its repo, `e2e/tests`, the team binary as the kernel),
-//! then `entry`, which also serves `probe <test dir>` and `meter …` for the lanes it spawns.
+//! then `entry`, which also serves `probe <test dir>` and `meter …` for the lanes it creates.
 //!
 //! `fantastic-team-e2e --free --no-model --lanes 999` every free test (no model, no key)
 //! `fantastic-team-e2e --group cli --free --no-model` one group

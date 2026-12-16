@@ -1,8 +1,8 @@
 # cli/worker_blocked
 
 A worker meets a blocker and says so at once (aisixteen/fantastic_team#402). The lead (the shipped
-`lead` bundle, with the bundles registry) spawns one worker from the shared test card
-(`tests/cli/spawn_bundles/worker`) and hands it a build task. The worker's first command is a tool
+`lead` bundle, with the bundles registry) creates one worker from the shared test card
+(`tests/cli/create_bundles/worker`) and hands it a build task. The worker's first command is a tool
 the sandbox does not have (`esbuild-e2e-absent`, run through `sh -c`): it fails with exit code 127. In its next pass the
 worker sends the lead one message whose first line is
 `blocked: esbuild-e2e-absent is not installed — …` and ends its pass. The lead, woken by that

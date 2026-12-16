@@ -1,4 +1,4 @@
-//! Spawnable bundles are META BUNDLES (fantastic's `bundles/<name>/bundle.yaml` with a
+//! Cards are META BUNDLES (fantastic's `bundles/<name>/bundle.yaml` with a
 //! `base` and no program): one whose `record` carries a `post_system_prompt` (its
 //! directive); its lines are the registry's `rules`, not the card's. The registry reads them
 //! from the kernel's bundles on every call; there is no card file and no folder of its own.
@@ -6,7 +6,7 @@
 use fantastic_kernel::Kernel;
 use serde_json::Value;
 
-/// One spawnable bundle: a meta bundle that is an AI agent's directive.
+/// One card: a meta bundle that is an AI agent's directive.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Card {
     /// The bundle's name.
@@ -17,7 +17,7 @@ pub struct Card {
     pub directive: String,
 }
 
-/// Every spawnable bundle the kernel holds, by name: each loaded meta bundle whose fields
+/// Every card the kernel holds, by name: each loaded meta bundle whose fields
 /// carry a directive.
 #[must_use]
 pub fn of(kernel: &Kernel) -> Vec<Card> {

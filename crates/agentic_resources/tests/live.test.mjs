@@ -35,7 +35,7 @@ test("a fleet_changed re-reads the kinds, their cards and who runs on each", asy
   assert.equal(v.document.getElementById("run").textContent, "2 running");
 });
 
-test("a mirrored call (spawn among them) or a refusal reads nothing", async () => {
+test("a mirrored call (create among them) or a refusal reads nothing", async () => {
   const v = runView(VIEW, ME, reply);
   assert.equal(await sendsOnOthers(v, [
     [ME, { type: "reflect", tree: "ids", handler_modules: ["worker"] }],

@@ -39,17 +39,17 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     let live = t.team().agents().await;
     let chats: BTreeMap<&String, &Value> = live.iter().filter(|(_, a)| fantastic_e2e::value::truthy(&a["provider_id"])).collect();
     v.check(
-        "every AI chat (the lead and the spawned worker) names the one store",
+        "every AI chat (the lead and the created worker) names the one store",
         chats.contains_key(&lead) && chats.len() >= 2 && chats.values().all(|a| a["memory_store_id"] == "memory"),
         format!("{:?}", chats.iter().map(|(i, a)| (i.to_string(), a["memory_store_id"].clone())).collect::<Vec<_>>()),
     );
     let workers: Vec<&Value> = live.values().filter(|a| a["handler_module"] == "worker").collect();
-    v.check("one worker was spawned and it names the one store", workers.len() == 1 && workers[0]["memory_store_id"] == "memory", format!("{workers:?}"));
+    v.check("one worker was created and it names the one store", workers.len() == 1 && workers[0]["memory_store_id"] == "memory", format!("{workers:?}"));
     if let Some(w) = workers.first() {
         v.check("the worker holds its line on the store", holds_memory(w), w["can"].to_string());
     }
     v.check("the lead and tasks hold their lines on the store", holds_memory(&live[&lead]) && holds_memory(&live["tasks"]), format!("{} {}", live[&lead]["can"], live["tasks"]["can"]));
-    v.check("the spawn made no *_memory agent", !live.keys().any(|i| i.ends_with("_memory") && i != "kernel_memory"), "");
+    v.check("the create made no *_memory agent", !live.keys().any(|i| i.ends_with("_memory") && i != "kernel_memory"), "");
     let db = t.run_dir.join(".fantastic").join("memory.db");
     v.check(".fantastic/memory.db exists in the team directory", db.is_file(), db.display().to_string());
     // grant model v9: an agent never writes its own lines; the CLI's leg holds the shipped

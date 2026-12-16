@@ -1,10 +1,10 @@
 # The `sublead` bundle: a meta bundle over the AI agent (`ai_chat.tools`): its lines and a directive only.
-# No provider and no model here: they are the chat's own fields (`provider_id`, `model`), set at spawn.
+# No provider and no model here: they are the chat's own fields (`provider_id`, `model`), set at create.
 base: ai_chat.tools
 sentence: Does the task it is given and reports to its parent with a message.
 record:
   # grant model v9: the registry adds `$parent: {call: [send]}`, the provider's and the
-  # store's at the spawn
+  # store's at the create
   can:
     bundles: {call: [create]}
     worker_exec: {call: [run, start, status]}

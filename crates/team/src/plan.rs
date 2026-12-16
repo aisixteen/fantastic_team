@@ -1,9 +1,9 @@
-//! The plan: the spawned tree and the tasks it holds, read through public verbs (the root's
+//! The plan: the created tree and the tasks it holds, read through public verbs (the root's
 //! `reflect` of who runs on `project_lead` and of the project_lead's branch, the task
 //! registry's `list`) and shaped for the
 //! plan's section ([`read`], [`section`]) and the cadencer's digest rows ([`tree_rows`],
 //! [`rows`], [`load`]). Pure functions over the replies; one read path, as steps (every
-//! read is a call, fantastic#795). No spawned agent is called and nothing here writes.
+//! read is a call, fantastic#795). No created agent is called and nothing here writes.
 
 use std::sync::Arc;
 
@@ -207,10 +207,10 @@ fn task_since(t: &Value) -> Option<f64> {
         .fold(None, |m: Option<f64>, a| Some(m.map_or(a, |m| m.min(a))))
 }
 
-/// One row per agent of the spawned tree, in the shape `cadencer` reads (`id`, `parent`,
+/// One row per agent of the created tree, in the shape `cadencer` reads (`id`, `parent`,
 /// `has_ai`, `driver`, `state`, `task`, `idle_s`, `time_on_task_s`, `cost`, `cache_hit`,
 /// `new_results`): the project_lead is the root (`parent` null), every other agent has
-/// its spawner as parent. From the registries' replies and the clock in seconds.
+/// its asker as parent. From the registries' replies and the clock in seconds.
 /// An agent holding a running, waiting or blocked task (itself, or by `{subtree}` of an
 /// ancestor) is `busy` with that task, and idles for `now` minus the newest `at` of the
 /// task's history and report; one holding a paused task is `paused`; one whose tasks
@@ -324,8 +324,8 @@ pub fn load(rows: &[Value], tasks: &Value, stall_after_s: u64) -> Value {
     })
 }
 
-/// The spawned tree for the cadencer: the rows ([`rows`]) and the load ([`load`]), read
-/// through [`reads`] (public verbs only; no spawned agent is called). A peer that errors
+/// The created tree for the cadencer: the rows ([`rows`]) and the load ([`load`]), read
+/// through [`reads`] (public verbs only; no created agent is called). A peer that errors
 /// gives no rows. `next` gets `(rows, load)`.
 pub fn tree_rows(
     peers: Arc<dyn Peers>,

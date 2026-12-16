@@ -1,6 +1,6 @@
 # driver/rulebook_reply_and_escalation (free)
 
-Bundles mode, as `dispatcher/digest_reaches_driver`. The probe spawns a `project_lead` (the
+Bundles mode, as `cadencer/digest_reaches_driver`. The probe creates a `project_lead` (the
 driver of its group) through the registry, as the operator; its scripted turns start one worker
 and add a `running` task held by it to the task registry. The probe sets the cadencer's cadence to
 2s and `stall_after` to 0, so the worker that holds a task and stays idle is stalled; it never
