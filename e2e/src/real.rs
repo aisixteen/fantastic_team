@@ -2,18 +2,16 @@
 //! only, never in CI and never by a free run.
 //!
 //! The record each plug gives the team's AI agents is base's ([`fantastic_e2e::ai::backends`]:
-//! `vllm`, `anthropic`, the same variables as base's suite), but for `openai` (an
-//! OpenAI-compatible server in RAW mode, `openai_backend.tools`), which base's registry does not
-//! list: that one is built here from `OPENAI_ENDPOINT`, `FANTASTIC_AI_MODEL`, `MAX_TOKENS`,
-//! `OPENAI_TEMPERATURE`, `OPENAI_STOP`.
+//! `vllm`, `anthropic`, `openai`, the same variables as base's suite, `CALL_FORM` included).
 //!
 //! THE KEY of a vllm or openai plug is optional ([`key_env`]): a run that exports `VLLM_API_KEY`
 //! (vllm) or `OPENAI_API_KEY` (openai) is keyed: its value goes into the team's environment as
 //! `E2E_MODEL_KEY` and the provider's `credentials` name a ref on that variable
 //! (`cli::add_provider`). One that does not is keyless and its provider names no `credentials`.
 //!
-//! THE VLLM KNOBS are base's (`sampling.default.json` in the `fantastic-e2e` checkout), with a
-//! local `e2e/sampling.json` (gitignored) laid over them for a knob sweep.
+//! THE SAMPLING KNOBS are base's: its plugs read them from `e2e/sampling.json` (gitignored), the
+//! same file base's suite reads in its `e2e/backends/` — vllm its runner knobs, openai
+//! `temperature` and `top_p`; with no file, none is sent.
 //!
 //! NOTHING BETWEEN THE TEAM AND THE MODEL: every plug's records name the real endpoint, so the
 //! team reaches the model directly; the harness never answers, records or forwards a request.
@@ -77,55 +75,6 @@ fn key_env(name: &str, env: Env<'_>) -> Option<String> {
     }
 }
 
-/// The openai plug's record from `env` (a variable set to empty is unset).
-fn openai_record(env: Env<'_>) -> Result<Map<String, Value>> {
-    let env = |k: &str| env(k).filter(|v| !v.is_empty());
-    let ep = env("OPENAI_ENDPOINT")
-        .ok_or("OPENAI_ENDPOINT is unset: the server's base URL up to /v1; no host is guessed")?;
-    let model = env("FANTASTIC_AI_MODEL")
-        .ok_or("FANTASTIC_AI_MODEL is unset: the served model's name")?;
-    let mut r = Map::new();
-    r.insert("handler_module".into(), json!("openai_backend.tools"));
-    r.insert("model".into(), json!(model));
-    r.insert("endpoint".into(), json!(ep.trim_end_matches('/')));
-    let cap: u64 = match env("MAX_TOKENS") {
-        Some(v) => v
-            .parse()
-            .map_err(|_| format!("MAX_TOKENS must be a positive number of tokens, got {v:?}"))?,
-        None => fantastic_e2e::suite::THINK_BUDGET,
-    };
-    r.insert("max_tokens".into(), json!(cap));
-    if let Some(t) = env("OPENAI_TEMPERATURE") {
-        let f: f64 = t
-            .parse()
-            .map_err(|_| format!("OPENAI_TEMPERATURE must be a number, got {t:?}"))?;
-        r.insert("temperature".into(), json!(f));
-    }
-    if let Some(s) = env("OPENAI_STOP") {
-        let v: Value = serde_json::from_str(&s)
-            .map_err(|_| format!("OPENAI_STOP must be a JSON list of strings, got {s:?}"))?;
-        r.insert("stop".into(), v);
-    }
-    Ok(r)
-}
-
-/// The local sampling sweep: `e2e/sampling.json` (gitignored), laid over base's knobs; only the
-/// runner knobs base's vllm plug takes from its `sampling.default.json` (a null is skipped).
-fn local_sampling() -> Map<String, Value> {
-    let Ok(text) = std::fs::read_to_string(crate::e2e_dir().join("sampling.json")) else {
-        return Map::new();
-    };
-    match serde_json::from_str::<Value>(&text) {
-        Ok(Value::Object(m)) => m
-            .into_iter()
-            .filter(|(k, v)| {
-                ["no_repeat_ngram_size", "repetition_penalty"].contains(&k.as_str()) && !v.is_null()
-            })
-            .collect(),
-        _ => Map::new(),
-    }
-}
-
 impl RealPlug {
     /// The plug `name` from this process's environment: its records name the model's own endpoint.
     ///
@@ -133,23 +82,13 @@ impl RealPlug {
     /// An unknown plug, a missing variable (named).
     pub fn start(name: &str, run_dir: &Path) -> Result<Arc<Self>> {
         let process = |k: &str| crate::env(k);
-        let record = if name == "openai" {
-            openai_record(&process)?
-        } else {
-            let b = fantastic_e2e::ai::backends::backend(Some(name))?;
-            let blockers = b.blockers();
-            if !blockers.is_empty() {
-                return Err(
-                    format!("the {name} plug cannot run here: {}", blockers.join("; ")).into(),
-                );
-            }
-            let mut r = b.record(None, &Map::new());
-            r.remove("credentials");
-            if name == "vllm" {
-                r.extend(local_sampling());
-            }
-            r
-        };
+        let b = fantastic_e2e::ai::backends::backend_in(name, &process, &crate::e2e_dir())?;
+        let blockers = b.blockers();
+        if !blockers.is_empty() {
+            return Err(format!("the {name} plug cannot run here: {}", blockers.join("; ")).into());
+        }
+        let mut record = b.record(None, &Map::new());
+        record.remove("credentials");
         let model = record["model"].as_str().unwrap_or("").to_string();
         let key_env = key_env(name, &process);
         let cap = crate::env("E2E_MAX_REQUESTS")
@@ -303,51 +242,21 @@ mod tests {
         move |k| m.get(k).cloned()
     }
 
-    /// The openai plug names its endpoint and model, never guesses them.
+    /// The openai plug is base's: its record carries the knobs of the sampling file in the
+    /// folder it reads (`temperature`, `top_p`), the run's `CALL_FORM`, and no `credentials`.
     #[test]
-    fn an_openai_endpoint_and_model_are_named_never_guessed() {
-        let err = openai_record(&env_of(&[])).unwrap_err().to_string();
-        assert!(err.starts_with("OPENAI_ENDPOINT is unset"), "{err}");
-        let err = openai_record(&env_of(&[("OPENAI_ENDPOINT", "http://h:1/v1")])).unwrap_err().to_string();
-        assert!(err.starts_with("FANTASTIC_AI_MODEL is unset"), "{err}");
-        // an EMPTY variable is unset
-        let e = env_of(&[("OPENAI_ENDPOINT", ""), ("FANTASTIC_AI_MODEL", "m")]);
-        assert!(openai_record(&e).unwrap_err().to_string().starts_with("OPENAI_ENDPOINT is unset"));
-    }
-
-    /// The openai record: its bundle, model, endpoint (no trailing slash), budget and knobs; it
-    /// names no `credentials` (the key goes on the provider by `add_provider`).
-    #[test]
-    fn an_openai_record_carries_its_endpoint_budget_and_knobs() {
-        let base = [("OPENAI_ENDPOINT", "http://h:1/v1/"), ("FANTASTIC_AI_MODEL", "m")];
-        let rec = openai_record(&env_of(&base)).unwrap();
+    fn the_openai_plug_is_bases_with_the_sampling_file() {
+        let dir = std::env::temp_dir().join(format!("team-sampling-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("sampling.json"), r#"{"temperature": 1.0, "top_p": 0.99}"#).unwrap();
+        let e = env_of(&[("OPENAI_ENDPOINT", "http://h:1/v1"), ("FANTASTIC_AI_MODEL", "m"), ("OPENAI_API_KEY", "k"), ("CALL_FORM", "xml")]);
+        let b = fantastic_e2e::ai::backends::backend_in("openai", &e, &dir).unwrap();
+        let mut rec = b.record(None, &Map::new());
+        rec.remove("credentials");
         assert_eq!(rec["handler_module"], "openai_backend.tools");
-        assert_eq!((rec["model"].as_str(), rec["endpoint"].as_str()), (Some("m"), Some("http://h:1/v1")));
-        assert_eq!(rec["max_tokens"].as_u64(), Some(fantastic_e2e::suite::THINK_BUDGET));
-        for k in ["temperature", "stop", "credentials"] {
-            assert!(rec.get(k).is_none(), "{k}");
-        }
-        let knobs = [
-            base[0],
-            base[1],
-            ("MAX_TOKENS", "1000"),
-            ("OPENAI_TEMPERATURE", "0.5"),
-            ("OPENAI_STOP", r#"["</s>"]"#),
-            ("OPENAI_API_KEY", "k"),
-        ];
-        let rec = openai_record(&env_of(&knobs)).unwrap();
-        assert_eq!(rec["max_tokens"].as_u64(), Some(1000));
-        assert_eq!(rec["temperature"], json!(0.5));
-        assert_eq!(rec["stop"], json!(["</s>"]));
-        assert!(rec.get("credentials").is_none(), "a key names no credentials on the plug's record");
-        for (k, v, why) in [
-            ("MAX_TOKENS", "lots", "MAX_TOKENS must be a positive number"),
-            ("OPENAI_TEMPERATURE", "warm", "OPENAI_TEMPERATURE must be a number"),
-            ("OPENAI_STOP", "</s>", "OPENAI_STOP must be a JSON list"),
-        ] {
-            let err = openai_record(&env_of(&[base[0], base[1], (k, v)])).unwrap_err().to_string();
-            assert!(err.starts_with(why), "{k}: {err}");
-        }
+        assert_eq!((rec["temperature"].as_f64(), rec["top_p"].as_f64()), (Some(1.0), Some(0.99)));
+        assert_eq!(rec["call_form"], "xml");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A key is read only where one is set: vllm and openai are keyless without theirs,
@@ -372,7 +281,8 @@ mod tests {
     /// The openai plug's provider shape: `openai` keyless, `openai_keyed` with a key, as vllm's.
     #[test]
     fn an_openai_plug_gives_its_provider_shape() {
-        let rec = openai_record(&env_of(&[("OPENAI_ENDPOINT", "http://h:1/v1"), ("FANTASTIC_AI_MODEL", "m")])).unwrap();
+        let e = env_of(&[("OPENAI_ENDPOINT", "http://h:1/v1"), ("FANTASTIC_AI_MODEL", "m"), ("OPENAI_API_KEY", "k")]);
+        let rec = fantastic_e2e::ai::backends::backend_in("openai", &e, &std::env::temp_dir()).unwrap().record(None, &Map::new());
         let dir = std::env::temp_dir();
         for (key, shape) in [(None, "openai"), (Some("OPENAI_API_KEY".to_string()), "openai_keyed")] {
             let me = RealPlug::assemble("openai", "m".into(), rec.clone(), key, 200, &dir);
