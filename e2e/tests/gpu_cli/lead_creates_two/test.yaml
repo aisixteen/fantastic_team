@@ -1,0 +1,13 @@
+id: lead_creates_two
+group: gpu_cli
+title: 'the lead creates two workers through the bundles registry, they solve the fixture (one file each), the lead deletes them'
+runner: probe.rs
+runtimes: [rust]
+costs: gpu
+# model passes can stay silent for minutes (think budget); the 120 s default would cut them
+no_progress_seconds: 600
+timeout: 1800
+plug: vllm
+setup: cli_base provider_{{provider_shape}} lead_create cadencer
+exclusive: true  # the one shared vLLM server (the RTX 6000): its capacity is the limit, not the cores; runs alone after the lanes
+hard_stop_minutes: 32

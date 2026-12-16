@@ -1,0 +1,10 @@
+id: quiet_heartbeat
+group: cadencer
+title: 'Quiet mode: a lead with an idle member and work queued gets a short heartbeat every third quiet beat'
+runner: probe.rs
+runtimes: [rust]
+costs: free
+timeout: 180
+plug: scripted
+setup: provider_{{provider_shape}} team_forge team_bundles
+hard_stop_minutes: 5

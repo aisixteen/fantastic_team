@@ -25,7 +25,7 @@
 //!
 //! WRITERS are branch leads. The authority is the kernel call gate: only a lead holds
 //! the write verbs in its `can` line on the registry. A worker only `send`s its
-//! lead a message (agentic_resources' spawn opens that edge) and the lead writes here. The one rule inside the bundle
+//! lead a message (agentic_resources' create opens that edge) and the lead writes here. The one rule inside the bundle
 //! is that a `report`'s `from` is the caller or one of its descendants.
 //!
 //! RECORDED FACTS. An entry may also carry `versions` (`[{repo, branch, commit}]`),

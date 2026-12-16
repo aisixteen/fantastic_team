@@ -56,14 +56,14 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     cli::boot(t, Boot { cards: true }).await?;
     // the shipped lead runs on a card: how many run right after start is the baseline
     let at_start = t.team().runs_on(&[]).await.len();
-    let made = cli::spawn_project_lead(t).await?;
+    let made = cli::create_project_lead(t).await?;
     let pl = made["id"].as_str().unwrap_or("").to_string();
-    v.check("the registry spawned the project_lead", !pl.is_empty() && made["model"] == "scripted-model", made.to_string());
+    v.check("the registry created the project_lead", !pl.is_empty() && made["model"] == "scripted-model", made.to_string());
     if pl.is_empty() {
         return Ok(());
     }
     admit(t, "pl", &pl, &[("github", &PL_GITHUB), ("tasks", &PL_TASKS)]).await?;
-    // the lead's turns that spawned and admitted it come first in the script
+    // the lead's turns that created and admitted it come first in the script
     let o = t.model().served();
     t.team().send(&pl, json!({"type": "send", "client_id": "cli", "text": "do your best choice"})).await;
     settle(t, o + 3, 60.0).await;
@@ -138,7 +138,7 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     v.check("nothing was deleted", !t.team().log().contains("delete_agent"), "");
     let lt = m.turns().last().cloned().unwrap_or_default();
     v.check("the last answer ticks the plan in place", lt.contains("[x] #1") && lt.contains("[x] #2"), "");
-    println!("  note: the dispatcher chat entry, the plan view and the approval gate are LATER (UI); skipped");
+    println!("  note: the chat entry, the plan view and the approval gate are LATER (UI); skipped");
     t.team_mut().stop().await;
     Ok(())
 }

@@ -2,8 +2,8 @@
 //! own seed in an empty folder) and makes what it needs beyond it the way a person does, through
 //! the coding CLI's leg (`mcp`) and its lines (the team blueprint's `mcp` entry): the shipped
 //! provider's fields and its key store, key refs, a git agent, a cadencer, the lead's model and
-//! lines, the connector's forge, the worker's sandbox; and what the lead makes itself (a tree,
-//! a dispatcher), by its scripted turns. `setup:` in a test's `test.yaml` names the steps, in
+//! lines, the connector's forge, the worker's sandbox; and what the lead makes itself (a tree),
+//! by its scripted turns. `setup:` in a test's `test.yaml` names the steps, in
 //! order; no record file is written.
 
 use crate::cli::{self, CHECK_INS, EXEC, LEAD};
@@ -22,7 +22,7 @@ pub const GITHUB_REF: &str = "github";
 
 /// The create set a test lead holds on `user`: the test cards, a lead's scheduler and, as the
 /// shipped lead, the git agent (whose `can` it writes by this line).
-/// The test cards a lead may start, beside the shipped ones (the registry's `rules.spawn`).
+/// The test cards a lead may start, beside the shipped ones (the registry's `rules.create`).
 const LEAD_KINDS: [&str; 3] = ["remote_worker", "sublead", "remote_sublead"];
 
 fn obj(v: Value) -> Map<String, Value> {
@@ -36,14 +36,14 @@ fn var(t: &TeamCtx, k: &str) -> String {
 /// The steps [`run`] knows (`provider_<shape>` is one step per plug shape).
 const STEPS: [&str; 15] = [
     "cli_base", "cadencer", "git_credentials", "github_app", "github_git", "github_personal",
-    "team_forge", "lead_single", "lead_spawn", "lead_spawn_ssh", "lead_spawn_gpu_ssh",
+    "team_forge", "lead_single", "lead_create", "lead_create_ssh", "lead_create_gpu_ssh",
     "verify_lead", "merge_lead", "lead_one_two", "lead_tree",
 ];
 
 /// Is `step` (a `{{mark}}` unfilled) one [`run`] knows?
 #[must_use]
 pub fn is_step(step: &str) -> bool {
-    STEPS.contains(&step) || matches!(step, "team_bundles" | "team_dispatch") || step.starts_with("provider_")
+    STEPS.contains(&step) || step == "team_bundles" || step.starts_with("provider_")
 }
 
 /// Run the steps the test's `key` names (`{{provider_shape}}` filled), in order.
@@ -61,8 +61,8 @@ pub async fn run(t: &mut TeamCtx, key: &str) -> Result<()> {
             "github_git" => github_git(t).await?,
             "github_personal" => github_personal(t).await?,
             "team_forge" => team_forge(t).await?,
-            "lead_single" | "lead_spawn_ssh" => lead(t, false).await?,
-            "lead_spawn" | "lead_spawn_gpu_ssh" => lead(t, true).await?,
+            "lead_single" | "lead_create_ssh" => lead(t, false).await?,
+            "lead_create" | "lead_create_gpu_ssh" => lead(t, true).await?,
             "verify_lead" => verify_lead(t).await?,
             "merge_lead" => merge_lead(t).await?,
             "lead_one_two" => {
@@ -74,8 +74,7 @@ pub async fn run(t: &mut TeamCtx, key: &str) -> Result<()> {
                 // the registry gives the sub-lead its lines (its line on itself among them)
                 by_lead(t, TREE_ASK, 4, &crate::scenarios::TREE[1..]).await?;
             }
-            "team_bundles" => dispatch(t, json!({}), false).await?,
-            "team_dispatch" => dispatch(t, json!({"g": {"enabled": false}}), true).await?,
+            "team_bundles" => bundles_cadencer(t).await?,
             s if s.starts_with("provider_") => cli::add_provider(t).await?,
             other => return Err(format!("setup: no step `{other}`").into()),
         }
@@ -322,20 +321,12 @@ async fn by_lead(t: &TeamCtx, what: &str, turns: usize, made: &[(&str, &str)]) -
     }
 }
 
-/// A dispatcher the lead makes (its script's first two turns: the create, then `done`) and a
-/// cadencer beside the lead (`settings` the cadencer's); with `tier`, the registry's `lead_t`
-/// tier on the run's provider.
-async fn dispatch(t: &mut TeamCtx, settings: Value, tier: bool) -> Result<()> {
-    if tier {
-        let tiers = obj(json!({"lead_t": {"handler_module": cli::CHAT, "provider_id": cli::PROVIDER,
-            "model": "scripted-model", "memory_store_id": "memory"}}));
-        team::update(t.team(), "bundles", obj(json!({"tiers": tiers}))).await?;
-    }
-    by_lead(t, "Make the dispatcher.", 2, &[("dispatcher", LEAD)]).await?;
+/// A cadencer beside the lead that reads the registry and the tasks for its digests.
+async fn bundles_cadencer(t: &mut TeamCtx) -> Result<()> {
     team::create(
         t.team(),
         json!({"id": "cadencer", "parent_id": "user", "handler_module": "team_cadencer.tools",
-               "group_settings": settings, "bundles": "bundles",
+               "group_settings": {}, "bundles": "bundles",
                "can": {LEAD: {"call": ["send", "status"]},
                        "tasks": {"call": ["list"]}, team::ROOT: {"call": ["reflect"]}}}),
     )

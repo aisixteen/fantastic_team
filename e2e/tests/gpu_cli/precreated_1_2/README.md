@@ -6,7 +6,7 @@ to have `w1` fix adder.py and `w2` muler.py, committed, and to check the test. A
 is no script.
 
 Waits for the lead's `done` (or the test's `timeout`), then checks, as the cli test does: solved; the same
-3 agents under the same parents, nothing extra. No agent is spawned, so this test does not depend on
+3 agents under the same parents, nothing extra. No agent is created, so this test does not depend on
 aisixteen/fantastic#467.
 
 Needs `VLLM_ENDPOINT`, `FANTASTIC_AI_MODEL`, `VLLM_KV_SLOTS` (1 or 2) and `VLLM_KV_OVERFLOW`; without one

@@ -1,0 +1,54 @@
+[
+ {
+  "say": "Starting the project lead.",
+  "calls": [
+   {
+    "target": "bundles",
+    "type": "create",
+    "args": {
+     "bundle": "project_lead"
+    }
+   }
+  ]
+ },
+ {
+  "say": "The project lead is started.",
+  "calls": [
+   {
+    "name": "done"
+   }
+  ]
+ },
+ {
+  "say": "Starting worker 1 of 2.",
+  "calls": [
+   {
+    "target": "bundles",
+    "type": "create",
+    "args": {
+     "bundle": "worker"
+    }
+   }
+  ]
+ },
+ {
+  "say": "Starting worker 2 of 2.",
+  "calls": [
+   {
+    "target": "bundles",
+    "type": "create",
+    "args": {
+     "bundle": "worker"
+    }
+   }
+  ]
+ },
+ {
+  "say": "Both workers are started.",
+  "calls": [
+   {
+    "name": "done"
+   }
+  ]
+ }
+]

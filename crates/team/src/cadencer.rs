@@ -38,7 +38,7 @@ pub const HANDLER_MODULE: &str = "team_cadencer.tools";
 const NAME: &str = "team_cadencer";
 /// What the bundle is for: its one short man text; how to call it is rendered from its
 /// declared verbs (`docs`, `reflect`).
-const MAN: &str = "The cadencer: on a cadence each lead gets a short digest of the level directly below it (changes since the last digest, every stall, a heartbeat while work waits), built from the tree a tick gives or from the spawned tree (the root's reflect).";
+const MAN: &str = "The cadencer: on a cadence each lead gets a short digest of the level directly below it (changes since the last digest, every stall, a heartbeat while work waits), built from the tree a tick gives or from the created tree (the root's reflect).";
 
 pub mod record;
 pub mod verbs;
@@ -527,10 +527,10 @@ struct Inner {
     delivery_errors: u64,
     meter: CostMeter,
     peers: Option<Arc<dyn Peers>>,
-    /// The bundles registry (bundles mode): set, the digest tree is the spawned tree, read from
+    /// The bundles registry (bundles mode): set, the digest tree is the created tree, read from
     /// the root's reflect.
     bundles: Option<String>,
-    /// The kernel, for the grants to the spawned leads (set with the peers).
+    /// The kernel, for the grants to the created leads (set with the peers).
     kernel: Option<Arc<Kernel>>,
     /// The cadencer's own id (set with the peers): where its events are emitted.
     self_id: Option<AgentId>,
@@ -634,7 +634,7 @@ fn beat(inner: &mut Inner) -> Vec<Digest> {
     digests
 }
 
-/// The spawned tree (bundles mode) as nodes, with its load: the reads through the public
+/// The created tree (bundles mode) as nodes, with its load: the reads through the public
 /// verbs ([`crate::plan::tree_rows`]), and the `status` of
 /// each lead, whose `inquiry_from` says an inquiry is open on it. `None` when the
 /// project_lead's branch could not be read, so the last tree stays. Steps (every read is a
@@ -761,7 +761,7 @@ fn deliver(
     })
 }
 
-/// One timer beat: refresh the tree from the spawned agents, build the digests and send
+/// One timer beat: refresh the tree from the created agents, build the digests and send
 /// them, then publish [`TICKED`]. Steps; `next` runs at the end.
 fn beat_once(shared: Arc<Mutex<Inner>>, next: Then<()>) -> Fut {
     Box::pin(async move {
@@ -1322,7 +1322,7 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn dispatcher_ticks_on_its_own_timer() {
+    async fn cadencer_ticks_on_its_own_timer() {
         let b = shared();
         dispatch(&b, &json!({"type": "set", "cadence": 60}));
         run_for(180).await;
@@ -1330,7 +1330,7 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn dispatcher_off_runs_no_timer() {
+    async fn cadencer_off_runs_no_timer() {
         let b = shared();
         dispatch(&b, &json!({"type": "set", "enabled": false}));
         run_for(600).await;
@@ -1873,7 +1873,7 @@ mod tests {
             "{st}"
         );
         assert!(st["digest_bytes_per_hour"].as_u64().unwrap() > 0, "{st}");
-        // The same figure sits in the load object the dispatcher card reads.
+        // The same figure sits in the load object the cadencer card reads.
         assert_eq!(
             st["load"]["digest_bytes_per_hour"], st["digest_bytes_per_hour"],
             "{st}"
@@ -1928,7 +1928,7 @@ mod tests {
             .as_secs_f64()
     }
 
-    /// The registries of a spawned team, scripted: project_lead `pl` with a sub-lead
+    /// The registries of a created team, scripted: project_lead `pl` with a sub-lead
     /// `sub` (child `w1`) and workers `w2`, `w3`; it records every `send`.
     struct BundlesPeers {
         tasks: Value,
@@ -2077,7 +2077,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn stalled_spawned_agent_is_flagged_in_its_leads_digest() {
+    async fn stalled_created_agent_is_flagged_in_its_leads_digest() {
         let peers = BundlesPeers::new(
             json!({"tasks": [running("t1", "w1", 1000.0), running("t2", "w2", 5.0)]}),
         );

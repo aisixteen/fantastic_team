@@ -23,9 +23,9 @@
 //! digest shows). Any other request of the lane while that turn is next takes no turn (answered
 //! `done` outside the script); a digest with no such turn next is a notice, as before.
 //!
-//! SPAWNED IDS. `{{id:N}}` is the Nth `"id": "…"` of the request's body (replies are JSON); `{{minted:N}}` the Nth
+//! CREATED IDS. `{{id:N}}` is the Nth distinct `"id": "…"` of the request's body (replies are JSON); `{{minted:N}}` the Nth
 //! distinct minted id (`<handler>_<6+ hex>`); `{{parent}}` the agent that handed the lane its task
-//! (the first `[from <id> · msg …]` head): a spawned worker reports to a minted parent. `{{name}}` placeholders are filled from the
+//! (the first `[from <id> · msg …]` head): a created worker reports to a minted parent. `{{name}}` placeholders are filled from the
 //! variables; a name they do not hold stays as written, for [`Scripted::bind`].
 //!
 //! It records every request body and every `x-api-key`; a request past the end of the script
@@ -453,6 +453,37 @@ pub fn arrived_only(raw: &str) -> bool {
         })
 }
 
+/// Does the agent wait on a create? The registry answers `create` at once (`status: running`)
+/// and its end reaches the asker later as a message (`[bundles create done|error] …`): a
+/// conversation holding more running acks than ends waits for an end, so the wake of an ack is
+/// no turn of the script, and the turn after a create plays once every end is in.
+#[must_use]
+pub fn create_pending(raw: &str) -> bool {
+    static ACK: OnceLock<Regex> = OnceLock::new();
+    static END: OnceLock<Regex> = OnceLock::new();
+    let Some((_, msgs)) = messages(raw) else {
+        return false;
+    };
+    let text: String = msgs
+        .iter()
+        .filter(|m| m["role"] == "user")
+        .flat_map(blocks)
+        .collect::<Vec<_>>()
+        .join("\n\n");
+    // each ack head, read up to the next reply head: a `running` there is an ack
+    let running = Regex::new(r#""status":\s*"running""#).expect("a valid pattern");
+    let acks = re(r"\[reply to \d+ · bundles create[^\]]*\]", &ACK)
+        .find_iter(&text)
+        .filter(|m| {
+            let rest = &text[m.end()..];
+            let body = rest.find("[reply to ").map_or(rest, |i| &rest[..i]);
+            running.is_match(body)
+        })
+        .count();
+    let ends = re(r"\[bundles create (?:done|error)\]", &END).find_iter(&text).count();
+    acks > ends
+}
+
 /// Fill `{{id:N}}` and `{{minted:N}}` from the request body.
 #[must_use]
 pub fn resolve_ids(text: &str, raw: &str) -> String {
@@ -463,10 +494,13 @@ pub fn resolve_ids(text: &str, raw: &str) -> String {
     static MINTED: OnceLock<Regex> = OnceLock::new();
     static PID: OnceLock<Regex> = OnceLock::new();
     static PMINT: OnceLock<Regex> = OnceLock::new();
-    let found: Vec<String> = re(r#"\\?"id\\?":\s*\\?"(\w+)"#, &ID)
-        .captures_iter(raw)
-        .map(|c| c[1].to_string())
-        .collect();
+    // distinct: a create's ack and its end both name the child
+    let mut found: Vec<String> = Vec::new();
+    for c in re(r#"\\?"id\\?":\s*\\?"(\w+)"#, &ID).captures_iter(raw) {
+        if !found.contains(&c[1].to_string()) {
+            found.push(c[1].to_string());
+        }
+    }
     let mut minted: Vec<String> = Vec::new();
     for c in re(r#"\\?"id\\?":\s*\\?"(\w+_[0-9a-f]{6,})"#, &MINTED).captures_iter(raw) {
         if !minted.contains(&c[1].to_string()) {
@@ -912,6 +946,12 @@ impl Scripted {
             st.outside.push(("rebuild".into(), raw.to_string()));
             return Some(("The head is fine as it is.".into(), None));
         }
+        if create_pending(raw) {
+            let mut st = self.st();
+            st.late_turns += 1;
+            st.outside.push(("late".into(), raw.to_string()));
+            return Some((st.done.clone(), None));
+        }
         let i = {
             let mut st = self.st();
             let lane = st.lane_of(raw);
@@ -1198,5 +1238,13 @@ mod tests {
         assert!(arrived_only(&late_run));
         let late_delete = json!({"messages": [{"role": "user", "content": [{"type": "text", "text": "[reply to 3126 · kernel delete_agent · ↑3113]\n{\"deleted\":true,\"id\":\"lead_checkins\"}\n\n[1 message(s) arrived while you were working — they are above.]"}]}]}).to_string();
         assert!(arrived_only(&late_delete));
+        // a create's ack waits for its end; the end (in one request or the next) plays the turn
+        let ack = "[reply to 12 · bundles create · ↑9]\n{\"id\":\"w1\",\"bundle\":\"worker\",\"status\":\"running\"}";
+        let end = "[from bundles · msg 15] [bundles create done] {\"id\":\"w1\",\"bundle\":\"worker\"}";
+        let body = |t: &str| json!({"messages": [{"role": "user", "content": [{"type": "text", "text": t}]}]}).to_string();
+        assert!(create_pending(&body(ack)));
+        assert!(!create_pending(&body(&format!("{ack}\n\n{end}"))));
+        let refused = "[reply to 12 · bundles create · ↑9]\n{\"error\":\"not_ruled\"}";
+        assert!(!create_pending(&body(refused)));
     }
 }

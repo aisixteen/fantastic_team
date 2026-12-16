@@ -168,7 +168,7 @@ pub struct Start {
 }
 
 /// THE CHECK-INS paragraph a lead's record carries on a model test (a script follows no prompt).
-pub const CHECK_INS: &str = "Check-ins: before your first spawn or message to an agent, make your own scheduler with \
+pub const CHECK_INS: &str = "Check-ins: before your first create or message to an agent, make your own scheduler with \
 `send → bundles: {\"type\": \"create\", \"bundle\": \"scheduler.tools\"}` (YOUR_ID is your own id; the `id` in the reply is SCHEDULER) and schedule your check-in on it with \
 `send → SCHEDULER: {\"type\": \"schedule\", \"target\": \"YOUR_ID\", \"payload\": {\"type\": \"send\", \"text\": \"[check-in agents] check your agents\"}, \"interval_seconds\": 120}`; \
 start every schedule's text with `[check-in <name>]` so you know what ticked, and change an interval when the pace changes (`unschedule`, then `schedule`). \
@@ -202,11 +202,11 @@ pub fn bundles_dir(name: &str) -> PathBuf {
     cli_test(name).join("bundles")
 }
 
-/// The bundles of a spawn scenario: the shared worker cards, then the scenario's own.
+/// The bundles of a create scenario: the shared worker cards, then the scenario's own.
 #[must_use]
-pub fn spawn_bundles(name: &str) -> Vec<PathBuf> {
+pub fn create_bundles(name: &str) -> Vec<PathBuf> {
     let own = bundles_dir(name);
-    let mut v = vec![cli_test("spawn_bundles")];
+    let mut v = vec![cli_test("create_bundles")];
     if own.is_dir() {
         v.push(own);
     }
@@ -385,7 +385,7 @@ pub fn model_credentials(t: &TeamCtx) -> Option<Value> {
 /// Fill in the shipped provider (an update: it ships unconfigured, its settings store under
 /// it) on the run's plug, with its key store under it (an env ref, the run's model key by
 /// name) and the default model planted in its store. The lead holds the shipped line on it
-/// and hands it to the chats it spawns.
+/// and hands it to the chats it creates.
 ///
 /// # Errors
 /// The provider is not on the plug's bundle (laid before the start), or the kernel refused a
@@ -782,17 +782,17 @@ pub async fn bundles_served(team: &Team) -> bool {
     want.iter().all(|w| names.contains(w))
 }
 
-/// The registry's spawned tree rooted at a `project_lead` (what the cadencer digests, in
-/// bundles mode): the shipped lead spawns it through the registry, on its own lines (the test's
+/// The registry's created tree rooted at a `project_lead` (what the cadencer digests, in
+/// bundles mode): the shipped lead creates it through the registry, on its own lines (the test's
 /// script opens with that turn and the lead's `done`). Returns `{id, bundle, provider, model}`
 /// of the agent the registry made, from who runs on `project_lead` (the root's reflect).
 ///
 /// # Errors
 /// The lead's turns were not played.
-pub async fn spawn_project_lead(t: &mut TeamCtx) -> Result<Value> {
+pub async fn create_project_lead(t: &mut TeamCtx) -> Result<Value> {
     let upto = t.model().served() + 2;
     if !hand_over(t, "Start a project lead.", 60.0, None, Some(upto)).await {
-        return Err(format!("the lead did not spawn the project lead: served {}", t.model().served()).into());
+        return Err(format!("the lead did not create the project lead: served {}", t.model().served()).into());
     }
     let id = t.team().runs_on(&["project_lead"]).await.into_iter().next().unwrap_or_default();
     let rec = t.team().agents().await.get(&id).cloned().unwrap_or(Value::Null);

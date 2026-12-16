@@ -14,9 +14,9 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     gpu::workers_on_model(t, v, "").await;
     let (ok, why) = cli::solved(t, &t.repo);
     v.check("solved (the test passes on HEAD, the fix is committed)", ok, why);
-    let spawns = scenarios::spawns_of(t);
-    v.check("the lead spawned at least one sub-lead", !spawns.is_empty(), format!("{spawns:?}"));
-    scenarios::spawned_cleaned_up(t, v, &before).await;
+    let creates = scenarios::creates_of(t);
+    v.check("the lead created at least one sub-lead", !creates.is_empty(), format!("{creates:?}"));
+    scenarios::created_cleaned_up(t, v, &before).await;
     let stops: Vec<String> = team::log_calls(&t.team().log()).into_iter().filter(|(_, verb)| verb == "stop").map(|(a, _)| a).collect();
     println!("  report: the lead stopped {stops:?}");
     gpu::check_key_not_on_disk(t, v);

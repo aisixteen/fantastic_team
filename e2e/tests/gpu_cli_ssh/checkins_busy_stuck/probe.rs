@@ -7,5 +7,5 @@ use fantastic_team_e2e::prelude::*;
 fantastic_team_e2e::probe!("checkins_busy_stuck", body);
 
 async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
-    gpu::ssh_spawn_run(t, v, "checkins_busy_stuck").await
+    gpu::ssh_create_run(t, v, "checkins_busy_stuck").await
 }

@@ -8,7 +8,7 @@ plain words, to have the sub-leads get adder.py and muler.py fixed through their
 model answers; there is no script.
 
 Waits for the lead's `done` (or the test's `timeout`), then checks, as the cli test does: solved; the tree
-is unchanged. No agent is spawned, so this test does not depend on aisixteen/fantastic#467.
+is unchanged. No agent is created, so this test does not depend on aisixteen/fantastic#467.
 
 Needs `VLLM_ENDPOINT`, `FANTASTIC_AI_MODEL`, `VLLM_KV_SLOTS` (1 or 2) and `VLLM_KV_OVERFLOW`; without one
 the test is `SKIP`. Five agents share at most 2 live conversations on the shared GPU: see `e2e/README.md`,

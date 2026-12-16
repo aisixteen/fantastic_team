@@ -1,11 +1,11 @@
 //! TEAM NOTICE: when an AI agent (an AI chat, by its handler's base) is added under a
 //! lead, or removed from it, that lead and every AI agent in its subtree get the team's structure (who leads, every member
-//! with its parent and bundle). A spawn sends nothing, so
+//! with its parent and bundle). A create sends nothing, so
 //! without it a member cannot tell whom it reports to. Only that lead's subtree is told:
 //! the structure of a team is its lead's business, nobody else's.
 //!
 //! The cadencer runs it: one tap on the kernel's state stream (`added` / `removed`),
-//! a short debounce so a burst of spawns is one notice, and the lead's subtree. The
+//! a short debounce so a burst of creates is one notice, and the lead's subtree. The
 //! cadencer's own lines decide whom it may tell (grant model v9).
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -216,7 +216,7 @@ pub fn start(kernel: &Arc<Kernel>, me: &str) -> JoinHandle<()> {
         // EACH CHANGE IS READ THE MOMENT IT ARRIVES: whether the agent is an AI (and so
         // whose team it changes) is looked up then, while it still exists. Only the notice
         // waits (the debounce), so an agent added and removed inside one window (a worker
-        // spawned, done and deleted within it) still changes its lead's team.
+        // created, done and deleted within it) still changes its lead's team.
         while let Some(first) = rx.recv().await {
             let Some(k) = weak.upgrade() else { return };
             let mut leads = leads_of(vec![first], &mut parents, |id| ai_now(&k, id));
@@ -461,7 +461,7 @@ mod tests {
             Some(start(&k, crate::tree::CADENCER_ID))
         })
         .await;
-        // a worker spawned, done and deleted well inside one debounce window
+        // a worker created, done and deleted well inside one debounce window
         let mk = json!({"type": "create_agent", "id": "y", "parent_id": "M", "handler_module": "ai_chat.tools"});
         fantastic_kernel::test_support::send_settled(&k, vec![Item::new(DEFAULT_ROOT_ID, mk)])
             .await;

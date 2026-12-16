@@ -52,8 +52,7 @@ sets `exclusive: true` in its `test.yaml`: it runs after the others, alone.
   (its lines are the shipped team blueprint's `mcp` entry). An agent's record
   is its own `reflect` over its file on disk; the list of agents is the root's id index.
 - `setup.rs`: a test's case set up by calls after the start, as a person does (`setup:` in
-  `test.yaml` names the steps): the provider and its store, key refs, a git agent, a cadencer or
-  dispatcher, the lead's provider and lines, a tree a test lays out. No record file is written.
+  `test.yaml` names the steps): the provider and its store, key refs, a git agent, a cadencer, the lead's provider and lines, a tree a test lays out. No record file is written.
 - `cli.rs`, `scenarios.rs`, `folds.rs`: the fixture repo, the five cli scenarios defined once (the
   scripted and the real-model twins share them), the three atomic folds.
 - `remote.rs`, `ssh.rs`: the box of the ssh twins, a CLEAN Podman container reached over ssh

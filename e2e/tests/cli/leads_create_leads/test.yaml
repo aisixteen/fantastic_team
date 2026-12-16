@@ -1,0 +1,11 @@
+id: leads_create_leads
+group: cli
+title: 'a lead creates a sub-lead, it creates a worker per file, the workers solve the fixture, and each parent deletes what it created'
+runner: probe.rs
+runtimes: [rust]
+costs: free
+timeout: 240
+plug: scripted
+setup: cli_base provider_{{provider_shape}} lead_create cadencer
+duration: 8
+hard_stop_minutes: 6

@@ -15,13 +15,13 @@ pub struct ForkFrom {
     pub at: i64,
 }
 
-const CREATE_DOC: &str = "THE ONE WAY TO START AN AGENT. Two shapes. {bundle, name?, id?, parent_id?, model?, provider?, fields?} starts an agent of `bundle` (a spawnable bundle, or one of the team's tools the registry may make: a scheduler, a dispatcher, a cadencer, a git agent) as a CHILD OF THE CALLER, or of `parent_id` in the caller's tree (the caller controls it by position). The REGISTRY makes it and gives its lines: a spawnable bundle's own lines, `$parent: {call: [send]}` so it tells its parent with a message when it is done, and lines on its provider and its memory store; a tool gets `send` on its parent. An AI chat completes through `provider` on `model` and takes your call form, repeat check and request settings; `fields` are set over its bundle's record and what it takes from you, and never name `can`. Spawn sends nothing and takes no task: AFTER SPAWNING, send each child its work yourself (`send` with `text`), telling it you are its parent (your id, the one it reports to with `send` when done) and who its siblings are. {from:{agent, at}} makes a CLONE of `agent` at a fork point (ai_core `fork {at}`, made for the caller, same memory store, so it starts with that conversation up to `at`) and takes no other field: the clone keeps every setting of the chat (its bundle is the source's own, and its directive, model, name and provider are the source's) except its lines, which are the rules' for its bundle as a fresh child's (the caller must be one the rules let start that bundle), and sits BESIDE its source; a call giving `from` with `bundle` is refused; a refusal from fork (the caller may not fork `agent`, cuts_turn, cuts_fold, no_such_row, parent_mid_turn, ...) passes through unchanged and nothing is left behind. Then the reply also has from:{agent, at} and copied. Returns {id, bundle, provider, model}.";
+const CREATE_DOC: &str = "THE ONE WAY TO START AN AGENT. Two shapes. {bundle, name?, id?, parent_id?, model?, provider?, fields?} starts an agent of `bundle` (a card, or one of the team's tools the registry may make: a scheduler, a cadencer, a git agent) as a CHILD OF THE CALLER, or of `parent_id` in the caller's tree (the caller controls it by position). The REGISTRY makes it and gives its lines: a card's own lines, `$parent: {call: [send]}` so it tells its parent with a message when it is done, and lines on its provider and its memory store; a tool gets `send` on its parent. An AI chat completes through `provider` on `model` and takes your call form, repeat check and request settings; `fields` are set over its bundle's record and what it takes from you, and never name `can`. Create sends nothing and takes no task: once its done message came, send each child its work yourself (`send` with `text`), telling it you are its parent (your id, the one it reports to with `send` when done) and who its siblings are. {from:{agent, at}} makes a CLONE of `agent` at a fork point (ai_core `fork {at}`, made for the caller, same memory store, so it starts with that conversation up to `at`) and takes no other field: the clone keeps every setting of the chat (its bundle is the source's own, and its directive, model, name and provider are the source's) except its lines, which are the rules' for its bundle as a fresh child's (the caller must be one the rules let start that bundle), and sits BESIDE its source; a call giving `from` with `bundle` is refused; a refusal from fork (the caller may not fork `agent`, cuts_turn, cuts_fold, no_such_row, parent_mid_turn, ...) passes through unchanged and nothing is left behind. ANSWERS AT ONCE: {id, bundle, status: \"running\"} (a clone: {bundle, from, status}); the make runs after it. ITS END reaches you as ONE message `[bundles create done] {id, bundle, provider, model}` (a clone's also has from:{agent, at} and copied), or `[bundles create error] {error, ...}`: the agent exists only once that message says done. A refusal at the start (a bundle the rules do not let you start, a parent outside your tree) is the answer itself.";
 
 /// A new agent from a bundle.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Fresh {
-    /// The bundle to spawn.
+    /// The bundle to create.
     pub bundle: String,
     /// The provider agent the child completes through; yours when omitted.
     pub provider: Option<String>,
@@ -68,7 +68,7 @@ impl JsonSchema for Create {
             "type": "object",
             "description": CREATE_DOC,
             "properties": {
-                "bundle": {"type": "string", "minLength": 1, "description": "The bundle to spawn."},
+                "bundle": {"type": "string", "minLength": 1, "description": "The bundle to create."},
                 "provider": {"type": "string", "minLength": 1, "description": "The provider agent the child completes through; yours when omitted."},
                 "model": {"type": "string", "minLength": 1, "description": "The model it runs there; yours when omitted, else the provider's default."},
                 "name": {"type": "string", "minLength": 1, "description": "The child's display name."},
@@ -84,7 +84,7 @@ impl JsonSchema for Create {
     }
 }
 
-/// The kernel starts the registry (it creates or loads it): from here on it follows the kernel's lifecycle stream and publishes `fleet_changed` on its own id for each agent made or deleted on a spawnable bundle. Idempotent. Returns {following: true}.
+/// The kernel starts the registry (it creates or loads it): from here on it follows the kernel's lifecycle stream and publishes `fleet_changed` on its own id for each agent made or deleted on a card. Idempotent. Returns {following: true}.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Boot {}

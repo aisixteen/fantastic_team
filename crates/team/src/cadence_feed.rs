@@ -1,4 +1,4 @@
-//! Cadencer feed: the pure data side of the dispatcher's cadencer. It writes the
+//! Cadencer feed: the pure data side of the cadencer. It writes the
 //! load line of a digest and meters what the digests cost per hour.
 //! Nothing here reads a clock, sends a message or touches the store.
 

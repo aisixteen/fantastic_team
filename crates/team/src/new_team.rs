@@ -35,8 +35,8 @@ pub const MEMORY: &str = "memory";
 /// The home's file bridge.
 pub const FILES: &str = "files";
 
-/// What the lead may call on the bundles registry (`reflect`: the tiers, the line it hands a
-/// dispatcher it makes). Who runs is base's `reflect {tree: "ids", handler_modules}`.
+/// What the lead may call on the bundles registry (`create`, and `reflect`: the cards it may
+/// start). Who runs is base's `reflect {tree: "ids", handler_modules}`.
 pub const LEAD_BUNDLES_VERBS: [&str; 2] = ["create", "reflect"];
 
 /// What the lead may call on the home's `files`: `read`,
@@ -105,7 +105,7 @@ mod tests {
         reg.register("caller.tools", CallerBundle);
     }
 
-    /// The stock bundles on the stand-in, so a spawned lead or worker makes its calls as
+    /// The stock bundles on the stand-in, so a created lead or worker makes its calls as
     /// itself (a real lead keeps them on the AI agent).
     fn bundles_on_the_caller(reg: &mut fantastic_kernel::BundleRegistry) {
         for (name, text) in bundles::ALL {
@@ -194,11 +194,11 @@ mod tests {
             serde_yaml::from_str(&crate::hydrate::blueprint_text(dir).unwrap()).unwrap();
         let list = &mut doc["agents"];
         let reg = entry_mut(list, BUNDLES).unwrap();
-        let lead_rules = reg["rules"]["spawn"]["lead"].clone();
+        let lead_rules = reg["rules"]["create"]["lead"].clone();
         match real_lead {
             None => {
                 // the lead on the stand-in starts what the lead bundle starts
-                reg["rules"]["spawn"]["caller.tools"] = lead_rules;
+                reg["rules"]["create"]["caller.tools"] = lead_rules;
                 let lead = entry_mut(list, LEAD).unwrap();
                 lead["handler_module"] = json!("caller.tools");
                 entry_mut(list, PROV).unwrap()["handler_module"] = json!("caller.tools");
@@ -212,7 +212,7 @@ mod tests {
                     .to_string();
                 // the sub-lead stand-in's bundle (made below) is one the lead may start: the
                 // registry's rules name it, with the lead's lines
-                reg["rules"]["spawn"]["lead"].as_array_mut().unwrap().push(json!("lead_stand_in"));
+                reg["rules"]["create"]["lead"].as_array_mut().unwrap().push(json!("lead_stand_in"));
                 reg["rules"]["lines"]["lead_stand_in"] = reg["rules"]["lines"]["lead"].clone();
                 let lead = entry_mut(list, LEAD).unwrap();
                 lead["model"] = json!("claude-test-5"); // the user's choice for this chat
@@ -271,6 +271,32 @@ mod tests {
             .await
             .remove(0)
             .result
+    }
+
+    /// A registry `create` (`ask` sends it) and its END: the registry answers `running` at
+    /// once and publishes the end as `agent_done`, whose result this returns; a refusal at
+    /// the start is the answer.
+    async fn create_done(kernel: &Arc<Kernel>, ask: impl std::future::Future<Output = Value>) -> Value {
+        static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let w = AgentId::from(format!("_t_ends_{}", N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
+        let mut rx = kernel.ensure_inbox(&w);
+        let watched = fantastic_kernel::send::as_operator(kernel.watch(&AgentId::from(BUNDLES), w)).await;
+        assert!(watched.is_none(), "{watched:?}");
+        let ack = ask.await;
+        if ack["status"] != "running" {
+            return ack;
+        }
+        loop {
+            let item = tokio::time::timeout(std::time::Duration::from_secs(10), rx.recv())
+                .await
+                .unwrap_or_else(|_| panic!("no agent_done for {ack}"))
+                .expect("inbox open");
+            if item.payload["type"] == team_agentic_resources::AGENT_DONE
+                && (item.payload["result"]["id"] == ack["id"] || ack["id"].is_null())
+            {
+                return item.payload["result"].clone();
+            }
+        }
     }
 
     async fn call_as(kernel: &Arc<Kernel>, caller: &str, target: &str, p: Value) -> Value {
@@ -350,12 +376,12 @@ mod tests {
         kernel.stop().await;
     }
 
-    /// A spawned child tells its parent with a plain `send` (team#247): its `can` holds
+    /// A created child tells its parent with a plain `send` (team#247): its `can` holds
     /// `$parent: {call: [send]}`, the gate admits it, and the message starts the AI parent's
-    /// pass (the app's real lead, its model scripted on 127.0.0.1). The spawn is the lead's
+    /// pass (the app's real lead, its model scripted on 127.0.0.1). The create is the lead's
     /// own call; the child is a sub-lead on the stand-in.
     #[tokio::test(flavor = "multi_thread")]
-    async fn a_spawned_childs_send_starts_its_ai_parents_pass() {
+    async fn a_created_childs_send_starts_its_ai_parents_pass() {
         use wiremock::matchers::{method, path};
         use wiremock::{Mock, MockServer, ResponseTemplate};
         let srv = MockServer::start().await;
@@ -376,22 +402,25 @@ mod tests {
                 &crate::bundles::LEAD.replace("base: ai_chat.tools", "base: caller.tools"),
             )
             .unwrap();
-        let made = fantastic_kernel::test_support::as_agent(
-            LEAD,
-            fantastic_kernel::test_support::settled(
-                &kernel,
-                vec![Item::new(
-                    BUNDLES,
-                    json!({"type": "create", "bundle": "lead_stand_in"}),
-                )],
-            ),
-        )
-        .await
-        .remove(0)
-        .result;
+        let made = create_done(&kernel, async {
+            fantastic_kernel::test_support::as_agent(
+                LEAD,
+                fantastic_kernel::test_support::settled(
+                    &kernel,
+                    vec![Item::new(
+                        BUNDLES,
+                        json!({"type": "create", "bundle": "lead_stand_in"}),
+                    )],
+                ),
+            )
+            .await
+            .remove(0)
+            .result
+        })
+        .await;
         let sub = made["id"]
             .as_str()
-            .unwrap_or_else(|| panic!("spawn: {made}"))
+            .unwrap_or_else(|| panic!("create: {made}"))
             .to_string();
         assert_eq!(
             kernel.resolve_target(&sub).unwrap().parent_id,
@@ -483,10 +512,6 @@ mod tests {
             "handler_module": "worker", "id": "w_by_hand"})).await;
         assert!(own.get("error").is_some(), "{own}");
         assert!(!kernel.exists("w_by_hand"));
-        assert!(
-            meta(&kernel, BUNDLES).get("tiers").is_none(),
-            "the bundles are bundles; the spawner names the model"
-        );
         // the lead lists the bundles it may start from the registry's `reflect`: the cards its
         // rules name, each with its purpose and directive
         let all = call_as(&kernel, LEAD, BUNDLES, json!({"type": "reflect"})).await;
@@ -518,36 +543,30 @@ mod tests {
         ids
     }
 
-    async fn spawn_as(kernel: &Arc<Kernel>, caller: &str, bundle: &str) -> String {
-        let r = call_as(
-            kernel,
-            caller,
-            BUNDLES,
-            json!({"type": "create", "bundle": bundle}),
-        )
-        .await;
-        assert!(r.get("error").is_none(), "{caller} spawns {bundle}: {r}");
+    async fn create_as(kernel: &Arc<Kernel>, caller: &str, bundle: &str) -> String {
+        let r = create_done(kernel, call_as(kernel, caller, BUNDLES, json!({"type": "create", "bundle": bundle}))).await;
+        assert!(r.get("error").is_none(), "{caller} creates {bundle}: {r}");
         r["id"]
             .as_str()
-            .unwrap_or_else(|| panic!("{caller} spawns {bundle}: {r}"))
+            .unwrap_or_else(|| panic!("{caller} creates {bundle}: {r}"))
             .to_string()
     }
 
-    /// The lead spawns through the registry as its card says: a worker with the card's lines
+    /// The lead creates through the registry as its card says: a worker with the card's lines
     /// on the tools under their fixed ids, its line on the store and the provider, and a
     /// project_lead (whose card holds the connector).
     #[tokio::test(flavor = "multi_thread")]
-    async fn the_lead_spawns_a_worker_and_a_project_lead_through_the_registry() {
+    async fn the_lead_creates_a_worker_and_a_project_lead_through_the_registry() {
         let (_dir, kernel) = team().await;
-        let spawn = |bundle: &'static str| json!({"type": "create", "bundle": bundle, "model": "claude-haiku-5-5"});
-        let w = call_as(&kernel, LEAD, BUNDLES, spawn("worker")).await;
+        let create = |bundle: &'static str| json!({"type": "create", "bundle": bundle, "model": "claude-haiku-5-5"});
+        let w = create_done(&kernel, call_as(&kernel, LEAD, BUNDLES, create("worker"))).await;
         let worker = w["id"]
             .as_str()
             .unwrap_or_else(|| panic!("worker: {w}"))
             .to_string();
         assert_eq!(
             w["model"], "claude-haiku-5-5",
-            "the model the spawn named: {w}"
+            "the model the create named: {w}"
         );
         let wm = meta(&kernel, &worker);
         assert_eq!(wm["model"], "claude-haiku-5-5");
@@ -557,7 +576,7 @@ mod tests {
         assert_eq!(wm["can"][MEMORY], json!({"call": ["append", "read", "search"]}));
         assert_eq!(wm["can"][PROV], json!({"call": ["complete", "watch", "models"]}));
         assert_eq!(wm["can"]["$parent"], json!({"call": ["send"]}));
-        let pl = spawn_as(&kernel, LEAD, "project_lead").await;
+        let pl = create_as(&kernel, LEAD, "project_lead").await;
         let pm = meta(&kernel, &pl);
         for tool in [GITHUB, TASKS, BUNDLES] {
             assert!(pm["can"].get(tool).is_some(), "{tool}: {pm:?}");
@@ -569,16 +588,16 @@ mod tests {
         kernel.stop().await;
     }
 
-    /// The team's own cards: the main lead spawns a sub-lead (the `lead` card) and that
-    /// sub-lead spawns a worker; the main lead spawns a project_lead and that project_lead
-    /// spawns a worker. A card holds only what its spawner holds (the kernel checks).
+    /// The team's own cards: the main lead creates a sub-lead (the `lead` card) and that
+    /// sub-lead creates a worker; the main lead creates a project_lead and that project_lead
+    /// creates a worker. A card holds only what its asker holds (the kernel checks).
     #[tokio::test(flavor = "multi_thread")]
-    async fn leads_and_project_leads_spawn_workers_with_the_team_cards() {
+    async fn leads_and_project_leads_create_workers_with_the_team_cards() {
         let (_dir, kernel) = team().await;
-        let sub = spawn_as(&kernel, LEAD, "lead").await;
-        let w1 = spawn_as(&kernel, &sub, "worker").await;
-        let pl = spawn_as(&kernel, LEAD, "project_lead").await;
-        let w2 = spawn_as(&kernel, &pl, "worker").await;
+        let sub = create_as(&kernel, LEAD, "lead").await;
+        let w1 = create_as(&kernel, &sub, "worker").await;
+        let pl = create_as(&kernel, LEAD, "project_lead").await;
+        let w2 = create_as(&kernel, &pl, "worker").await;
         for w in [&w1, &w2] {
             assert_eq!(meta(&kernel, w)["can"][WORKER_EXEC], json!({"call": ["run", "start", "status"]}));
             assert_eq!(
@@ -594,32 +613,26 @@ mod tests {
         want.sort();
         assert_eq!(running(&kernel).await, want);
         // each holds its `lead` line beside its create line, so it makes a spec_reviewer (#441)
-        for spawner in [&sub, &pl] {
-            let r = spawn_as(&kernel, spawner, "spec_reviewer").await;
+        for asker in [&sub, &pl] {
+            let r = create_as(&kernel, asker, "spec_reviewer").await;
             assert_eq!(meta(&kernel, &r)["can"][LEAD], json!({"call": ["status", "diff_stat"]}));
         }
         kernel.stop().await;
     }
 
-    /// Every card in `bundles/` can be spawned by the main lead, so a card cannot grow past
+    /// Every card in `bundles/` can be created by the main lead, so a card cannot grow past
     /// the lead's lines without this test saying so.
     #[tokio::test(flavor = "multi_thread")]
-    async fn the_main_lead_can_spawn_every_card() {
+    async fn the_main_lead_can_create_every_card() {
         let (_dir, kernel) = team().await;
         for (name, _) in bundles::ALL {
-            let r = call_as(
-                &kernel,
-                LEAD,
-                BUNDLES,
-                json!({"type": "create", "bundle": name}),
-            )
-            .await;
+            let r = create_done(&kernel, call_as(&kernel, LEAD, BUNDLES, json!({"type": "create", "bundle": name}))).await;
             assert!(r["id"].is_string(), "{name}: {r}");
         }
         kernel.stop().await;
     }
 
-    /// team#441: a spec_reviewer the lead spawns holds read-only lines on the worktree it is
+    /// team#441: a spec_reviewer the lead creates holds read-only lines on the worktree it is
     /// given: it reads a file there (`worker_files`) and the worktree's status and diff (the
     /// git agent in the lead's tree), and is refused every write (a file, a commit, a command).
     #[tokio::test(flavor = "multi_thread")]
@@ -652,7 +665,7 @@ mod tests {
             json!({"type": "worktree_add", "path": "t1", "branch": "team/t1", "base": "main"})).await;
         assert!(wt.get("error").is_none(), "{wt}");
         std::fs::write(ws.join("t1/README"), "one\ntwo\n").unwrap();
-        let rev = spawn_as(&kernel, LEAD, "spec_reviewer").await;
+        let rev = create_as(&kernel, LEAD, "spec_reviewer").await;
         let read = call_as(&kernel, &rev, WORKER_FILES, json!({"type": "read", "path": "wt/t1/README"})).await;
         assert!(read.to_string().contains("two"), "{rev} reads a file: {read}");
         let st = call_as(&kernel, &rev, "git", json!({"type": "status", "path": "t1"})).await;
@@ -672,7 +685,7 @@ mod tests {
     }
 
     /// The cadencer, made with `create_agent` and its lines: its `group_settings` ride in its
-    /// record, and a beat reaches a spawned project_lead through the real gate.
+    /// record, and a beat reaches a created project_lead through the real gate.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn the_cadencer_made_with_create_agent_delivers_a_digest() {
         let (_dir, kernel, sent) = build(None).await;
@@ -696,15 +709,16 @@ mod tests {
         );
         let st = ask(&kernel, "cadencer", json!({"type": "status"})).await;
         assert_eq!(st["settings"]["enabled"], true, "{st}");
-        // a project_lead the main lead spawns, and the worker it spawns: a beat digests the branch
-        let pl = spawn_as(&kernel, LEAD, "project_lead").await;
-        let w = spawn_as(&kernel, &pl, "worker").await;
+        // a project_lead the main lead creates, and the worker it creates: a beat digests the branch
+        let pl = create_as(&kernel, LEAD, "project_lead").await;
+        let w = create_as(&kernel, &pl, "worker").await;
         let set = ask(&kernel, "cadencer", json!({"type": "set", "cadence": 1})).await;
         assert!(set.get("error").is_none(), "{set}");
         let mut got = false;
         for _ in 0..40 {
             got = sent.lock().unwrap().iter().any(|(to, p)| {
-                to == &pl && p["text"].as_str().is_some_and(|t| t.contains(w.as_str()))
+                // the cadencer's digest, not the registry's end of the create (which names `w` too)
+                to == &pl && p["client_id"] != BUNDLES && p["text"].as_str().is_some_and(|t| t.contains(w.as_str()))
             });
             if got {
                 break;
