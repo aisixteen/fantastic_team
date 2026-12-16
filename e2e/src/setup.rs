@@ -232,7 +232,7 @@ async fn merge_lead(t: &mut TeamCtx) -> Result<()> {
 }
 
 /// The lead's chat fields the CLI's leg may write (its shipped `update` line on the lead).
-const LEAD_FIELDS: [&str; 4] = ["provider_id", "model", "max_tokens", "call_form"];
+const LEAD_FIELDS: [&str; 6] = ["provider_id", "model", "max_tokens", "call_form", "temperature", "top_p"];
 
 /// The chat fields of the run's plug: its provider, its model, its request knobs and the call
 /// form the run names (`CALL_FORM`: a chat's field since fantastic#1149; the scripted plug renders
