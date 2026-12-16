@@ -39,6 +39,8 @@ serde_json = { version = "1", features = ["preserve_order"] }
 serde_yaml = "0.9"
 httparse = "1"
 regex = "1"
+# the run's memory store, read-only: a real plug records no request bodies
+rusqlite = { version = "0.32", features = ["bundled"] }
 sha2 = "0.10"
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream"] }

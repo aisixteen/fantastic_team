@@ -380,6 +380,31 @@ mod tests {
     /// `$parent: {call: [send]}`, the gate admits it, and the message starts the AI parent's
     /// pass (the app's real lead, its model scripted on 127.0.0.1). The create is the lead's
     /// own call; the child is a sub-lead on the stand-in.
+    /// A sub-lead the registry made, on the lead's lines, reads the kernel's verbs (its
+    /// `reflect` line) and deletes the worker it made through the kernel, by position.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_sub_lead_deletes_its_worker_through_the_kernel_by_position() {
+        let (_dir, kernel) = team().await;
+        kernel
+            .bundles
+            .register_meta_yaml("lead_stand_in", &crate::bundles::LEAD.replace("base: ai_chat.tools", "base: caller.tools"))
+            .unwrap();
+        let mut rules = meta(&kernel, BUNDLES)["rules"].clone();
+        rules["create"]["caller.tools"].as_array_mut().unwrap().push(json!("lead_stand_in"));
+        rules["create"]["lead_stand_in"] = rules["create"]["lead"].clone();
+        rules["lines"]["lead_stand_in"] = rules["lines"]["lead"].clone();
+        let up = ask(&kernel, ROOT_ID, json!({"type": "update_agent", "id": BUNDLES, "rules": rules})).await;
+        assert!(up.get("error").is_none(), "{up}");
+        let sub = create_as(&kernel, LEAD, "lead_stand_in").await;
+        let w = create_as(&kernel, &sub, "worker").await;
+        let seen = call_as(&kernel, &sub, ROOT_ID, json!({"type": "reflect"})).await;
+        assert!(seen.get("error").is_none(), "the lead's lines reflect the kernel: {seen}");
+        let gone = call_as(&kernel, &sub, ROOT_ID, json!({"type": "delete_agent", "id": w})).await;
+        assert!(gone.get("error").is_none(), "{gone}");
+        assert!(!kernel.exists(&w));
+        kernel.stop().await;
+    }
+
     #[tokio::test(flavor = "multi_thread")]
     async fn a_created_childs_send_starts_its_ai_parents_pass() {
         use wiremock::matchers::{method, path};

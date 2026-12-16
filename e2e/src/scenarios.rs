@@ -193,35 +193,30 @@ pub async fn create_two_start(t: &mut TeamCtx, v: &mut V) -> Result<Shape> {
     Ok(before)
 }
 
-/// The agents the registry created, in order: the id of each `bundles create` reply a asker
-/// read in its next model request (the scripted twin's recorded bodies, every lane's). The
-/// team's `--headless` trace prints only the rows its tail catches, so it can miss a create. A
-/// real plug records nothing between the team and the model: the trace's `bundles create` lines.
+/// The AI agents the registry MADE (in order for the scripted twin): each `[bundles create done]` end an asker got (a
+/// refused create is no agent; a tool, its check-ins scheduler, is no create). The scripted
+/// twin reads them in its recorded bodies; a real plug records nothing between the team and the
+/// model, so they come from the team's memory store (every asker's rows, read-only).
 #[must_use]
 pub fn creates_of(t: &TeamCtx) -> Vec<String> {
-    let crate::ctx::Plug::Scripted(s) = &t.plug else {
-        // a real model's `bundles create` calls, less the schedulers they made (a tool the
-        // lead starts there, its check-ins: each runs its `tick_loop` task)
-        let log = t.team().log();
-        let mut creates: Vec<String> = team::log_calls(&log)
-            .into_iter()
-            .filter(|(a, b)| a == "bundles" && b == "create")
-            .map(|(a, b)| format!("{a} {b}"))
-            .collect();
-        creates.truncate(creates.len().saturating_sub(schedulers_in(&log)));
-        return creates;
-    };
-    created_ids(&s.raw_bodies())
+    match &t.plug {
+        crate::ctx::Plug::Scripted(s) => created_ids(&s.raw_bodies()),
+        _ => match stored_ends(&t.work.join(".fantastic").join("memory.db")) {
+            Ok(rows) => created_ids(&rows),
+            // the check shows why nothing was read, not an empty count
+            Err(e) => vec![format!("memory store unread: {e}")],
+        },
+    }
 }
 
-/// How many distinct schedulers the team log shows running (`[n] <id> task tick_loop`).
-#[must_use]
-pub fn schedulers_in(log: &str) -> usize {
-    let r = Regex::new(r"\[\d+\] (\w+) task tick_loop").expect("a valid pattern");
-    let mut ids: Vec<&str> = r.captures_iter(log).map(|c| c.get(1).map_or("", |m| m.as_str())).collect();
-    ids.sort_unstable();
-    ids.dedup();
-    ids.len()
+/// Every stored row that holds a create's end, as its JSON text; the store is read while the
+/// team still writes it, so a busy moment waits.
+fn stored_ends(db: &std::path::Path) -> rusqlite::Result<Vec<String>> {
+    let c = rusqlite::Connection::open_with_flags(db, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    c.busy_timeout(std::time::Duration::from_secs(10))?;
+    let mut q = c.prepare("SELECT doc FROM rows WHERE doc LIKE '%[bundles create done]%' ORDER BY id")?;
+    let rows = q.query_map([], |r| r.get::<_, String>(0))?;
+    rows.collect()
 }
 
 /// The ids of the AI agents the registry made, each once, in order: the `[bundles create done]`
@@ -591,14 +586,31 @@ pub async fn created_cleaned_up(t: &TeamCtx, v: &mut V, before: &Shape) {
 
 #[cfg(test)]
 mod tests {
-    use super::{schedulers_in, created_ids};
+    use super::{created_ids, stored_ends};
     use serde_json::json;
 
     #[test]
-    fn schedulers_in_counts_each_ticking_scheduler_once() {
-        let log = "[1] scheduler_4f2ec3 task tick_loop\n[2] bundles call create by lead\n\
-                   [9] scheduler_4f2ec3 task tick_loop\n[12] lead_checkins task tick_loop\n[13] lead task pass";
-        assert_eq!(schedulers_in(log), 2);
+    fn a_stored_end_is_a_made_agent_and_a_refused_create_is_none() {
+        let dir = std::env::temp_dir().join(format!("stored_ends_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let db = dir.join("memory.db");
+        let _ = std::fs::remove_file(&db);
+        let c = rusqlite::Connection::open(&db).unwrap();
+        c.execute_batch("CREATE TABLE rows (owner TEXT NOT NULL, id INTEGER NOT NULL, doc TEXT NOT NULL, PRIMARY KEY (owner, id))").unwrap();
+        for (id, text) in [
+            (1, "[bundles create error] {\"error\":\"bad_arg\"}"),
+            (2, "[bundles create done] {\"id\":\"worker_adder\",\"bundle\":\"worker\"}"),
+            (3, "[bundles create done] {\"id\":\"scheduler_5bd732\",\"bundle\":\"scheduler.tools\"}"),
+            // the create doc quoted in a reflect reply is no end
+            (4, "[reply to 9 · bundles reflect] ITS END reaches you as `[bundles create done] {id, bundle}`"),
+        ] {
+            let doc = serde_json::json!({"role": "user", "content": text}).to_string();
+            c.execute("INSERT INTO rows VALUES ('sublead', ?1, ?2)", rusqlite::params![id, doc]).unwrap();
+        }
+        drop(c);
+        assert_eq!(created_ids(&stored_ends(&db).unwrap()), ["worker_adder"]);
+        assert!(stored_ends(&dir.join("none.db")).is_err(), "a missing store is an error");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

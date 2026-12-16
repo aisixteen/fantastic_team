@@ -263,7 +263,9 @@ async fn lead(t: &mut TeamCtx, check_ins: bool) -> Result<()> {
         l
     };
     // a sub-lead holds every line its workers get (the cap): the files and the prompt file too
+    // and the kernel's reflect, to find `delete_agent` for the workers it made
     let sub = chat(json!({"bundles": {"call": ["create", "reflect"]}, "worker_files": {"call": ["read", "write"]},
+                          team::ROOT: {"call": ["reflect"]},
                           "prompt_file": {"call": ["read", "watch"]}}));
     team::merge_rules(
         t.team(),
