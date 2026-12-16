@@ -169,7 +169,7 @@ pub struct Start {
 
 /// THE CHECK-INS paragraph a lead's record carries on a model test (a script follows no prompt).
 pub const CHECK_INS: &str = "Check-ins: before your first spawn or message to an agent, make your own scheduler with \
-`send → kernel_state: {\"type\": \"create_agent\", \"handler_module\": \"scheduler.tools\", \"parent_id\": \"YOUR_ID\", \"can\": {\"$parent\": {\"call\": [\"send\"]}}}` (YOUR_ID is your own id; the `id` in the reply is SCHEDULER) and schedule your check-in on it with \
+`send → bundles: {\"type\": \"create\", \"bundle\": \"scheduler.tools\"}` (YOUR_ID is your own id; the `id` in the reply is SCHEDULER) and schedule your check-in on it with \
 `send → SCHEDULER: {\"type\": \"schedule\", \"target\": \"YOUR_ID\", \"payload\": {\"type\": \"send\", \"text\": \"[check-in agents] check your agents\"}, \"interval_seconds\": 120}`; \
 start every schedule's text with `[check-in <name>]` so you know what ticked, and change an interval when the pace changes (`unschedule`, then `schedule`). \
 On each check-in look at every agent you started: one that loops or is stuck you halt (`stop`) and report `task failed: <agent>: <why>` to your parent. \
