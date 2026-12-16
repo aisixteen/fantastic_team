@@ -543,8 +543,7 @@ impl State {
             .map(|t| fill(t, &self.variables))
             .collect();
         // the turns in the run model's own call form (base's dialect for FANTASTIC_AI_MODEL and
-        // CALL_FORM), as a real model writes them: a prelude on a real plug, or a scripted run
-        // on a dialect other than ours
+        // CALL_FORM), as a real model writes them: a scripted run on a dialect other than ours
         let model = crate::env("FANTASTIC_AI_MODEL").unwrap_or_else(|| MODEL.to_string());
         let form = crate::env("CALL_FORM");
         let dialect = fantastic_ai::dialect::for_model(&model, form.as_deref());

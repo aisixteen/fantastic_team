@@ -272,8 +272,7 @@ impl TeamCtx {
             let v: Map<String, Value> = vars.iter().map(|(k, v)| (k.clone(), json!(v))).collect();
             Plug::Scripted(Scripted::load(&ctx.dir.join("script.json"), v).await?)
         } else {
-            let setup = doc.get("setup").and_then(Value::as_str).unwrap_or("");
-            Plug::Real(RealPlug::start(&plug_name, &run_dir, crate::setup::lead_makes_agents(setup)).await?)
+            Plug::Real(RealPlug::start(&plug_name, &run_dir)?)
         };
         vars.extend(provides_vars(&plug));
         let default = plug

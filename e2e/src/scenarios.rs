@@ -194,23 +194,19 @@ pub async fn spawn_two_start(t: &mut TeamCtx, v: &mut V) -> Result<Shape> {
 }
 
 /// The agents the registry spawned, in order: the id of each `bundles spawn` reply a spawner
-/// read in its next model request (the plug's recorded bodies, every lane's). The team's
-/// `--headless` trace prints only the rows its tail catches, so it can miss a spawn. A real
-/// plug that records no bodies (a local server) leaves the trace's `bundles spawn` lines.
+/// read in its next model request (the scripted twin's recorded bodies, every lane's). The
+/// team's `--headless` trace prints only the rows its tail catches, so it can miss a spawn. A
+/// real plug records nothing between the team and the model: the trace's `bundles spawn` lines.
 #[must_use]
 pub fn spawns_of(t: &TeamCtx) -> Vec<String> {
-    let bodies = match &t.plug {
-        crate::ctx::Plug::Scripted(s) => Some(s.raw_bodies()),
-        crate::ctx::Plug::Real(r) => r.raw_bodies(),
-    };
-    let Some(bodies) = bodies else {
+    let crate::ctx::Plug::Scripted(s) = &t.plug else {
         return team::log_calls(&t.team().log())
             .into_iter()
             .filter(|(a, b)| a == "bundles" && b == "create")
             .map(|(a, b)| format!("{a} {b}"))
             .collect();
     };
-    spawned_ids(&bodies)
+    spawned_ids(&s.raw_bodies())
 }
 
 /// The ids of the `bundles spawn` replies in request bodies, each once, in order.
