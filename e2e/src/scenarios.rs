@@ -193,7 +193,7 @@ pub async fn create_two_start(t: &mut TeamCtx, v: &mut V) -> Result<Shape> {
     Ok(before)
 }
 
-/// The AI agents the registry MADE, in order: each `[bundles create done]` end an asker got (a
+/// The AI agents the registry MADE (in order for the scripted twin): each `[bundles create done]` end an asker got (a
 /// refused create is no agent; a tool, its check-ins scheduler, is no create). The scripted
 /// twin reads them in its recorded bodies; a real plug records nothing between the team and the
 /// model, so they come from the team's memory store (every asker's rows, read-only).
@@ -201,22 +201,22 @@ pub async fn create_two_start(t: &mut TeamCtx, v: &mut V) -> Result<Shape> {
 pub fn creates_of(t: &TeamCtx) -> Vec<String> {
     match &t.plug {
         crate::ctx::Plug::Scripted(s) => created_ids(&s.raw_bodies()),
-        _ => created_ids(&stored_ends(&t.work.join(".fantastic").join("memory.db"))),
+        _ => match stored_ends(&t.work.join(".fantastic").join("memory.db")) {
+            Ok(rows) => created_ids(&rows),
+            // the check shows why nothing was read, not an empty count
+            Err(e) => vec![format!("memory store unread: {e}")],
+        },
     }
 }
 
-/// Every stored row that holds a create's end, as its JSON text (empty when the store is not
-/// there or not readable).
-fn stored_ends(db: &std::path::Path) -> Vec<String> {
-    let Ok(c) = rusqlite::Connection::open_with_flags(db, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY) else {
-        return Vec::new();
-    };
-    let Ok(mut q) = c.prepare("SELECT doc FROM rows WHERE doc LIKE '%[bundles create done]%' ORDER BY id") else {
-        return Vec::new();
-    };
-    q.query_map([], |r| r.get::<_, String>(0))
-        .map(|rows| rows.filter_map(std::result::Result::ok).collect())
-        .unwrap_or_default()
+/// Every stored row that holds a create's end, as its JSON text; the store is read while the
+/// team still writes it, so a busy moment waits.
+fn stored_ends(db: &std::path::Path) -> rusqlite::Result<Vec<String>> {
+    let c = rusqlite::Connection::open_with_flags(db, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    c.busy_timeout(std::time::Duration::from_secs(10))?;
+    let mut q = c.prepare("SELECT doc FROM rows WHERE doc LIKE '%[bundles create done]%' ORDER BY id")?;
+    let rows = q.query_map([], |r| r.get::<_, String>(0))?;
+    rows.collect()
 }
 
 /// The ids of the AI agents the registry made, each once, in order: the `[bundles create done]`
@@ -608,8 +608,8 @@ mod tests {
             c.execute("INSERT INTO rows VALUES ('sublead', ?1, ?2)", rusqlite::params![id, doc]).unwrap();
         }
         drop(c);
-        assert_eq!(created_ids(&stored_ends(&db)), ["worker_adder"]);
-        assert!(stored_ends(&dir.join("none.db")).is_empty());
+        assert_eq!(created_ids(&stored_ends(&db).unwrap()), ["worker_adder"]);
+        assert!(stored_ends(&dir.join("none.db")).is_err(), "a missing store is an error");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

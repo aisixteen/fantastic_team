@@ -166,6 +166,8 @@ agents:
           $store: {call: [append, read, search]}
           lead: {call: [status, diff_stat]}
           bundles: {call: [create, reflect]}
+          # the kernel's verbs (`delete_agent` of an agent it made): a refused reflect reads as no agent
+          '@root': {call: [reflect]}
           tasks: {call: [pull, list, get, add, assign, status, report]}
           github: {call: [issues, issue_view, comment, label, issue_state]}
           worker_exec: {call: [run, start, status]}
@@ -179,6 +181,8 @@ agents:
           $store: {call: [append, read, search]}
           lead: {call: [status, diff_stat]}
           bundles: {call: [create, reflect]}
+          # the kernel's verbs (`delete_agent` of an agent it made): a refused reflect reads as no agent
+          '@root': {call: [reflect]}
           tasks: {call: [pull, list, get, add, assign, status, report]}
           github: {call: [issues, issue_view, issue_edit, issue_state, comment, label, project_field_set, pr_create, pr_status, staleness, push]}
           worker_exec: {call: [run, start, status]}
