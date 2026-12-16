@@ -586,7 +586,7 @@ checksum = "7360491ce676a36bf9bb3c56c1aa791658183a54d2744120f27285738d90465a"
 [[package]]
 name = "fantastic-ai"
 version = "0.1.0"
-source = "git+https://github.com/aisixteen/fantastic?branch=main#d2ebee110711edf2c8f2e4828c76025938d932da"
+source = "git+https://github.com/aisixteen/fantastic?branch=main#53b334715c94ad805ba7abe1afc10cb1bbccabe4"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -610,7 +610,7 @@ dependencies = [
 [[package]]
 name = "fantastic-bundle"
 version = "0.1.0"
-source = "git+https://github.com/aisixteen/fantastic?branch=main#d2ebee110711edf2c8f2e4828c76025938d932da"
+source = "git+https://github.com/aisixteen/fantastic?branch=main#53b334715c94ad805ba7abe1afc10cb1bbccabe4"
 dependencies = [
  "libc",
  "serde_json",
@@ -619,14 +619,13 @@ dependencies = [
 [[package]]
 name = "fantastic-e2e"
 version = "0.1.0"
-source = "git+https://github.com/aisixteen/fantastic?branch=main#d2ebee110711edf2c8f2e4828c76025938d932da"
+source = "git+https://github.com/aisixteen/fantastic?branch=main#53b334715c94ad805ba7abe1afc10cb1bbccabe4"
 dependencies = [
  "chrono",
  "futures-util",
  "httparse",
  "libc",
  "regex",
- "reqwest",
  "rusqlite",
  "serde",
  "serde_json",
@@ -642,7 +641,7 @@ dependencies = [
 [[package]]
 name = "fantastic-kernel"
 version = "0.1.0"
-source = "git+https://github.com/aisixteen/fantastic?branch=main#d2ebee110711edf2c8f2e4828c76025938d932da"
+source = "git+https://github.com/aisixteen/fantastic?branch=main#53b334715c94ad805ba7abe1afc10cb1bbccabe4"
 dependencies = [
  "arc-swap",
  "async-trait",
