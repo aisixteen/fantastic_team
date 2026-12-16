@@ -237,8 +237,7 @@ pub fn created_ids(bodies: &[String]) -> Vec<String> {
             _ => {}
         }
     }
-    let reply = Regex::new(r#"\[bundles create done\]\s*(\{[^}]*\})"#)
-        .expect("a valid pattern");
+    const END: &str = "[bundles create done]";
     let mut ids: Vec<String> = Vec::new();
     for b in bodies {
         let mut all = Vec::new();
@@ -247,8 +246,13 @@ pub fn created_ids(bodies: &[String]) -> Vec<String> {
             &mut all,
         );
         for s in &all {
-            for c in reply.captures_iter(s) {
-                let made: Value = serde_json::from_str(&c[1]).unwrap_or(Value::Null);
+            for (at, _) in s.match_indices(END) {
+                // the whole JSON after the head (a clone's end nests `from`)
+                let made: Value = serde_json::Deserializer::from_str(s[at + END.len()..].trim_start())
+                    .into_iter::<Value>()
+                    .next()
+                    .and_then(std::result::Result::ok)
+                    .unwrap_or(Value::Null);
                 let Some(id) = made["id"].as_str() else { continue };
                 let tool = made["bundle"].as_str().is_some_and(|b| b.ends_with(".tools"));
                 if !tool && !ids.iter().any(|i| i == id) {
@@ -611,6 +615,8 @@ mod tests {
             body(&[
                 reply(7, "worker_02a483"),
                 "[reply to 8 · tasks list · ↑7]\n{\"id\": \"t1\"}".into(),
+                // a clone's end nests `from`
+                "[from bundles · msg 13]\n[bundles create done] {\"id\":\"worker_c10e\",\"bundle\":\"w\",\"from\":{\"agent\":\"worker_02a483\",\"at\":5},\"copied\":3}".into(),
                 // an ack is no agent yet
                 "[reply to 11 · bundles create · ↑10]\n{\"id\":\"worker_9\",\"bundle\":\"w\",\"status\":\"running\"}".into(),
                 // a tool started there is no create
@@ -619,7 +625,7 @@ mod tests {
         ];
         assert_eq!(
             created_ids(&bodies),
-            ["sublead_4edc1f", "sublead_23dd70", "worker_02a483"]
+            ["sublead_4edc1f", "sublead_23dd70", "worker_02a483", "worker_c10e"]
         );
     }
 }
