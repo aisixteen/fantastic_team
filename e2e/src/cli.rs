@@ -168,15 +168,15 @@ pub struct Start {
 }
 
 /// THE CHECK-INS paragraph a lead's record carries on a model test (a script follows no prompt).
-pub const CHECK_INS: &str = "Check-ins: before your first create or message to an agent, make your own scheduler with \
-`send → bundles: {\"type\": \"create\", \"bundle\": \"scheduler.tools\"}` (YOUR_ID is your own id; the `id` in the reply is SCHEDULER) and schedule your check-in on it with \
+pub const CHECK_INS: &str = "Check-ins: each task you take, before its first create or message to an agent, has your check-in scheduled: make your own scheduler once with \
+`send → bundles: {\"type\": \"create\", \"bundle\": \"scheduler.tools\"}` (YOUR_ID is your own id; the `id` in its `[bundles create done]` message is SCHEDULER: schedule once that message came) and schedule your check-in on it with \
 `send → SCHEDULER: {\"type\": \"schedule\", \"target\": \"YOUR_ID\", \"payload\": {\"type\": \"send\", \"text\": \"[check-in agents] check your agents\"}, \"interval_seconds\": 120}`; \
 start every schedule's text with `[check-in <name>]` so you know what ticked, and change an interval when the pace changes (`unschedule`, then `schedule`). \
-On each check-in look at every agent you started: one that loops or is stuck you halt (`stop`) and report `task failed: <agent>: <why>` to your parent. \
+On each check-in look at every agent under you (one you started or one made for you): one that loops or is stuck you halt (`stop`) and report `task failed: <agent>: <why>` to your parent. \
 Stuck is: NOT generating (its `status`) and no new row since your last check-in, two check-ins in a row; the same step or error over and over is looping. \
 An agent that is generating is busy, never stuck. Keep the check-ins until your task is complete: unscheduling every schedule (`unschedule`) is your very last call, \
 after every other step and wait, right before you end; the scheduler agent stays. \
-Never end your run while an agent you started is still working; its report or your next check-in wakes you. To wait, end your pass with the `done` call; never start a timer or sleep job to wait.";
+Never end your run while an agent under you is still working; its report or your next check-in wakes you. To wait, end your pass with the `done` call; never start a timer or sleep job to wait.";
 
 /// Leads get [`CHECK_INS`] on a model test, unless `E2E_CHECK_INS=0`.
 #[must_use]

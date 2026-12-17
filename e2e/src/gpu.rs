@@ -191,16 +191,31 @@ pub fn hand_task(
     })
 }
 
-/// No AI agent is generating and no schedule is left: the team has finished, not paused.
-async fn quiet(team: &Team) -> bool {
+/// The team has finished, not paused: no AI agent is generating (a card's agent too: its
+/// handler is the card's name), no exec job runs, no schedule is left, and the agents' memory
+/// gained no row over one poll (a reply or a job's end on its way to an agent between passes).
+async fn quiet(t: &TeamCtx) -> bool {
+    let rows = scenarios::stored_rows(&t.work.join(".fantastic").join("memory.db"));
+    if !idle(t.team()).await {
+        return false;
+    }
+    crate::sleep(POLL_S).await;
+    idle(t.team()).await && scenarios::stored_rows(&t.work.join(".fantastic").join("memory.db")) == rows
+}
+
+async fn idle(team: &Team) -> bool {
     for (i, a) in team.agents().await {
-        if a["handler_module"] != "ai_chat.tools" {
+        if a.get("provider_id").is_none() && a["handler_module"] != "ai_chat.tools" {
             continue;
         }
         let st = team.send_t(&i, json!({"type": "status"}), 60.0).await;
         if fantastic_e2e::value::truthy(&st["result"]["generating"]) {
             return false;
         }
+    }
+    let jobs = team.result(EXEC, json!({"type": "status"})).await;
+    if jobs["jobs"].as_array().is_some_and(|j| j.iter().any(|j| j["status"] == "running")) {
+        return false;
     }
     cli::schedules_left(team).await.is_empty()
 }
@@ -225,7 +240,7 @@ pub async fn wait_done(t: &mut TeamCtx, w: &mut Lead, wait_s: f64) -> &'static s
             // A LEAD'S `done` IS ALSO HOW IT WAITS (its card: "to wait, end your pass with the
             // `done` call"): the run is finished only when no AI agent is generating and no
             // check-in schedule is left (unscheduling is a lead's very last call)
-            if !quiet(t.team()).await {
+            if !quiet(t).await {
                 crate::sleep(POLL_S).await;
                 continue;
             }
