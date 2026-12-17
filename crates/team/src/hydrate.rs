@@ -68,7 +68,7 @@ pub fn blueprint_text(dir: &Path) -> Result<String, String> {
     serde_yaml::to_string(&doc).map_err(|e| format!("blueprint: {e}"))
 }
 
-/// EVERY START: make the worker tools' folders. FIRST RUN: write the team's agents into the state folder `state` after fantastic's stock
+/// Make the worker tools' folders (on every start), then, on the FIRST RUN, write the team's agents into the state folder `state` after fantastic's stock
 /// tree (`fantastic_tui::seed_dir_with`); `work` is the team folder the blueprint's work dir
 /// is in. Returns whether it wrote: a state folder already there means nothing is written.
 pub fn seed_at(state: &Path, work: &Path) -> Result<bool, String> {
@@ -395,8 +395,6 @@ mod tests {
         }
     }
 
-    /// A LATER BOOT changes nothing: the records of the team and of fantastic's stock tree
-    /// are the same bytes after one boot as after the next. The first boot settles what
     /// The worker tools' folders (exec `cwd` and `HOME`, the file bridge's `root`) exist
     /// after the first seed, and again on a later start after they were removed.
     #[test]
@@ -411,6 +409,8 @@ mod tests {
         assert!(work.is_dir() && home.is_dir());
     }
 
+    /// A LATER BOOT changes nothing: the records of the team and of fantastic's stock tree
+    /// are the same bytes after one boot as after the next. The first boot settles what
     /// fantastic's own boot writes into a fresh folder (the free port of the `web` host, the
     /// home stores' records), so the baseline is taken after it.
     #[tokio::test(flavor = "multi_thread")]
