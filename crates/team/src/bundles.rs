@@ -705,10 +705,12 @@ mod tests {
     }
 
     #[test]
-    fn lead_card_starting_an_agent_section_still_has_no_create_agent() {
+    fn lead_card_starting_an_agent_section_names_create_agent_only_as_the_wrong_route() {
         let l = card("lead.md").directive;
         let start = l.find("## Starting an agent").unwrap();
         let end = l.find("## Handing out tasks").unwrap();
-        assert!(!l[start..end].contains("create_agent"));
+        let sec = &l[start..end];
+        assert!(sec.contains("never with a direct `create_agent` on the kernel"));
+        assert_eq!(sec.matches("create_agent").count(), 2);
     }
 }

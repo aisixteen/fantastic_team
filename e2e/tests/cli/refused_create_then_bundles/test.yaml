@@ -1,0 +1,11 @@
+id: refused_create_then_bundles
+group: cli
+title: 'a lead whose direct create_agent of a registry bundle is refused reads the refusal and starts the bundle through bundles create'
+runner: probe.rs
+runtimes: [rust]
+costs: free
+timeout: 240
+plug: scripted
+setup: cli_base provider_{{provider_shape}} lead_create cadencer
+duration: 4
+hard_stop_minutes: 6
