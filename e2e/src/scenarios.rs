@@ -209,6 +209,17 @@ pub fn creates_of(t: &TeamCtx) -> Vec<String> {
     }
 }
 
+/// How many rows the agents' memory store holds (`-1` when it cannot be read).
+#[must_use]
+pub fn stored_rows(db: &std::path::Path) -> i64 {
+    rusqlite::Connection::open_with_flags(db, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+        .and_then(|c| {
+            c.busy_timeout(std::time::Duration::from_secs(10))?;
+            c.query_row("SELECT count(*) FROM rows", [], |r| r.get(0))
+        })
+        .unwrap_or(-1)
+}
+
 /// Every stored row that holds a create's end, as its JSON text; the store is read while the
 /// team still writes it, so a busy moment waits.
 fn stored_ends(db: &std::path::Path) -> rusqlite::Result<Vec<String>> {

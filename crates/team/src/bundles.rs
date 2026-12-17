@@ -134,14 +134,14 @@ mod tests {
     /// The check-in paragraph of one bundle text, from "Check-ins" on (a lead's own text).
     fn check_in_tail(text: &str) -> String {
         let (_, tail) = text
-            .split_once("Never end your run while an agent you started")
+            .split_once("Never end your run while an agent under you")
             .expect("the check-in rule");
         let end = tail
             .find("never start a timer or sleep job to wait.")
             .expect("the await rule")
             + "never start a timer or sleep job to wait.".len();
         format!(
-            "Never end your run while an agent you started{}",
+            "Never end your run while an agent under you{}",
             &tail[..end]
         )
     }
@@ -159,7 +159,7 @@ mod tests {
                 "../../../e2e/tests/cli/leads_create_leads/bundles/remote_sublead/bundle.yaml"
             ),
         ];
-        let rule = "Never end your run while an agent you started is still working; its report or your next check-in wakes you. To wait, end your pass with the `done` call; never start a timer or sleep job to wait.";
+        let rule = "Never end your run while an agent under you is still working; its report or your next check-in wakes you. To wait, end your pass with the `done` call; never start a timer or sleep job to wait.";
         for (i, c) in copies.iter().enumerate() {
             // the e2e's cli.rs escapes the quotes of its string: compare without the escapes
             let flat = c.replace("\"\n    \"", "").replace("\\\"", "\"");
