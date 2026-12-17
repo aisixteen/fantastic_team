@@ -176,7 +176,15 @@ async fn start_runs_one_child_and_stop_leaves_none() {
     assert!(line.as_deref().is_some_and(|l| l.trim().ends_with(&page)), "{line:?}");
     let kids = children_of(s.id());
     assert_eq!(kids.len(), 1, "exactly one child: {kids:?}");
-    let args = std::fs::read_to_string(&args_file).unwrap_or_default();
+    // the child may not have written its command line yet
+    let end = Instant::now() + Duration::from_secs(30);
+    let mut args = String::new();
+    while args.trim().is_empty() && Instant::now() < end {
+        args = std::fs::read_to_string(&args_file).unwrap_or_default();
+        if args.trim().is_empty() {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
     assert_eq!(args.trim(), format!("webui --port {port}"), "the child got the team's `webui --port N` and nothing else");
     interrupt(&s);
     assert_eq!(exit_within(&mut s, Duration::from_secs(20)), Some(0), "exits 0 on Ctrl-C");
