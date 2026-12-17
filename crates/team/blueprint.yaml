@@ -94,7 +94,7 @@ agents:
       bundles: {call: [create, reflect]}
       tasks: {call: [pull, list, get, add, assign, status, report]}
       github: {call: [issues, issue_view, issue_edit, issue_state, comment, label, project_field_set, pr_create, pr_status, staleness, push, merge]}
-      worker_exec: {call: [run, start, status]}
+      worker_exec: {call: [run, start, status, tail, grep]}
       worker_files: {call: [read, write]}
     agents:
     - id: git_credentials
@@ -148,7 +148,7 @@ agents:
       bundles: {call: [create, reflect]}
       tasks: {call: [pull, list, get, add, assign, status, report]}
       github: {call: [issues, issue_view, issue_edit, issue_state, comment, label, project_field_set, pr_create, pr_status, staleness, push]}
-      worker_exec: {call: [run, start, status]}
+      worker_exec: {call: [run, start, status, tail, grep]}
       worker_files: {call: [read, write]}
     # THE RULES. `create`: by the asker's bundle, the bundles it may start. `lines`: by the
     # child's bundle, its `can`; `$provider` and `$store` become the child's provider and memory
@@ -170,7 +170,7 @@ agents:
           '@root': {call: [reflect]}
           tasks: {call: [pull, list, get, add, assign, status, report]}
           github: {call: [issues, issue_view, comment, label, issue_state]}
-          worker_exec: {call: [run, start, status]}
+          worker_exec: {call: [run, start, status, tail, grep]}
           worker_files: {call: [read, write]}
           prompt_file: {call: [read, watch]}
         project_lead:
@@ -185,14 +185,14 @@ agents:
           '@root': {call: [reflect]}
           tasks: {call: [pull, list, get, add, assign, status, report]}
           github: {call: [issues, issue_view, issue_edit, issue_state, comment, label, project_field_set, pr_create, pr_status, staleness, push]}
-          worker_exec: {call: [run, start, status]}
+          worker_exec: {call: [run, start, status, tail, grep]}
           worker_files: {call: [read, write]}
           prompt_file: {call: [read, watch]}
         worker:
           $parent: {call: [send]}
           $provider: {call: [complete, watch, models]}
           $store: {call: [append, read, search]}
-          worker_exec: {call: [run, start, status]}
+          worker_exec: {call: [run, start, status, tail, grep]}
           worker_files: {call: [read, write]}
           prompt_file: {call: [read, watch]}
         issue_keeper:
