@@ -226,7 +226,15 @@ async fn idle(team: &Team) -> bool {
 /// Wait for the lead's `done`: `done`, `timeout`, `capped` or `exited`.
 pub async fn wait_done(t: &mut TeamCtx, w: &mut Lead, wait_s: f64) -> &'static str {
     let end = crate::now() + wait_s;
+    // A WORKING TEAM IS PROGRESS: the runner stops a test whose log is silent for its
+    // `no_progress_seconds`, so a line goes out (at most once a minute) whenever the team's log grew since the last one
+    let (mut grown, mut said) = (t.team().log().len(), crate::now());
     while crate::now() < end {
+        let now = t.team().log().len();
+        if now != grown && crate::now() - said >= 60.0 {
+            println!("  .. the team works: its log grew by {} bytes", now.saturating_sub(grown));
+            (grown, said) = (now, crate::now());
+        }
         if t.real().capped() {
             return "capped";
         }
