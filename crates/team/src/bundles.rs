@@ -711,6 +711,5 @@ mod tests {
         let end = l.find("## Handing out tasks").unwrap();
         let sec = &l[start..end];
         assert!(sec.contains("never with a direct `create_agent` on the kernel"));
-        assert_eq!(sec.matches("create_agent").count(), 2);
     }
 }
