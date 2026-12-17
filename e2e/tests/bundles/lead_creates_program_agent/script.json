@@ -1,0 +1,104 @@
+[
+ {
+  "calls": [
+   {
+    "target": "bundles",
+    "type": "create",
+    "args": {
+     "bundle": "py_agent.tools",
+     "fields": {
+      "starter": "python_agent",
+      "folder": "{{run_dir}}/work/hello_tool",
+      "inherit_env": [
+       "PATH"
+      ]
+     }
+    }
+   }
+  ]
+ },
+ {
+  "calls": [
+   {
+    "target": "{{minted:1}}",
+    "type": "hello",
+    "args": {
+     "name": "e2e"
+    }
+   }
+  ]
+ },
+ {
+  "calls": [
+   {
+    "target": "worker_files",
+    "type": "write",
+    "args": {
+     "path": "hello_tool/agent.py",
+     "bytes": "import fantastic_agent as fa\n\n\ndef echo(p):\n    return {\"echo\": p.get(\"text\") or \"\"}\n\n\nfa.serve({\"echo\": echo})\n"
+    }
+   },
+   {
+    "target": "kernel",
+    "type": "delete_agent",
+    "args": {
+     "id": "{{minted:1}}"
+    }
+   }
+  ]
+ },
+ {
+  "calls": [
+   {
+    "target": "bundles",
+    "type": "create",
+    "args": {
+     "bundle": "py_agent.tools",
+     "fields": {
+      "command": "python3",
+      "args": [
+       "agent.py"
+      ],
+      "verbs": {
+       "echo": {
+        "doc": "Echo the text back. Returns {echo}.",
+        "schema": {
+         "type": "object",
+         "properties": {
+          "text": {
+           "type": "string"
+          }
+         },
+         "additionalProperties": false
+        }
+       }
+      },
+      "folder": "{{run_dir}}/work/hello_tool",
+      "inherit_env": [
+       "PATH"
+      ]
+     }
+    }
+   }
+  ]
+ },
+ {
+  "calls": [
+   {
+    "target": "{{minted:2}}",
+    "type": "echo",
+    "args": {
+     "text": "e2e-echo-7"
+    }
+   }
+  ]
+ },
+ {
+  "say": "The program agent answered echo: e2e-echo-7",
+  "calls": [
+   {
+    "name": "done"
+   }
+  ]
+ }
+]

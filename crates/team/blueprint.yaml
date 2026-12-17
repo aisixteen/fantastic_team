@@ -155,8 +155,8 @@ agents:
     # store, `$parent` its parent (the kernel's own name).
     rules:
       create:
-        lead: [lead, project_lead, worker, issue_keeper, issue_writer, spec_reviewer, team_cadencer.tools, scheduler.tools]
-        project_lead: [lead, project_lead, worker, issue_keeper, issue_writer, spec_reviewer, team_cadencer.tools, scheduler.tools]
+        lead: [lead, project_lead, worker, issue_keeper, issue_writer, spec_reviewer, team_cadencer.tools, scheduler.tools, py_agent.tools]
+        project_lead: [lead, project_lead, worker, issue_keeper, issue_writer, spec_reviewer, team_cadencer.tools, scheduler.tools, py_agent.tools]
       lines:
         lead:
           $parent: {call: [send]}
@@ -218,6 +218,8 @@ agents:
           lead: {call: [send, status]}
           tasks: {call: [list]}
           '@root': {call: [reflect]}
+        # a program agent (custom code, run by `py_agent`): it is called, it calls nothing
+        py_agent.tools: {}
   - id: tasks
     # the team's one tasks agent: its tables in the home's `memory`, its tracker the github
     # connector (`pull` reads the ready issues through it: its `reflect` for the repos, then

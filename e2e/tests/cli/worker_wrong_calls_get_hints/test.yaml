@@ -1,0 +1,10 @@
+id: worker_wrong_calls_get_hints
+group: cli
+title: 'a worker''s wrong calls each come back with the fix in the refusal (a verb the lead does not answer, a call with a stray brace, run args it does not take, a shell line as the command, a tail past its cap), and its corrected report reaches the lead'
+runner: probe.rs
+runtimes: [rust]
+costs: free
+timeout: 240
+plug: scripted
+setup: cli_base provider_{{provider_shape}} lead_create
+hard_stop_minutes: 6

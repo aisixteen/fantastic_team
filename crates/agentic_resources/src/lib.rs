@@ -130,18 +130,32 @@ fn lifecycle_of(ev: &Value) -> Option<(&'static str, String)> {
     }
 }
 
+/// The bundles of the fleet: every card, and every bundle the registry's rules hand lines
+/// to (the tool bundles it makes: a program, a scheduler, a cadencer).
+fn fleet_bundles(kernel: &Kernel, reg: &AgentId) -> Vec<String> {
+    let mut names: Vec<String> = cards::of(kernel).into_iter().map(|c| c.name).collect();
+    names.extend(rules_of(kernel, reg).lines.into_keys().filter(|b| !names.contains(b)).collect::<Vec<_>>());
+    names
+}
+
 /// THE FLEET TAP: the kernel's lifecycle stream (fantastic's `publish_changes`), each add or
-/// removal of an agent on a card emitted as [`FLEET_CHANGED`] on the registry's
-/// own id. A removal names no bundle, so the tap remembers the bundle of every fleet member
-/// it has seen.
+/// removal of an agent on a fleet bundle ([`fleet_bundles`]) emitted as [`FLEET_CHANGED`] on
+/// the registry's own id. A removal names no bundle, so the tap remembers the bundle of every
+/// fleet member it has seen.
 fn follow_fleet(kernel: &Arc<Kernel>, me: AgentId) -> SubscriberToken {
-    let mut known: BTreeMap<String, String> = created(kernel)
+    let names = fleet_bundles(kernel, &me);
+    let mut known: BTreeMap<String, String> = kernel
+        .agent_ids()
         .into_iter()
-        .map(|s| (s.id.as_str().to_string(), s.bundle))
+        .filter_map(|id| {
+            let b = kernel.resolve_target(id.as_str())?.handler_module.clone()?;
+            names.contains(&b).then(|| (id.as_str().to_string(), b))
+        })
         .collect();
+    let reg = me.clone();
     kernel.publish_changes(me, lifecycle_of, move |k, (change, id)| {
         let bundle = if change == "added" {
-            let names: Vec<String> = cards::of(k).into_iter().map(|c| c.name).collect();
+            let names = fleet_bundles(k, &reg);
             let b = k
                 .resolve_target(id.as_str())
                 .and_then(|a| a.handler_module.clone())

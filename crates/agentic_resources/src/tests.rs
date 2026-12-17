@@ -1230,6 +1230,35 @@ async fn an_agent_on_no_card_changes_no_fleet_and_the_tap_starts_once() {
 }
 
 #[tokio::test]
+async fn a_tool_bundle_the_rules_hand_lines_to_is_in_the_fleet() {
+    let tmp = TempDir::new().unwrap();
+    let r = rig(&tmp, &["lead"], &[("writer.md", WRITER)]).await;
+    // the rules hand a tool bundle lines (a program agent, a scheduler): its agents are fleet
+    let mut cur = r.kernel.resolve_target(r.reg.as_str()).unwrap().record().meta.get("rules").cloned().unwrap();
+    cur["lines"]["caller.tools"] = json!({});
+    let rules = send(&r.kernel, "kernel_state", json!({"type": "update_agent", "id": r.reg, "rules": cur})).await;
+    assert!(rules.get("error").is_none(), "{rules}");
+    let w = AgentId::from("_t_view");
+    let mut rx = r.kernel.ensure_inbox(&w);
+    assert!(
+        fantastic_kernel::send::as_operator(r.kernel.watch(&AgentId::from(r.reg.as_str()), w))
+            .await
+            .is_none()
+    );
+    create(&r.kernel, json!({"handler_module": "caller.tools", "id": "prog"})).await;
+    assert_eq!(
+        next_fleet(&mut rx).await,
+        json!({"type": FLEET_CHANGED, "change": "added", "agent": "prog", "bundle": "caller.tools"})
+    );
+    let gone = send(&r.kernel, "kernel_state", json!({"type": "delete_agent", "id": "prog"})).await;
+    assert_eq!(gone["deleted"], true, "{gone}");
+    assert_eq!(
+        next_fleet(&mut rx).await,
+        json!({"type": FLEET_CHANGED, "change": "removed", "agent": "prog", "bundle": "caller.tools"})
+    );
+}
+
+#[tokio::test]
 async fn the_registrys_delete_removes_its_fleet_tap_from_the_kernel() {
     let tmp = TempDir::new().unwrap();
     // a card with no `$registry` grant: an agent made on it directly is a plain create
