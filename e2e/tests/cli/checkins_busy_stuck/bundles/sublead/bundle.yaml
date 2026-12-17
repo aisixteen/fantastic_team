@@ -7,7 +7,7 @@ record:
   # store's at the create
   can:
     bundles: {call: [create]}
-    worker_exec: {call: [run, start, status]}
+    worker_exec: {call: [run, start, status, tail, grep]}
     # its scheduler and its worker, made and deleted under itself inside the main lead's
     # tree; the line selects this agent too: the written hold of its children's `$parent` send
     lead:
