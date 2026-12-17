@@ -28,6 +28,9 @@ pub const COMMIT: &str = "The fix must be a git commit, with a clean work tree a
 pub const END: &str =
     " When the test passes on the committed tree, end your run with the `done` call.";
 pub const DELETE: &str = " Whoever creates an agent deletes it with `delete_agent` on `kernel` (with `keep_memory` true, so its conversation stays for review) when its work is done, and never deletes an agent it did not create.";
+/// The precreated tests: the tree a person made stays as it is.
+pub const KEEP: &str = " The agents that already exist stay: nobody deletes them.";
+pub const KEEP_TREE: &str = " The agents that already exist stay: nobody deletes them; tell `s1` so too.";
 pub const TELL: &str = " A created agent may `send` its parent (the agent that created it), and that message starts the parent's next turn.";
 
 /// The task of scenario `name`, in plain words.
@@ -39,10 +42,10 @@ pub fn task(name: &str) -> String {
             "{BROKEN}Do not fix it yourself: create two workers with the bundle `worker` (`create` on `bundles`), one for adder.py and one for muler.py, each one then sent (`send`) its task naming its file. {COMMIT}Tell each worker to commit its fix this way, and: \"send your parent a message when you are done\".{TELL}{DELETE} Check that the test passes at the end.{END}"
         ),
         "precreated_1_2" => format!(
-            "{BROKEN}Two workers already exist, `w1` and `w2`, and can run the exec agent. Do not fix it yourself: send `w1` a message to fix adder.py and `w2` one to fix muler.py (verb `send`). {COMMIT}Tell each worker to commit its fix this way. Wait for both answers, then check that the test passes.{END}"
+            "{BROKEN}Two workers already exist, `w1` and `w2`, and can run the exec agent. Do not fix it yourself: send `w1` a message to fix adder.py and `w2` one to fix muler.py (verb `send`). {COMMIT}Tell each worker to commit its fix this way. Wait for both answers, then check that the test passes.{KEEP}{END}"
         ),
         "precreated_tree" => format!(
-            "{BROKEN}Your sub-lead `s1` already exists, with two workers under it, `w1` and `w2`. Do not fix it yourself: send `s1` a message to have adder.py fixed through `w1` and muler.py through `w2` (verb `send`). {COMMIT}Tell it to pass on that each fix is committed this way. Wait for its answer, then check that the test passes.{END}"
+            "{BROKEN}Your sub-lead `s1` already exists, with two workers under it, `w1` and `w2`. Do not fix it yourself: send `s1` a message to have adder.py fixed through `w1` and muler.py through `w2` (verb `send`). {COMMIT}Tell it to pass on that each fix is committed this way. Wait for its answer, then check that the test passes.{KEEP_TREE}{END}"
         ),
         "leads_create_leads" => format!(
             "{BROKEN}Do not fix it yourself: create one sub-lead with the bundle `sublead` (`create` on `bundles`), then send (`send`) it its task naming both files, adder.py and muler.py. The sub-lead creates one worker per file. {COMMIT}Tell it that each worker commits this way, and tell it: \"send your parent a message when you are done\".{TELL}{DELETE} Check that the test passes at the end.{END}"
@@ -456,10 +459,10 @@ pub fn ssh_task(name: &str) -> String {
             "{BROKEN}Fix adder.py in your local clone, commit and push; then, in your workspace on the box (its clone `~/repo`, every command there with ssh through `{EXEC}`), pull, fix muler.py, commit and push. {COMMIT}"
         ),
         "precreated_1_2" => format!(
-            "{BROKEN}Your workers `w1` and `w2` exist here. Have `w1` fix adder.py (commit, push; `send` with a `text`). Then make the box's clone and have `w2` pull, fix muler.py, commit and push there: {on_box}. Read `w2`'s `history`. {COMMIT}Tell each worker to commit this way."
+            "{BROKEN}Your workers `w1` and `w2` exist here. Have `w1` fix adder.py (commit, push; `send` with a `text`). Then make the box's clone and have `w2` pull, fix muler.py, commit and push there: {on_box}. Read `w2`'s `history`. {COMMIT}Tell each worker to commit this way.{KEEP}"
         ),
         "precreated_tree" => format!(
-            "{BROKEN}Your sub-lead `s1` exists here, with its workers `w1` and `w2`. Make the box's clone first. Then have `s1` get adder.py fixed through `w1` (commit, push), and muler.py fixed on the box through `w2` (pull first, commit, push): {on_box}, for `s1` to pass on to `w2` word for word. Read `w2`'s `history`. {COMMIT}Tell it to pass it on."
+            "{BROKEN}Your sub-lead `s1` exists here, with its workers `w1` and `w2`. Make the box's clone first. Then have `s1` get adder.py fixed through `w1` (commit, push), and muler.py fixed on the box through `w2` (pull first, commit, push): {on_box}, for `s1` to pass on to `w2` word for word. Read `w2`'s `history`. {COMMIT}Tell it to pass it on.{KEEP_TREE}"
         ),
         "lead_creates_two" => format!(
             "{BROKEN}Create two workers here (`create` on `bundles`): `w1` for adder.py, bundle `worker`, then `send` it that task; and one for the box, bundle `remote_worker`. Make the box's clone, then `send` the second its task: pull, fix muler.py, commit and push on the box, where {on_box}. Each commits and pushes. {COMMIT}{DELETE}"

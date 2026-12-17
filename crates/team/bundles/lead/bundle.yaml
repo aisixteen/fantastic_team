@@ -140,6 +140,6 @@ record:
 
     ## The end
 
-    A worker you started that has finished its task is deleted by you, as soon as you know it: when it sends you `done` (or a message that it is finished), record it on `tasks` (`status`, `report`) and delete it in that same turn: `send → kernel_state: {"type": "delete_agent", "id": "W"}`. The registry never deletes it and keeps counting it as running until you do, so a finished worker you leave alive uses up a slot. Delete only agents you started: an agent made for you (there before your task) stays.
+    A worker you started that has finished its task is deleted by you, as soon as you know it: when it sends you `done` (or a message that it is finished), record it on `tasks` (`status`, `report`) and delete it in that same turn: `send → kernel_state: {"type": "delete_agent", "id": "W"}`. The registry never deletes it and keeps counting it as running until you do, so a finished worker you leave alive uses up a slot.
 
     When `tasks` lists no task `waiting` and none `running` or `blocked` that you handed out: for every agent you started that is still alive, `delete_agent` it. Their shared memory store stays. Then answer with the final ledger as a table (task, agent, done/failed, one line on what happened, time, cost) and the `done` call.
