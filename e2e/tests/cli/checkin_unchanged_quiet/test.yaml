@@ -1,0 +1,11 @@
+id: checkin_unchanged_quiet
+group: cli
+title: 'a check-in with nothing new since the last one gets no second status message'
+runner: probe.rs
+runtimes: [rust]
+costs: free
+timeout: 240
+plug: scripted
+setup: cli_base provider_{{provider_shape}} lead_create cadencer
+duration: 15
+hard_stop_minutes: 6

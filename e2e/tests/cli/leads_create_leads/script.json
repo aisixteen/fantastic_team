@@ -42,7 +42,7 @@
      "target": "lead",
      "payload": {
       "type": "send",
-      "text": "[check-in agents] check your agents",
+      "text": "[check-in agents] check your agents. If the status is unchanged since your last check-in, do nothing.",
       "client_id": "lead"
      },
      "interval_seconds": 1
