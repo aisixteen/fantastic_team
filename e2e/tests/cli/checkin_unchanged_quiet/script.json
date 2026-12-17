@@ -1,0 +1,114 @@
+[
+ {
+  "calls": [
+   {
+    "target": "bundles",
+    "type": "create",
+    "args": {
+     "bundle": "worker"
+    }
+   }
+  ]
+ },
+ {
+  "calls": [
+   {
+    "target": "{{id:1}}",
+    "type": "send",
+    "args": {
+     "text": "[lane:w1] Say done at once."
+    }
+   }
+  ]
+ },
+ {
+  "calls": [
+   {
+    "target": "bundles",
+    "type": "create",
+    "args": {
+     "bundle": "scheduler.tools",
+     "id": "lead_checkins"
+    }
+   }
+  ]
+ },
+ {
+  "calls": [
+   {
+    "target": "lead_checkins",
+    "type": "schedule",
+    "args": {
+     "target": "lead",
+     "payload": {
+      "type": "send",
+      "text": "[check-in agents] check your agents. If the status is unchanged since your last check-in, do nothing.",
+      "client_id": "lead"
+     },
+     "interval_seconds": 1
+    }
+   }
+  ]
+ },
+ {
+  "say": "Status: task received, one worker is idle.",
+  "calls": [
+   {
+    "name": "done"
+   }
+  ],
+  "after": [
+   "w1"
+  ]
+ },
+ {
+  "say": "Status: check-in one, the worker is idle.",
+  "calls": [
+   {
+    "name": "done"
+   }
+  ],
+  "after": [
+   "w1"
+  ]
+ },
+ {
+  "calls": [
+   {
+    "name": "done"
+   }
+  ],
+  "after": [
+   "w1"
+  ]
+ },
+ {
+  "calls": [
+   {
+    "target": "kernel",
+    "type": "delete_agent",
+    "args": {
+     "id": "lead_checkins"
+    }
+   }
+  ],
+  "after": [
+   "w1"
+  ]
+ },
+ {
+  "calls": [
+   {
+    "name": "done"
+   }
+  ]
+ },
+ {
+  "calls": [
+   {
+    "name": "done"
+   }
+  ],
+  "lane": "w1"
+ }
+]

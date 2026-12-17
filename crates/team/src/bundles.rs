@@ -160,7 +160,7 @@ mod tests {
             ),
         ];
         let rule = "Never end your run while an agent under you is still working; its report or your next check-in wakes you. To wait, end your pass with the `done` call; never start a timer or sleep job to wait.";
-        let schedule = r#"`send → SCHEDULER: {"type": "schedule", "target": "YOUR_ID", "payload": {"type": "send", "text": "[check-in agents] check your agents", "client_id": "YOUR_ID"}, "interval_seconds": 120}`"#;
+        let schedule = r#"`send → SCHEDULER: {"type": "schedule", "target": "YOUR_ID", "payload": {"type": "send", "text": "[check-in agents] check your agents. If the status is unchanged since your last check-in, do nothing.", "client_id": "YOUR_ID"}, "interval_seconds": 120}`"#;
         for (i, c) in copies.iter().enumerate() {
             // the e2e's cli.rs escapes the quotes of its string: compare without the escapes
             let flat = c.replace("\"\n    \"", "").replace("\\\"", "\"");
