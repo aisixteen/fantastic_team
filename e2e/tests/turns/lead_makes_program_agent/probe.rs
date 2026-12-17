@@ -17,14 +17,27 @@ fn token() -> String {
     format!("tok-{:x}-{}", n, std::process::id())
 }
 
-/// The lead's assistant texts so far.
+/// The lead's assistant rows so far, WHOLE (`rows`, page by page; `history` keeps only a
+/// 120-character head), each as its JSON text, lowercased.
 async fn answers(t: &TeamCtx) -> Vec<String> {
-    cli::history_rows(t.team(), LEAD)
-        .await
-        .into_iter()
-        .filter(|r| r["role"] == "assistant")
-        .map(|r| r["text"].as_str().or(r["head"].as_str()).unwrap_or_default().to_string())
-        .collect()
+    let mut out = Vec::new();
+    let mut after: Option<i64> = None;
+    loop {
+        let mut p = json!({"type": "rows", "limit": 200});
+        if let Some(a) = after {
+            p["after"] = json!(a);
+        }
+        let res = t.team().send_t(LEAD, p, 60.0).await;
+        let rows = res["result"]["rows"].as_array().cloned().unwrap_or_default();
+        if rows.is_empty() {
+            return out;
+        }
+        after = rows.last().and_then(|r| r["id"].as_i64());
+        out.extend(rows.iter().filter(|r| r["role"] == "assistant").map(|r| r.to_string().to_lowercase()));
+        if after.is_none() {
+            return out;
+        }
+    }
 }
 
 async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
@@ -70,7 +83,7 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     v.check("the lead made it through the registry (`bundles` `create`)", via_registry, format!("{} calls by the lead", by_lead.len()));
     let called = by_lead.iter().any(|(a, verb)| progs.contains(a) && verb != "reflect");
     v.check("the lead called a verb on its program agent", called, format!("{:?}", by_lead.iter().filter(|(a, _)| progs.contains(a)).collect::<Vec<_>>()));
-    let no_lines = progs.iter().all(|p| agents[p]["can"].as_object().is_none_or(Map::is_empty));
+    let no_lines = !progs.is_empty() && progs.iter().all(|p| agents[p]["can"].as_object().is_none_or(Map::is_empty));
     v.check("the program agent holds no line (`can` empty)", no_lines, "");
     v.check("the lead answered with the digest", answered, format!("token {tok}"));
     let r = t.real().clone();
