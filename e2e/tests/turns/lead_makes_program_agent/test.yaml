@@ -1,0 +1,12 @@
+id: lead_makes_program_agent
+group: turns
+title: 'A real model, asked for a tool no agent offers, makes a program agent through the registry (`bundles create`, never a direct `create_agent`), calls it and answers with what it computed'
+runner: probe.rs
+runtimes: [rust]
+costs: turns
+# model passes can stay silent for minutes (think budget); the 120 s default would cut them
+no_progress_seconds: 600
+timeout: 1800
+plug: anthropic
+setup: provider_{{provider_shape}} lead_single
+hard_stop_minutes: 32
