@@ -30,7 +30,7 @@ pub const END: &str =
 pub const DELETE: &str = " Whoever creates an agent deletes it with `delete_agent` on `kernel` (with `keep_memory` true, so its conversation stays for review) when its work is done, and never deletes an agent it did not create.";
 /// The precreated tests: the tree a person made stays as it is.
 pub const KEEP: &str = " The agents that already exist stay: nobody deletes them.";
-pub const KEEP_TREE: &str = " The agents that already exist stay: nobody deletes them; tell `s1` so too.";
+pub const KEEP_TREE: &str = " The agents that already exist stay: nobody deletes them. Tell `s1` so too, and that it keeps its own check-ins (its own scheduler) while its workers work.";
 pub const TELL: &str = " A created agent may `send` its parent (the agent that created it), and that message starts the parent's next turn.";
 
 /// The task of scenario `name`, in plain words.
