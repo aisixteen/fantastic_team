@@ -1,0 +1,9 @@
+id: fresh_team_has_its_folders
+group: cli
+title: 'a first start makes the folders the worker tools use: the work folder (exec cwd, files root) and the sandbox HOME, before any worker runs'
+runner: probe.rs
+runtimes: [rust]
+costs: free
+timeout: 120
+plug: scripted
+hard_stop_minutes: 3

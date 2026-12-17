@@ -1,0 +1,121 @@
+[
+ {
+  "calls": [
+   {
+    "target": "bundles",
+    "type": "create",
+    "args": {
+     "bundle": "worker"
+    }
+   }
+  ]
+ },
+ {
+  "calls": [
+   {
+    "target": "{{id:1}}",
+    "type": "send",
+    "args": {
+     "text": "[lane:w1] Check the box and report."
+    }
+   }
+  ]
+ },
+ {
+  "calls": [
+   {
+    "target": "kernel",
+    "type": "delete_agent",
+    "args": {
+     "id": "{{id:1}}"
+    }
+   },
+   {
+    "name": "done"
+   }
+  ],
+  "after": [
+   "w1"
+  ]
+ },
+ {
+  "calls": [
+   {
+    "name": "done"
+   }
+  ]
+ },
+ {
+  "lane": "w1",
+  "calls": [
+   {
+    "target": "{{parent}}",
+    "type": "message",
+    "args": {
+     "text": "WRONG-VERB report"
+    }
+   }
+  ]
+ },
+ {
+  "lane": "w1",
+  "text": "Running it.\n{\"name\": \"send\", \"arguments\": {\"routing\": {\"target_id\": \"worker_exec\"}, \"payload\": {\"type\": \"run\", \"command\": \"true\"}}}}"
+ },
+ {
+  "lane": "w1",
+  "calls": [
+   {
+    "target": "worker_exec",
+    "type": "run",
+    "args": {
+     "command": "sh",
+     "args": [
+      "-c",
+      "true"
+     ],
+     "timeout": 30
+    }
+   }
+  ]
+ },
+ {
+  "lane": "w1",
+  "calls": [
+   {
+    "target": "worker_exec",
+    "type": "run",
+    "args": {
+     "command": "ls -la /"
+    }
+   }
+  ]
+ },
+ {
+  "lane": "w1",
+  "calls": [
+   {
+    "target": "worker_exec",
+    "type": "tail",
+    "args": {
+     "job_id": 1,
+     "lines": 1000
+    }
+   }
+  ]
+ },
+ {
+  "lane": "w1",
+  "calls": [
+   {
+    "target": "{{parent}}",
+    "type": "send",
+    "args": {
+     "text": "done: HINTS-OK every wrong call was refused with its fix"
+    }
+   },
+   {
+    "name": "done"
+   }
+  ]
+ }
+]

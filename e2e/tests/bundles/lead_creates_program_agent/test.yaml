@@ -1,0 +1,10 @@
+id: lead_creates_program_agent
+group: bundles
+title: 'the lead makes a program agent (py_agent) through the registry, live: from the shipped starter, then from code it wrote, calls each verb, and the page sees each make as it happens'
+runner: probe.rs
+runtimes: [rust]
+costs: free
+timeout: 240
+plug: scripted
+setup: cli_base provider_{{provider_shape}} lead_create
+hard_stop_minutes: 6

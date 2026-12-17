@@ -68,10 +68,15 @@ pub fn blueprint_text(dir: &Path) -> Result<String, String> {
     serde_yaml::to_string(&doc).map_err(|e| format!("blueprint: {e}"))
 }
 
-/// FIRST RUN: write the team's agents into the state folder `state` after fantastic's stock
+/// Make the worker tools' folders (on every start), then, on the FIRST RUN, write the team's agents into the state folder `state` after fantastic's stock
 /// tree (`fantastic_tui::seed_dir_with`); `work` is the team folder the blueprint's work dir
 /// is in. Returns whether it wrote: a state folder already there means nothing is written.
 pub fn seed_at(state: &Path, work: &Path) -> Result<bool, String> {
+    // the folders the seeded worker tools point at (exec `cwd` and `HOME`, the file bridge's
+    // `root`): made on every start, so a team folder never lacks them
+    for d in [crate::worker_exec::work_dir(work), crate::worker_exec::sandbox_home(work)] {
+        std::fs::create_dir_all(&d).map_err(|e| format!("{}: {e}", d.display()))?;
+    }
     // the stock bundles are the kernel's own (embedded, `crate::bundles::register`): nothing
     // of them is written here
     let text = blueprint_text(work)?;
@@ -388,6 +393,20 @@ mod tests {
         for (id, _) in TREE {
             assert!(live.contains_key(id), "{id} is live");
         }
+    }
+
+    /// The worker tools' folders (exec `cwd` and `HOME`, the file bridge's `root`) exist
+    /// after the first seed, and again on a later start after they were removed.
+    #[test]
+    fn the_seed_makes_the_worker_folders_on_every_start() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let (work, home) = (crate::worker_exec::work_dir(dir.path()), crate::worker_exec::sandbox_home(dir.path()));
+        assert!(seed(dir.path()).unwrap());
+        assert!(work.is_dir() && home.is_dir(), "{} {}", work.display(), home.display());
+        std::fs::remove_dir_all(&work).unwrap();
+        std::fs::remove_dir_all(dir.path().join("sandbox")).unwrap();
+        assert!(!seed(dir.path()).unwrap(), "the records are not written again");
+        assert!(work.is_dir() && home.is_dir());
     }
 
     /// A LATER BOOT changes nothing: the records of the team and of fantastic's stock tree
