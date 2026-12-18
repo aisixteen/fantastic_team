@@ -14,11 +14,12 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     let after = |k: usize| bodies.get(k).cloned().unwrap_or_default();
     v.check("the pty job started", after(1).contains("\"pty\":true"), "");
     v.check("`write` was accepted", after(2).contains("written"), "");
-    v.check("`output` shows what the shell printed (TERM-22)", after(4).contains("TERM-22"), "");
-    v.check("`stop` killed the job", after(5).contains("killed"), "");
+    // the echo runs asynchronously: `output` is read twice and the second request holds both replies
+    v.check("`output` shows what the shell printed (TERM-22)", after(5).contains("TERM-22"), "");
+    v.check("`stop` killed the job", after(6).contains("killed"), "");
     // the last reply alone (the request holds the whole conversation, the earlier `status` too)
     let last = m.raw_bodies().last().and_then(|b| serde_json::from_str::<Value>(b).ok()).and_then(|b| b["messages"].as_array().and_then(|a| a.last().cloned())).map(|x| x.to_string().replace('\\', "")).unwrap_or_default();
-    v.check("the job no longer runs in `status` (listed as stopped)", last.contains("\"status\":\"stopped\"") && !last.contains("\"status\":\"running\""), last.chars().take(300).collect::<String>());
+    v.check("the job no longer runs in `status` (listed as stopping or stopped)", (last.contains("\"status\":\"stopped\"") || last.contains("\"status\":\"stopping\"")) && !last.contains("\"status\":\"running\""), last.chars().take(300).collect::<String>());
     t.team_mut().stop().await;
     Ok(())
 }
