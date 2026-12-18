@@ -25,7 +25,8 @@
 //!
 //! CREATED IDS. `{{id:N}}` is the Nth distinct `"id": "…"` of the request's body (replies are JSON); `{{minted:N}}` the Nth
 //! distinct minted id (`<handler>_<6+ hex>`); `{{parent}}` the agent that handed the lane its task
-//! (the first `[from <id> · msg …]` head): a created worker reports to a minted parent. `{{name}}` placeholders are filled from the
+//! (the first `[from <id> · msg …]` head): a created worker reports to a minted parent. `"{{job}}"` the last `"job_id": N` of the
+//! request's body (the job an exec `start` just answered). `{{name}}` placeholders are filled from the
 //! variables; a name they do not hold stays as written, for [`Scripted::bind`].
 //!
 //! It records every request body and every `x-api-key`; a request past the end of the script
@@ -487,7 +488,7 @@ pub fn create_pending(raw: &str) -> bool {
 /// Fill `{{id:N}}` and `{{minted:N}}` from the request body.
 #[must_use]
 pub fn resolve_ids(text: &str, raw: &str) -> String {
-    if !text.contains("{{id:") && !text.contains("{{minted:") && !text.contains("{{parent}}") {
+    if !text.contains("{{id:") && !text.contains("{{minted:") && !text.contains("{{parent}}") && !text.contains("{{job}}") {
         return text.to_string();
     }
     static ID: OnceLock<Regex> = OnceLock::new();
@@ -523,6 +524,16 @@ pub fn resolve_ids(text: &str, raw: &str) -> String {
         }
     } else {
         text.to_string()
+    };
+    let text = if text.contains("{{job}}") {
+        static JOB: OnceLock<Regex> = OnceLock::new();
+        match re(r#"\\?"job_id\\?":\s*(\d+)"#, &JOB).captures_iter(raw).last() {
+            // a job id is a number: `"{{job}}"` in the script becomes the bare number
+            Some(c) => text.replace("\"{{job}}\"", &c[1]).replace("{{job}}", &c[1]),
+            None => text,
+        }
+    } else {
+        text
     };
     let text = text.as_str();
     let t = re(r"\{\{id:(\d+)\}\}", &PID)
@@ -789,7 +800,7 @@ impl Scripted {
         for t in &st.turns {
             for c in placeholder().captures_iter(t) {
                 // `{{parent}}` is filled at play, like `{{id:N}}` and `{{minted:N}}`
-                if !keep.contains(&&c[1]) && &c[1] != "parent" {
+                if !keep.contains(&&c[1]) && &c[1] != "parent" && &c[1] != "job" {
                     left.insert(c[1].to_string());
                 }
             }

@@ -223,6 +223,7 @@ impl Handler for GitConnectorBundle {
         call: Self::Call,
         kernel: &Arc<Kernel>,
     ) -> Result<Reply, BundleError> {
+        git::note_boot();
         let cfg = Self::cfg(agent_id.as_str(), &agent_meta(agent_id, kernel));
         let change = match &call {
             verbs::Call::WorktreeAdd(_) => Some("worktree_add"),

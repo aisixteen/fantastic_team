@@ -596,7 +596,7 @@ mod tests {
         let wm = meta(&kernel, &worker);
         assert_eq!(wm["model"], "claude-haiku-5-5");
         assert_eq!(wm["memory_store_id"], "memory");
-        assert_eq!(wm["can"][WORKER_EXEC], json!({"call": ["run", "start", "status", "tail", "grep"]}));
+        assert_eq!(wm["can"][WORKER_EXEC], json!({"call": ["run", "start", "status", "tail", "grep", "output", "write", "resize", "interrupt", "stop"]}));
         assert_eq!(wm["can"][WORKER_FILES], json!({"call": ["read", "write"]}));
         assert_eq!(wm["can"][MEMORY], json!({"call": ["append", "read", "search"]}));
         assert_eq!(wm["can"][PROV], json!({"call": ["complete", "watch", "models"]}));
@@ -624,7 +624,7 @@ mod tests {
         let pl = create_as(&kernel, LEAD, "project_lead").await;
         let w2 = create_as(&kernel, &pl, "worker").await;
         for w in [&w1, &w2] {
-            assert_eq!(meta(&kernel, w)["can"][WORKER_EXEC], json!({"call": ["run", "start", "status", "tail", "grep"]}));
+            assert_eq!(meta(&kernel, w)["can"][WORKER_EXEC], json!({"call": ["run", "start", "status", "tail", "grep", "output", "write", "resize", "interrupt", "stop"]}));
             assert_eq!(
                 meta(&kernel, w)["can"][WORKER_FILES],
                 json!({"call": ["read", "write"]})

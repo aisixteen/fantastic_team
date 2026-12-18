@@ -256,7 +256,7 @@ async fn lead(t: &mut TeamCtx, check_ins: bool) -> Result<()> {
     }
     let chat = |more: Value| {
         let mut l = json!({"$parent": {"call": ["send"]}, "$provider": {"call": ["complete", "watch", "models"]},
-                           "$store": {"call": ["append", "read", "search"]}, "worker_exec": {"call": ["run", "start", "status", "tail", "grep"]}});
+                           "$store": {"call": ["append", "read", "search"]}, "worker_exec": {"call": ["run", "start", "status", "tail", "grep", "output", "write", "resize", "interrupt", "stop"]}});
         for (k, v) in more.as_object().cloned().unwrap_or_default() {
             l[k] = v;
         }
