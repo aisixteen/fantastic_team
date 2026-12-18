@@ -652,3 +652,37 @@ async fn each_write_that_took_publishes_repo_changed_and_a_read_or_refusal_nothi
         .await;
     assert_eq!(changes(&mut rx), vec![ev("worktree_remove")]);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_lock_and_a_gone_worktree_left_by_a_killed_run_are_repaired_before_a_write() {
+    let f = fx(json!({}), None).await;
+    // the first call notes the boot; a lock older than it is a dead run's
+    f.call(json!({"type": "reflect"})).await;
+    let r = f
+        .call(json!({"type": "worktree_add", "path": "gone", "branch": "work/gone", "base": "origin/main"}))
+        .await;
+    assert_eq!(r["created"], true, "{r}");
+    std::fs::remove_dir_all(f.ws.join("gone")).unwrap();
+    let lock = f.repo.join(".git").join("index.lock");
+    std::fs::write(&lock, "").unwrap();
+    let old = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+    std::fs::File::options().write(true).open(&lock).unwrap().set_modified(old).unwrap();
+    let r = f
+        .call(json!({"type": "worktree_add", "path": "w2", "branch": "work/two", "base": "origin/main"}))
+        .await;
+    assert_eq!(r["created"], true, "{r}");
+    assert!(!lock.exists());
+    assert!(!sh_git(&f.repo, &["worktree", "list"]).contains("work/gone"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_lock_made_after_boot_is_left_alone() {
+    let f = fx(json!({}), None).await;
+    f.call(json!({"type": "reflect"})).await;
+    let lock = f.repo.join(".git").join("index.lock");
+    std::fs::write(&lock, "").unwrap();
+    let _ = f
+        .call(json!({"type": "worktree_add", "path": "w3", "branch": "work/three", "base": "origin/main"}))
+        .await;
+    assert!(lock.exists());
+}

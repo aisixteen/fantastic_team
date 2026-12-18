@@ -364,6 +364,38 @@ async fn check_branch(cfg: &Cfg, verb: &str, branch: &str) -> Result<(), Value> 
     })
 }
 
+/// When this process first served a git call: a lock file older than it was left by a
+/// process that is gone (#450).
+static BOOT: std::sync::LazyLock<std::time::SystemTime> =
+    std::sync::LazyLock::new(std::time::SystemTime::now);
+
+/// Note the boot time; called at the first call of the agent.
+pub(crate) fn note_boot() {
+    std::sync::LazyLock::force(&BOOT);
+}
+
+/// Repair what a killed run left in `cfg.repo_dir` before a write (#450): remove an
+/// `index.lock` (the repo's and each worktree's) made before this process started, and
+/// prune the worktrees whose folder is gone. A lock made by this process is never touched.
+pub(crate) async fn repair(cfg: &Cfg) {
+    let Some(common) = common_dir(&cfg.repo_dir).await else {
+        return;
+    };
+    let mut locks = vec![common.join("index.lock")];
+    if let Ok(entries) = std::fs::read_dir(common.join("worktrees")) {
+        locks.extend(entries.flatten().map(|e| e.path().join("index.lock")));
+    }
+    for lock in locks {
+        let old = std::fs::metadata(&lock)
+            .and_then(|m| m.modified())
+            .is_ok_and(|t| t < *BOOT);
+        if old {
+            let _ = std::fs::remove_file(&lock);
+        }
+    }
+    let _ = run(cfg, &cfg.repo_dir, &[], &["worktree", "prune"], None, "repair").await;
+}
+
 /// Make a worktree `path` on `branch` from `base`.
 pub(crate) async fn worktree_add(cfg: &Cfg, a: &WorktreeAdd) -> Result<Value, Value> {
     const V: &str = "worktree_add";
@@ -385,6 +417,7 @@ pub(crate) async fn worktree_add(cfg: &Cfg, a: &WorktreeAdd) -> Result<Value, Va
             json!(raw),
         ));
     }
+    repair(cfg).await;
     check_branch(cfg, V, branch).await?;
     let target = s(&path);
     run(
@@ -413,6 +446,7 @@ pub(crate) async fn worktree_remove(cfg: &Cfg, a: &WorktreeRemove) -> Result<Val
     const V: &str = "worktree_remove";
     let raw = a.path.as_str();
     let path = gate(cfg, V, raw).await?;
+    repair(cfg).await;
     let target = s(&path);
     run(
         cfg,
@@ -454,6 +488,7 @@ pub(crate) async fn commit(cfg: &Cfg, a: &Commit) -> Result<Value, Value> {
         trailers.push(t.clone());
     }
     let target = s(&path);
+    repair(cfg).await;
     run(cfg, &path, &[], &["add", "-A"], None, V).await?;
     let st = run(cfg, &path, &[], &["status", "--porcelain"], None, V).await?;
     if st.trim().is_empty() {
