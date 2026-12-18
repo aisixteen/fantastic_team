@@ -107,6 +107,23 @@ mod tests {
         parse_card(text, name).unwrap_or_else(|e| panic!("{e}"))
     }
 
+    /// Custom-code agents go through `bundles` `create`; delete is final, pause keeps,
+    /// a copy is made with `from`.
+    #[test]
+    fn lead_and_worker_cards_route_custom_code_through_bundles_create() {
+        for file in ["lead", "worker"] {
+            let d = card(file).directive;
+            for want in [
+                "An agent of your own code (a tools bundle) is made with `bundles` `create`",
+                "`create_agent` creates only installed bundles",
+                "`delete_agent` is final and purges the agent's memory; a pause keeps it",
+                "`from: {agent, at}`",
+            ] {
+                assert!(d.contains(want), "{file}: lacks {want}");
+            }
+        }
+    }
+
     #[test]
     fn the_lead_deletes_a_worker_that_is_done() {
         // the registry never deletes a finished worker (agentic_resources: "NO CLEANUP",
