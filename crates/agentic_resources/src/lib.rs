@@ -28,7 +28,7 @@
 //!
 //! `create` may branch `from` a fork point of an existing agent (`from:{agent, at}`):
 //! the registry sends it `subagent {fork, at}`. The result is a CLONE with every setting of
-//! the source chat (its bundle is the source's own), as a child of the source; its lines are the
+//! the source chat (its bundle is the source's own), beside the source; its lines are the
 //! rules' for that bundle (never the source's copy), and the rules must let the caller start
 //! it. That call takes only `from`: the declaration is a `oneOf` of the two shapes, so
 //! mixing them is refused by the engine. `create` sends nothing and has no task: the caller kick-starts the child
@@ -675,7 +675,7 @@ fn resolve_lines(kernel: &Kernel, lines: Map<String, Value>, fields: &Map<String
 }
 
 /// `create {from:{agent, at}}`: `subagent {fork, at}` of `src`, sent by the registry as itself, makes a CLONE
-/// of it — same bundle, same record, as a child of its source (its conversation copied up to `at`). Its `can` is then the registry's `lines` for the bundle (resolved for the clone, its
+/// of it — same bundle, same record, BESIDE it, under the source's parent (its conversation copied up to `at`). Its `can` is then the registry's `lines` for the bundle (resolved for the clone, its
 /// `$self` the clone's id), never the source's copy; whatever the fork or that write refuses
 /// passes through (a refused write with the clone's id).
 async fn create_from<F, Fut>(
@@ -690,9 +690,14 @@ async fn create_from<F, Fut>(
     Fut: std::future::Future<Output = ()> + Send + 'static,
 {
     let k = Arc::clone(kernel);
+    // BESIDE its source: made under the source's own parent
+    let beside = kernel
+        .resolve_target(src.as_str())
+        .and_then(|a| a.parent_id.clone())
+        .map_or_else(|| "kernel".to_string(), |p| p.as_str().to_string());
     let item = Item::new(
         AgentId::from(src.as_str()),
-        json!({"type": "subagent", "fork": true, "at": at}),
+        json!({"type": "subagent", "fork": true, "at": at, "parent_id": beside}),
     );
     kernel
         .call_then(item, move |out| async move {

@@ -81,7 +81,7 @@ fantastic_kernel::stand_in_verbs!(fork_verbs {
     ResumeV "resume" {},
     StopV "stop" {},
     SubagentV "subagent" {
-        id: Option<String>, name: Option<String>, fields: Option<serde_json::Map<String, serde_json::Value>>,
+        id: Option<String>, name: Option<String>, parent_id: Option<String>, fields: Option<serde_json::Map<String, serde_json::Value>>,
         fork: Option<bool>, at: Option<i64>,
     },
 });
@@ -146,7 +146,8 @@ impl Handler for ForkBundle {
             .or_else(|| src.handler_module.clone())
             .unwrap_or_default();
         meta.insert("handler_module".into(), json!(hm));
-        meta.insert("parent_id".into(), json!(agent_id.as_str()));
+        let under = payload.get("parent_id").and_then(Value::as_str).unwrap_or(agent_id.as_str());
+        meta.insert("parent_id".into(), json!(under));
         // the child is made for the asker, as ai_core's subagent makes it
         let d = kernel.defer().unwrap();
         let k = Arc::clone(kernel);
@@ -1037,8 +1038,8 @@ async fn create_from_makes_a_clone_of_its_source() {
     want.remove("$provider");
     want.remove("$store");
     assert_eq!(r.meta(&id)["can"], Value::Object(want));
-    // it sits under its source (base's `subagent`)
-    assert_eq!(r.parent(&id).as_deref(), Some(src.as_str()));
+    // it sits at the source's level, under the caller
+    assert_eq!(r.parent(&id), r.parent(&src));
     // the source is untouched
     assert_eq!(r.meta(&src)["task"]["label"], "old task");
 }
@@ -1051,17 +1052,7 @@ async fn create_from_meets_the_rules_and_never_copies_the_sources_lines() {
     let tmp = TempDir::new().unwrap();
     let (r, src) = fork_rig(&tmp, &["lead"], &[("writer.md", WRITER), ("reviewer.md", REVIEWER)]).await;
     let lead = &r.callers[0];
-    // the source holds the rules' lines for its own bundle (a clone is under it, so its lines
-    // stay within the source's), and one on itself
-    let mut own: Map<String, Value> = r.meta(&r.reg)["rules"]["lines"]["writer"]
-        .as_object()
-        .unwrap()
-        .iter()
-        .filter(|(k, _)| !k.starts_with('$'))
-        .map(|(k, v)| (k.clone(), v.clone()))
-        .collect();
-    own.insert(src.clone(), json!({"update": ["can"]}));
-    let up = send(&r.kernel, "kernel_state", json!({"type": "update_agent", "id": src, "can": own})).await;
+    let up = send(&r.kernel, "kernel_state", json!({"type": "update_agent", "id": src, "can": {src.as_str(): {"update": ["can"]}}})).await;
     assert!(up.get("error").is_none(), "{up}");
     let mut rules = r.meta(&r.reg)["rules"].clone();
     rules["lines"]["writer"]["$self"] = json!({"update": ["can"]});
