@@ -1,0 +1,10 @@
+id: worker_drives_a_terminal
+group: cli
+title: 'a worker starts a terminal job (sh on a pty), types into it, reads it through output and stops it; the job is gone from status'
+runner: probe.rs
+runtimes: [rust]
+costs: free
+timeout: 240
+plug: scripted
+setup: provider_{{provider_shape}} team_forge
+hard_stop_minutes: 6

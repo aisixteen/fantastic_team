@@ -1,0 +1,9 @@
+[
+ {"calls": [{"target": "worker_exec", "type": "start", "args": {"command": "sh", "pty": {"cols": 80, "rows": 24}}}]},
+ {"calls": [{"target": "worker_exec", "type": "write", "args": {"job_id": "{{job}}", "data": "echo TERM-$((20+2))\n"}}]},
+ {"calls": [{"target": "worker_exec", "type": "status", "args": {"job_id": "{{job}}"}}]},
+ {"calls": [{"target": "worker_exec", "type": "output", "args": {"job_id": "{{job}}"}}]},
+ {"calls": [{"target": "worker_exec", "type": "stop", "args": {"job_id": "{{job}}"}}]},
+ {"calls": [{"target": "worker_exec", "type": "status", "args": {}}]},
+ {"calls": [{"name": "done"}]}
+]

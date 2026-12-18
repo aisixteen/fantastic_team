@@ -372,3 +372,37 @@ fn sandbox_path_check_rejects_foreign_homes() {
         ""
     ));
 }
+
+/// #481: every line on the worker's exec in the blueprint (the lead's, the project lead's, the
+/// rule lines each hands down, the worker's) holds the ten verbs that run, start, read, drive
+/// and stop a job, a terminal job included.
+#[test]
+fn every_worker_exec_line_holds_the_ten_verbs() {
+    fn lines(v: &Value, out: &mut Vec<Value>) {
+        match v {
+            Value::Array(a) => a.iter().for_each(|x| lines(x, out)),
+            Value::Object(o) => {
+                for (k, x) in o {
+                    if k == fantastic_team::new_team::WORKER_EXEC && x.get("call").is_some() {
+                        out.push(x.clone());
+                    } else {
+                        lines(x, out);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    let team = TempDir::new().unwrap();
+    let doc: Value =
+        serde_yaml::from_str(&fantastic_team::hydrate::blueprint_text(team.path()).unwrap())
+            .unwrap();
+    let mut found = Vec::new();
+    lines(&doc, &mut found);
+    // the lead, the project lead, and the rule lines for lead, project_lead and worker
+    assert!(found.len() >= 5, "the blueprint's worker_exec lines: {found:?}");
+    let want = json!({"call": ["run", "start", "status", "tail", "grep", "output", "write", "resize", "interrupt", "stop"]});
+    for l in &found {
+        assert_eq!(l, &want);
+    }
+}
