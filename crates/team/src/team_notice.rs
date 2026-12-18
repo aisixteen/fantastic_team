@@ -328,7 +328,7 @@ mod tests {
     impl Heard {
         fn listen(k: &Arc<Kernel>) -> Heard {
             let after = k.rows.ids().last().copied().unwrap_or(0);
-            let mut tail = k.rows.subscribe(after);
+            let mut tail = k.tail_rows(after);
             let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
             let (tx, changed) = tokio::sync::watch::channel(0usize);
             let keep = Arc::clone(&seen);
