@@ -25,6 +25,8 @@ serde = { version = "1", features = ["derive"] }
 base64.workspace = true
 # the running binary's hash in the PR footer (#137)
 sha2 = "0.10"
+# GitHub times (#450)
+jiff = "0.2"
 
 [dev-dependencies]
 fantastic-kernel = { workspace = true, features = ["test-support"] }
