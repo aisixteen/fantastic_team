@@ -285,7 +285,7 @@ Measured with `sh scripts/coverage.sh` (one `cargo llvm-cov -p <crate>` run per 
 | crate or package | line coverage | branch coverage |
 | --- | --- | --- |
 | team | 97.69% (4900 of 5016 lines) | 78.70% (351 of 446 branches) |
-| team_app | 92.74% (715 of 771 lines) | 84.27% (75 of 89 branches) |
+| app (team_app) | 92.74% (715 of 771 lines) | 84.27% (75 of 89 branches) |
 | git_connector | 92.34% (904 of 979 lines) | 76.00% (114 of 150 branches) |
 | github_connector | 94.43% (2593 of 2746 lines) | 69.75% (166 of 238 branches) |
 | agentic_resources | 93.25% (359 of 385 lines) | 72.92% (35 of 48 branches) |
@@ -293,7 +293,7 @@ Measured with `sh scripts/coverage.sh` (one `cargo llvm-cov -p <crate>` run per 
 | agent_view | 76.79% (43 of 56 lines) | 44.44% (8 of 18 branches) |
 | shell scripts (`tests/*.sh`) | not measured: `cargo llvm-cov` instruments Rust code only | not measured |
 
-The CI gate that fails when a crate's coverage drops below the recorded number is not built yet.
+The gate: `scripts/coverage-floor.txt` records each crate's line-coverage floor (the numbers above), and the CI `coverage` job runs `sh scripts/coverage.sh | sh scripts/coverage-check.sh`, which fails when a crate drops below its floor, a crate's run fails, a crate has no floor, or a floor names a crate that was not measured (`tests/coverage_check.sh`, `crates/team/tests/ci_workflow.rs::ci_coverage_job_gates_every_crate_on_its_floor`). Floors are raised by hand after a run; never lowered to make a run pass.
 
 ## Unreached public functions and error paths
 
