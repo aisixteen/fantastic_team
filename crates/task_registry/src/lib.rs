@@ -35,14 +35,6 @@
 //! against a repo or an agent. An entry stored before these existed loads with the
 //! defaults (`[]`, null, null, null).
 //!
-//! THE LEASE (team #450). A `running` task carries `lease_until` (epoch seconds): a task
-//! that becomes `running`, and every `status` call on a task that stays `running`, sets it
-//! to [`LEASE_S`] from now; any other state clears it (null). A `list` takes back every
-//! `running` task whose lease ran out: it becomes `waiting` again (its holder and history
-//! kept, the lease cleared) and the list answers it so, so the lead's check-in, which lists
-//! the tasks, requeues the work of a worker that died. An entry stored before the lease
-//! loads with `lease_until` null and is never taken back.
-//!
 //! Verbs: `reflect`, `add`, `assign`,
 //! `status`, `report`, `list`, `get`, `pull`.
 //!
@@ -84,24 +76,6 @@ pub const MAN: &str = "The team's tasks: who holds each one and where it came fr
 /// How many rows one store read asks for.
 const PAGE: u64 = 500;
 
-/// How long a `running` task's lease lasts from its last `status` call, in seconds.
-pub const LEASE_S: u64 = 600;
-
-/// The lease a task in state `status` holds from `now`: [`LEASE_S`] on while it runs, else none.
-fn lease_of(status: &str, now: u64) -> Value {
-    if status == State::Running.as_str() {
-        json!(now + LEASE_S)
-    } else {
-        Value::Null
-    }
-}
-
-/// Is `entry` a `running` task whose lease ran out by `now`?
-fn lapsed(entry: &Value, now: u64) -> bool {
-    entry["status"] == State::Running.as_str()
-        && entry["lease_until"].as_u64().is_some_and(|t| t < now)
-}
-
 /// The registry's own view (`view.html`), a template on the team's shared view look
 /// (`team_agent_view`): [`team_agent_view::renderer`] makes the module the page mounts.
 const VIEW: &str = include_str!("view.html");
@@ -113,9 +87,6 @@ pub const CHANGED: &str = "task_changed";
 /// changed, or `None` for a refusal or a `pull` that created nothing.
 fn changed_event(verb: &str, reply: &Value) -> Option<Value> {
     if reply.get("error").is_some() {
-        return None;
-    }
-    if verb == "list" {
         return None;
     }
     if verb == "pull" {
@@ -480,11 +451,11 @@ impl Handler for TaskRegistryBundle {
         let k = Arc::clone(kernel);
         match call {
             verbs::Call::Reflect(_) => settle(Value::Null).await,
+            verbs::Call::List(a) => list(k, store, a, then(move |r| settle(flat(r)))).await,
             verbs::Call::Get(a) => get(k, store, a.id, then(move |r| settle(flat(r)))).await,
             write => {
                 // one write at a time per registry: the read-modify-append of two leads
-                // cannot race (a `list` is one too: it takes back the lapsed leases). The
-                // guard lives until the flow's last step.
+                // cannot race. The guard lives until the flow's last step.
                 let held = self.lock_of(agent_id).lock_owned().await;
                 let caller = current_origin();
                 let verb = match &write {
@@ -493,7 +464,6 @@ impl Handler for TaskRegistryBundle {
                     verbs::Call::Status(_) => "status",
                     verbs::Call::Report(_) => "report",
                     verbs::Call::Pull(_) => "pull",
-                    verbs::Call::List(_) => "list",
                     _ => "",
                 };
                 let me = agent_id.clone();
@@ -507,7 +477,6 @@ impl Handler for TaskRegistryBundle {
                     settle(reply).await;
                 });
                 match write {
-                    verbs::Call::List(a) => list(k, store, agent_id.clone(), a, done).await,
                     verbs::Call::Add(a) => add(k, store, caller, a, done).await,
                     verbs::Call::Assign(a) => {
                         let f = facts_of(a.versions, a.source_version, a.fork_from);
@@ -587,7 +556,6 @@ fn add(
                     "id": id, "parent": parent, "source": source, "update_to": update_to,
                     "holder": holder, "history": [], "status": status, "report": null,
                     "versions": [], "source_version": null, "fork_from": null, "usage": null,
-                    "lease_until": lease_of(status, fantastic_ai::helpers::now_secs() as u64),
                 });
                 set_facts(&mut entry, facts);
                 if !holder.is_null() {
@@ -689,7 +657,6 @@ fn pull_step(mut p: Pull, done: Then<Result<Value, Value>>) -> Fut {
                 "id": id, "parent": null, "source": source, "update_to": source,
                 "holder": null, "history": [], "status": State::Waiting.as_str(), "report": null,
                 "versions": [], "source_version": null, "fork_from": null, "usage": null,
-                "lease_until": null,
             });
             let (k, st) = (Arc::clone(&p.kernel), p.store.clone());
             return save(
@@ -804,9 +771,6 @@ fn status(
                 if let Some(s) = status {
                     entry["status"] = json!(s);
                 }
-                // every status call renews a running task's lease (#450); any other state has none
-                let now = fantastic_ai::helpers::now_secs() as u64;
-                entry["lease_until"] = lease_of(entry["status"].as_str().unwrap_or(""), now);
                 set_facts(&mut entry, facts);
                 save(k, st, entry, done).await;
             }),
@@ -896,74 +860,17 @@ fn report(
 fn list(
     kernel: Arc<Kernel>,
     store: String,
-    me: AgentId,
     a: verbs::List,
     done: Then<Result<Value, Value>>,
 ) -> Fut {
-    let (k, st) = (Arc::clone(&kernel), store.clone());
     load(
         kernel,
         store,
         None,
         then(move |r: Result<Tasks, Value>| async move {
-            let tasks = match r {
-                Ok(t) => t,
-                Err(e) => return done(Err(e)).await,
-            };
-            let now = fantastic_ai::helpers::now_secs() as u64;
-            let lapsed: Vec<String> = tasks
-                .values()
-                .filter(|t| lapsed(t, now))
-                .filter_map(|t| t["id"].as_str().map(str::to_string))
-                .collect();
-            requeue(k, st, me, tasks, lapsed.into(), a, done).await;
+            done(r.and_then(|tasks| list_of(tasks, &a))).await;
         }),
     )
-}
-
-/// Take back each lapsed task in turn (`waiting`, lease cleared; one snapshot and one
-/// [`CHANGED`] `{change: "requeue"}` each), then answer the list over the tasks as they
-/// are now.
-fn requeue(
-    kernel: Arc<Kernel>,
-    store: String,
-    me: AgentId,
-    mut tasks: Tasks,
-    mut lapsed: std::collections::VecDeque<String>,
-    a: verbs::List,
-    done: Then<Result<Value, Value>>,
-) -> Fut {
-    Box::pin(async move {
-        let Some(id) = lapsed.pop_front() else {
-            return done(list_of(tasks, &a)).await;
-        };
-        let Some(mut entry) = tasks.get(&id).cloned() else {
-            return requeue(kernel, store, me, tasks, lapsed, a, done).await;
-        };
-        entry["status"] = json!(State::Waiting.as_str());
-        entry["lease_until"] = Value::Null;
-        let (k, st) = (Arc::clone(&kernel), store.clone());
-        save(
-            kernel,
-            store,
-            entry,
-            then(move |r: Result<Value, Value>| async move {
-                match r {
-                    Ok(entry) => {
-                        k.emit(
-                            &me,
-                            json!({"type": CHANGED, "change": "requeue", "task": id}),
-                        )
-                        .await;
-                        tasks.insert(id, entry);
-                        requeue(k, st, me, tasks, lapsed, a, done).await;
-                    }
-                    Err(e) => done(Err(e)).await,
-                }
-            }),
-        )
-        .await;
-    })
 }
 
 /// The `list` answer over the loaded tasks.
