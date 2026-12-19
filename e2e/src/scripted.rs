@@ -183,13 +183,31 @@ fn obj(v: Value) -> Map<String, Value> {
 /// The SSE frames of one answer (a thinking block first when there is one).
 #[must_use]
 pub fn stream_frames(text: &str, model: &str, thinking: Option<&str>) -> String {
-    let mut out = sse(
+    start_frame(model) + &answer_frames(text, thinking)
+}
+
+/// The frame a stream opens with (`message_start`).
+#[must_use]
+pub fn start_frame(model: &str) -> String {
+    sse(
         "message_start",
         obj(json!({"message": {
         "id": format!("msg_{}", fantastic_e2e::fixtures::token_hex(12)), "type": "message", "role": "assistant",
         "content": [], "model": model, "stop_reason": null, "stop_sequence": null,
         "usage": {"input_tokens": 10, "output_tokens": 1}}})),
-    );
+    )
+}
+
+/// The `ping` frame the Messages wire sends while a model has nothing new to say.
+#[must_use]
+pub fn ping_frame() -> String {
+    sse("ping", Map::new())
+}
+
+/// The frames after `message_start`: the blocks, `message_delta`, `message_stop`.
+#[must_use]
+pub fn answer_frames(text: &str, thinking: Option<&str>) -> String {
+    let mut out = String::new();
     let mut at = 0;
     if let Some(th) = thinking.filter(|t| !t.is_empty()) {
         out += &sse(
@@ -674,6 +692,23 @@ impl State {
     }
 }
 
+/// A script turn picked for a request, not yet answered.
+struct Turn {
+    after: Vec<String>,
+    delay: f64,
+    text: String,
+    thinking: Option<String>,
+}
+
+/// What answers a recorded request.
+enum Taken {
+    /// Answered at once: a text (a notice's `done`, a rebuild's word, …), or `None` past the
+    /// script's end.
+    Answer(Option<(String, Option<String>)>),
+    /// The lane's turn.
+    Turn(Turn),
+}
+
 /// A running scripted plug.
 pub struct Scripted {
     st: Mutex<State>,
@@ -932,11 +967,41 @@ impl Scripted {
     /// Serve one request body: record it, pick the turn of its lane, wait for the lanes the
     /// turn is `after`, and return (text, thinking), or `None` past the script's end.
     pub async fn play(&self, raw: &str, key: Option<String>) -> Option<(String, Option<String>)> {
+        match self.take(raw, key) {
+            Taken::Answer(a) => a,
+            Taken::Turn(turn) => {
+                self.hold(&turn.after, 600.0).await;
+                Some(self.finish(turn, raw).await)
+            }
+        }
+    }
+
+    /// Are the lanes a turn is `after` served whole?
+    fn ready(&self, after: &[String]) -> bool {
+        let st = self.st();
+        after.iter().all(|l| st.lane_done(l))
+    }
+
+    /// The turn's text with the request's ids filled in, after the turn's own `delay`.
+    async fn finish(&self, turn: Turn, raw: &str) -> (String, Option<String>) {
+        let text = resolve_ids(&turn.text, raw);
+        if turn.delay > 0.0 {
+            // the turn's own `delay`: the model's latency IS what such a turn plays (a slow
+            // turn in flight, a busy worker); no event stands for it
+            crate::sleep(turn.delay).await;
+        }
+        (text, turn.thinking)
+    }
+
+    /// Record one request body and pick what answers it: an answer now (a notice, a rebuild,
+    /// a late wake, past the script's end), or the turn of its lane (which may wait for the
+    /// lanes it is `after`).
+    fn take(&self, raw: &str, key: Option<String>) -> Taken {
         // A SUMMARY TASK (fantastic #869: a large reply is summarised before its first send) is
         // answered here, as the base mock does: it takes no scripted turn
         if raw.contains(fantastic_e2e::mocks::SUMMARY_TASK_HEAD) {
             self.st().outside.push(("summary".into(), raw.to_string()));
-            return Some((fantastic_e2e::mocks::TASK_SUMMARY.to_string(), None));
+            return Taken::Answer(Some((fantastic_e2e::mocks::TASK_SUMMARY.to_string(), None)));
         }
         if check_in(raw) {
             let mut st = self.st();
@@ -949,19 +1014,19 @@ impl Scripted {
             st.notice_turns += 1;
             st.notice_bodies.push(raw.to_string());
             st.outside.push(("notice".into(), raw.to_string()));
-            return Some((st.done.clone(), None));
+            return Taken::Answer(Some((st.done.clone(), None)));
         }
         if rebuild(raw) {
             let mut st = self.st();
             st.rebuild_turns += 1;
             st.outside.push(("rebuild".into(), raw.to_string()));
-            return Some(("The head is fine as it is.".into(), None));
+            return Taken::Answer(Some(("The head is fine as it is.".into(), None)));
         }
         if create_pending(raw) {
             let mut st = self.st();
             st.late_turns += 1;
             st.outside.push(("late".into(), raw.to_string()));
-            return Some((st.done.clone(), None));
+            return Taken::Answer(Some((st.done.clone(), None)));
         }
         let i = {
             let mut st = self.st();
@@ -973,7 +1038,7 @@ impl Scripted {
             {
                 st.late_turns += 1;
                 st.outside.push(("late".into(), raw.to_string()));
-                return Some((st.done.clone(), None));
+                return Taken::Answer(Some((st.done.clone(), None)));
             }
             // a digest turn is next: only its digest plays it (`digest_wakes`); any other wake of
             // the lane meanwhile ends its pass
@@ -981,7 +1046,7 @@ impl Scripted {
                 if !digest_holds(raw, &want) {
                     st.late_turns += 1;
                     st.outside.push(("late".into(), raw.to_string()));
-                    return Some((st.done.clone(), None));
+                    return Taken::Answer(Some((st.done.clone(), None)));
                 }
             }
             st.raw_bodies.push(raw.to_string());
@@ -1005,26 +1070,16 @@ impl Scripted {
         };
         // a lane this turn completes may release a turn `after` it
         self.event();
-        let (after, delay, text, thinking) = {
-            let st = self.st();
-            if i >= st.turns.len() {
-                return None;
-            }
-            (
-                st.after[i].clone(),
-                st.delays[i],
-                st.turns[i].clone(),
-                st.thinking[i].clone(),
-            )
-        };
-        self.hold(&after, 600.0).await;
-        let text = resolve_ids(&text, raw);
-        if delay > 0.0 {
-            // the turn's own `delay`: the model's latency IS what such a turn plays (a slow
-            // turn in flight, a busy worker); no event stands for it
-            crate::sleep(delay).await;
+        let st = self.st();
+        if i >= st.turns.len() {
+            return Taken::Answer(None);
         }
-        Some((text, thinking))
+        Taken::Turn(Turn {
+            after: st.after[i].clone(),
+            delay: st.delays[i],
+            text: st.turns[i].clone(),
+            thinking: st.thinking[i].clone(),
+        })
     }
 
     /// A lead's own check-in tick WAKES its lane (grant model v9, everything async: a `send`'s
@@ -1090,11 +1145,60 @@ impl Scripted {
         let raw = String::from_utf8_lossy(&req.body).to_string();
         let key = req.header("x-api-key").map(str::to_string);
         self.st().in_flight += 1;
-        let played = self.play(&raw, key).await;
-        self.event();
-        self.answer(played, conn).await;
+        match self.take(&raw, key) {
+            Taken::Answer(a) => {
+                self.event();
+                self.answer(a, conn).await;
+            }
+            Taken::Turn(turn) if self.ready(&turn.after) => {
+                let played = self.finish(turn, &raw).await;
+                self.event();
+                self.answer(Some(played), conn).await;
+            }
+            Taken::Turn(turn) => self.answer_held(turn, &raw, conn).await,
+        }
         self.st().in_flight -= 1;
         self.event();
+    }
+
+    /// Answer a turn that waits for the lanes it is `after`, as the Messages wire answers a
+    /// model that is slow to speak: the stream opens at once (`message_start`) and carries a
+    /// `ping` at each of the plug's events (another lane's request or reply) until those lanes
+    /// are served whole; then the turn. A client never sees a silent stream while the other
+    /// lanes still move (its read clock cuts a stream silent past its idle window: under load
+    /// the other lanes can take longer than that, #488); `600` s is a failure guard only.
+    async fn answer_held(&self, turn: Turn, raw: &str, mut conn: Conn) {
+        // listening before the stream opens: an event right after the client reads the open
+        // is never missed
+        let mut next = Box::pin(self.changed.notified());
+        next.as_mut().enable();
+        if conn
+            .stream_head("text/event-stream; charset=utf-8", &[])
+            .await
+            .is_err()
+            || conn.write(start_frame(MODEL).as_bytes()).await.is_err()
+        {
+            return;
+        }
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(600);
+        while !self.ready(&turn.after) {
+            if tokio::time::timeout_at(deadline, next.as_mut())
+                .await
+                .is_err()
+            {
+                break;
+            }
+            next = Box::pin(self.changed.notified());
+            next.as_mut().enable();
+            if conn.write(ping_frame().as_bytes()).await.is_err() {
+                break;
+            }
+        }
+        let (text, thinking) = self.finish(turn, raw).await;
+        self.event();
+        let _ = conn
+            .write(answer_frames(&text, thinking.as_deref()).as_bytes())
+            .await;
     }
 
     /// Send the reply of one played request.
@@ -1199,6 +1303,62 @@ mod tests {
         assert!(!digest_holds(&old, "STALLED"));
         // text holding the word but no load line is no digest
         assert!(!digest_holds(&convo("pl", "[lane:pl] go", Some("[from lead · msg 2]\nSTALLED")), "STALLED"));
+    }
+
+    /// #488: a turn `after` another lane opens its stream at once and is not silent while it
+    /// waits (a client's read clock cuts a silent stream): `message_start` before the other
+    /// lane moves, a `ping` at the other lane's request, then the turn once that lane is done.
+    #[tokio::test]
+    async fn a_held_turn_streams_at_once_and_pings_until_its_lanes_are_done() {
+        let script = vec![
+            json!({"text": "after w1", "after": ["w1"]}),
+            json!({"lane": "w1", "text": "w1 works"}),
+            json!({"lane": "w1", "text": "w1 done"}),
+        ];
+        let m = Scripted::start(script, Map::new()).await.unwrap();
+        let client = reqwest::Client::new();
+        let post = |body: String| client.post(m.endpoint()).body(body).send();
+        // the held turn: its head comes while w1 has not asked yet (5 s: a failure guard)
+        let held = tokio::time::timeout(
+            std::time::Duration::from_secs(5),
+            post(convo("lead", "do it", None)),
+        )
+        .await
+        .expect("the held turn's head comes at once")
+        .unwrap();
+        assert_eq!(held.status(), 200);
+        assert_eq!(m.cursor().get("w1"), None, "w1 has not asked yet");
+        let mut stream = held.bytes_stream();
+        let mut got = String::new();
+        use futures_util::StreamExt as _;
+        while !got.contains("event: message_start") {
+            got.push_str(&String::from_utf8_lossy(
+                &stream.next().await.unwrap().unwrap(),
+            ));
+        }
+        // w1 asks: its request is an event of the plug, and the held stream pings; its last
+        // turn releases the held one
+        let w1 = post(convo("w1x", "[lane:w1] go", None)).await.unwrap();
+        assert_eq!(parse_stream(&w1.text().await.unwrap()), "w1 works");
+        let w1 = post(convo(
+            "w1x",
+            "[lane:w1] go",
+            Some("[reply to 4 · worker_exec run …]\nok"),
+        ))
+        .await
+        .unwrap();
+        assert_eq!(parse_stream(&w1.text().await.unwrap()), "w1 done");
+        while let Some(chunk) = stream.next().await {
+            got.push_str(&String::from_utf8_lossy(&chunk.unwrap()));
+        }
+        let before_text = &got[..got.find("content_block_start").expect("the turn came")];
+        assert!(
+            before_text.contains("event: ping"),
+            "a ping while held: {got}"
+        );
+        assert_eq!(parse_stream(&got), "after w1");
+        assert!(m.consumed());
+        m.stop();
     }
 
     #[tokio::test]
