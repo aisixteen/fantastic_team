@@ -76,6 +76,50 @@ pub fn tmp_path(dir: &Path) -> PathBuf {
     ))
 }
 
+/// The page a team's web UI serves (base's canvas page).
+pub const PAGE: &str = "/canvas_page/file/index.html";
+
+/// How many ports a start tries before it gives up (each taken before the team bound it).
+const PORT_TRIES: usize = 5;
+
+/// How one start went.
+enum Started {
+    Up,
+    /// The web UI's port was taken before the team bound it.
+    PortTaken(u16),
+}
+
+/// The `--port` of start words.
+#[must_use]
+pub fn port_of(args: &[String]) -> Option<u16> {
+    args.iter()
+        .position(|a| a == "--port")
+        .and_then(|i| args.get(i + 1))
+        .and_then(|p| p.parse().ok())
+}
+
+/// Start words with their `--port` set to `port`.
+#[must_use]
+pub fn with_port(args: &[String], port: u16) -> Vec<String> {
+    let mut out = args.to_vec();
+    if let Some(i) = out.iter().position(|a| a == "--port") {
+        if let Some(v) = out.get_mut(i + 1) {
+            *v = port.to_string();
+        }
+    }
+    out
+}
+
+/// Does the kernel log say the web host could not bind `port` (`webapp <id> :<port> serve
+/// failed: …`, fantastic-web's line)?
+#[must_use]
+pub fn serve_failed(kernel_log: &str, port: u16) -> bool {
+    let at = format!(" :{port} serve failed");
+    kernel_log
+        .lines()
+        .any(|l| l.starts_with("webapp ") && l.contains(&at))
+}
+
 /// One started team.
 pub struct Team {
     pub bin: PathBuf,
@@ -86,6 +130,8 @@ pub struct Team {
     child: Option<tokio::process::Child>,
     /// The web UI port of the last start that had one.
     pub port: Option<u16>,
+    /// The words of the last start (its `--port` the one the team serves).
+    pub args: Vec<String>,
     /// A RAM provider store starts empty: every start plants this default model again.
     pub plant_default: Option<String>,
 }
@@ -128,6 +174,7 @@ impl Team {
             log_path,
             child: None,
             port: None,
+            args: Vec::new(),
             plant_default: None,
         }
     }
@@ -139,20 +186,46 @@ impl Team {
     }
 
     /// Start with fantastic's own words (`--headless`, `webui --port N`, …) and wait for the
-    /// channel file.
+    /// channel file; with a `--port`, also for the web UI on it.
+    ///
+    /// A PORT TAKEN MEANWHILE (#325): a port from [`fantastic_e2e::host::free_port`] is free
+    /// when picked and released before the team binds it, so another process may take it
+    /// first. The team then serves no web UI (its kernel log says `serve failed` for that
+    /// port) and goes on; the start stops it and starts again on a newly picked port, a few
+    /// times. [`Team::port`] and [`Team::args`] name the port the team serves.
     ///
     /// # Errors
-    /// An early exit, or no channel file in time.
+    /// An early exit, no channel file in time, or every port tried was taken.
     pub async fn start(&mut self, args: &[String]) -> Result<()> {
-        self.port = args
-            .iter()
-            .position(|a| a == "--port")
-            .and_then(|i| args.get(i + 1))
-            .and_then(|p| p.parse().ok());
+        let mut args = args.to_vec();
+        for _ in 0..PORT_TRIES {
+            match self.start_once(&args).await? {
+                Started::Up => return Ok(()),
+                Started::PortTaken(port) => {
+                    println!("  team: port {port} was taken before the team bound it; starting on another");
+                    self.stop().await;
+                    let fresh = fantastic_e2e::host::free_port()?;
+                    args = with_port(&args, fresh);
+                }
+            }
+        }
+        Err(format!(
+            "the team's web UI found its port taken {PORT_TRIES} times:\n{}",
+            crate::tail(&self.kernel_log(), 2000)
+        )
+        .into())
+    }
+
+    /// One start on `args`: up, or the web's port was taken (its kernel log says so).
+    async fn start_once(&mut self, args: &[String]) -> Result<Started> {
+        self.args = args.to_vec();
+        self.port = port_of(args);
         // a channel left by a stopped run is stale: the kernel's bind replaces it, so the wait
         // below reads a fresh one only
         let ep = channel(&self.dir);
         let _ = std::fs::remove_file(&ep);
+        // the kernel log of an earlier start may name this port; only lines after it count
+        let seen = self.kernel_log().len();
         let log = std::fs::File::create(&self.log_path)?;
         let child = tokio::process::Command::new(&self.bin)
             .args(args)
@@ -165,9 +238,11 @@ impl Team {
             .kill_on_drop(true)
             .spawn()?;
         self.child = Some(child);
-        // no event: the channel is the team process's (base's `mcp::wait_for` reads it
-        // the same way); a short try, its exit ends the wait at once, 60 s a failure guard
+        // no event: the channel and the web's port are the team process's (base's
+        // `mcp::wait_for` reads the channel the same way); a short try, its exit ends the wait
+        // at once, 60 s a failure guard
         let end = crate::now() + 60.0;
+        let mut channel_up = false;
         while crate::now() < end {
             if let Some(st) = self
                 .child
@@ -180,20 +255,51 @@ impl Team {
                 )
                 .into());
             }
-            if ep.exists() {
+            if !channel_up && ep.exists() {
+                channel_up = true;
                 if let Some(m) = self.plant_default.clone() {
                     crate::cli::plant_provider_default(self, &m).await?;
                 }
-                return Ok(());
+            }
+            if channel_up {
+                let Some(port) = self.port else {
+                    return Ok(Started::Up);
+                };
+                let since = self
+                    .kernel_log()
+                    .get(seen..)
+                    .unwrap_or_default()
+                    .to_string();
+                if serve_failed(&since, port) {
+                    return Ok(Started::PortTaken(port));
+                }
+                if fantastic_e2e::http::request(port, "GET", PAGE, &[], b"", std::time::Duration::from_secs(3))
+                    .await
+                    .is_ok_and(|r| r.status == 200)
+                    // the page answered: from this team unless its own bind failed meanwhile
+                    && !serve_failed(self.kernel_log().get(seen..).unwrap_or_default(), port)
+                {
+                    return Ok(Started::Up);
+                }
             }
             crate::sleep(0.2).await;
         }
         Err(format!(
-            "team binary opened no MCP channel ({}) in 60s:\n{}",
+            "team binary opened no MCP channel ({}){} in 60s:\n{}",
             ep.display(),
+            self.port
+                .map(|p| format!(" or served no web UI on {p}"))
+                .unwrap_or_default(),
             crate::tail(&self.log(), 3000)
         )
         .into())
+    }
+
+    /// The kernel's own log (`.fantastic/cli/kernel.log`): a headless kernel writes its
+    /// warnings there, a web bind that failed among them.
+    #[must_use]
+    pub fn kernel_log(&self) -> String {
+        fantastic_e2e::oslayer::read_lossy(&self.state().join("cli").join("kernel.log"))
     }
 
     /// The headless start.

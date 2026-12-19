@@ -295,10 +295,11 @@ pub async fn start(t: &mut TeamCtx, s: Start) -> Result<()> {
         None => None,
     };
     let args = start_args(s.args.as_deref(), webui);
-    if let Some(port) = webui.filter(|p| args == webui_args(*p)) {
+    let own_webui = webui.is_some_and(|p| args == webui_args(p));
+    team.start(&args).await?;
+    if let Some(port) = team.port.filter(|_| own_webui) {
         println!("WEBUI {} http://127.0.0.1:{port}/", t.name);
     }
-    team.start(&args).await?;
     // a person's own bundle is a folder they write into the team's `bundles/`, and a record
     // they edit before the start (the provider's bundle, a test's field) is on disk: the
     // kernel reads both at its start only, so the first run seeds, stops, and starts again
@@ -312,6 +313,8 @@ pub async fn start(t: &mut TeamCtx, s: Start) -> Result<()> {
         for (id, fields) in &records {
             team.lay_record(id, fields)?;
         }
+        // the words of the first start: its port is the one the team took (#325)
+        let args = team.args.clone();
         team.start(&args).await?;
         t.team = Some(team);
     } else {
