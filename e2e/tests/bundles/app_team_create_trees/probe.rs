@@ -6,7 +6,6 @@ use fantastic_team_e2e::team::Team;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::time::Duration;
 use fantastic_e2e::browser::host_proc::Proc as HostProc;
 
 const TASK: &str = "Run a sub-lead and a project lead, each with a worker; delete what you created.";
@@ -51,39 +50,19 @@ impl Proc {
     }
 }
 
-/// No event: the port is another process's; a short try until it answers 200, `timeout` a
-/// failure guard.
-async fn wait_http(port: u16, path: &str, timeout: f64) -> bool {
-    let end = fantastic_team_e2e::now() + timeout;
-    while fantastic_team_e2e::now() < end {
-        if fantastic_e2e::http::request(port, "GET", path, &[], b"", Duration::from_secs(3)).await.is_ok_and(|r| r.status == 200) {
-            return true;
-        }
-        fantastic_team_e2e::sleep(0.2).await;
-    }
-    false
-}
-
-/// Run the binary's `webui` once in `folder`, so the team's first run seeds the team's agents
-/// from the blueprint (the CLI channel `mcp` with the shipped lines); stop the run. The CLI's key
-/// store keeps its shipped mode.
-async fn seed(t: &TeamCtx, folder: &Path, probe: &Team, v: &mut V) -> Result<()> {
+/// Run the binary's `webui` once in `folder` (a [`Team`] start: on a port taken meanwhile it
+/// starts again on another, #325), so the team's first run seeds the team's agents from the
+/// blueprint (the CLI channel `mcp` with the shipped lines); stop the run. The CLI's key store
+/// keeps its shipped mode. The port the run served is the app's.
+async fn seed(probe: &mut Team, v: &mut V) -> Result<u16> {
     let port = fantastic_e2e::host::free_port()?;
-    let argv = vec![t.binary.display().to_string(), "webui".into(), "--port".into(), port.to_string()];
-    let mut proc = Proc::spawn(&argv, &probe.env, folder, t.run_dir.join("seed.log"))?;
-    let up = wait_http(port, "/canvas_page/file/index.html", 30.0).await;
-    v.check("a first run seeds the directory", up, tail(&proc.log(), 600));
-    // no event: the channel file is the team process's; a short try, 30 s a failure guard
-    let end = fantastic_team_e2e::now() + 30.0;
-    while fantastic_team_e2e::now() < end && !team::channel(folder).exists() {
-        fantastic_team_e2e::sleep(0.3).await;
-    }
-    v.check("the first run writes its MCP channel", team::channel(folder).exists(), tail(&proc.log(), 600));
-    proc.p.term();
-    let stopped = proc.p.wait(30.0).await.is_some();
-    v.check("the seeding run stops", stopped, tail(&proc.log(), 600));
-    proc.p.stop().await;
-    Ok(())
+    let started = probe.start(&cli::webui_args(port)).await;
+    v.check("a first run seeds the directory and writes its MCP channel", started.is_ok(), format!("{started:?}\n{}", tail(&probe.log(), 600)));
+    started?;
+    let port = probe.port.unwrap_or(port);
+    let stopped = probe.stop().await.is_some();
+    v.check("the seeding run stops", stopped, tail(&probe.log(), 600));
+    Ok(port)
 }
 
 async fn ids_once_up(team: &Team) -> BTreeSet<String> {
@@ -100,9 +79,8 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     std::fs::create_dir_all(&folder)?;
     t.work = folder.clone();
     let env = vec![("E2E_MODEL_KEY".to_string(), keys.model_key.clone()), ("FANTASTIC_AGENTIC_RESOURCES".to_string(), "1".to_string())];
-    let probe = Team::new(&t.binary, &folder, &env);
-    seed(t, &folder, &probe, v).await?;
-    let port = fantastic_e2e::host::free_port()?;
+    let mut probe = Team::new(&t.binary, &folder, &env);
+    let port = seed(&mut probe, v).await?;
     // the app runs the team kernel in its own process (#377): no --binary
     let argv = vec![app.display().to_string(), "--port".into(), port.to_string(), "--dir".into(), folder.display().to_string()];
     let mut proc = Proc::spawn(&argv, &probe.env, &t.run_dir, t.run_dir.join("app.log"))?;

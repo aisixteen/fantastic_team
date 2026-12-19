@@ -181,25 +181,11 @@ fn a_headless_start_serves_the_web_ui_on_the_port_given_only() {
     assert_eq!(crate::cli::start_args(Some(&own), None), own);
 }
 
-/// #325: a port taken before the team bound it is read from the kernel log's bind line (for
-/// that port only), and the start words get a new `--port`, nothing else changed.
+/// #325: a start on a port taken before the team bound it starts again with a new `--port`
+/// in its words, nothing else changed.
 #[test]
-fn a_port_taken_before_the_bind_is_seen_and_the_words_get_a_new_port() {
+fn a_restart_gets_a_new_port_in_its_words() {
     let words = |a: &[&str]| a.iter().map(|s| (*s).to_string()).collect::<Vec<_>>();
-    let log = "2026-12-19T14:30:32Z  WARN canvas: reading its state\nwebapp web :54131 serve failed: Address already in use (os error 98)\n";
-    assert!(team::serve_failed(log, 54_131));
-    assert!(
-        !team::serve_failed(log, 5413),
-        "another port's line is not this one's"
-    );
-    assert!(!team::serve_failed(log, 54_132));
-    assert!(
-        !team::serve_failed(
-            "the team page: http://127.0.0.1:54131/ serve failed",
-            54_131
-        ),
-        "only fantastic-web's own line"
-    );
     let w = words(&["webui", "--port", "54131"]);
     assert_eq!(team::port_of(&w), Some(54_131));
     assert_eq!(

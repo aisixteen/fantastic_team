@@ -4,6 +4,7 @@
 
 use fantastic_e2e::browser::host_proc::Proc as HostProc;
 use fantastic_team_e2e::prelude::*;
+use fantastic_team_e2e::team::Team;
 use std::process::Stdio;
 use std::time::Duration;
 
@@ -46,7 +47,14 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     let Some(tauri) = fantastic_team_e2e::tauri_app() else { return Ok(()) };
     let folder = t.run_dir.join("team");
     std::fs::create_dir_all(&folder)?;
-    let port = fantastic_e2e::host::free_port()?;
+    // the port: a team start's in this folder (on a port taken meanwhile it starts again on
+    // another, #325), its run stopped before the app takes the port
+    let keys = t.fake_keys()?;
+    let mut seed = Team::new(&t.binary, &folder, &[("E2E_MODEL_KEY".into(), keys.model_key.clone())]);
+    let picked = fantastic_e2e::host::free_port()?;
+    seed.start(&cli::webui_args(picked)).await?;
+    let port = seed.port.unwrap_or(picked);
+    seed.stop().await;
     let log = t.run_dir.join("window.log");
     let f = std::fs::File::create(&log)?;
     let mut cmd = tokio::process::Command::new(&tauri);

@@ -76,13 +76,10 @@ pub fn tmp_path(dir: &Path) -> PathBuf {
     ))
 }
 
-/// How many ports a start tries before it gives up (each taken before the team bound it).
-const PORT_TRIES: usize = 5;
-
 /// How one start went.
 enum Started {
     Up,
-    /// The web UI's port was taken before the team bound it.
+    /// The web host is not running on its port: the port was taken before the team bound it.
     PortTaken(u16),
 }
 
@@ -105,16 +102,6 @@ pub fn with_port(args: &[String], port: u16) -> Vec<String> {
         }
     }
     out
-}
-
-/// Does the kernel log say the web host could not bind `port` (`webapp <id> :<port> serve
-/// failed: …`, fantastic-web's line)?
-#[must_use]
-pub fn serve_failed(kernel_log: &str, port: u16) -> bool {
-    let at = format!(" :{port} serve failed");
-    kernel_log
-        .lines()
-        .any(|l| l.starts_with("webapp ") && l.contains(&at))
 }
 
 /// One started team.
@@ -183,37 +170,31 @@ impl Team {
     }
 
     /// Start with fantastic's own words (`--headless`, `webui --port N`, …) and wait for the
-    /// channel file; with a `--port`, also for the web UI on it.
+    /// channel file; with a `--port`, also for the web host to run on it.
     ///
     /// A PORT TAKEN MEANWHILE (#325): a port from [`fantastic_e2e::host::free_port`] is free
     /// when picked and released before the team binds it, so another process may take it
-    /// first. The team then serves no web UI (its kernel log says `serve failed` for that
-    /// port) and goes on; the start stops it and starts again on a newly picked port, a few
-    /// times. [`Team::port`] and [`Team::args`] name the port the team serves.
+    /// first. The web host's `reflect` then says `running: false`; the start stops the team and
+    /// starts it again on a newly picked port, until the probe's own deadline ends it.
+    /// [`Team::port`] and [`Team::args`] name the port the team serves.
     ///
     /// # Errors
-    /// An early exit, no channel file in time, or every port tried was taken.
+    /// An early exit, or no channel file or web host in time.
     pub async fn start(&mut self, args: &[String]) -> Result<()> {
         let mut args = args.to_vec();
-        for _ in 0..PORT_TRIES {
+        loop {
             match self.start_once(&args).await? {
                 Started::Up => return Ok(()),
                 Started::PortTaken(port) => {
                     println!("  team: port {port} was taken before the team bound it; starting on another");
                     self.stop().await;
-                    let fresh = fantastic_e2e::host::free_port()?;
-                    args = with_port(&args, fresh);
+                    args = with_port(&args, fantastic_e2e::host::free_port()?);
                 }
             }
         }
-        Err(format!(
-            "the team's web UI found its port taken {PORT_TRIES} times:\n{}",
-            crate::tail(&self.kernel_log(), 2000)
-        )
-        .into())
     }
 
-    /// One start on `args`: up, or the web's port was taken (its kernel log says so).
+    /// One start on `args`: up, or the web host is not running on its port.
     async fn start_once(&mut self, args: &[String]) -> Result<Started> {
         self.args = args.to_vec();
         self.port = port_of(args);
@@ -221,8 +202,6 @@ impl Team {
         // below reads a fresh one only
         let ep = channel(&self.dir);
         let _ = std::fs::remove_file(&ep);
-        // the kernel log of an earlier start may name this port; only lines after it count
-        let seen = self.kernel_log().len();
         let log = std::fs::File::create(&self.log_path)?;
         let child = tokio::process::Command::new(&self.bin)
             .args(args)
@@ -235,11 +214,9 @@ impl Team {
             .kill_on_drop(true)
             .spawn()?;
         self.child = Some(child);
-        // no event: the channel and the web's port are the team process's (base's
-        // `mcp::wait_for` reads the channel the same way); a short try, its exit ends the wait
-        // at once, 60 s a failure guard
+        // no event: the channel is the team process's file (base's `mcp::wait_for` reads it the
+        // same way); a short try, its exit ends the wait at once, 60 s a failure guard
         let end = crate::now() + 60.0;
-        let mut channel_up = false;
         while crate::now() < end {
             if let Some(st) = self
                 .child
@@ -252,51 +229,52 @@ impl Team {
                 )
                 .into());
             }
-            if !channel_up && ep.exists() {
-                channel_up = true;
+            if ep.exists() {
                 if let Some(m) = self.plant_default.clone() {
                     crate::cli::plant_provider_default(self, &m).await?;
                 }
-            }
-            if channel_up {
                 let Some(port) = self.port else {
                     return Ok(Started::Up);
                 };
-                let since = self
-                    .kernel_log()
-                    .get(seen..)
-                    .unwrap_or_default()
-                    .to_string();
-                if serve_failed(&since, port) {
-                    return Ok(Started::PortTaken(port));
-                }
-                if fantastic_e2e::http::request(port, "GET", crate::page::PAGE, &[], b"", std::time::Duration::from_secs(3))
-                    .await
-                    .is_ok_and(|r| r.status == 200)
-                    // the page answered: from this team unless its own bind failed meanwhile
-                    && !serve_failed(self.kernel_log().get(seen..).unwrap_or_default(), port)
-                {
-                    return Ok(Started::Up);
-                }
+                return self.web_started(port).await;
             }
             crate::sleep(0.2).await;
         }
         Err(format!(
-            "team binary opened no MCP channel ({}){} in 60s:\n{}",
+            "team binary opened no MCP channel ({}) in 60s:\n{}",
             ep.display(),
-            self.port
-                .map(|p| format!(" or served no web UI on {p}"))
-                .unwrap_or_default(),
             crate::tail(&self.log(), 3000)
         )
         .into())
     }
 
-    /// The kernel's own log (`.fantastic/cli/kernel.log`): a headless kernel writes its
-    /// warnings there, a web bind that failed among them.
-    #[must_use]
-    pub fn kernel_log(&self) -> String {
-        fantastic_e2e::oslayer::read_lossy(&self.state().join("cli").join("kernel.log"))
+    /// Is the web host running on `port`? Its `reflect`'s `running` (the root's `web_id` names
+    /// the web host).
+    ///
+    /// # Errors
+    /// No `web_id` on the root, or a reflect with no `running`.
+    async fn web_started(&self, port: u16) -> Result<Started> {
+        // #325: needs base ci/batch-7 web bind settle. A failed web bind settles the web's boot
+        // with a refusal, so once the channel is up the web host's reflect says `running: false`
+        // for a port taken before the bind; on the current pin `running` is true until the
+        // bind fails.
+        let web = self
+            .root_record()
+            .and_then(|r| r["web_id"].as_str().map(str::to_string))
+            .ok_or("the root names no web_id")?;
+        let r = self.send_t(&web, json!({"type": "reflect"}), 30.0).await;
+        match r["result"]["running"].as_bool() {
+            Some(true) => Ok(Started::Up),
+            Some(false) => Ok(Started::PortTaken(port)),
+            None => Err(format!("the web host's reflect has no running: {r}").into()),
+        }
+    }
+
+    /// The root's record on disk.
+    fn root_record(&self) -> Option<Value> {
+        std::fs::read_to_string(self.state().join("agent.yaml"))
+            .ok()
+            .and_then(|t| serde_yaml::from_str::<Value>(&t).ok())
     }
 
     /// The headless start.
@@ -317,9 +295,8 @@ impl Team {
         // no event: the root record is the team process's file; a short try until it holds one
         let end = crate::now() + 30.0;
         loop {
-            let g = std::fs::read_to_string(self.state().join("agent.yaml"))
-                .ok()
-                .and_then(|t| serde_yaml::from_str::<Value>(&t).ok())
+            let g = self
+                .root_record()
                 .and_then(|v| v["guid"].as_str().map(str::to_string));
             if let Some(g) = g {
                 return Ok(g);
