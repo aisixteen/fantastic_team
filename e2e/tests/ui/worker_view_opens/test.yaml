@@ -1,0 +1,10 @@
+id: worker_view_opens
+group: ui
+title: 'a worker the lead made opens in its own chat from the agent list; what the person writes there reaches that worker only, and its answer shows in its chat alone'
+runner: probe.rs
+runtimes: [rust]
+costs: free
+timeout: 240
+plug: scripted
+setup: cli_base provider_{{provider_shape}} lead_one_two
+hard_stop_minutes: 6

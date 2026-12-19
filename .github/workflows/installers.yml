@@ -2,7 +2,7 @@
 # Builds the desktop app's UNSIGNED installers on each OS, the way aisixteen/fantastic's
 # installers.yml does (`cargo tauri bundle --no-sign --no-binary-patching` on binaries already
 # built), through the two scripts a laptop runs too:
-#   sh scripts/app.sh --target <triple>      the headless binary (staged as the app's sidecar) and the app
+#   sh scripts/app.sh --target <triple>      the app and the headless CLI (staged to ship beside it, #377)
 #   sh scripts/bundle.sh --target <triple>   the installers, SHA256SUMS and what is signed first
 # and keeps, 7 days, per OS:
 #   installer-<triple>   macOS: the DMG; Windows: the msi and the NSIS setup; Linux: the .deb
@@ -78,7 +78,7 @@ jobs:
           sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev libssl-dev build-essential
       - name: the tauri CLI (the crates.io one, no npm)
         run: cargo install tauri-cli --version 2.12.1 --locked
-      - name: the app and its sidecar
+      - name: the app and the headless CLI
         run: sh scripts/app.sh --target "$TARGET"
       - name: the installers, unsigned
         run: sh scripts/bundle.sh --target "$TARGET"

@@ -1,0 +1,9 @@
+id: tasks_view_counts_and_detail
+group: ui
+title: 'the task registry view, opened from the agent list in a real Chrome: its counts per state, its filters, a task''s detail, and a task added outside the page showing without a reload'
+runner: probe.rs
+runtimes: [rust]
+costs: free
+timeout: 240
+plug: scripted
+hard_stop_minutes: 6

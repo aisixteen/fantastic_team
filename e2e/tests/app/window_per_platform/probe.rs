@@ -1,5 +1,5 @@
-//! app/window_per_platform (#37): the packaged window opens on the web UI, and closing it stops
-//! the headless child. The scripted Linux leg; a Skip without the window build, a display or
+//! app/window_per_platform (#37): the packaged window opens on the web UI (the kernel runs in the app's
+//! own process), and closing it ends the app and closes the port. The scripted Linux leg; a Skip without the window build, a display or
 //! xdotool.
 
 use fantastic_e2e::browser::host_proc::Proc as HostProc;
@@ -26,18 +26,6 @@ fn missing() -> Vec<String> {
     out
 }
 
-/// The pids whose parent is `pid` (`ps`).
-fn children_of(pid: u32) -> Vec<u32> {
-    let out = std::process::Command::new("ps").args(["-A", "-o", "pid=,ppid="]).output().map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
-    out.lines()
-        .filter_map(|l| {
-            let mut it = l.split_whitespace();
-            let (c, p) = (it.next()?.parse::<u32>().ok()?, it.next()?.parse::<u32>().ok()?);
-            (p == pid).then_some(c)
-        })
-        .collect()
-}
-
 /// No event: a short try until `f` holds, `timeout` a guard.
 async fn until(timeout: f64, mut f: impl FnMut() -> bool) -> bool {
     let end = fantastic_team_e2e::now() + timeout;
@@ -62,7 +50,7 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     let log = t.run_dir.join("window.log");
     let f = std::fs::File::create(&log)?;
     let mut cmd = tokio::process::Command::new(&tauri);
-    cmd.args(["--binary", &t.binary.display().to_string(), "--port", &port.to_string(), "--dir", &folder.display().to_string()])
+    cmd.args(["--port", &port.to_string(), "--dir", &folder.display().to_string()])
         .env_clear()
         .env("PATH", fantastic_team_e2e::path_var())
         .envs(fantastic_team_e2e::display_env())
@@ -78,9 +66,6 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     let path = url.splitn(4, '/').nth(3).map(|p| format!("/{p}")).unwrap_or_default();
     let answers = fantastic_e2e::http::request(port, "GET", &path, &[], b"", Duration::from_secs(5)).await.is_ok_and(|r| r.status == 200);
     v.check("the web UI answers", answers, url.clone());
-    let kids = children_of(w.pid());
-    v.check("one headless child", kids.len() == 1, format!("{kids:?}"));
-    let kid = kids.first().copied().unwrap_or(0);
     let mut wid = String::new();
     let pid = w.pid().to_string();
     until(30.0, || {
@@ -94,7 +79,6 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
         let _ = std::process::Command::new("xdotool").args(["windowquit", &wid]).output();
     }
     v.check("closing the window ends the app", w.wait(30.0).await.is_some(), tail(&read(), 400));
-    v.check("the headless child is gone", kid > 0 && until(15.0, || !fantastic_e2e::oslayer::pid_alive(kid)).await, "");
     let refused = until(10.0, || std::net::TcpStream::connect(("127.0.0.1", port)).is_err()).await;
     v.check("the port refuses connections", refused, "");
     w.stop().await;

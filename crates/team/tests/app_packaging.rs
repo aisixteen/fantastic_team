@@ -328,8 +328,8 @@ fn bundle_fragment() -> serde_json::Value {
     serde_json::from_str(&text).expect("tauri.bundle.json parses as JSON")
 }
 
-/// The fragment `scripts/bundle.sh` merges at bundle time adds the headless binary as the app's
-/// sidecar, and nothing else. The main config has no `externalBin`, so a plain
+/// The fragment `scripts/bundle.sh` merges at bundle time adds the headless CLI beside the app
+/// (the installers ship both, #377; the app never starts it), and nothing else. The main config has no `externalBin`, so a plain
 /// `cargo build --features tauri` needs no staged binary.
 #[test]
 fn bundle_fragment_adds_only_the_headless_sidecar() {
