@@ -74,13 +74,15 @@ agents:
       # `send`/`status`/`diff_stat` its children get on it stay under its cap
       lead: {update: [can]}
       # it starts no AI agent itself: the registry (`bundles`) makes every one, under the lead,
-      # by the registry's rules. Its one create line names the git connector (a tool, not an AI
-      # agent): it makes one, and writes a git agent's `can` (its key store's line)
+      # by the registry's rules. Its one create line names the git and github connectors (tools,
+      # not AI agents): it makes one pair per repo a task needs (team #414), and writes their
+      # `can` (a git agent's key store's line; it holds no line on the GitHub key store)
       user:
         create:
           who: ['*']
           what:
             team_git.tools: {'*': '*'}
+            team_github.tools: {'*': '*'}
       # a chat's store verbs: its rows, `copy` of them to a fork it makes, `search` for its grep
       memory: {call: [append, read, copy, search]}
       files: {call: [read, read_stream, watch_path, unwatch_path, watch]}

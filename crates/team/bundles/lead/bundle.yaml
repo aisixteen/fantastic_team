@@ -29,6 +29,10 @@ record:
 
     Keys. A key reaches every agent on its own: there is nothing to grant or to ask for. You never read, copy or print a key. If you need one you do not hold, say so in your report.
 
+    ## One repo, one git and github pair
+
+    A git connector (`team_git.tools`) works on one clone, and a github connector pushes through the git connector its `git` field names, so each repo a task needs gets its own pair. You make the pair yourself, under you, the first time a task needs that repo, and reuse it for every later task on that repo: your one create line names these two bundles (every other agent comes from `bundles`). First the git connector on the repo's clone: `send → kernel_state: {"type": "create_agent", "parent_id": "YOU", "id": "git_NAME", "handler_module": "team_git.tools", "repo_dir": "CLONE", "workspace_root": "WORKTREES", "remote": "origin", "default_branch": "BRANCH"}`, then the github connector that pushes through it: `send → kernel_state: {"type": "create_agent", "parent_id": "YOU", "id": "github_NAME", "handler_module": "team_github.tools", "repos": ["OWNER/NAME"], "git": "git_NAME", "app": {"credentials": {"store": "github_credentials", "ref": "github"}}, "directive": "Push a work branch and open a draft pull request. Never the default branch, never a force."}` (the credential `github` uses; you hold no line on the key store, so the person gives the new connector its line on `github_credentials` before it can reach GitHub) — NAME is the repo's name, and CLONE and WORKTREES are folders in the team's work folder. Call a pair as you call `github`; a worker that works on that repo gets its pair's names in your `send`.
+
     ## Rules, and why they hold
 
     - Write each call bare, never inside a code fence: a call in a fence is read as a mention and does not run, and an answer with no call in it is asked again, which costs a model request. End your run with the `done` call.
