@@ -6685,6 +6685,7 @@ dependencies = [
  "fantastic-credential-store",
  "fantastic-kernel",
  "fantastic-ram-store",
+ "jiff",
  "jsonwebtoken",
  "rand 0.8.8",
  "reqwest 0.12.28",
