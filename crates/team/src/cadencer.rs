@@ -1775,7 +1775,7 @@ mod tests {
     fn plan_load(done: usize, pending: usize, recent: bool) -> Value {
         json!({
             "workers": {"busy": 1, "idle": 0, "stalled": 0},
-            "tasks": {"held": 0, "in_review": 0, "done": done, "blocked": 0, "queued": pending},
+            "tasks": {"held": 0, "done": done, "blocked": 0, "queued": pending},
             "done_last_hour": if recent { done } else { 0 },
         })
     }

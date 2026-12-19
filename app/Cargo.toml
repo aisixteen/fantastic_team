@@ -1,6 +1,6 @@
 [package]
 name = "fantastic-team-app"
-description = "AISixteen Fantastic Team app: a thin window over the headless binary's --port web UI (#37)."
+description = "AISixteen Fantastic Team app: a window over the team kernel it runs in its own process (#37, #377)."
 version.workspace = true
 edition.workspace = true
 license.workspace = true

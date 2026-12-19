@@ -1,0 +1,39 @@
+[
+ {
+  "calls": [
+   {
+    "target": "bundles",
+    "type": "create",
+    "args": {
+     "bundle": "worker",
+     "id": "w1",
+     "model": "scripted-model"
+    }
+   }
+  ]
+ },
+ {
+  "calls": [
+   {
+    "target": "bundles",
+    "type": "create",
+    "args": {
+     "bundle": "worker",
+     "id": "w2",
+     "model": "scripted-model"
+    }
+   }
+  ]
+ },
+ {
+  "calls": [
+   {
+    "name": "done"
+   }
+  ]
+ },
+ {
+  "lane": "w1",
+  "text": "hello from w1"
+ }
+]

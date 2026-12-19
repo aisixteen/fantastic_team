@@ -32,6 +32,16 @@ function checksText(checks) {
   if (failed) out.push(failed + " failed");
   return out.join(", ");
 }
+// the credentials line: what the connector's auth read says (its note, else its mode); the
+// credential's value is never in a reply, so never shown
+function credentialsText(auth) {
+  var note = auth && typeof auth.note === "string" ? auth.note : "";
+  if (note) return note;
+  var m = auth && typeof auth.mode === "string" ? auth.mode : "";
+  if (m === "app") return "an app id and key (the value is never shown)";
+  if (m === "personal") return "a personal token (the value is never shown)";
+  return "-";
+}
 function reviewText(state) { var s = txt(state).replace(/_/g, " "); return s === "" ? "-" : s; }
 function shortSha(sha) { return txt(sha).slice(0, 7) || "-"; }
 // the number an input holds, or null
@@ -103,6 +113,7 @@ function render(r) {
   (Array.isArray(r.repos) ? r.repos : []).forEach(function (x) { put(allow, pillOf(txt(x)), document.createTextNode(" ")); });
   kvRow(dl, "allowlist", allow);
   kvRow(dl, "api url", h("span", "m", txt(r.api_url) || "-"));
+  kvRow(dl, "credentials", h("span", "t2", credentialsText(r.auth)));
   put(idn, put(h("div", "in"), dl));
 
   var calls = newestFirst(r.recent_calls);

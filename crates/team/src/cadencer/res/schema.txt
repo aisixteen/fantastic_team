@@ -71,7 +71,7 @@ Name the parent (kept as `cadencer_parent`, persisted in the agent record and re
 The parent's id.
 
 @@ verb.status
-The cadencer's state. Returns {settings, ticks, last_beat_s, next_beat_s, digests_sent, digest_bytes_per_hour, load}; load is the bundles registry's counts (workers busy/idle/stalled per group, tasks held/in_review/done/blocked/queued, done_last_hour) and carries no mode.
+The cadencer's state. Returns {settings, ticks, last_beat_s, next_beat_s, digests_sent, digest_bytes_per_hour, load}; load is the bundles registry's counts (workers busy/idle/stalled per group, tasks held/done/blocked/queued, done_last_hour) and carries no mode.
 
 @@ record.Record
 The cadencer's own record fields.

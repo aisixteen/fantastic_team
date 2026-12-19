@@ -50,7 +50,7 @@ case "$APP_OS" in
     cp "$ONE" "$INST/fantastic_team_app-$TARGET.dmg"
     one "$B"/macos/*.app
     [ "$(basename "$ONE")" = "Fantastic Team.app" ] || { echo "bundle.sh: the app is $ONE, not Fantastic Team.app" >&2; exit 1; }
-    # the launcher starts the headless binary that sits beside its own executable
+    # every installer ships the headless CLI beside the app (#377)
     cmp "$ONE/Contents/MacOS/fantastic_team" "$SIDECAR"
     mkdir -p "$SIGN"
     tar -cf "$SIGN/fantastic_team_app-$TARGET.app.tar" -C "$B/macos" "Fantastic Team.app"
