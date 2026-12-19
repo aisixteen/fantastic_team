@@ -136,6 +136,12 @@ mod tests {
             )
             .mount(gh)
             .await;
+        // the repeat check (#450): no open pull request of the branch yet
+        Mock::given(method("GET"))
+            .and(path("/repos/acme/widgets/pulls"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!([])))
+            .mount(gh)
+            .await;
         Mock::given(method("POST"))
             .and(path("/repos/acme/widgets/pulls"))
             .respond_with(ResponseTemplate::new(201).set_body_json(json!({
@@ -157,7 +163,11 @@ mod tests {
             }))
             .await;
         assert_eq!(reply["number"], json!(7), "{reply}");
-        let reqs = requests_to(&f.gh, "/repos/acme/widgets/pulls").await;
+        let reqs: Vec<_> = requests_to(&f.gh, "/repos/acme/widgets/pulls")
+            .await
+            .into_iter()
+            .filter(|r| r.method.as_str() == "POST")
+            .collect();
         assert_eq!(reqs.len(), 1);
         let sent: Value = serde_json::from_slice(&reqs[0].body).unwrap();
         assert_eq!(sent["body"], json!(format!("Hello\n\n{}", footer(&rec()))));
@@ -175,7 +185,11 @@ mod tests {
             }))
             .await;
         assert_eq!(reply["number"], json!(7), "{reply}");
-        let reqs = requests_to(&f.gh, "/repos/acme/widgets/pulls").await;
+        let reqs: Vec<_> = requests_to(&f.gh, "/repos/acme/widgets/pulls")
+            .await
+            .into_iter()
+            .filter(|r| r.method.as_str() == "POST")
+            .collect();
         let sent: Value = serde_json::from_slice(&reqs[0].body).unwrap();
         assert_eq!(sent["body"], json!("Hello"));
     }

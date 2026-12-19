@@ -159,7 +159,7 @@ pub struct Assign {
     pub fork_from: Option<ForkFrom>,
 }
 
-/// The lead's way to update a task's state and facts. At least one of `status` and the three facts is required, else `missing_arg` for status. Returns the entry.
+/// The lead's way to update a task's state and facts. At least one of `status` and the three facts is required, else `missing_arg` for status. A task that is or becomes `running` gets `lease_until` (epoch seconds) renewed to ten minutes from now; any other state clears it. Returns the entry.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Status {
@@ -195,7 +195,7 @@ pub struct Report {
     pub usage: Option<Usage>,
 }
 
-/// The tasks, sorted by id. Returns {tasks:[entry], usage:{input_tokens, cache_read_tokens, cache_write_tokens, output_tokens}}; usage is the sum of the returned tasks' last usage (none counts 0).
+/// The tasks, sorted by id. A `running` task whose `lease_until` has passed is first taken back to `waiting` (its holder and history kept). Returns {tasks:[entry], usage:{input_tokens, cache_read_tokens, cache_write_tokens, output_tokens}}; usage is the sum of the returned tasks' last usage (none counts 0).
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct List {
@@ -224,7 +224,6 @@ pub struct Get {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Pull {}
-
 
 fantastic_kernel::verbs! {
     texts: crate::SCHEMA_TEXTS;

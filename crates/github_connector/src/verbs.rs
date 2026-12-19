@@ -34,7 +34,7 @@ pub struct Push {
     pub force: Option<bool>,
 }
 
-/// Open a pull request, as a draft only. Returns {repo, number, url, draft, base}.
+/// Open a pull request, as a draft only; an open pull request from the same branch is answered instead of a second one. Returns {repo, number, url, draft, base}.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PrCreate {
@@ -122,7 +122,7 @@ pub struct LabelEvents {
     pub number: u64,
 }
 
-/// Comment on an issue or pull request. Returns {repo, number, comment_id, url}.
+/// Comment on an issue or pull request; a comment with the same body this credential made there in the last hour is answered instead of a second one. Returns {repo, number, comment_id, url}.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Comment {
@@ -264,7 +264,7 @@ pub struct IssueEdit {
     pub new: String,
 }
 
-/// Open an issue as the app; with `project`, also add it to that board. Returns {repo, number, url, added_to_board}.
+/// Open an issue as the app; with `project`, also add it to that board. An issue with the same title this credential opened in the last hour is answered instead of a second one. Returns {repo, number, url, added_to_board}.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct IssueCreate {
@@ -354,7 +354,6 @@ pub struct ReadFile {
     #[schemars(length(min = 1))]
     pub r#ref: Option<String>,
 }
-
 
 fantastic_kernel::verbs! {
     texts: crate::SCHEMA_TEXTS;

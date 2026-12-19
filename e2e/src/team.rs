@@ -354,7 +354,10 @@ impl Team {
             bundles.iter().map(|b| json!(b)).collect()
         };
         let r = self
-            .result("kernel", json!({"type": "reflect", "tree": "ids", "handler_modules": names}))
+            .result(
+                "kernel",
+                json!({"type": "reflect", "tree": "ids", "handler_modules": names}),
+            )
             .await;
         let mut ids: Vec<String> = r["tree"]
             .as_array()
@@ -492,6 +495,17 @@ impl Team {
         }
     }
 
+    /// SIGKILL, no drain (a preemptible host gone at once, team #450): the exit code (the
+    /// signal as its negative number).
+    pub async fn kill(&mut self) -> Option<i32> {
+        let mut child = self.child.take()?;
+        if let Ok(Some(st)) = child.try_wait() {
+            return Some(exit_code(st));
+        }
+        let _ = child.kill().await;
+        child.wait().await.ok().map(exit_code)
+    }
+
     /// What the team printed so far.
     #[must_use]
     pub fn log(&self) -> String {
@@ -562,14 +576,24 @@ pub async fn merge_can(team: &Team, agent: &str, lines: Map<String, Value>) -> R
 ///
 /// # Errors
 /// The kernel refused it.
-pub async fn merge_rules(team: &Team, create: &[(&str, &[&str])], lines: &[(&str, Value)]) -> Result<Value> {
+pub async fn merge_rules(
+    team: &Team,
+    create: &[(&str, &[&str])],
+    lines: &[(&str, Value)],
+) -> Result<Value> {
     let have = team.agents().await;
-    let mut rules = have.get("bundles").map(|a| a["rules"].clone()).unwrap_or(Value::Null);
+    let mut rules = have
+        .get("bundles")
+        .map(|a| a["rules"].clone())
+        .unwrap_or(Value::Null);
     if !rules.is_object() {
         rules = json!({"create": {}, "lines": {}});
     }
     for (asker, kinds) in create {
-        let list = rules["create"][*asker].as_array().cloned().unwrap_or_default();
+        let list = rules["create"][*asker]
+            .as_array()
+            .cloned()
+            .unwrap_or_default();
         let mut list: Vec<Value> = list;
         for k in *kinds {
             if !list.iter().any(|v| v == k) {

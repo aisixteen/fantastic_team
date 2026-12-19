@@ -317,6 +317,13 @@ async fn pr_create_is_a_draft_on_the_default_branch() {
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({"default_branch": "trunk"})))
         .mount(&f.gh)
         .await;
+    Mock::given(method("GET"))
+        .and(path("/repos/acme/widgets/pulls"))
+        .and(query_param("head", "acme:work/x"))
+        .and(query_param("state", "open"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!([])))
+        .mount(&f.gh)
+        .await;
     Mock::given(method("POST"))
         .and(path("/repos/acme/widgets/pulls"))
         .and(body_json(json!({
@@ -606,6 +613,11 @@ async fn label_events_missing_issue_is_a_clear_error() {
 async fn comment_posts_the_body() {
     let f = fx(json!({})).await;
     mock_app(&f.gh).await;
+    Mock::given(method("GET"))
+        .and(path("/repos/acme/widgets/issues/3/comments"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!([])))
+        .mount(&f.gh)
+        .await;
     Mock::given(method("POST"))
         .and(path("/repos/acme/widgets/issues/3/comments"))
         .and(body_json(json!({"body": "hi"})))
@@ -897,6 +909,11 @@ async fn patch_bodies_to(gh: &MockServer, p: &str) -> Vec<Value> {
 async fn issue_create_posts_as_the_app_and_adds_to_board() {
     let f = fx(json!({})).await;
     mock_app(&f.gh).await;
+    Mock::given(method("GET"))
+        .and(path("/repos/acme/widgets/issues"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!([])))
+        .mount(&f.gh)
+        .await;
     Mock::given(method("POST"))
         .and(path("/repos/acme/widgets/issues"))
         .and(body_json(json!({"title": "T", "body": "B"})))
@@ -924,7 +941,8 @@ async fn issue_create_posts_as_the_app_and_adds_to_board() {
     let want = format!("Bearer {}", token());
     assert_eq!(
         auth_headers_to(&f.gh, "/repos/acme/widgets/issues").await,
-        vec![want]
+        vec![want.clone(), want],
+        "the repeat check's list and the create, both as the app"
     );
     let gql = requests_to(&f.gh, "/graphql").await;
     assert_eq!(gql.len(), 1);
@@ -1671,4 +1689,195 @@ async fn the_connector_is_drawn_by_its_renderer() {
         !line.contains("reflect") && !line.contains("docs"),
         "{line}"
     );
+}
+
+/// THE REPEAT CHECK (#450): a create made again after a kill answers what the first try made.
+mod repeat_after_a_kill {
+    use super::*;
+
+    fn now_iso(back: u64) -> String {
+        crate::repeat::iso(crate::app::now_secs() - back)
+    }
+
+    async fn posts_to(gh: &MockServer, p: &str) -> usize {
+        requests_to(gh, p)
+            .await
+            .iter()
+            .filter(|r| r.method.as_str() == "POST")
+            .count()
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn pr_create_answers_the_open_pull_request_of_its_branch() {
+        let f = fx(json!({})).await;
+        mock_app(&f.gh).await;
+        Mock::given(method("GET"))
+            .and(path("/repos/acme/widgets"))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(json!({"default_branch": "main"})),
+            )
+            .mount(&f.gh)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/repos/acme/widgets/pulls"))
+            .and(query_param("head", "acme:work/x"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!([
+                {"number": 4, "html_url": "https://x/pull/4", "draft": true, "base": {"ref": "main"}}
+            ])))
+            .mount(&f.gh)
+            .await;
+        let r = f
+            .call(json!({"type": "pr_create", "repo": "acme/widgets", "branch": "work/x", "title": "T"}))
+            .await;
+        assert_eq!(
+            r,
+            json!({"repo": "acme/widgets", "number": 4, "url": "https://x/pull/4", "draft": true, "base": "main"})
+        );
+        assert_eq!(
+            posts_to(&f.gh, "/repos/acme/widgets/pulls").await,
+            0,
+            "no second pull request"
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn comment_answers_its_own_same_body_from_the_last_hour() {
+        let f = fx(json!({})).await;
+        mock_app(&f.gh).await;
+        Mock::given(method("GET"))
+            .and(path("/repos/acme/widgets/issues/3/comments"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!([
+                {"id": 1, "body": "hi", "html_url": "https://x/1", "created_at": now_iso(60),
+                 "user": {"login": "someone"}},
+                {"id": 2, "body": "hi", "html_url": "https://x/2", "created_at": now_iso(7200),
+                 "performed_via_github_app": {"id": 12345}},
+                {"id": 3, "body": "hi", "html_url": "https://x/3", "created_at": now_iso(60),
+                 "performed_via_github_app": {"id": 12345}}
+            ])))
+            .mount(&f.gh)
+            .await;
+        let r = f
+            .call(json!({"type": "comment", "repo": "acme/widgets", "number": 3, "body": "hi"}))
+            .await;
+        assert_eq!(
+            r["comment_id"], 3,
+            "only the app's own, from the last hour: {r}"
+        );
+        assert_eq!(r["url"], "https://x/3", "{r}");
+        assert_eq!(
+            posts_to(&f.gh, "/repos/acme/widgets/issues/3/comments").await,
+            0
+        );
+        let since = &requests_to(&f.gh, "/repos/acme/widgets/issues/3/comments").await[0];
+        let asked: Vec<(String, String)> = since
+            .url
+            .query_pairs()
+            .map(|(k, v)| (k.into(), v.into()))
+            .collect();
+        assert!(asked.iter().any(|(k, _)| k == "since"), "{asked:?}");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn comment_with_another_body_is_made() {
+        let f = fx(json!({})).await;
+        mock_app(&f.gh).await;
+        Mock::given(method("GET"))
+            .and(path("/repos/acme/widgets/issues/3/comments"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!([
+                {"id": 3, "body": "hello", "created_at": now_iso(60), "performed_via_github_app": {"id": 12345}}
+            ])))
+            .mount(&f.gh)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/repos/acme/widgets/issues/3/comments"))
+            .respond_with(
+                ResponseTemplate::new(201)
+                    .set_body_json(json!({"id": 8, "html_url": "https://x/8"})),
+            )
+            .mount(&f.gh)
+            .await;
+        let r = f
+            .call(json!({"type": "comment", "repo": "acme/widgets", "number": 3, "body": "hi"}))
+            .await;
+        assert_eq!(r["comment_id"], 8, "{r}");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn issue_create_answers_its_own_same_title_and_still_adds_it_to_the_board() {
+        let f = fx(json!({})).await;
+        mock_app(&f.gh).await;
+        Mock::given(method("GET"))
+            .and(path("/repos/acme/widgets/issues"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!([
+                {"number": 6, "title": "T", "pull_request": {}, "created_at": now_iso(60),
+                 "performed_via_github_app": {"id": 12345}},
+                {"number": 5, "title": "T", "html_url": "https://x/5", "node_id": "I_5",
+                 "created_at": now_iso(60), "performed_via_github_app": {"id": 12345}}
+            ])))
+            .mount(&f.gh)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/graphql"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "data": {"addProjectV2ItemById": {"item": {"id": "PVTI_1"}}}
+            })))
+            .mount(&f.gh)
+            .await;
+        let r = f
+            .call(json!({"type": "issue_create", "repo": "acme/widgets", "title": "T", "body": "B", "project": "PVT_1"}))
+            .await;
+        assert_eq!(
+            r["number"], 5,
+            "the issue, not the pull request of that title: {r}"
+        );
+        assert_eq!(r["added_to_board"], true, "{r}");
+        assert_eq!(posts_to(&f.gh, "/repos/acme/widgets/issues").await, 0);
+        let gql = requests_to(&f.gh, "/graphql").await;
+        let sent: Value = serde_json::from_slice(&gql[0].body).unwrap();
+        assert_eq!(sent["variables"]["content"], "I_5", "{sent}");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_personal_token_matches_its_own_login() {
+        let f = fx_fields(json!({}), json!({"token": pat()})).await;
+        Mock::given(method("GET"))
+            .and(path("/user"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({"login": "ann"})))
+            .mount(&f.gh)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/repos/acme/widgets/issues/3/comments"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!([
+                {"id": 1, "body": "hi", "created_at": now_iso(60), "user": {"login": "bob"}},
+                {"id": 2, "body": "hi", "created_at": now_iso(60), "user": {"login": "ann"}}
+            ])))
+            .mount(&f.gh)
+            .await;
+        let r = f
+            .call(json!({"type": "comment", "repo": "acme/widgets", "number": 3, "body": "hi"}))
+            .await;
+        assert_eq!(r["comment_id"], 2, "{r}");
+        assert!(!r.to_string().contains(&pat()), "{r}");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_failed_check_creates_nothing() {
+        let f = fx(json!({})).await;
+        mock_app(&f.gh).await;
+        Mock::given(method("GET"))
+            .and(path("/repos/acme/widgets/issues/3/comments"))
+            .respond_with(
+                ResponseTemplate::new(502).set_body_json(json!({"message": "Bad Gateway"})),
+            )
+            .mount(&f.gh)
+            .await;
+        let r = f
+            .call(json!({"type": "comment", "repo": "acme/widgets", "number": 3, "body": "hi"}))
+            .await;
+        assert!(r["error"].as_str().unwrap_or("").contains("502"), "{r}");
+        assert_eq!(
+            posts_to(&f.gh, "/repos/acme/widgets/issues/3/comments").await,
+            0
+        );
+    }
 }

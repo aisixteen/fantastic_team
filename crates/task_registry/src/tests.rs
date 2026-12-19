@@ -76,9 +76,7 @@ impl Handler for SpyBundle {
     }
 }
 
-const WRITE_VERBS: [&str; 7] = [
-    "add", "assign", "status", "report", "list", "get", "pull",
-];
+const WRITE_VERBS: [&str; 7] = ["add", "assign", "status", "report", "list", "get", "pull"];
 
 /// A complete call of `verb` (the entry refuses an incomplete one before the registry
 /// is asked anything).
@@ -1238,9 +1236,15 @@ async fn reflect_carries_the_html_view_with_its_two_read_calls() {
             .await;
         }
         let refl = send(&r.kernel, id, json!({"type": "reflect"})).await;
-        assert!(refl.get("view").is_none(), "the registry is drawn by its renderer: {refl}");
+        assert!(
+            refl.get("view").is_none(),
+            "the registry is drawn by its renderer: {refl}"
+        );
         let bytes = team_agent_view::renderer(VIEW, &[]);
-        assert!(bytes.contains("var ME = ctx.id;"), "the view knows its agent");
+        assert!(
+            bytes.contains("var ME = ctx.id;"),
+            "the view knows its agent"
+        );
         assert!(!bytes.contains("{{agent}}"), "the placeholder is filled");
     }
     // a disabled registry is drawn too: the view shows the refusal
@@ -1607,4 +1611,115 @@ async fn pull_is_refused_to_an_agent_without_the_grant() {
     );
     let all = r.call("lead", json!({"type": "list"})).await;
     assert_eq!(all["tasks"], json!([]), "{all}");
+}
+
+/// THE LEASE (#450): a running task's `status` calls renew its lease; a `list` takes a
+/// lapsed one back to waiting.
+mod lease {
+    use super::*;
+
+    fn now() -> u64 {
+        fantastic_ai::helpers::now_secs() as u64
+    }
+
+    /// A snapshot of `entry` written straight to the store, as the registry: what a run
+    /// killed long ago left behind.
+    async fn plant(r: &Rig, entry: Value) {
+        let row = json!({"kind": "task", "task_id": entry["id"], "content": entry});
+        let out = r
+            .call_on(&r.reg, &r.store, json!({"type": "append", "rows": [row]}))
+            .await;
+        assert!(out.get("error").is_none(), "plant: {out}");
+    }
+
+    fn running(id: &str, lease_until: Value) -> Value {
+        json!({
+            "id": id, "parent": null, "source": "src", "update_to": "src",
+            "holder": "sublead", "history": [{"from": null, "to": "sublead", "by": "lead", "at": 1}],
+            "status": "running", "report": null, "versions": [], "source_version": null,
+            "fork_from": null, "usage": null, "lease_until": lease_until,
+        })
+    }
+
+    #[tokio::test]
+    async fn running_holds_a_lease_that_every_status_call_renews_and_other_states_clear() {
+        let tmp = TempDir::new().unwrap();
+        let r = rig(&tmp).await;
+        let added = r.add("lead", "t1", json!({})).await;
+        assert_eq!(
+            added["lease_until"],
+            Value::Null,
+            "a waiting task holds no lease: {added}"
+        );
+        let t0 = now();
+        let run = r
+            .call(
+                "lead",
+                json!({"type": "status", "id": "t1", "status": "running"}),
+            )
+            .await;
+        let lease = run["lease_until"].as_u64().expect("a lease");
+        assert!(lease >= t0 + LEASE_S && lease <= now() + LEASE_S, "{run}");
+        // a status call with only a fact renews it too: the task stays running
+        let again = r
+            .call(
+                "lead",
+                json!({"type": "status", "id": "t1", "source_version": "v2"}),
+            )
+            .await;
+        assert!(again["lease_until"].as_u64().unwrap() >= lease, "{again}");
+        let done = r
+            .call(
+                "lead",
+                json!({"type": "status", "id": "t1", "status": "done"}),
+            )
+            .await;
+        assert_eq!(done["lease_until"], Value::Null, "{done}");
+        let born = r.add("lead", "t2", json!({"status": "running"})).await;
+        assert!(
+            born["lease_until"].as_u64().is_some(),
+            "added running: {born}"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_list_takes_a_lapsed_running_task_back_to_waiting_once() {
+        let tmp = TempDir::new().unwrap();
+        let r = rig(&tmp).await;
+        plant(&r, running("dead", json!(now() - 1))).await;
+        plant(&r, running("alive", json!(now() + LEASE_S))).await;
+        plant(&r, running("old", Value::Null)).await;
+        let mut rx = watcher(&r, "_t_view").await;
+        let listed = r.call("lead", json!({"type": "list"})).await;
+        let by_id = |id: &str| {
+            listed["tasks"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|t| t["id"] == id)
+                .cloned()
+                .unwrap()
+        };
+        let dead = by_id("dead");
+        assert_eq!(dead["status"], "waiting", "{dead}");
+        assert_eq!(dead["lease_until"], Value::Null, "{dead}");
+        assert_eq!(dead["holder"], "sublead", "the holder is kept: {dead}");
+        assert_eq!(dead["history"].as_array().unwrap().len(), 1, "{dead}");
+        assert_eq!(by_id("alive")["status"], "running");
+        assert_eq!(
+            by_id("old")["status"],
+            "running",
+            "an entry from before the lease is kept"
+        );
+        assert_eq!(
+            changes(&mut rx),
+            vec![json!({"type": CHANGED, "change": "requeue", "task": "dead"})]
+        );
+        let got = r.call("lead", json!({"type": "get", "id": "dead"})).await;
+        assert_eq!(got["status"], "waiting", "stored: {got}");
+        let rows = task_rows(&r).await;
+        r.call("lead", json!({"type": "list"})).await;
+        assert_eq!(task_rows(&r).await, rows, "a second list writes nothing");
+        assert_eq!(changes(&mut rx), Vec::<Value>::new());
+    }
 }

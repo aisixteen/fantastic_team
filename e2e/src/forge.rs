@@ -220,13 +220,16 @@ impl Forge {
     /// `POST /repos/acme/widgets/issues/1/comments`, with their JSON bodies.
     #[must_use]
     pub fn comments(&self) -> Vec<(Rec, Value)> {
-        self.to("POST", &format!("/repos/{REPO}/issues/{ISSUE_NUMBER}/comments"))
-            .into_iter()
-            .map(|r| {
-                let j = r.json();
-                (r, j)
-            })
-            .collect()
+        self.to(
+            "POST",
+            &format!("/repos/{REPO}/issues/{ISSUE_NUMBER}/comments"),
+        )
+        .into_iter()
+        .map(|r| {
+            let j = r.json();
+            (r, j)
+        })
+        .collect()
     }
     /// More open issues (numbers 2..) for the issue listing.
     pub fn set_extra_issues(&self, n: u64) {
@@ -626,7 +629,24 @@ fn api(root: &Path, st: &Arc<Mutex<State>>, token: &str, r: &Req) -> (u16, Value
         );
     }
     if m == "GET" && p == format!("{base}/pulls") {
-        return (200, json!([]));
+        // the open pull requests, of one head (`owner:branch`) when the query names it
+        let head = r
+            .query
+            .split('&')
+            .find_map(|kv| kv.strip_prefix("head="))
+            .map(|h| h.replace("%3A", ":").replace("%2F", "/"));
+        let branch = head
+            .as_deref()
+            .map(|h| h.split_once(':').map_or(h, |(_, b)| b).to_string());
+        let open: Vec<Value> = st
+            .lock()
+            .expect("forge")
+            .prs
+            .values()
+            .filter(|pr| pr.state == "open" && branch.as_ref().is_none_or(|b| &pr.head == b))
+            .map(|pr| json!({"number": pr.number, "html_url": format!("https://forge.invalid/{REPO}/pull/{}", pr.number), "draft": pr.draft, "base": {"ref": pr.base}, "head": {"ref": pr.head}}))
+            .collect();
+        return (200, Value::Array(open));
     }
     let has7 = st.lock().expect("forge").prs.contains_key(&7);
     if m == "GET" && p == format!("{base}/pulls/7") && !has7 {
@@ -817,7 +837,13 @@ mod tests {
     use super::*;
 
     fn req(method: &str, path: &str, body: &str) -> Req {
-        Req { method: method.into(), path: path.into(), query: String::new(), headers: HashMap::new(), body: body.as_bytes().to_vec() }
+        Req {
+            method: method.into(),
+            path: path.into(),
+            query: String::new(),
+            headers: HashMap::new(),
+            body: body.as_bytes().to_vec(),
+        }
     }
 
     #[test]
@@ -825,7 +851,12 @@ mod tests {
         let st = Arc::new(Mutex::new(State::default()));
         let root = Path::new("/nonexistent");
         let path = format!("/repos/{REPO}/issues/{ISSUE_NUMBER}/comments");
-        let (code, c) = api(root, &st, "tok", &req("POST", &path, r#"{"body":"result: done"}"#));
+        let (code, c) = api(
+            root,
+            &st,
+            "tok",
+            &req("POST", &path, r#"{"body":"result: done"}"#),
+        );
         assert_eq!(code, 201);
         assert_eq!(c["body"], "result: done");
         assert!(c["id"].is_u64() && c["html_url"].is_string() && c["user"]["login"].is_string());
@@ -835,5 +866,31 @@ mod tests {
         assert_eq!(all.len(), 2);
         assert_eq!(all[0]["body"], SPEC);
         assert_eq!(all[1]["body"], "result: done");
+    }
+
+    #[test]
+    fn the_open_pulls_of_a_head_are_listed() {
+        let st = Arc::new(Mutex::new(State::default()));
+        let root = Path::new("/nonexistent");
+        let path = format!("/repos/{REPO}/pulls");
+        let (code, pr) = api(
+            root,
+            &st,
+            "tok",
+            &req(
+                "POST",
+                &path,
+                r#"{"head":"work/a","base":"main","title":"t"}"#,
+            ),
+        );
+        assert_eq!(code, 201);
+        let mut q = req("GET", &path, "");
+        q.query = "state=open&head=acme%3Awork%2Fa".into();
+        let (_, mine) = api(root, &st, "tok", &q);
+        assert_eq!(mine.as_array().map(Vec::len), Some(1), "{mine}");
+        assert_eq!(mine[0]["number"], pr["number"]);
+        q.query = "state=open&head=acme%3Awork%2Fb".into();
+        let (_, other) = api(root, &st, "tok", &q);
+        assert_eq!(other, json!([]));
     }
 }

@@ -84,6 +84,7 @@ async fn personal_token_is_used_as_is_with_no_mint() {
         json!({"default_branch": "main"}),
     )
     .await;
+    mock_get(&f.gh, "/repos/acme/widgets/pulls", json!([])).await;
     Mock::given(method("POST"))
         .and(path("/repos/acme/widgets/pulls"))
         .respond_with(

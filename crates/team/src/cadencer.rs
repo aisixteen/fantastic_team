@@ -15,6 +15,26 @@
 //! `cadence`, `stall_after`, `quiet` and `enabled`; an unset key follows the
 //! global setting (changed live by `set`).
 //!
+//! THE DIGEST MEMORY (team #450). With a `memory_store_id` on its record (the field every
+//! record may carry) and its line on that store, the cadencer appends one row
+//! `{kind: "digest", tree, leads, at}` after every beat that built digests: the tree it
+//! compared against and the leads that got one, at that wall second. At boot it reads its last
+//! such row back and takes the tree as the one the next beat compares against and `at` as
+//! those leads' last digest time, so the first digest after a restart carries only what changed
+//! since the last one sent. Without a store it keeps them in RAM only.
+//!
+//! THE WAKES (team #450). An agent that holds a task and runs no pass (its `status` is not
+//! `generating`) after a refused pass or a restart would wait for a message that never comes,
+//! so the cadencer sends it one digest line, `wake: you hold T, continue`:
+//! - a lone lead (a digest lead with no children, which gets no digest of a level below)
+//!   holding a task is woken on the first beat it is found so, then once every
+//!   `HEARTBEAT_EVERY` beats while it stays so (the heartbeat's counters);
+//! - the first beat after a restart (the cadencer's `boot`) wakes every idle agent that holds
+//!   a task, once;
+//! - no wake goes to a lead switched off (`off`), a group whose `enabled` is false, or by a
+//!   cadencer whose timer is off (it beats no more), and none to an agent that got a digest
+//!   in the same beat.
+//!
 //! WHAT IT PUBLISHES (the kernel's `emit` on its own id, so every watcher of the agent
 //! follows it): [`SETTINGS_CHANGED`] `{type, settings}` after a `set` or `configure` that
 //! took, and [`TICKED`] `{type, ticks, sent, delivery_errors}` after every beat (a `tick`
@@ -67,6 +87,10 @@ pub(crate) struct Node {
     pub(crate) cost: f64,
     pub(crate) cache_hit: f64,
     pub(crate) new_results: u64,
+    /// A digest lead (on one of [`crate::tree::DIGEST_BUNDLES`]).
+    pub(crate) lead: bool,
+    /// A pass is in flight (its `status` says `generating`).
+    pub(crate) generating: bool,
 }
 
 /// The live settings of the cadencer.
@@ -356,6 +380,63 @@ fn heartbeat(
     out
 }
 
+/// The wake line of an agent that holds `task`.
+fn wake_line(task: &str) -> String {
+    format!("wake: you hold {task}, continue")
+}
+
+/// THE WAKES (see the module text): who gets a wake line this beat. `fresh` is the first
+/// beat after a restart; `got` holds this beat's digests; `counters` are the heartbeat's.
+fn wakes(
+    tree: &[Node],
+    got: &[(String, Digest)],
+    global: &Settings,
+    groups: &Groups,
+    counters: &mut BTreeMap<String, u64>,
+    fresh: bool,
+) -> Vec<(String, Digest)> {
+    let mut out = Vec::new();
+    for n in tree {
+        let lone = n.lead && children_of(tree, &n.id).is_empty();
+        let idle_holder = !n.task.is_empty() && !n.generating;
+        // the group a node is read in: its own (a lead) or its parent's
+        let group = if n.lead {
+            Some(n.id.as_str())
+        } else {
+            n.parent.as_deref()
+        };
+        let off = [Some(n.id.as_str()), group]
+            .into_iter()
+            .flatten()
+            .any(|g| global.off.contains(g) || group_disabled(groups, g));
+        let to = target_of(n).filter(|to| !got.iter().any(|(_, d)| &d.to == to));
+        let (Some(to), true, false) = (to, idle_holder, off) else {
+            if lone {
+                counters.remove(&n.id);
+            }
+            continue;
+        };
+        let due = if lone {
+            let c = counters.entry(n.id.clone()).or_insert(0);
+            let due = fresh || *c == 0;
+            *c = (*c + 1) % HEARTBEAT_EVERY;
+            due
+        } else {
+            fresh
+        };
+        if due {
+            out.push((
+                n.id.clone(),
+                Digest {
+                    to,
+                    lines: vec![wake_line(&n.task)],
+                },
+            ));
+        }
+    }
+    out
+}
+
 fn str_of(v: &Value, k: &str) -> String {
     v.get(k).and_then(|x| x.as_str()).unwrap_or("").to_string()
 }
@@ -379,11 +460,14 @@ fn node_from(v: &Value) -> Option<Node> {
         cost: v.get("cost").and_then(|x| x.as_f64()).unwrap_or(0.0),
         cache_hit: v.get("cache_hit").and_then(|x| x.as_f64()).unwrap_or(0.0),
         new_results: u64_of(v, "new_results"),
+        lead: false,
+        generating: false,
     })
 }
 
 impl From<verbs::TreeNode> for Node {
     fn from(n: verbs::TreeNode) -> Node {
+        let generating = n.state == "generating";
         Node {
             id: n.id,
             parent: n.parent,
@@ -397,6 +481,9 @@ impl From<verbs::TreeNode> for Node {
             cost: n.cost,
             cache_hit: n.cache_hit,
             new_results: n.new_results,
+            lead: false,
+            // a tree given by `tick` names a pass in flight by its state
+            generating,
         }
     }
 }
@@ -505,11 +592,70 @@ fn load_from_record(inner: &mut Inner, meta: &serde_json::Map<String, Value>) ->
         inner.groups = groups_from_json(g);
         loaded = true;
     }
+    inner.store = meta
+        .get("memory_store_id")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
     loaded |= ["enabled", "cadence", "stall_after", "quiet", "off"]
         .iter()
         .any(|k| meta.contains_key(*k));
     inner.settings = Settings::of_record(meta);
     loaded
+}
+
+/// A node as a digest row keeps it: the keys [`node_from`] reads back.
+fn node_json(n: &Node) -> Value {
+    json!({
+        "id": n.id, "parent": n.parent, "has_ai": n.has_ai, "driver": n.driver,
+        "state": n.state, "task": n.task, "idle_s": n.idle_s,
+        "time_on_task_s": n.time_on_task_s, "cost": n.cost, "cache_hit": n.cache_hit,
+        "new_results": n.new_results,
+    })
+}
+
+/// The digest row of a beat: the tree it compared against next, the leads that got a
+/// digest, the wall second.
+fn digest_row(tree: &[Node], leads: &[String], at: u64) -> Value {
+    json!({
+        "kind": "digest",
+        "tree": tree.iter().map(node_json).collect::<Vec<_>>(),
+        "leads": leads,
+        "at": at,
+    })
+}
+
+/// Take the last digest row back (the store's `read` reply): its tree becomes the one the
+/// next beat compares against, its `at` (wall seconds) its leads' last digest time on this
+/// cadencer's clock (`now_wall` the wall second now). A reply with no row changes nothing.
+fn restore_digest(inner: &mut Inner, reply: &Value, now_wall: u64) {
+    let Some(row) = reply["rows"].as_array().and_then(|r| r.first()) else {
+        return;
+    };
+    let tree: Vec<Node> = row["tree"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(node_from)
+        .collect();
+    if tree.is_empty() {
+        return;
+    }
+    inner.prev = tree;
+    // the clock counts from its first use: a digest `ago` seconds back sits at now - ago,
+    // floored at the clock's zero
+    let now = inner.clock();
+    let ago = now_wall.saturating_sub(row["at"].as_u64().unwrap_or(now_wall));
+    for lead in row["leads"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|l| l.as_str())
+    {
+        inner
+            .last_digest_s
+            .insert(lead.to_string(), now.saturating_sub(ago));
+    }
 }
 
 fn digest_json(d: &Digest) -> Value {
@@ -540,6 +686,13 @@ struct Inner {
     quiet_beats: BTreeMap<String, u64>,
     /// The clock second of each lead's last digest.
     last_digest_s: BTreeMap<String, u64>,
+    /// Set at boot: the next beat is the first after a restart, and wakes every idle agent
+    /// that holds a task.
+    fresh: bool,
+    /// The record's `memory_store_id`: where the digest rows go (the digest memory).
+    store: Option<String>,
+    /// The leads the last beat built a digest for.
+    last_leads: Vec<String>,
     timer_cfg: Option<(bool, u64)>,
     /// The bundles registry's `load` object from the last read (`Null` when none came).
     load: Value,
@@ -594,9 +747,20 @@ fn beat(inner: &mut Inner) -> Vec<Digest> {
         &mut inner.quiet_beats,
     );
     got.extend(beats);
+    let fresh = std::mem::take(&mut inner.fresh);
+    let woken = wakes(
+        &inner.tree,
+        &got,
+        &s,
+        &inner.groups,
+        &mut inner.quiet_beats,
+        fresh,
+    );
+    got.extend(woken);
     for (lead, _) in &got {
         inner.last_digest_s.insert(lead.clone(), now);
     }
+    inner.last_leads = got.iter().map(|(l, _)| l.clone()).collect();
     let mut digests: Vec<Digest> = got.into_iter().map(|(_, d)| d).collect();
     if let Some(line) = cadence_feed::load_line(&inner.load) {
         for d in digests.iter_mut() {
@@ -660,12 +824,19 @@ fn read_bundles(
                 "kernel",
                 json!({"type": "reflect", "tree": "ids", "handler_modules": crate::tree::DIGEST_BUNDLES}),
                 then(move |ids: Value| async move {
-                    let leads: std::collections::VecDeque<String> =
-                        crate::tree::digest_leads(&ids)
-                            .into_iter()
-                            .filter(|l| nodes.iter().any(|n| &n.id == l))
-                            .collect();
-                    mark_inquiries(p2, leads, nodes, load, next).await;
+                    let leads = crate::tree::digest_leads(&ids);
+                    let mut nodes = nodes;
+                    for n in &mut nodes {
+                        n.lead = leads.contains(&n.id);
+                    }
+                    // the leads (an open inquiry) and every agent that holds a task (a pass
+                    // in flight, for the wakes)
+                    let ask: std::collections::VecDeque<String> = nodes
+                        .iter()
+                        .filter(|n| n.lead || !n.task.is_empty())
+                        .map(|n| n.id.clone())
+                        .collect();
+                    mark_inquiries(p2, ask, nodes, load, next).await;
                 }),
             )
             .await;
@@ -673,8 +844,9 @@ fn read_bundles(
     )
 }
 
-/// Ask each lead in `leads` for its `status`, one after the other, and mark its node when
-/// an inquiry is open on it; then hand the nodes on.
+/// Ask each agent in `leads` for its `status`, one after the other, and mark its node: a
+/// lead's when an inquiry is open on it, any one's when a pass is in flight; then hand the
+/// nodes on.
 fn mark_inquiries(
     peers: Arc<dyn Peers>,
     mut leads: std::collections::VecDeque<String>,
@@ -694,9 +866,11 @@ fn mark_inquiries(
                 json!({"type": "status"}),
                 then(move |st: Value| async move {
                     if let Some(n) = nodes.iter_mut().find(|n| n.id == lead) {
-                        n.open_inquiry = st["inquiry_from"]
-                            .as_array()
-                            .is_some_and(|askers| !askers.is_empty());
+                        n.open_inquiry = n.lead
+                            && st["inquiry_from"]
+                                .as_array()
+                                .is_some_and(|askers| !askers.is_empty());
+                        n.generating = st["generating"] == json!(true);
                     }
                     mark_inquiries(p, leads, nodes, load, next).await;
                 }),
@@ -740,7 +914,12 @@ fn deliver(
             return deliver(shared, peers, digests, next).await;
         };
         // a digest is the cadencer's own notice: it names the cadencer as its client
-        let me = shared.lock().expect("cadencer state").self_id.as_ref().map(|i| i.as_str().to_string());
+        let me = shared
+            .lock()
+            .expect("cadencer state")
+            .self_id
+            .as_ref()
+            .map(|i| i.as_str().to_string());
         p.ask(
             &d.to,
             json!({"type": "send", "text": text.clone(), "client_id": me}),
@@ -780,6 +959,22 @@ fn beat_once(shared: Arc<Mutex<Inner>>, next: Then<()>) -> Fut {
                             g.load = load;
                         }
                         let digests = beat(&mut g);
+                        if !digests.is_empty() {
+                            if let (Some(store), Some(p)) = (g.store.clone(), g.peers.clone()) {
+                                let row = digest_row(
+                                    &g.prev,
+                                    &g.last_leads,
+                                    fantastic_ai::helpers::now_secs() as u64,
+                                );
+                                // the row goes on its own: no beat waits for the store
+                                let rows = json!({"type": "append", "rows": [row]});
+                                fantastic_kernel::spawn_inherit(p.ask(
+                                    &store,
+                                    rows,
+                                    then(|_| async {}),
+                                ));
+                            }
+                        }
                         (digests, g.peers.clone())
                     };
                     let sent = digests.len();
@@ -905,6 +1100,7 @@ impl CadencerBundle {
 fn boot_from_meta(shared: &Arc<Mutex<Inner>>, meta: &serde_json::Map<String, Value>) -> bool {
     let mut g = shared.lock().expect("cadencer state");
     let loaded = load_from_record(&mut g, meta);
+    g.fresh = true;
     if g.settings.enabled && g.bundles.is_some() {
         restart_timer(shared, &mut g);
     }
@@ -956,7 +1152,24 @@ impl Handler for CadencerBundle {
                         g.notice = Some(crate::team_notice::start(kernel, agent_id.as_str()));
                     }
                 }
-                Ok(Some(self.restore(agent_id, kernel)))
+                let reply = self.restore(agent_id, kernel);
+                let store = self.inner.lock().expect("cadencer state").store.clone();
+                if let Some(store) = store {
+                    // the digest memory comes back as its own step: nothing waits for it
+                    let shared = Arc::clone(&self.inner);
+                    let p: Arc<dyn Peers> = Arc::new(KernelPeers(kernel.clone()));
+                    let q =
+                        json!({"type": "read", "kinds": ["digest"], "order": "desc", "limit": 1});
+                    fantastic_kernel::spawn_inherit(p.ask(
+                        &store,
+                        q,
+                        then(move |r: Value| async move {
+                            let now = fantastic_ai::helpers::now_secs() as u64;
+                            restore_digest(&mut shared.lock().expect("cadencer state"), &r, now);
+                        }),
+                    ));
+                }
+                Ok(Some(reply))
             }
             verbs::Call::Reflect(_) => Ok(Some(json!({
                 "id": agent_id.as_str(),
@@ -1027,6 +1240,8 @@ mod tests {
             cost: 0.5,
             cache_hit: 0.8,
             new_results: 0,
+            lead: false,
+            generating: false,
         }
     }
 
@@ -1964,10 +2179,14 @@ mod tests {
             self.asked.lock().unwrap().push((to.to_string(), t.clone()));
             match (to, t.as_str()) {
                 // who runs on a bundle: the project_lead and the sub-lead on the digest bundles
-                ("kernel", "reflect") if p["handler_modules"] == json!(crate::tree::DIGEST_BUNDLES) => {
+                ("kernel", "reflect")
+                    if p["handler_modules"] == json!(crate::tree::DIGEST_BUNDLES) =>
+                {
                     json!({"tree": ["pl", "sub"]})
                 }
-                ("kernel", "reflect") if p.get("handler_modules").is_some() => json!({"tree": ["pl"]}),
+                ("kernel", "reflect") if p.get("handler_modules").is_some() => {
+                    json!({"tree": ["pl"]})
+                }
                 ("kernel", "reflect") => json!({"tree": [{"id": "pl", "children": [
                     {"id": "sub", "children": [{"id": "w1", "children": []}]},
                     {"id": "w2", "children": []},
@@ -2113,5 +2332,204 @@ mod tests {
         }
         let all = peers.sent_to("pl").join("\n");
         assert!(all.contains("heartbeat: 2 idle, 1 queued"), "{all}");
+    }
+
+    /// THE WAKES (#450).
+    fn lone(task: &str, generating: bool) -> Inner {
+        let mut l = n("L", None, true, "busy", 0);
+        l.lead = true;
+        l.task = task.into();
+        l.generating = generating;
+        let mut i = Inner::default();
+        i.tree = vec![l];
+        i.prev = i.tree.clone();
+        i
+    }
+
+    fn wakes_to(ds: &[Digest], to: &str) -> Vec<String> {
+        ds.iter()
+            .filter(|d| d.to == to)
+            .flat_map(|d| d.lines.clone())
+            .filter(|l| l.starts_with("wake:"))
+            .collect()
+    }
+
+    #[test]
+    fn a_lone_lead_holding_a_task_is_woken_at_once_then_every_third_beat() {
+        let mut i = lone("T1", false);
+        let woken: Vec<usize> = (1..=7)
+            .map(|_| wakes_to(&beat(&mut i), "L").len())
+            .collect();
+        assert_eq!(woken, [1, 0, 0, 1, 0, 0, 1]);
+        let mut i = lone("T1", false);
+        assert_eq!(
+            wakes_to(&beat(&mut i), "L"),
+            ["wake: you hold T1, continue"]
+        );
+    }
+
+    #[test]
+    fn a_lone_lead_in_a_pass_or_without_a_task_is_not_woken_and_starts_over() {
+        let mut i = lone("T1", true);
+        for _ in 0..4 {
+            assert!(wakes_to(&beat(&mut i), "L").is_empty());
+        }
+        let mut i = lone("", false);
+        for _ in 0..4 {
+            assert!(wakes_to(&beat(&mut i), "L").is_empty());
+        }
+        // woken, then a pass runs: the next idle beat wakes at once again
+        let mut i = lone("T1", false);
+        assert_eq!(wakes_to(&beat(&mut i), "L").len(), 1);
+        i.tree[0].generating = true;
+        assert!(wakes_to(&beat(&mut i), "L").is_empty());
+        i.tree[0].generating = false;
+        assert_eq!(wakes_to(&beat(&mut i), "L").len(), 1);
+    }
+
+    #[test]
+    fn no_wake_for_a_lead_switched_off_or_a_disabled_group() {
+        let mut i = lone("T1", false);
+        i.settings.off.insert("L".into());
+        for _ in 0..4 {
+            assert!(beat(&mut i).is_empty());
+        }
+        let mut i = lone("T1", false);
+        i.groups.insert(
+            "L".into(),
+            GroupSettings {
+                enabled: Some(false),
+                ..GroupSettings::default()
+            },
+        );
+        i.fresh = true;
+        for _ in 0..4 {
+            assert!(beat(&mut i).is_empty());
+        }
+    }
+
+    #[test]
+    fn the_first_beat_after_a_restart_wakes_every_idle_agent_holding_a_task_once() {
+        // A (a lead with members, its driver `drv`) and its members: A1 idle with a task,
+        // A2 in a pass with a task, A3 idle with none
+        let mut i = quiet_inner(["idle", "busy"], ["T1", "T2"], 0);
+        i.tree[0].lead = true;
+        i.tree[0].task = "T0".into();
+        i.tree[2].generating = true;
+        let mut a3 = n("A3", Some("A"), true, "idle", 0);
+        a3.task = String::new();
+        i.tree.push(a3);
+        i.prev = i.tree.clone();
+        i.fresh = true;
+        let ds = beat(&mut i);
+        assert_eq!(wakes_to(&ds, "drv"), ["wake: you hold T0, continue"]);
+        assert_eq!(wakes_to(&ds, "A1"), ["wake: you hold T1, continue"]);
+        assert!(wakes_to(&ds, "A2").is_empty(), "in a pass");
+        assert!(wakes_to(&ds, "A3").is_empty(), "holds nothing");
+        for _ in 0..4 {
+            assert!(
+                beat(&mut i)
+                    .iter()
+                    .all(|d| !d.lines[0].starts_with("wake:")),
+                "once"
+            );
+        }
+    }
+
+    #[test]
+    fn boot_marks_the_next_beat_as_the_first_after_a_restart() {
+        let b = shared();
+        boot_from_meta(&b, &serde_json::Map::new());
+        assert!(b.lock().unwrap().fresh);
+        beat(&mut b.lock().unwrap());
+        assert!(!b.lock().unwrap().fresh);
+    }
+
+    #[tokio::test]
+    async fn the_tree_read_asks_every_task_holder_whether_a_pass_runs() {
+        let peers = BundlesPeers::new(
+            json!({"tasks": [running("t1", "w1", 5.0), running("t2", "pl", 5.0)]}),
+        );
+        peers.statuses.lock().unwrap().insert(
+            "w1".into(),
+            json!({"generating": true, "inquiry_from": ["x"]}),
+        );
+        let p: Arc<dyn Peers> = peers.clone();
+        let (nodes, _) = crate::peers::run(|n| read_bundles(p, 300, n))
+            .await
+            .expect("the tree");
+        let get = |id: &str| nodes.iter().find(|n| n.id == id).unwrap().clone();
+        assert!(get("w1").generating && !get("w1").lead);
+        assert!(!get("w1").open_inquiry, "an inquiry counts on a lead only");
+        assert!(get("pl").lead && get("sub").lead && !get("pl").generating);
+        let asked = peers.asked.lock().unwrap().clone();
+        assert!(asked.contains(&("w1".to_string(), "status".to_string())));
+        assert!(
+            !asked.contains(&("w2".to_string(), "status".to_string())),
+            "holds nothing"
+        );
+    }
+
+    /// THE DIGEST MEMORY (#450).
+    #[test]
+    fn the_last_digest_row_restores_the_tree_and_the_digest_time() {
+        let mut was = quiet_inner(["busy", "busy"], ["t", "t"], 0);
+        was.prev = vec![];
+        let first = beat(&mut was);
+        assert_eq!(to_a(&first).len(), 1, "the first digest");
+        let row = digest_row(&was.prev, &was.last_leads, 10_000);
+        assert_eq!(row["leads"], json!(["A"]), "{row}");
+        // a restart: a fresh cadencer with the same tree, and the row read back
+        let mut now = quiet_inner(["busy", "busy"], ["t", "t"], 0);
+        now.prev = vec![];
+        restore_digest(&mut now, &json!({"rows": [row]}), 10_030);
+        assert_eq!(now.prev.len(), 3);
+        assert_eq!(
+            now.last_digest_s.get("A"),
+            Some(&0),
+            "floored at the clock's zero"
+        );
+        assert!(
+            beat(&mut now).is_empty(),
+            "nothing changed since the last digest: none again"
+        );
+        // a change after the restart is sent
+        now.tree[1].state = "idle".into();
+        assert_eq!(to_a(&beat(&mut now)).len(), 1);
+    }
+
+    #[test]
+    fn no_row_restores_nothing() {
+        let mut i = quiet_inner(["busy", "busy"], ["t", "t"], 0);
+        i.prev = vec![];
+        restore_digest(&mut i, &json!({"rows": []}), 5);
+        restore_digest(&mut i, &json!({"error": "down"}), 5);
+        assert!(i.prev.is_empty() && i.last_digest_s.is_empty());
+    }
+
+    #[test]
+    fn the_store_is_the_records_memory_store_id() {
+        let mut i = Inner::default();
+        let mut meta = serde_json::Map::new();
+        meta.insert("memory_store_id".into(), json!("memory"));
+        assert!(!load_from_record(&mut i, &meta), "not a saved setting");
+        assert_eq!(i.store.as_deref(), Some("memory"));
+    }
+
+    #[tokio::test]
+    async fn a_beat_that_built_digests_appends_its_row_to_the_store() {
+        let peers = BundlesPeers::new(
+            json!({"tasks": [running("t1", "w1", 5.0), running("t2", "w2", 5.0)]}),
+        );
+        let b = bundles_inner(peers.clone());
+        b.lock().unwrap().store = Some("memory".into());
+        crate::peers::run(|n| beat_once(Arc::clone(&b), n)).await;
+        let appended = peers
+            .asked
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|(to, t)| to == "memory" && t == "append");
+        assert!(appended, "{:?}", peers.asked.lock().unwrap());
     }
 }

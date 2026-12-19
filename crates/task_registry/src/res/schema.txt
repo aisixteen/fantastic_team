@@ -122,7 +122,7 @@ The agent.
 The mark.
 
 @@ verb.status
-The lead's way to update a task's state and facts. At least one of `status` and the three facts is required, else `missing_arg` for status. Returns the entry.
+The lead's way to update a task's state and facts. At least one of `status` and the three facts is required, else `missing_arg` for status. A task that is or becomes `running` gets `lease_until` (epoch seconds) renewed to ten minutes from now; any other state clears it. Returns the entry.
 
 @@ verb.status.id
 The task.
@@ -230,7 +230,7 @@ Cache-write tokens.
 Output tokens.
 
 @@ verb.list
-The tasks, sorted by id. Returns {tasks:[entry], usage:{input_tokens, cache_read_tokens, cache_write_tokens, output_tokens}}; usage is the sum of the returned tasks' last usage (none counts 0).
+The tasks, sorted by id. A `running` task whose `lease_until` has passed is first taken back to `waiting` (its holder and history kept). Returns {tasks:[entry], usage:{input_tokens, cache_read_tokens, cache_write_tokens, output_tokens}}; usage is the sum of the returned tasks' last usage (none counts 0).
 
 @@ verb.list.parent
 Only the tasks under this one.
