@@ -59,3 +59,15 @@ test("copies of its own calls, and another client's reads, read nothing (the ker
   await v.settle();
   assert.equal(v.sends.length - before, n, "no read on the copies of that read");
 });
+
+test("the credentials line says what the auth read says, never a value (team#351)", async () => {
+  const shown = async (auth) => {
+    const v = runView(VIEW, ME, (_t, p) => (p.type === "reflect" ? { id: ME, auth, repos: [], api_url: "", recent_calls: [] } : {}), { verbs: "[]" });
+    await v.settle();
+    return v.document.getElementById("pg").textContent;
+  };
+  assert.match(await shown({ mode: "local", note: "no GitHub credential defined: local work only" }), /credentialsno GitHub credential defined: local work only/);
+  assert.match(await shown({ mode: "app" }), /credentialsan app id and key \(the value is never shown\)/);
+  assert.match(await shown({ mode: "personal" }), /credentialsa personal token \(the value is never shown\)/);
+  assert.match(await shown({}), /credentials-/);
+});
