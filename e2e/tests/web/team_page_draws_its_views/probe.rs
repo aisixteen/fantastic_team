@@ -13,6 +13,7 @@ use fantastic_e2e::browser::host_proc::Proc as HostProc;
 use fantastic_e2e::cdp::chrome::{chrome_path, launch_argv, Chrome};
 use fantastic_e2e::cdp::page::attach;
 use fantastic_e2e::ui::Ui;
+use fantastic_team_e2e::page::PAGE;
 use fantastic_team_e2e::prelude::*;
 use fantastic_team_e2e::team::Team;
 use std::path::PathBuf;
@@ -20,9 +21,6 @@ use std::process::Stdio;
 use std::time::Duration;
 
 fantastic_team_e2e::probe!("team_page_draws_its_views", body);
-
-/// The page the team serves: fantastic's own canvas page.
-const PAGE: &str = "/canvas_page/file/index.html";
 
 /// The strip the view switch sits in, above a fit agent.
 const STRIP: f64 = 28.0;

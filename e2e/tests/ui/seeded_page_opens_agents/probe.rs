@@ -18,6 +18,8 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     let port = fantastic_e2e::host::free_port()?;
     // the first run seeds the folder and serves the page on that same start
     team.start(&cli::webui_args(port)).await?;
+    // the port the team serves (the start picks another when this one was taken, #325)
+    let port = team.port.unwrap_or(port);
     t.team = Some(team);
     let served = page::wait_http(port, PAGE, 30.0).await;
     v.check("the first start seeds the folder and serves the page on --port", served, tail(&t.team().log(), 600));

@@ -76,9 +76,6 @@ pub fn tmp_path(dir: &Path) -> PathBuf {
     ))
 }
 
-/// The page a team's web UI serves (base's canvas page).
-pub const PAGE: &str = "/canvas_page/file/index.html";
-
 /// How many ports a start tries before it gives up (each taken before the team bound it).
 const PORT_TRIES: usize = 5;
 
@@ -273,7 +270,7 @@ impl Team {
                 if serve_failed(&since, port) {
                     return Ok(Started::PortTaken(port));
                 }
-                if fantastic_e2e::http::request(port, "GET", PAGE, &[], b"", std::time::Duration::from_secs(3))
+                if fantastic_e2e::http::request(port, "GET", crate::page::PAGE, &[], b"", std::time::Duration::from_secs(3))
                     .await
                     .is_ok_and(|r| r.status == 200)
                     // the page answered: from this team unless its own bind failed meanwhile
