@@ -68,8 +68,9 @@ impl Handler for CallerBundle {
     }
 }
 
-/// Stands for ai_core without the dependency: `fork {at}` makes a SIBLING with the
-/// source's record minus `delete_lock`, as ai_core's fork does. `at` 99
+/// Stands for ai_core without the dependency: `subagent {id?, fields?, fork?, at?}` makes a
+/// CHILD of the agent with its record minus the parent's own keys, `fields` set over it, as
+/// ai_core's subagent does; with `fork` it also marks `forked_from`. `at` 99
 /// is refused `cuts_turn`, 98 `no_such_row`.
 struct ForkBundle;
 
@@ -79,7 +80,10 @@ fantastic_kernel::stand_in_verbs!(fork_verbs {
     PauseV "pause" {},
     ResumeV "resume" {},
     StopV "stop" {},
-    ForkV "fork" { at: i64 },
+    SubagentV "subagent" {
+        id: Option<String>, name: Option<String>, parent_id: Option<String>, fields: Option<serde_json::Map<String, serde_json::Value>>,
+        fork: Option<bool>, at: Option<i64>,
+    },
 });
 
 #[async_trait]
@@ -100,36 +104,51 @@ impl Handler for ForkBundle {
                 .push((agent_id.as_str().to_string(), text));
             return Ok(Some(json!({"ok": true, "verb": "send"})));
         }
-        if verb != "fork" {
+        if verb != "subagent" {
             return Ok(Some(json!({"ok": true, "verb": verb})));
         }
-        let at = payload["at"].as_i64().unwrap_or(0);
+        let fork = payload.get("fork").and_then(Value::as_bool) == Some(true);
+        let at = payload.get("at").and_then(Value::as_i64).unwrap_or(0);
         let refuse = |reason: &str| {
             Ok(Some(json!({
                 "error": format!("fork: refused ({reason})"), "reason": reason,
                 "hint": "a hint", "at": at,
             })))
         };
-        if at == 99 {
+        if fork && at == 99 {
             return refuse("cuts_turn");
         }
-        if at == 98 {
+        if fork && at == 98 {
             return refuse("no_such_row");
         }
         let src = kernel.resolve_target(agent_id.as_str()).unwrap();
         let mut meta = src.record().meta;
-        meta.remove("delete_lock");
-        meta.insert("forked_from".into(), json!(agent_id.as_str()));
+        for k in ["id", "parent_id", "handler_module", "display_name", "delete_lock", "type"] {
+            meta.remove(k);
+        }
+        if let Some(Value::Object(f)) = payload.get("fields") {
+            for (k, v) in f {
+                meta.insert(k.clone(), v.clone());
+            }
+        }
+        if let Some(id) = payload.get("id").and_then(Value::as_str) {
+            meta.insert("id".into(), json!(id));
+        }
+        if fork {
+            meta.insert("forked_from".into(), json!(agent_id.as_str()));
+        }
         meta.insert("type".into(), json!("create_agent"));
-        meta.insert(
-            "handler_module".into(),
-            json!(src.handler_module.clone().unwrap_or_default()),
-        );
-        meta.insert(
-            "parent_id".into(),
-            json!(src.parent_id.as_ref().map_or("kernel", |p| p.as_str())),
-        );
-        // the clone is made for the fork's asker, as ai_core's fork makes it
+        let hm = payload
+            .get("fields")
+            .and_then(|f| f.get("handler_module"))
+            .and_then(Value::as_str)
+            .map(String::from)
+            .or_else(|| src.handler_module.clone())
+            .unwrap_or_default();
+        meta.insert("handler_module".into(), json!(hm));
+        let under = payload.get("parent_id").and_then(Value::as_str).unwrap_or(agent_id.as_str());
+        meta.insert("parent_id".into(), json!(under));
+        // the child is made for the asker, as ai_core's subagent makes it
         let d = kernel.defer().unwrap();
         let k = Arc::clone(kernel);
         let asker = Asker::current().unwrap();
@@ -139,7 +158,8 @@ impl Handler for ForkBundle {
                 Item::new("kernel", Value::Object(meta)),
                 move |out| async move {
                     let reply = match out.result.get("id") {
-                        Some(id) => json!({"id": id, "copied": 3, "at": at}),
+                        Some(id) if fork => json!({"id": id, "copied": 3, "at": at}),
+                        Some(id) => json!({"id": id}),
                         None => out.result,
                     };
                     k.settle_deferred(d.pid(), Outcome::of_reply(Some(d.pid()), reply));
@@ -331,7 +351,7 @@ async fn rig(tmp: &TempDir, callers: &[&str], cards: &[(&str, &str)]) -> Rig {
                          reg.clone(): {"call": ["*"]},
                          "kernel_state": {"call": ["reflect"], "create": {"who": ["*"], "what": "*"}}});
     for c in &ids {
-        can[c.as_str()] = json!({"call": ["send", "fork"]});
+        can[c.as_str()] = json!({"call": ["send", "subagent"]});
     }
     create(
         &kernel,

@@ -27,7 +27,7 @@
 //! `delete_agent` is the only way out.
 //!
 //! `create` may branch `from` a fork point of an existing agent (`from:{agent, at}`):
-//! the registry forks it (ai_core `fork {at}`). The result is a CLONE with every setting of
+//! the registry sends it `subagent {fork, at}`. The result is a CLONE with every setting of
 //! the source chat (its bundle is the source's own), beside the source; its lines are the
 //! rules' for that bundle (never the source's copy), and the rules must let the caller start
 //! it. That call takes only `from`: the declaration is a `oneOf` of the two shapes, so
@@ -433,22 +433,25 @@ where
         fields.insert("display_name".to_string(), json!(n));
     }
     fields.insert("handler_module".to_string(), json!(bundle));
-    // a chat of the asker's kind runs as it runs: its call form, repeat check and request
-    // settings, unless named here or by the bundle (base's carry)
-    if let Some(me) = &caller {
-        fantastic_ai::carry::into_create(kernel, me, &mut fields);
-    }
     // a line on the child's own id (`$self`) names an agent that does not exist yet: the
     // registry writes the whole `can` once the child is made
     let full = can.contains_key(child.as_str()).then(|| can.clone());
     let mut can = can;
     can.remove(child.as_str());
     fields.insert("can".to_string(), Value::Object(can));
-    fields.insert("type".to_string(), json!("create_agent"));
-    fields.insert("parent_id".to_string(), json!(parent.as_str()));
-    fields.insert("id".to_string(), json!(child));
     let provider = provider_of(&fields);
     let model = fields.get("model").cloned().unwrap_or(Value::Null);
+    // a chat under a parent of its own kind is made BY the parent (base's `subagent`): it
+    // runs as the parent runs (call form, repeat check, request settings) unless the card or
+    // its bundle names them; any other child is a plain create
+    let make = if is_chat_of_kind(kernel, &parent, &bundle) {
+        Item::new(parent.clone(), json!({"type": "subagent", "id": child, "fields": fields}))
+    } else {
+        fields.insert("type".to_string(), json!("create_agent"));
+        fields.insert("parent_id".to_string(), json!(parent.as_str()));
+        fields.insert("id".to_string(), json!(child));
+        Item::new("kernel", Value::Object(fields))
+    };
     // ACKED AT ONCE (as exec's `start`): the id it will make; the make's end reaches the
     // asker later as its own message, and every watcher as `agent_done` ([`finish`])
     let asker = fantastic_kernel::Asker::current();
@@ -461,7 +464,7 @@ where
     let k = Arc::clone(kernel);
     let reg = reg.clone();
     kernel
-        .call_then(Item::new("kernel", Value::Object(fields)), move |out| async move {
+        .call_then(make, move |out| async move {
             let made = out.result;
             let Some(id) = made.get("id").and_then(Value::as_str).map(String::from) else {
                 return finish(&k, &reg, asker, made).await;
@@ -671,9 +674,8 @@ fn resolve_lines(kernel: &Kernel, lines: Map<String, Value>, fields: &Map<String
         .collect()
 }
 
-/// `create {from:{agent, at}}`: `fork {at}` of `src`, sent by the registry as itself, makes a CLONE
-/// of it — same bundle, same record, same level (beside its source, in the source's
-/// store). Its `can` is then the registry's `lines` for the bundle (resolved for the clone, its
+/// `create {from:{agent, at}}`: `subagent {fork, at}` of `src`, sent by the registry as itself, makes a CLONE
+/// of it — same bundle, same record, BESIDE it, under the source's parent (its conversation copied up to `at`). Its `can` is then the registry's `lines` for the bundle (resolved for the clone, its
 /// `$self` the clone's id), never the source's copy; whatever the fork or that write refuses
 /// passes through (a refused write with the clone's id).
 async fn create_from<F, Fut>(
@@ -688,9 +690,14 @@ async fn create_from<F, Fut>(
     Fut: std::future::Future<Output = ()> + Send + 'static,
 {
     let k = Arc::clone(kernel);
+    // BESIDE its source: made under the source's own parent
+    let beside = kernel
+        .resolve_target(src.as_str())
+        .and_then(|a| a.parent_id.clone())
+        .map_or_else(|| "kernel".to_string(), |p| p.as_str().to_string());
     let item = Item::new(
         AgentId::from(src.as_str()),
-        json!({"type": "fork", "at": at}),
+        json!({"type": "subagent", "fork": true, "at": at, "parent_id": beside}),
     );
     kernel
         .call_then(item, move |out| async move {
@@ -720,6 +727,15 @@ async fn create_from<F, Fut>(
             .await;
         })
         .await;
+}
+
+/// Is `parent` an agent of the same kind as `bundle` (the same compiled bundle at the end of
+/// both bundle chains), so it can make `bundle` as its own subagent?
+fn is_chat_of_kind(kernel: &Kernel, parent: &AgentId, bundle: &str) -> bool {
+    let Some(mine) = kernel.resolve_target(parent.as_str()).and_then(|p| p.handler_module.clone()) else {
+        return false;
+    };
+    kernel.bundles.base_of(bundle) == kernel.bundles.base_of(&mine)
 }
 
 /// THE CARDS of the bundles a `reflect` names (`bundle_names`): base's reflect flags on the

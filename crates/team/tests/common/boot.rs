@@ -40,7 +40,7 @@ async fn setup() {
         let state = scratch.path().join(".fantastic");
         fantastic_tui::seed_dir(&state).unwrap();
         let k = boot_kernel(&state, scratch.path(), &[], None).await.unwrap();
-        fantastic_tui::stop_kernel(&k).await;
+        fantastic_tui::stop_kernel(&k, fantastic_kernel::kernel::QUIET_TIMEOUT).await;
         home
     })
     .await;
@@ -94,7 +94,7 @@ impl Booted {
 
     /// Stop the kernel, then release the web lock.
     pub async fn stop(self) {
-        fantastic_tui::stop_kernel(&self.kernel).await;
+        fantastic_tui::stop_kernel(&self.kernel, fantastic_kernel::kernel::QUIET_TIMEOUT).await;
     }
 
     /// Stop, then boot the same folder again with the same seed, extras and port.

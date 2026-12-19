@@ -120,6 +120,9 @@ mod tests {
     fantastic_kernel::stand_in_verbs!(caller_verbs {
         SendV "send" { text: Option<String>, client_id: String },
         CallV "call" { target: String, payload: serde_json::Value },
+        SubagentV "subagent" {
+            id: Option<String>, fields: Option<serde_json::Map<String, serde_json::Value>>,
+        },
     });
 
     #[async_trait::async_trait]
@@ -159,6 +162,45 @@ mod tests {
                     .await
                     .remove(0);
                     Ok(Some(out.result))
+                }
+                // a test stand-in for base's `subagent`: a child of this agent made as a
+                // copy of its record (minus its own keys) with `fields` over it, for the asker
+                Some("subagent") => {
+                    let src = kernel.resolve_target(agent_id.as_str()).unwrap();
+                    let mut meta = src.record().meta;
+                    for k in ["id", "parent_id", "handler_module", "display_name", "delete_lock", "type", "can"] {
+                        meta.remove(k);
+                    }
+                    let mut hm = src.handler_module.clone().unwrap_or_default();
+                    if let Some(Value::Object(f)) = payload.get("fields") {
+                        for (k, v) in f {
+                            match (k.as_str(), v.as_str()) {
+                                ("handler_module", Some(h)) => hm = h.to_string(),
+                                _ => {
+                                    meta.insert(k.clone(), v.clone());
+                                }
+                            }
+                        }
+                    }
+                    if let Some(id) = payload.get("id").and_then(Value::as_str) {
+                        meta.insert("id".into(), json!(id));
+                    }
+                    meta.insert("type".into(), json!("create_agent"));
+                    meta.insert("handler_module".into(), json!(hm));
+                    meta.insert("parent_id".into(), json!(agent_id.as_str()));
+                    let d = kernel.defer().unwrap();
+                    let k = Arc::clone(kernel);
+                    let asker = fantastic_kernel::Asker::current().unwrap();
+                    kernel
+                        .call_for_then(&asker, Item::new("kernel", Value::Object(meta)), move |out| async move {
+                            let reply = match out.result.get("id") {
+                                Some(id) => json!({"id": id}),
+                                None => out.result,
+                            };
+                            k.settle_deferred(d.pid(), fantastic_kernel::Outcome::of_reply(Some(d.pid()), reply));
+                        })
+                        .await;
+                    Ok(None)
                 }
                 _ => Ok(None),
             }
