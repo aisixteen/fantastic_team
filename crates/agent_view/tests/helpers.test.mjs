@@ -76,8 +76,8 @@ test("cadencer load: a stalled worker is counted once, not as busy too", () => {
 
 test("cadencer settings come out whole whatever the status holds", () => {
   const s = plain(cad.settingsOf({ settings: { enabled: true, cadence: 60, stall_after: 300, quiet: false, off: ["m-ads", 3, ""] } }));
-  assert.deepEqual(s, { enabled: true, quiet: false, cadence: 60, stall_after: 300, off: ["m-ads"] });
-  assert.deepEqual(plain(cad.settingsOf(null)), { enabled: false, quiet: false, cadence: null, stall_after: null, off: [] });
+  assert.deepEqual(s, { enabled: true, quiet: false, cadence: 60, stall_after: 300 });
+  assert.deepEqual(plain(cad.settingsOf(null)), { enabled: false, quiet: false, cadence: null, stall_after: null });
 });
 
 test("cadencer seconds fields take positive whole numbers only", () => {

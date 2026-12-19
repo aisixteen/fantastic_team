@@ -44,7 +44,7 @@ Its cache hit rate.
 Results it has not shown yet.
 
 @@ verb.set
-Change the settings; the sender must be the parent, maintainer, user, the CLI or the team page. They are persisted in the agent record and restored at boot. Returns the settings.
+Change the cadencer's own settings, for its whole scope (its parent's subtree). They are persisted in the agent record and restored at boot. Returns the settings.
 
 @@ verb.set.enabled
 Whether the timer runs.
@@ -57,12 +57,6 @@ Seconds idle before a worker with a task counts as stalled.
 
 @@ verb.set.quiet
 Whether a quiet lead gets only changes and a heartbeat.
-
-@@ verb.set.lead
-A lead whose digests `on` switches.
-
-@@ verb.set.on
-With `lead`: whether its digests are sent.
 
 @@ verb.configure
 Restart the timer with the current settings, persisted in the agent record and restored at boot. Returns {}.
@@ -84,27 +78,6 @@ Seconds idle before a worker with a task counts as stalled.
 
 @@ record.Record.quiet
 Whether a quiet lead gets only changes and a heartbeat.
-
-@@ record.Record.off
-The leads whose digests are switched off.
-
-@@ record.Record.group_settings
-The groups' own settings, by group name (the lead's id).
-
-@@ record.Record.group_settings.{}
-What one group overrides of the global settings; an unset key follows them.
-
-@@ record.Record.group_settings.{}.cadence
-Seconds between this group's beats.
-
-@@ record.Record.group_settings.{}.stall_after
-Seconds idle before this group's workers count as stalled.
-
-@@ record.Record.group_settings.{}.quiet
-Whether this group is quiet.
-
-@@ record.Record.group_settings.{}.enabled
-`false` switches the cadencer off for this group.
 
 @@ record.Record.bundles
 The bundles registry agent (bundles mode): set, the digest tree is the created tree, read from the root's reflect.

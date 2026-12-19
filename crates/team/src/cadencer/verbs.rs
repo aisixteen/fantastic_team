@@ -59,7 +59,7 @@ pub struct Tick {
     pub tree: Vec<TreeNode>,
 }
 
-/// Change the settings; the sender must be the parent, maintainer, user, the CLI or the team page. They are persisted in the agent record and restored at boot. Returns the settings.
+/// Change the cadencer's own settings, for its whole scope (its parent's subtree). They are persisted in the agent record and restored at boot. Returns the settings.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Set {
@@ -72,12 +72,6 @@ pub struct Set {
     pub stall_after: Option<u64>,
     /// Whether a quiet lead gets only changes and a heartbeat.
     pub quiet: Option<bool>,
-    /// A lead whose digests `on` switches.
-    #[schemars(length(min = 1))]
-    pub lead: Option<String>,
-    /// With `lead`: whether its digests are sent.
-    #[serde(default = "yes")]
-    pub on: bool,
 }
 
 /// Restart the timer with the current settings, persisted in the agent record and restored at boot. Returns {}.

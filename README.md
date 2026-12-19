@@ -70,7 +70,7 @@ In bundles mode the team page has two columns: an Agents list (the lead first, l
 
 The team serves fantastic's own canvas page (`/canvas_page/file/index.html`): the sidebar's kernels and agents lists beside the canvas (fit, column or spatial), each team agent drawn by its own renderer. The page's leg is the stock `canvas_ws`; the team's blueprint adds its lines on the lead and the lead's tools to that stock record on the first run (`crates/team/blueprint.yaml`, its parent entries). Nothing is granted at run time.
 
-One field is optional: the cadencer's `group_settings`, its timing per lead.
+One field is optional: the cadencer's `task_registry_id`, the task registry its digests read.
 
 `templates/` holds example directive files to start from.
 
@@ -132,20 +132,18 @@ A team is run by **the lead**: an AI agent, an ordinary record, that works from 
 every stall. So that a driver with idle members and queued work does not sleep, a
 quiet lead that got no digest for three beats in a row, while a direct member is
 idle (no task in hand) and tasks are queued, gets one line:
-`heartbeat: N idle, M queued`. A regular digest restarts the count. Each group in
-the cadencer's `group_settings` field may set `cadence`, `stall_after`, `quiet` and `enabled` (whole seconds,
-at least 1); an unset key follows the global setting, which `set` still changes
-live. A group `cadence` longer than the timer's beat skips beats until it is due; a
-shorter one is held to the beat.
+`heartbeat: N idle, M queued`. A regular digest restarts the count. A cadencer's scope is
+its position: its parent's subtree, every lead in it, and its own `cadence`, `stall_after`,
+`quiet` and `enabled` (changed live by `set`) apply to that whole scope. A sub-lead that wants
+other settings makes its own cadencer under itself: the outer one then skips that subtree (the
+nearest cadencer wins) and still shows the sub-lead as one rollup line.
 
 The cadencer works with or without a bundles registry (a CLI team has none). It is on by default. A
-cadencer record with `enabled: false` is switched off, and so is one whose groups all set
-`enabled: false`. The
+cadencer record with `enabled: false` is switched off. The
 team page has a "Digests (cadencer)" switch in its header that calls `set
 {enabled}`; the state is kept in the cadencer's record and shown again after a restart.
-With a `bundles:` section the digest tree is the created tree (the project_lead, its
-sub-leads and their workers, read from the bundles registry, the root's `reflect` and the
-task registry): each lead gets a digest of its own children, with stalls and the
+With a `bundles:` section the digest tree is the created tree of its scope (read from the
+root's `reflect` and the task registry its `task_registry_id` names): each lead gets a digest of its own children, with stalls and the
 heartbeat. Without `bundles:` it beats on the tree a `tick` gives it. For the digests the
 cadencer is granted `send` and `status` on the leads the bundles registry lists, at the
 start and before each beat; the `inquiry_from` of a lead's `status` tells it an inquiry is open on that lead.

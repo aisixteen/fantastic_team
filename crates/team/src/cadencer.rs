@@ -11,9 +11,14 @@
 //!
 //! Quiet mode still sends a short heartbeat digest every `HEARTBEAT_EVERY` beats
 //! to a lead that has an idle member while tasks wait in the registry, so a driver
-//! never sleeps through queued work. Each group of the record's `group_settings` may set its own
-//! `cadence`, `stall_after`, `quiet` and `enabled`; an unset key follows the
-//! global setting (changed live by `set`).
+//! never sleeps through queued work.
+//!
+//! ITS SCOPE (team #491) is its position: it finds itself in the root's reflect, and its
+//! PARENT's subtree is what it serves, every lead in it. Its own settings (`cadence`,
+//! `stall_after`, `quiet`, `enabled`, changed live by `set`) apply to that whole scope. A lead
+//! in the scope with a cadencer child of its own is that cadencer's scope: this one skips the
+//! lead's subtree (its digest, heartbeat and wakes), so the nearest cadencer wins, and the
+//! lead still shows as one rollup line in its own lead's digest.
 //!
 //! THE DIGEST MEMORY (team #450). With a `memory_store_id` on its record (the field every
 //! record may carry) and its line on that store, the cadencer appends one row
@@ -31,9 +36,8 @@
 //!   `HEARTBEAT_EVERY` beats while it stays so (the heartbeat's counters);
 //! - the first beat after a restart (the cadencer's `boot`) wakes every idle agent that holds
 //!   a task, once;
-//! - no wake goes to a lead switched off (`off`), a group whose `enabled` is false, or by a
-//!   cadencer whose timer is off (it beats no more), and none to an agent that got a digest
-//!   in the same beat.
+//! - no wake goes by a cadencer whose timer is off (it beats no more), none to an agent in a
+//!   nested cadencer's scope, and none to an agent that got a digest in the same beat.
 //!
 //! WHAT IT PUBLISHES (the kernel's `emit` on its own id, so every watcher of the agent
 //! follows it): [`SETTINGS_CHANGED`] `{type, settings}` after a `set` or `configure` that
@@ -91,6 +95,9 @@ pub(crate) struct Node {
     pub(crate) lead: bool,
     /// A pass is in flight (its `status` says `generating`).
     pub(crate) generating: bool,
+    /// Its bundle (`handler_module`), as the reflect names it: a nested cadencer is one on
+    /// this bundle.
+    pub(crate) bundle: String,
 }
 
 /// The live settings of the cadencer.
@@ -100,7 +107,6 @@ pub(crate) struct Settings {
     pub(crate) cadence_s: u64,
     pub(crate) stall_after_s: u64,
     pub(crate) quiet: bool,
-    pub(crate) off: BTreeSet<String>,
 }
 
 impl Default for Settings {
@@ -122,56 +128,33 @@ impl Settings {
                 .and_then(|v| v.as_u64())
                 .unwrap_or_default(),
             quiet: get("quiet").and_then(|v| v.as_bool()).unwrap_or_default(),
-            off: meta
-                .get("off")
-                .and_then(|v| v.as_array())
-                .map(|a| {
-                    a.iter()
-                        .filter_map(|x| x.as_str())
-                        .map(String::from)
-                        .collect()
-                })
-                .unwrap_or_default(),
         }
     }
 }
-
-/// What one group of the record's `group_settings` overrides, by the group's name (the lead's id).
-/// An unset key follows the global setting.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub(crate) struct GroupSettings {
-    pub(crate) cadence_s: Option<u64>,
-    pub(crate) stall_after_s: Option<u64>,
-    pub(crate) quiet: Option<bool>,
-    pub(crate) enabled: Option<bool>,
-}
-
-type Groups = BTreeMap<String, GroupSettings>;
 
 /// Beats between two heartbeat digests of a quiet lead with idle members and queued work.
 const HEARTBEAT_EVERY: u64 = 3;
 
-/// The settings that count for one lead: the group's override, else the global value.
-/// `enabled` is read apart (see [`group_disabled`]), since the global one is the timer's.
-fn effective(s: &Settings, groups: &Groups, lead: &str) -> Settings {
-    let mut e = s.clone();
-    if let Some(g) = groups.get(lead) {
-        if let Some(v) = g.stall_after_s {
-            e.stall_after_s = v;
+/// The ids a nested cadencer serves, which this one (`me`) skips: for every other cadencer
+/// in `tree`, its parent and that parent's whole subtree (the nearest cadencer wins). A
+/// cadencer beside this one (under the same scope root, the node with no parent) takes
+/// nothing from it.
+fn nested(tree: &[Node], me: Option<&str>) -> BTreeSet<String> {
+    let mut out = BTreeSet::new();
+    for c in tree
+        .iter()
+        .filter(|n| n.bundle == HANDLER_MODULE && Some(n.id.as_str()) != me)
+    {
+        let Some(p) = c.parent.as_deref() else {
+            continue;
+        };
+        if tree.iter().any(|n| n.id == p && n.parent.is_none()) {
+            continue;
         }
-        if let Some(v) = g.quiet {
-            e.quiet = v;
-        }
-        if let Some(v) = g.cadence_s {
-            e.cadence_s = v;
-        }
+        out.insert(p.to_string());
+        out.extend(subtree(tree, p).into_iter().map(|n| n.id.clone()));
     }
-    e
-}
-
-/// True when the group switched the cadencer off for itself in its `group_settings`.
-fn group_disabled(groups: &Groups, lead: &str) -> bool {
-    groups.get(lead).and_then(|g| g.enabled) == Some(false)
+    out
 }
 
 /// One digest: who it goes to and its lines.
@@ -272,7 +255,7 @@ fn rollup_line(id: &str, group: &[&Node], s: &Settings) -> String {
 /// does. A lead with no lines gets no digest.
 #[cfg(test)]
 pub(crate) fn build(tree: &[Node], prev: &[Node], s: &Settings) -> Vec<Digest> {
-    build_with(tree, prev, s, &Groups::new())
+    build_with(tree, prev, s, &BTreeSet::new())
         .into_iter()
         .map(|(_, d)| d)
         .collect()
@@ -290,19 +273,19 @@ fn target_of(lead: &Node) -> Option<String> {
     }
 }
 
-/// [`build`] with the per-group settings; each digest comes with its lead's id.
+/// [`build`] skipping the leads in `skip` (a nested cadencer's scope); each digest comes
+/// with its lead's id.
 fn build_with(
     tree: &[Node],
     prev: &[Node],
-    global: &Settings,
-    groups: &Groups,
+    s: &Settings,
+    skip: &BTreeSet<String>,
 ) -> Vec<(String, Digest)> {
     let mut out = Vec::new();
     for lead in tree.iter().filter(|n| !children_of(tree, &n.id).is_empty()) {
-        if global.off.contains(&lead.id) || group_disabled(groups, &lead.id) {
+        if skip.contains(&lead.id) {
             continue;
         }
-        let s = &effective(global, groups, &lead.id);
         let mut lines = Vec::new();
         for c in children_of(tree, &lead.id) {
             let mut group: Vec<&Node> = vec![c];
@@ -340,14 +323,13 @@ fn heartbeat(
     tree: &[Node],
     got: &[(String, Digest)],
     load: &Value,
-    global: &Settings,
-    groups: &Groups,
+    s: &Settings,
+    skip: &BTreeSet<String>,
     counters: &mut BTreeMap<String, u64>,
 ) -> Vec<(String, Digest)> {
     let queued = load["tasks"]["queued"].as_u64().unwrap_or(0);
     let mut out = Vec::new();
     for lead in tree.iter().filter(|n| !children_of(tree, &n.id).is_empty()) {
-        let s = effective(global, groups, &lead.id);
         let idle = children_of(tree, &lead.id)
             .iter()
             .filter(|c| c.state == "idle" && !holds_task(c))
@@ -355,8 +337,7 @@ fn heartbeat(
         let to = target_of(lead);
         let due = s.quiet
             && to.is_some()
-            && !global.off.contains(&lead.id)
-            && !group_disabled(groups, &lead.id)
+            && !skip.contains(&lead.id)
             && !got.iter().any(|(l, _)| *l == lead.id)
             && idle > 0
             && queued > 0;
@@ -386,12 +367,12 @@ fn wake_line(task: &str) -> String {
 }
 
 /// THE WAKES (see the module text): who gets a wake line this beat. `fresh` is the first
-/// beat after a restart; `got` holds this beat's digests; `counters` are the heartbeat's.
+/// beat after a restart; `got` holds this beat's digests; `skip` a nested cadencer's scope;
+/// `counters` are the heartbeat's.
 fn wakes(
     tree: &[Node],
     got: &[(String, Digest)],
-    global: &Settings,
-    groups: &Groups,
+    skip: &BTreeSet<String>,
     counters: &mut BTreeMap<String, u64>,
     fresh: bool,
 ) -> Vec<(String, Digest)> {
@@ -399,16 +380,7 @@ fn wakes(
     for n in tree {
         let lone = n.lead && children_of(tree, &n.id).is_empty();
         let idle_holder = !n.task.is_empty() && !n.generating;
-        // the group a node is read in: its own (a lead) or its parent's
-        let group = if n.lead {
-            Some(n.id.as_str())
-        } else {
-            n.parent.as_deref()
-        };
-        let off = [Some(n.id.as_str()), group]
-            .into_iter()
-            .flatten()
-            .any(|g| global.off.contains(g) || group_disabled(groups, g));
+        let off = skip.contains(&n.id);
         let to = target_of(n).filter(|to| !got.iter().any(|(_, d)| &d.to == to));
         let (Some(to), true, false) = (to, idle_holder, off) else {
             if lone {
@@ -462,6 +434,7 @@ fn node_from(v: &Value) -> Option<Node> {
         new_results: u64_of(v, "new_results"),
         lead: false,
         generating: false,
+        bundle: str_of(v, "bundle"),
     })
 }
 
@@ -484,6 +457,7 @@ impl From<verbs::TreeNode> for Node {
             lead: false,
             // a tree given by `tick` names a pass in flight by its state
             generating,
+            bundle: String::new(),
         }
     }
 }
@@ -501,50 +475,6 @@ fn apply_set(s: &mut Settings, p: &verbs::Set) {
     if let Some(q) = p.quiet {
         s.quiet = q;
     }
-    if let Some(lead) = &p.lead {
-        if p.on {
-            s.off.remove(lead);
-        } else {
-            s.off.insert(lead.clone());
-        }
-    }
-}
-
-fn group_settings_json(groups: &Groups) -> Value {
-    let mut out = serde_json::Map::new();
-    for (g, v) in groups {
-        let mut m = serde_json::Map::new();
-        if let Some(x) = v.cadence_s {
-            m.insert("cadence".into(), json!(x));
-        }
-        if let Some(x) = v.stall_after_s {
-            m.insert("stall_after".into(), json!(x));
-        }
-        if let Some(x) = v.quiet {
-            m.insert("quiet".into(), json!(x));
-        }
-        if let Some(x) = v.enabled {
-            m.insert("enabled".into(), json!(x));
-        }
-        out.insert(g.clone(), Value::Object(m));
-    }
-    Value::Object(out)
-}
-
-fn groups_from_json(v: &Value) -> Groups {
-    let mut out = Groups::new();
-    for (g, o) in v.as_object().into_iter().flatten() {
-        out.insert(
-            g.clone(),
-            GroupSettings {
-                cadence_s: o.get("cadence").and_then(Value::as_u64),
-                stall_after_s: o.get("stall_after").and_then(Value::as_u64),
-                quiet: o.get("quiet").and_then(Value::as_bool),
-                enabled: o.get("enabled").and_then(Value::as_bool),
-            },
-        );
-    }
-    out
 }
 
 fn settings_json(s: &Settings) -> Value {
@@ -553,7 +483,6 @@ fn settings_json(s: &Settings) -> Value {
         "cadence": s.cadence_s,
         "stall_after": s.stall_after_s,
         "quiet": s.quiet,
-        "off": s.off.iter().collect::<Vec<_>>(),
     })
 }
 
@@ -561,15 +490,10 @@ fn settings_json(s: &Settings) -> Value {
 /// Written into the cadencer's own agent record on `set` and `configure`, and
 /// read back at boot.
 fn record_patch(inner: &Inner) -> serde_json::Map<String, Value> {
-    let mut m = match settings_json(&inner.settings) {
+    match settings_json(&inner.settings) {
         Value::Object(m) => m,
         _ => serde_json::Map::new(),
-    };
-    m.insert(
-        "group_settings".to_string(),
-        group_settings_json(&inner.groups),
-    );
-    m
+    }
 }
 
 /// Load the keys `record_patch` writes from a record. Returns true when any
@@ -578,10 +502,6 @@ fn load_from_record(inner: &mut Inner, meta: &serde_json::Map<String, Value>) ->
     let mut loaded = false;
     if let Some(r) = meta.get("bundles").and_then(|v| v.as_str()) {
         inner.bundles = Some(r.to_string());
-        loaded = true;
-    }
-    if let Some(g) = meta.get("group_settings").filter(|v| v.is_object()) {
-        inner.groups = groups_from_json(g);
         loaded = true;
     }
     inner.store = meta
@@ -594,7 +514,7 @@ fn load_from_record(inner: &mut Inner, meta: &serde_json::Map<String, Value>) ->
         .and_then(|v| v.as_str())
         .filter(|s| !s.is_empty())
         .map(str::to_string);
-    loaded |= ["enabled", "cadence", "stall_after", "quiet", "off"]
+    loaded |= ["enabled", "cadence", "stall_after", "quiet"]
         .iter()
         .any(|k| meta.contains_key(*k));
     inner.settings = Settings::of_record(meta);
@@ -680,8 +600,6 @@ struct Inner {
     kernel: Option<Arc<Kernel>>,
     /// The cadencer's own id (set with the peers): where its events are emitted.
     self_id: Option<AgentId>,
-    /// The groups' own settings (the record's `group_settings`), by group name.
-    groups: Groups,
     /// Consecutive quiet beats with idle members and queued work, per lead.
     quiet_beats: BTreeMap<String, u64>,
     /// The clock second of each lead's last digest.
@@ -723,41 +641,26 @@ fn timer_alive(inner: &Inner) -> bool {
 /// One beat: build digests from the stored tree, then remember it.
 fn beat(inner: &mut Inner) -> Vec<Digest> {
     let now = inner.clock();
-    // A group whose own cadence is longer than the timer's is skipped until it is due.
-    let mut s = inner.settings.clone();
-    let mut skipped = Vec::new();
-    for (lead, g) in &inner.groups {
-        let due = g.cadence_s.is_none_or(|c| {
-            c <= s.cadence_s
-                || inner
-                    .last_digest_s
-                    .get(lead)
-                    .is_none_or(|last| now.saturating_sub(*last) >= c)
-        });
-        if !due {
-            s.off.insert(lead.clone());
-            skipped.push(lead.clone());
-        }
+    let s = inner.settings.clone();
+    // a nested cadencer's scope is its own: this one skips it
+    let skip = nested(&inner.tree, inner.self_id.as_ref().map(|i| i.as_str()));
+    // in the created tree a digest goes to a lead only (its scope root may be any agent)
+    let mut not_led = skip.clone();
+    if inner.bundles.is_some() {
+        not_led.extend(inner.tree.iter().filter(|n| !n.lead).map(|n| n.id.clone()));
     }
-    let mut got = build_with(&inner.tree, &inner.prev, &s, &inner.groups);
+    let mut got = build_with(&inner.tree, &inner.prev, &s, &not_led);
     let beats = heartbeat(
         &inner.tree,
         &got,
         &inner.load,
         &s,
-        &inner.groups,
+        &not_led,
         &mut inner.quiet_beats,
     );
     got.extend(beats);
     let fresh = std::mem::take(&mut inner.fresh);
-    let woken = wakes(
-        &inner.tree,
-        &got,
-        &s,
-        &inner.groups,
-        &mut inner.quiet_beats,
-        fresh,
-    );
+    let woken = wakes(&inner.tree, &got, &skip, &mut inner.quiet_beats, fresh);
     got.extend(woken);
     for (lead, _) in &got {
         inner.last_digest_s.insert(lead.clone(), now);
@@ -769,26 +672,7 @@ fn beat(inner: &mut Inner) -> Vec<Digest> {
             d.lines.push(line.clone());
         }
     }
-    // What a skipped group did not see stays "changed" for its next due beat.
-    let mut next_prev = inner.tree.clone();
-    for lead in &skipped {
-        let mut ids: Vec<String> = subtree(&inner.tree, lead)
-            .iter()
-            .map(|n| n.id.clone())
-            .collect();
-        ids.sort();
-        for id in ids {
-            match inner.prev.iter().find(|p| p.id == id) {
-                Some(old) => {
-                    if let Some(slot) = next_prev.iter_mut().find(|p| p.id == id) {
-                        *slot = old.clone();
-                    }
-                }
-                None => next_prev.retain(|p| p.id != id),
-            }
-        }
-    }
-    inner.prev = next_prev;
+    inner.prev = inner.tree.clone();
     inner.ticks += 1;
     inner.digests_sent += digests.len() as u64;
     inner.last_beat_s = Some(now);
@@ -800,13 +684,14 @@ fn beat(inner: &mut Inner) -> Vec<Digest> {
     digests
 }
 
-/// The created tree (bundles mode) as nodes, with its load: the reads through the public
-/// verbs ([`crate::plan::tree_rows`]), and the `status` of
-/// each lead, whose `inquiry_from` says an inquiry is open on it. `None` when the
-/// project_lead's branch could not be read, so the last tree stays. Steps (every read is a
+/// The cadencer's scope (bundles mode: its parent's subtree, `me` its own id) as nodes, with
+/// its load: the reads through the public verbs ([`crate::plan::tree_rows`]), and the
+/// `status` of each lead, whose `inquiry_from` says an inquiry is open on it. `None` when the
+/// scope could not be read, so the last tree stays. Steps (every read is a
 /// call, fantastic#795): `next` gets it.
 fn read_bundles(
     peers: Arc<dyn Peers>,
+    me: String,
     task_registry: Option<String>,
     stall_after_s: u64,
     next: Then<Option<(Vec<Node>, Value)>>,
@@ -815,6 +700,7 @@ fn read_bundles(
     let p = Arc::clone(&peers);
     crate::plan::tree_rows(
         peers,
+        me,
         task_registry,
         now,
         stall_after_s,
@@ -948,11 +834,12 @@ fn deliver(
 /// them, then publish [`TICKED`]. Steps; `next` runs at the end.
 fn beat_once(shared: Arc<Mutex<Inner>>, next: Then<()>) -> Fut {
     Box::pin(async move {
-        let (peers, bundles, task_registry, stall_after_s) = {
+        let (peers, bundles, me, task_registry, stall_after_s) = {
             let g = shared.lock().expect("cadencer state");
             (
                 g.peers.clone(),
                 g.bundles.clone(),
+                g.self_id.as_ref().map(|i| i.as_str().to_string()),
                 g.task_registry.clone(),
                 g.settings.stall_after_s,
             )
@@ -1004,7 +891,8 @@ fn beat_once(shared: Arc<Mutex<Inner>>, next: Then<()>) -> Fut {
         };
         match (peers, bundles) {
             (Some(p), Some(_)) => {
-                read_bundles(p, task_registry, stall_after_s, Box::new(rest)).await
+                let me = me.unwrap_or_default();
+                read_bundles(p, me, task_registry, stall_after_s, Box::new(rest)).await
             }
             _ => rest(None).await,
         }
@@ -1250,6 +1138,7 @@ mod tests {
             new_results: 0,
             lead: false,
             generating: false,
+            bundle: String::new(),
         }
     }
 
@@ -1732,7 +1621,7 @@ mod tests {
         let mut a = Inner::default();
         apply_set(
             &mut a.settings,
-            &json!({"quiet": false, "cadence": 5, "stall_after": 7, "lead": "g", "on": false}),
+            &json!({"quiet": false, "cadence": 5, "stall_after": 7}),
         );
         let patch = record_patch(&a);
         let mut b = Inner::default();
@@ -1741,7 +1630,6 @@ mod tests {
         assert!(!b.settings.quiet);
         assert_eq!(b.settings.cadence_s, 5);
         assert_eq!(b.settings.stall_after_s, 7);
-        assert_eq!(b.settings.off, BTreeSet::from(["g".to_string()]));
         assert_eq!(b.settings, a.settings);
     }
 
@@ -1945,13 +1833,41 @@ mod tests {
         assert!(ds[0].lines[0].starts_with("heartbeat"));
     }
 
-    #[test]
-    fn heartbeat_skips_a_lead_switched_off() {
-        let mut i = quiet_inner(["idle", "idle"], ["", ""], 4);
-        i.settings.off.insert("A".into());
-        for _ in 0..6 {
-            assert!(beat(&mut i).is_empty());
+    /// A cadencer node `id` under `parent`.
+    fn cadencer_node(id: &str, parent: &str) -> Node {
+        let mut c = n(id, Some(parent), true, "idle", 0);
+        c.task = String::new();
+        c.bundle = HANDLER_MODULE.into();
+        c
+    }
+
+    /// [`quiet_inner`] one level down: a root `R` above the lead `A`, and `A` with a
+    /// cadencer child of its own when `nested`.
+    fn under_root(mut i: Inner, nested: bool) -> Inner {
+        let mut r = n("R", None, true, "busy", 0);
+        r.driver = "drvR".into();
+        r.task = String::new();
+        i.tree[0].parent = Some("R".into());
+        i.tree.insert(0, r);
+        if nested {
+            i.tree.push(cadencer_node("cadA", "A"));
         }
+        i.prev = i.tree.clone();
+        i
+    }
+
+    #[test]
+    fn heartbeat_skips_a_nested_cadencers_scope() {
+        let mut i = under_root(quiet_inner(["idle", "idle"], ["", ""], 4), true);
+        for _ in 0..6 {
+            assert!(to_a(&beat(&mut i)).is_empty(), "A's own cadencer sends it");
+        }
+        // without the nested cadencer this one sends A its heartbeat
+        let mut i = under_root(quiet_inner(["idle", "idle"], ["", ""], 4), false);
+        let sent: usize = (0..HEARTBEAT_EVERY)
+            .map(|_| to_a(&beat(&mut i)).len())
+            .sum();
+        assert_eq!(sent, 1);
     }
 
     #[test]
@@ -1965,113 +1881,72 @@ mod tests {
         }
     }
 
+    /// Team #491: a lead with a cadencer child of its own is that cadencer's scope. The outer
+    /// one sends it no digest, while its own lead still reads it as one rollup line.
     #[test]
-    fn a_group_override_changes_stall_after_for_that_group_only() {
-        let mut t = vec![];
-        for (lead, w) in [("A", "A1"), ("B", "B1")] {
-            let mut l = n(lead, None, true, "busy", 0);
-            l.driver = format!("drv_{lead}");
-            t.push(l);
-            t.push(n(w, Some(lead), true, "busy", 400));
-        }
-        let groups: Groups = [(
-            "A".to_string(),
-            GroupSettings {
-                stall_after_s: Some(500),
-                ..GroupSettings::default()
-            },
-        )]
-        .into();
-        let ds = build_with(&t, &t, &Settings::default(), &groups);
-        // B uses the global 300 s and flags the stall; A waits for 500 s.
-        assert!(ds.iter().all(|(l, _)| l != "A"));
-        let b = ds.iter().find(|(l, _)| l == "B").expect("B digest");
-        assert!(b.1.lines[0].contains("STALLED"));
-    }
-
-    #[test]
-    fn a_group_with_enabled_false_gets_no_digest() {
-        let mut t = quiet_inner(["busy", "busy"], ["t", "t"], 0).tree;
-        t[1].state = "failed".into();
-        let groups: Groups = [(
-            "A".to_string(),
-            GroupSettings {
-                enabled: Some(false),
-                ..GroupSettings::default()
-            },
-        )]
-        .into();
-        assert!(build_with(&t, &[], &Settings::default(), &groups).is_empty());
+    fn a_nested_cadencer_takes_its_subtree_and_the_outer_keeps_the_rollup_line() {
+        let mut t = under_root(quiet_inner(["busy", "busy"], ["t", "t"], 0), true).tree;
+        let mut b = n("B", Some("R"), true, "busy", 0);
+        b.driver = "drvB".into();
+        t.push(b);
+        t.push(n("B1", Some("B"), true, "busy", 0));
+        let skip = nested(&t, Some("me"));
         assert_eq!(
-            build_with(&t, &[], &Settings::default(), &Groups::new()).len(),
-            1
+            skip,
+            ["A", "A1", "A2", "cadA"]
+                .map(String::from)
+                .into_iter()
+                .collect()
         );
-    }
-
-    #[test]
-    fn a_group_quiet_false_overrides_the_global_quiet() {
-        let t = quiet_inner(["busy", "busy"], ["t", "t"], 0).tree;
-        let groups: Groups = [(
-            "A".to_string(),
-            GroupSettings {
-                quiet: Some(false),
-                ..GroupSettings::default()
-            },
-        )]
-        .into();
-        assert!(build_with(&t, &t, &Settings::default(), &Groups::new()).is_empty());
-        assert_eq!(build_with(&t, &t, &Settings::default(), &groups).len(), 1);
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn a_group_cadence_longer_than_the_beat_skips_beats() {
-        let mut i = quiet_inner(["busy", "busy"], ["t", "t"], 0);
-        i.groups.insert(
-            "A".into(),
-            GroupSettings {
-                cadence_s: Some(180),
-                ..GroupSettings::default()
-            },
-        );
-        i.prev = Vec::new();
-        assert_eq!(beat(&mut i).len(), 1, "the first digest goes out");
-        // Changes during the skipped beats are kept for the due beat.
-        i.tree[1].state = "failed".into();
-        tokio::time::advance(Duration::from_secs(60)).await;
-        assert!(beat(&mut i).is_empty(), "60 s after the last digest");
-        tokio::time::advance(Duration::from_secs(60)).await;
-        assert!(beat(&mut i).is_empty(), "120 s after the last digest");
-        tokio::time::advance(Duration::from_secs(60)).await;
-        let ds = beat(&mut i);
-        assert_eq!(ds.len(), 1, "180 s: due");
+        let ds = build_with(&t, &[], &Settings::default(), &skip);
+        assert!(ds.iter().all(|(l, _)| l != "A"), "{ds:?}");
+        let root = &ds.iter().find(|(l, _)| l == "R").expect("R's digest").1;
         assert!(
-            ds[0].lines.iter().any(|l| l.contains("failed")),
-            "{:?}",
-            ds[0].lines
+            root.lines.iter().any(|l| l.starts_with("A: 4 agents")),
+            "A as one rollup line: {:?}",
+            root.lines
         );
+        assert!(ds.iter().any(|(l, _)| l == "B"), "B is still this one's");
+        // with no nested cadencer the outer one digests A too
+        let plain = under_root(quiet_inner(["busy", "busy"], ["t", "t"], 0), false).tree;
+        let ds = build_with(
+            &plain,
+            &[],
+            &Settings::default(),
+            &nested(&plain, Some("me")),
+        );
+        assert!(ds.iter().any(|(l, _)| l == "A"));
     }
 
+    /// A cadencer beside this one, under the same scope root, and this one itself take
+    /// nothing from the scope.
     #[test]
-    fn group_settings_roundtrip_through_the_record() {
-        let mut a = Inner::default();
-        a.groups.insert(
-            "g".into(),
-            GroupSettings {
-                cadence_s: Some(600),
-                stall_after_s: Some(900),
-                quiet: Some(false),
-                enabled: Some(false),
-            },
+    fn a_cadencer_beside_this_one_or_itself_takes_nothing() {
+        let mut t = under_root(quiet_inner(["busy", "busy"], ["t", "t"], 0), false).tree;
+        t.push(cadencer_node("other", "R"));
+        t.push(cadencer_node("me", "A"));
+        assert!(nested(&t, Some("me")).is_empty());
+    }
+
+    /// Team #491: `set` changes the cadencer's own settings only; it names no lead.
+    #[tokio::test(start_paused = true)]
+    async fn set_changes_the_cadencers_own_settings_only() {
+        let b = shared();
+        let refused = dispatch(&b, &json!({"type": "set", "lead": "g", "on": false}));
+        assert!(refused.get("error").is_some(), "{refused}");
+        let reply = dispatch(
+            &b,
+            &json!({"type": "set", "quiet": false, "cadence": 30, "stall_after": 90}),
         );
-        a.groups.insert("h".into(), GroupSettings::default());
-        let patch = record_patch(&a);
         assert_eq!(
-            patch["group_settings"]["g"],
-            json!({"cadence": 600, "stall_after": 900, "quiet": false, "enabled": false})
+            reply,
+            json!({"enabled": true, "cadence": 30, "stall_after": 90, "quiet": false})
         );
-        let mut b = Inner::default();
-        assert!(load_from_record(&mut b, &patch));
-        assert_eq!(b.groups, a.groups);
+        let patch = record_patch(&b.lock().unwrap());
+        assert_eq!(
+            Value::Object(patch),
+            json!({"enabled": true, "cadence": 30, "stall_after": 90, "quiet": false})
+        );
     }
 
     /// The live check the issue asks for: after a real beat (the plan read, the
@@ -2157,10 +2032,12 @@ mod tests {
             .as_secs_f64()
     }
 
-    /// The registries of a created team, scripted: project_lead `pl` with a sub-lead
-    /// `sub` (child `w1`) and workers `w2`, `w3`; it records every `send`.
+    /// The registries of a created team, scripted: under `user`, project_lead `pl` with a
+    /// sub-lead `sub` (child `w1`) and workers `w2`, `w3`, and the cadencer `cad` under
+    /// `cad_under` (`pl` unless a test moves it); it records every `send`.
     struct BundlesPeers {
         tasks: Value,
+        cad_under: Mutex<String>,
         /// The `status` reply of an id; any other id answers no open inquiry.
         statuses: Mutex<BTreeMap<String, Value>>,
         asked: Mutex<Vec<(String, String)>>,
@@ -2171,6 +2048,7 @@ mod tests {
         fn new(tasks: Value) -> Arc<Self> {
             Arc::new(BundlesPeers {
                 tasks,
+                cad_under: Mutex::new("pl".into()),
                 statuses: Mutex::new(BTreeMap::new()),
                 asked: Mutex::new(Vec::new()),
                 sent: Mutex::new(Vec::new()),
@@ -2201,10 +2079,23 @@ mod tests {
                 ("kernel", "reflect") if p.get("handler_modules").is_some() => {
                     json!({"tree": ["pl"]})
                 }
-                ("kernel", "reflect") => json!({"tree": [{"id": "pl", "children": [
-                    {"id": "sub", "children": [{"id": "w1", "children": []}]},
-                    {"id": "w2", "children": []},
-                    {"id": "w3", "children": []}]}]}),
+                ("kernel", "reflect") => {
+                    let mut tree = json!({"id": "user", "children": [{"id": "pl", "children": [
+                        {"id": "sub", "children": [{"id": "w1", "children": []}]},
+                        {"id": "w2", "children": []},
+                        {"id": "w3", "children": []}]}]});
+                    let under = self.cad_under.lock().unwrap().clone();
+                    let cad =
+                        json!({"id": "cad", "handler_module": HANDLER_MODULE, "children": []});
+                    let mut stack = vec![&mut tree];
+                    while let Some(n) = stack.pop() {
+                        if n["id"] == under {
+                            n["children"].as_array_mut().unwrap().push(cad.clone());
+                        }
+                        stack.extend(n["children"].as_array_mut().unwrap().iter_mut());
+                    }
+                    json!({"tree": [tree]})
+                }
                 ("tasks", "list") => self.tasks.clone(),
                 (_, "send") => {
                     self.sent
@@ -2238,6 +2129,7 @@ mod tests {
             g.peers = Some(peers);
             g.bundles = Some("bundles".into());
             g.task_registry = Some("tasks".into());
+            g.self_id = Some(AgentId::from("cad"));
         }
         b
     }
@@ -2267,6 +2159,36 @@ mod tests {
         assert_eq!(status(&b)["delivery_errors"], 0);
     }
 
+    /// Team #491: the scope is the cadencer's position. Under `sub` it serves `sub`'s subtree
+    /// alone: `pl`, above it, gets nothing from it.
+    #[tokio::test]
+    async fn the_scope_is_the_cadencers_parents_subtree() {
+        let peers = BundlesPeers::new(
+            json!({"tasks": [running("t1", "w1", 5.0), running("t2", "w2", 5.0)]}),
+        );
+        *peers.cad_under.lock().unwrap() = "sub".into();
+        let b = bundles_inner(peers.clone());
+        crate::peers::run(|n| beat_once(Arc::clone(&b), n)).await;
+        let sub = peers.sent_to("sub").join("\n");
+        assert!(sub.contains("w1:"), "{sub}");
+        assert!(
+            !sub.contains("cad:"),
+            "the cadencer is not in its own digest: {sub}"
+        );
+        assert!(peers.sent_to("pl").is_empty(), "pl is above the scope");
+        // under `user` it serves both leads
+        let peers = BundlesPeers::new(json!({"tasks": [running("t1", "w1", 5.0)]}));
+        *peers.cad_under.lock().unwrap() = "user".into();
+        let b = bundles_inner(peers.clone());
+        crate::peers::run(|n| beat_once(Arc::clone(&b), n)).await;
+        assert!(peers.sent_to("pl").join("\n").contains("sub:"));
+        assert!(peers.sent_to("sub").join("\n").contains("w1:"));
+        assert!(
+            peers.sent_to("user").is_empty(),
+            "a digest goes to a lead only"
+        );
+    }
+
     #[tokio::test]
     async fn open_inquiry_comes_from_the_status_of_the_leads() {
         let peers = BundlesPeers::new(json!({"tasks": []}));
@@ -2276,9 +2198,10 @@ mod tests {
             .unwrap()
             .insert("sub".into(), json!({"inquiry_from": ["operator"]}));
         let p: Arc<dyn Peers> = peers.clone();
-        let (nodes, _) = crate::peers::run(|n| read_bundles(p, Some("tasks".into()), 300, n))
-            .await
-            .expect("the tree");
+        let (nodes, _) =
+            crate::peers::run(|n| read_bundles(p, "cad".into(), Some("tasks".into()), 300, n))
+                .await
+                .expect("the tree");
         let open = |id: &str| nodes.iter().find(|n| n.id == id).unwrap().open_inquiry;
         assert!(open("sub"));
         for id in ["pl", "w1", "w2", "w3"] {
@@ -2302,9 +2225,10 @@ mod tests {
             st.insert("sub".into(), json!({}));
         }
         let p: Arc<dyn Peers> = peers.clone();
-        let (nodes, _) = crate::peers::run(|n| read_bundles(p, Some("tasks".into()), 300, n))
-            .await
-            .expect("the tree");
+        let (nodes, _) =
+            crate::peers::run(|n| read_bundles(p, "cad".into(), Some("tasks".into()), 300, n))
+                .await
+                .expect("the tree");
         for id in ["pl", "sub"] {
             assert!(!nodes.iter().find(|n| n.id == id).unwrap().open_inquiry);
         }
@@ -2403,23 +2327,18 @@ mod tests {
     }
 
     #[test]
-    fn no_wake_for_a_lead_switched_off_or_a_disabled_group() {
+    fn no_wake_in_a_nested_cadencers_scope() {
+        // L holds a task, idle, under the root R, with a cadencer of its own
         let mut i = lone("T1", false);
-        i.settings.off.insert("L".into());
-        for _ in 0..4 {
-            assert!(beat(&mut i).is_empty());
-        }
-        let mut i = lone("T1", false);
-        i.groups.insert(
-            "L".into(),
-            GroupSettings {
-                enabled: Some(false),
-                ..GroupSettings::default()
-            },
-        );
+        let mut r = n("R", None, true, "busy", 0);
+        r.task = String::new();
+        i.tree[0].parent = Some("R".into());
+        i.tree.insert(0, r);
+        i.tree.push(cadencer_node("cadL", "L"));
+        i.prev = i.tree.clone();
         i.fresh = true;
         for _ in 0..4 {
-            assert!(beat(&mut i).is_empty());
+            assert!(wakes_to(&beat(&mut i), "L").is_empty());
         }
     }
 
@@ -2470,9 +2389,10 @@ mod tests {
             json!({"generating": true, "inquiry_from": ["x"]}),
         );
         let p: Arc<dyn Peers> = peers.clone();
-        let (nodes, _) = crate::peers::run(|n| read_bundles(p, Some("tasks".into()), 300, n))
-            .await
-            .expect("the tree");
+        let (nodes, _) =
+            crate::peers::run(|n| read_bundles(p, "cad".into(), Some("tasks".into()), 300, n))
+                .await
+                .expect("the tree");
         let get = |id: &str| nodes.iter().find(|n| n.id == id).unwrap().clone();
         assert!(get("w1").generating && !get("w1").lead);
         assert!(!get("w1").open_inquiry, "an inquiry counts on a lead only");

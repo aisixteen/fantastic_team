@@ -75,27 +75,3 @@ async fn configure_survives_restart() {
 
     kernel.stop().await;
 }
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn off_list_survives_restart() {
-    let dir = tempfile::tempdir().unwrap();
-    let kernel = boot_at(dir.path(), Seed::Stock, &[], None).await;
-    create_cadencer(&kernel).await;
-    let set = call(
-        &kernel,
-        "cad",
-        json!({"type": "set", "lead": "g", "on": false}),
-    )
-    .await;
-    assert!(set.get("error").is_none(), "set refused: {set}");
-
-    let kernel = kernel.restart().await;
-    let st = call(&kernel, "cad", json!({"type": "status"})).await;
-    assert_eq!(
-        st["settings"]["off"],
-        json!(["g"]),
-        "off not restored: {st}"
-    );
-
-    kernel.stop().await;
-}

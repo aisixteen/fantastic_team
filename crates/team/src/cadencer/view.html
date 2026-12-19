@@ -21,8 +21,7 @@ function settingsOf(status) {
     enabled: s.enabled === true,
     quiet: s.quiet === true,
     cadence: typeof s.cadence === "number" ? s.cadence : null,
-    stall_after: typeof s.stall_after === "number" ? s.stall_after : null,
-    off: Array.isArray(s.off) ? s.off.filter(function (x) { return typeof x === "string" && x !== ""; }) : []
+    stall_after: typeof s.stall_after === "number" ? s.stall_after : null
   };
 }
 // the positive whole number an input holds, or null
@@ -76,21 +75,7 @@ function render(status) {
   var row = h("div", "row2");
   row.style.gap = "18px";
   put(row, toggle("Digests on", "enabled", s.enabled, "enabled"), numberField("cadence", s.cadence, "cadence"), numberField("stall after", s.stall_after, "stall_after"), toggle("Quiet", "only changes and stalls", s.quiet, "quiet"));
-  var off = put(h("div", "row2"), h("span", "dim m", "Switched off for (settings.off):"));
-  s.off.forEach(function (id) {
-    var b = h("button", "pill", id + " ×");
-    b.setAttribute("aria-label", "switch digests on for " + id);
-    b.addEventListener("click", function () { setCall({ lead: id, on: true }); });
-    put(off, b);
-  });
-  var add = h("label", "fld");
-  var li = h("input", "wide");
-  li.setAttribute("aria-label", "lead");
-  li.placeholder = "lead id";
-  var ab = h("button", "btn sm", "+ lead");
-  ab.addEventListener("click", function () { var v = li.value.trim(); if (v !== "") setCall({ lead: v, on: false }); });
-  put(off, put(add, li), ab);
-  put(inn, row, off);
+  put(inn, row);
   put(pg, put(sec, inn));
 
   var errs = count(status && status.delivery_errors);

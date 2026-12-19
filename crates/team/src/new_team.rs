@@ -1025,29 +1025,21 @@ mod tests {
         kernel.stop().await;
     }
 
-    /// The cadencer, made with `create_agent` and its lines: its `group_settings` ride in its
-    /// record, and a beat reaches a created project_lead through the real gate.
+    /// The cadencer, made with `create_agent` and its lines, under the root (its scope the
+    /// whole tree): a beat reaches a created project_lead through the real gate.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn the_cadencer_made_with_create_agent_delivers_a_digest() {
         let (_dir, kernel, sent) = build(None).await;
-        let settings =
-            json!({"lead": {"cadence": 120, "stall_after": 600, "quiet": false, "enabled": true}});
         let o = ask(
             &kernel,
             ROOT_ID,
             json!({"type": "create_agent", "id": "cadencer", "parent_id": ROOT_ID,
                    "handler_module": "team_cadencer.tools", "bundles": "bundles",
-                   "group_settings": settings,
                    "can": {"tasks": {"call": ["list"]},
                            (ROOT_ID): {"call": ["reflect"]}, "lead": {"call": ["send", "status"]}}}),
         )
         .await;
         assert!(o.get("error").is_none(), "{o}");
-        assert_eq!(
-            meta(&kernel, "cadencer")["group_settings"],
-            settings,
-            "the groups get their settings"
-        );
         let st = ask(&kernel, "cadencer", json!({"type": "status"})).await;
         assert_eq!(st["settings"]["enabled"], true, "{st}");
         // a project_lead the main lead creates, and the worker it creates: a beat digests the branch

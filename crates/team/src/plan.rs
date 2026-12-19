@@ -1,8 +1,8 @@
 //! The plan: the created tree and the tasks it holds, read through public verbs (the root's
 //! `reflect` of who runs on `project_lead` and of the project_lead's branch, the task
 //! registry's `list`) and shaped for the
-//! plan's section ([`read`], [`section`]) and the cadencer's digest rows ([`tree_rows`],
-//! [`rows`], [`load`]). Pure functions over the replies; one read path, as steps (every
+//! plan's section ([`read`], [`section`]), and the cadencer's digest rows of its scope (its
+//! parent's subtree, [`tree_rows`], [`rows`], [`load`]). Pure functions over the replies; one read path, as steps (every
 //! read is a call, fantastic#795). No created agent is called and nothing here writes.
 
 use std::sync::Arc;
@@ -221,8 +221,8 @@ fn task_since(t: &Value) -> Option<f64> {
 
 /// One row per agent of the created tree, in the shape `cadencer` reads (`id`, `parent`,
 /// `has_ai`, `driver`, `state`, `task`, `idle_s`, `time_on_task_s`, `cost`, `cache_hit`,
-/// `new_results`): the project_lead is the root (`parent` null), every other agent has
-/// its asker as parent. From the registries' replies and the clock in seconds.
+/// `new_results`, `bundle`): the tree's top node is the root (`parent` null), every other
+/// agent has its asker as parent. From the registries' replies and the clock in seconds.
 /// An agent holding a running, waiting or blocked task (itself, or by `{subtree}` of an
 /// ancestor) is `busy` with that task, and idles for `now` minus the newest `at` of the
 /// task's history and report; one holding a paused task is `paused`; one whose tasks
@@ -292,6 +292,7 @@ fn rows_of(
         "cost": 0,
         "cache_hit": 0,
         "new_results": 0,
+        "bundle": node["handler_module"].as_str().unwrap_or(""),
     }));
     ancestors.push(id.clone());
     for k in node["children"].as_array().into_iter().flatten() {
@@ -336,25 +337,62 @@ pub fn load(rows: &[Value], tasks: &Value, stall_after_s: u64) -> Value {
     })
 }
 
-/// The created tree for the cadencer: the rows ([`rows`]) and the load ([`load`]), read
-/// through [`reads`] (public verbs only; no created agent is called), the tasks from the
-/// registry `task_registry`. A peer that errors gives no rows. `next` gets `(rows, load)`.
+/// The scope of the agent `me` in a `reflect` reply's `tree`: the node `me` is a child of (its
+/// parent, with that parent's whole subtree), `me` itself cut out. `None` when `me` is not in
+/// the tree, or has no parent there.
+pub fn scope_of(tree: &Value, me: &str) -> Option<Value> {
+    let list = tree.as_array().or_else(|| tree["children"].as_array())?;
+    let kids = tree["children"].as_array();
+    if tree.get("id").is_some() && kids.is_some_and(|k| k.iter().any(|c| c["id"] == me)) {
+        let mut scope = tree.clone();
+        if let Some(k) = scope["children"].as_array_mut() {
+            k.retain(|c| c["id"] != me);
+        }
+        return Some(scope);
+    }
+    list.iter().find_map(|n| scope_of(n, me))
+}
+
+/// The cadencer's scope for its digests (team #491): the rows ([`rows`]) and the load
+/// ([`load`]) of its parent's subtree, the parent the root (`parent` null). Two public reads,
+/// one after the other: the root's `reflect` of the whole tree with the wiring detail (each
+/// node names its `handler_module`), where it finds itself (`me`), then the `list` of the task
+/// registry `task_registry` (none, no tasks). A peer that errors, or a tree without `me`,
+/// gives no rows. `next` gets `(rows, load)`.
 pub fn tree_rows(
     peers: Arc<dyn Peers>,
+    me: String,
     task_registry: Option<String>,
     now: u64,
     stall_after_s: u64,
     next: Then<(Vec<Value>, Value)>,
 ) -> Fut {
-    reads(
-        peers,
-        task_registry,
-        then(move |(_, tree, tasks): (Value, Value, Value)| async move {
-            let rows = rows(&tree, &tasks, now);
-            let load = load(&rows, &tasks, stall_after_s);
-            next((rows, load)).await;
-        }),
-    )
+    Box::pin(async move {
+        let p = Arc::clone(&peers);
+        peers
+            .ask(
+                "kernel",
+                json!({"type": "reflect", "tree": "all", "detail": "full"}),
+                then(move |r: Value| async move {
+                    let scope = scope_of(&r["tree"], &me).unwrap_or(Value::Null);
+                    let shape = move |tasks: Value| {
+                        let rows = rows(&scope, &tasks, now);
+                        let load = load(&rows, &tasks, stall_after_s);
+                        (rows, load)
+                    };
+                    let Some(registry) = task_registry else {
+                        return next(shape(Value::Null)).await;
+                    };
+                    p.ask(
+                        &registry,
+                        json!({"type": "list"}),
+                        then(move |tasks: Value| async move { next(shape(tasks)).await }),
+                    )
+                    .await;
+                }),
+            )
+            .await;
+    })
 }
 
 #[cfg(test)]
@@ -399,6 +437,18 @@ mod tests {
     /// The task registry the reads name (the consumer's `task_registry_id`).
     fn tasks() -> Option<String> {
         Some("tasks".into())
+    }
+
+    /// [`bundles_peers`] with the cadencer `cad` under `pl` in the reflect: `pl`'s subtree is
+    /// its scope.
+    fn scoped_peers() -> BundlesPeers {
+        let mut p = bundles_peers();
+        p.reflect = json!({"tree": [{"id": "user", "children": [
+            {"id": "pl", "handler_module": "project_lead", "children": [
+                {"id": "w1", "handler_module": "worker", "children": []},
+                {"id": "cad", "handler_module": "team_cadencer.tools", "children": []},
+                {"id": "w2", "handler_module": "worker", "children": []}]}]}]});
+        p
     }
 
     fn down_peers() -> BundlesPeers {
@@ -656,9 +706,10 @@ mod tests {
 
     #[tokio::test]
     async fn tree_rows_reads_the_public_verbs_only() {
-        let peers = Arc::new(bundles_peers());
+        let peers = Arc::new(scoped_peers());
         let p: Arc<dyn Peers> = peers.clone();
-        let (rows, load) = crate::peers::run(|n| tree_rows(p, tasks(), 1000, 300, n)).await;
+        let (rows, load) =
+            crate::peers::run(|n| tree_rows(p, "cad".into(), tasks(), 1000, 300, n)).await;
         assert_eq!(rows.len(), 3);
         assert_eq!(load["workers"]["busy"], 1);
         let calls: Vec<String> = peers
@@ -668,16 +719,16 @@ mod tests {
             .iter()
             .map(|(to, p)| format!("{to}:{}", p["type"].as_str().unwrap_or("")))
             .collect();
-        assert_eq!(calls, ["kernel:reflect", "kernel:reflect", "tasks:list"]);
+        assert_eq!(calls, ["kernel:reflect", "tasks:list"]);
     }
 
     /// E8: the tasks come from the registry the consumer names, and from none without one.
     #[tokio::test]
     async fn tree_rows_reads_the_named_task_registry_only() {
         let calls = |registry: Option<String>| async move {
-            let peers = Arc::new(bundles_peers());
+            let peers = Arc::new(scoped_peers());
             let p: Arc<dyn Peers> = peers.clone();
-            crate::peers::run(|n| tree_rows(p, registry, 1000, 300, n)).await;
+            crate::peers::run(|n| tree_rows(p, "cad".into(), registry, 1000, 300, n)).await;
             let c: Vec<String> = peers
                 .calls
                 .lock()
@@ -689,15 +740,33 @@ mod tests {
         };
         assert_eq!(
             calls(Some("todo".into())).await,
-            ["kernel:reflect", "kernel:reflect", "todo:list"]
+            ["kernel:reflect", "todo:list"]
         );
-        assert_eq!(calls(None).await, ["kernel:reflect", "kernel:reflect"]);
+        assert_eq!(calls(None).await, ["kernel:reflect"]);
+    }
+
+    /// Team #491: the scope is the parent of `me`, its whole subtree with `me` cut out; the
+    /// parent is the rows' root. Not in the tree, no scope.
+    #[test]
+    fn the_scope_is_the_parent_of_me() {
+        let tree = scoped_peers().reflect["tree"].clone();
+        let scope = scope_of(&tree, "cad").expect("a scope");
+        assert_eq!(scope["id"], "pl");
+        let rows = rows(&scope, &json!({"tasks": []}), 0);
+        let ids: Vec<&str> = rows.iter().filter_map(|r| r["id"].as_str()).collect();
+        assert_eq!(ids, ["pl", "w1", "w2"]);
+        assert!(rows[0]["parent"].is_null());
+        assert_eq!(scope_of(&tree, "w1").unwrap()["id"], "pl");
+        assert_eq!(scope_of(&tree, "pl").unwrap()["id"], "user");
+        assert!(scope_of(&tree, "nobody").is_none());
     }
 
     #[tokio::test]
     async fn tree_rows_survives_peer_errors() {
-        let (rows, load) =
-            crate::peers::run(|n| tree_rows(Arc::new(down_peers()), tasks(), 1000, 300, n)).await;
+        let (rows, load) = crate::peers::run(|n| {
+            tree_rows(Arc::new(down_peers()), "cad".into(), tasks(), 1000, 300, n)
+        })
+        .await;
         assert!(rows.is_empty());
         assert_eq!(load["tasks"]["queued"], 0);
     }

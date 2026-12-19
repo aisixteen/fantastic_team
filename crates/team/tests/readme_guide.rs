@@ -175,12 +175,12 @@ fn readme_record_fields_are_the_ones_the_code_reads() {
     // each field the README sends a former config key to is read by the code
     let sources = rust_sources(&root().join("crates/team/src"));
     assert!(
-        text.contains("`group_settings`"),
-        "README must document the `group_settings` field"
+        text.contains("`task_registry_id`"),
+        "README must document the `task_registry_id` field"
     );
     assert!(
-        sources.contains("\"group_settings\""),
-        "`group_settings` is not read by the code"
+        sources.contains("\"task_registry_id\""),
+        "`task_registry_id` is not read by the code"
     );
     assert!(
         text.contains("crates/team/src/new_team.rs") && text.contains("templates/"),
