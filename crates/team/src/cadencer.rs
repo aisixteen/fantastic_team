@@ -569,10 +569,6 @@ fn record_patch(inner: &Inner) -> serde_json::Map<String, Value> {
         "group_settings".to_string(),
         group_settings_json(&inner.groups),
     );
-    // `parent` is a reserved record key, so the cadencer's parent has its own.
-    if let Some(p) = &inner.parent {
-        m.insert("cadencer_parent".to_string(), json!(p));
-    }
     m
 }
 
@@ -582,10 +578,6 @@ fn load_from_record(inner: &mut Inner, meta: &serde_json::Map<String, Value>) ->
     let mut loaded = false;
     if let Some(r) = meta.get("bundles").and_then(|v| v.as_str()) {
         inner.bundles = Some(r.to_string());
-        loaded = true;
-    }
-    if let Some(p) = meta.get("cadencer_parent").and_then(|v| v.as_str()) {
-        inner.parent = Some(p.to_string());
         loaded = true;
     }
     if let Some(g) = meta.get("group_settings").filter(|v| v.is_object()) {
@@ -669,7 +661,6 @@ fn digest_json(d: &Digest) -> Value {
 #[derive(Default)]
 struct Inner {
     settings: Settings,
-    parent: Option<String>,
     tree: Vec<Node>,
     prev: Vec<Node>,
     ticks: u64,
@@ -1033,12 +1024,9 @@ fn restart_timer(shared: &Arc<Mutex<Inner>>, inner: &mut Inner) {
 fn dispatch(shared: &Arc<Mutex<Inner>>, call: verbs::Call) -> Value {
     let mut inner = shared.lock().expect("cadencer state");
     match call {
-        verbs::Call::Configure(a) => {
-            if let Some(p) = a.parent {
-                inner.parent = Some(p);
-            }
+        verbs::Call::Configure(_) => {
             restart_timer(shared, &mut inner);
-            json!({"parent": inner.parent})
+            json!({})
         }
         verbs::Call::Tick(a) => {
             inner.tree = a.tree.into_iter().map(Node::from).collect();
@@ -1561,7 +1549,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn parent_driver_sets_child_cadence_live() {
         let b = shared();
-        dispatch(&b, &json!({"type": "configure", "parent": "lead"}));
+        dispatch(&b, &json!({"type": "configure"}));
         dispatch(&b, &json!({"type": "set", "cadence": 60}));
         run_for(30).await;
         let before = status(&b)["ticks"].as_u64().unwrap();
@@ -1725,10 +1713,7 @@ mod tests {
 
     #[test]
     fn record_patch_and_load_roundtrip() {
-        let mut a = Inner {
-            parent: Some("lead".into()),
-            ..Inner::default()
-        };
+        let mut a = Inner::default();
         apply_set(
             &mut a.settings,
             &json!({"quiet": false, "cadence": 5, "stall_after": 7, "lead": "g", "on": false}),
@@ -1736,8 +1721,6 @@ mod tests {
         let patch = record_patch(&a);
         let mut b = Inner::default();
         assert!(load_from_record(&mut b, &patch));
-        assert_eq!(b.parent.as_deref(), Some("lead"));
-        assert_eq!(patch["cadencer_parent"], "lead");
         assert!(!patch.contains_key("parent"));
         assert!(!b.settings.quiet);
         assert_eq!(b.settings.cadence_s, 5);

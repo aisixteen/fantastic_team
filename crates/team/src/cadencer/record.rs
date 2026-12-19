@@ -38,9 +38,6 @@ pub struct Record {
     pub off: Option<Vec<String>>,
     /// The groups' own settings, by group name (the lead's id).
     pub group_settings: Option<std::collections::BTreeMap<String, GroupSettings>>,
-    /// The agent that drives the cadencer (`parent` is a reserved record key).
-    #[schemars(length(min = 1))]
-    pub cadencer_parent: Option<String>,
     /// The bundles registry agent (bundles mode): set, the digest tree is the created tree, read from the root's reflect.
     #[schemars(length(min = 1))]
     pub bundles: Option<String>,

@@ -65,10 +65,7 @@ A lead whose digests `on` switches.
 With `lead`: whether its digests are sent.
 
 @@ verb.configure
-Name the parent (kept as `cadencer_parent`, persisted in the agent record and restored at boot); the timer restarts. Returns {parent}.
-
-@@ verb.configure.parent
-The parent's id.
+Restart the timer with the current settings, persisted in the agent record and restored at boot. Returns {}.
 
 @@ verb.status
 The cadencer's state. Returns {settings, ticks, last_beat_s, next_beat_s, digests_sent, digest_bytes_per_hour, load}; load is the bundles registry's counts (workers busy/idle/stalled per group, tasks held/done/blocked/queued, done_last_hour) and carries no mode.
@@ -108,9 +105,6 @@ Whether this group is quiet.
 
 @@ record.Record.group_settings.{}.enabled
 `false` switches the cadencer off for this group.
-
-@@ record.Record.cadencer_parent
-The agent that drives the cadencer (`parent` is a reserved record key).
 
 @@ record.Record.bundles
 The bundles registry agent (bundles mode): set, the digest tree is the created tree, read from the root's reflect.

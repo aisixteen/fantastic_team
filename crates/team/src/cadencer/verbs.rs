@@ -80,14 +80,10 @@ pub struct Set {
     pub on: bool,
 }
 
-/// Name the parent (kept as `cadencer_parent`, persisted in the agent record and restored at boot); the timer restarts. Returns {parent}.
+/// Restart the timer with the current settings, persisted in the agent record and restored at boot. Returns {}.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct Configure {
-    /// The parent's id.
-    #[schemars(length(min = 1))]
-    pub parent: Option<String>,
-}
+pub struct Configure {}
 
 /// The cadencer's state. Returns {settings, ticks, last_beat_s, next_beat_s, digests_sent, digest_bytes_per_hour, load}; load is the bundles registry's counts (workers busy/idle/stalled per group, tasks held/done/blocked/queued, done_last_hour) and carries no mode.
 #[derive(Debug, Deserialize, JsonSchema)]
