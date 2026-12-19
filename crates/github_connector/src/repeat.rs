@@ -10,7 +10,8 @@
 //! What this process made itself is never a first try: a second create of the same title or
 //! body after the start is a create the lead asked for.
 //!
-//! "This credential" is the app (an item's `performed_via_github_app.id` is the app id) or,
+//! "This credential" is the app (an item's `performed_via_github_app.id` is the app id, its
+//! `client_id` the app's Client ID; the store may hold either) or,
 //! for a personal token, the token's user (its `user.login`, read with `GET /user`).
 
 use reqwest::Method;
@@ -53,9 +54,13 @@ pub(crate) async fn me(cfg: &Cfg, api: &Api, verb: &str, token: &str) -> Result<
 /// Did this credential make `item`?
 pub(crate) fn mine(item: &Value, me: &Me) -> bool {
     match me {
+        // the stored app id is the app's numeric id or its Client ID (`Iv…`): either is
+        // what the app's JWT names as its issuer, and GitHub's app object carries both
         Me::App(id) => {
-            let by = &item["performed_via_github_app"]["id"];
+            let app = &item["performed_via_github_app"];
+            let by = &app["id"];
             by.as_str().map_or_else(|| by.to_string(), str::to_string) == *id
+                || (!id.is_empty() && app["client_id"].as_str() == Some(id.as_str()))
         }
         Me::User(login) => !login.is_empty() && item["user"]["login"].as_str() == Some(login),
     }
@@ -122,6 +127,18 @@ mod tests {
             &json!({"user": {"login": "x[bot]"}}),
             &Me::App("12345".into())
         ));
+        let with_client =
+            json!({"performed_via_github_app": {"id": 12345, "client_id": "Iv23liAbC"}});
+        assert!(
+            mine(&with_client, &Me::App("Iv23liAbC".into())),
+            "the Client ID"
+        );
+        assert!(mine(&with_client, &Me::App("12345".into())));
+        assert!(!mine(&with_client, &Me::App("Iv23liOther".into())));
+        assert!(
+            !mine(&by_app, &Me::App("Iv23liAbC".into())),
+            "no client_id on the item"
+        );
         let by_user = json!({"user": {"login": "ann"}});
         assert!(mine(&by_user, &Me::User("ann".into())));
         assert!(!mine(&by_user, &Me::User("bob".into())));
