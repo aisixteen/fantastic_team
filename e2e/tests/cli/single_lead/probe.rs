@@ -8,7 +8,8 @@
 //! THE FOLDS (team #323): after the commit the lead makes a thought and prints a large reply
 //! (message 1 ends with `done`); between the messages the probe finds the two rows in the lead's
 //! history and gives their ids to the plug; message 2 recalls both. `folds::check` reads the
-//! request bodies: whole, then an anchor, recalled whole, an anchor again.
+//! request bodies (fantastic #868): the large reply and the thought only as their anchors from
+//! their first send, each recall reply whole and never refolded.
 
 use fantastic_team_e2e::prelude::*;
 

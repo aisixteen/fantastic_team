@@ -1,11 +1,14 @@
-//! THE THREE ATOMIC FOLDS of fantastic's autofold in the coding scenarios (team #323).
+//! THE THREE ATOMIC FOLDS of fantastic's autofold in the coding scenarios (team #323), as
+//! fantastic's context machine decides them (fantastic #868: a row's state is decided once,
+//! before its first send, and every later request renders that decision byte for byte).
 //!
-//! THE RULE: a body is WHOLE in the request that carries it to the model, and an ANCHOR from
-//! the next request on. Three kinds: a large reply (over 16000 tokens, ~64,000 characters:
-//! `<folded id="N" verb=… from=… tokens=… head=…/>`), a thought (an assistant row's `thinking`:
-//! `<thought id="N" tokens=…/>`), a recall reply (every one: `<folded id=… verb="recall" …
-//! recalled="id N" …/>`); each anchor is followed by the `unfold:` call that reads it back. The store keeps every row
-//! whole; `recall {id}` reads one back.
+//! Three kinds: a large reply (over 16000 tokens, ~64,000 characters) is FOLDED FROM ITS FIRST
+//! SEND: `<folded id="N" verb=… from=… tokens=… head=…/>` and the `unfold:` call that reads it
+//! back, never whole in a request; a thought (an assistant row's `thinking`) is only its anchor
+//! `<thought id="N" tokens=…/>` from the first request that carries its row; a recall reply is
+//! a NEW row, WHOLE in every request from the one after the `recall`, and never refolded. Every
+//! anchor is byte-identical in every request after its first. The store keeps every row whole;
+//! `recall {id}` reads one back.
 //!
 //! The scripted twins play it with the lead's own turns: a thought and a large reply, then two
 //! recalls by id (the ids the probe reads from the lead's history between the messages and
@@ -55,7 +58,13 @@ pub fn window() -> (String, Map<String, Value>) {
 
 /// The lead runs on the window laid before the start.
 pub async fn widened(t: &TeamCtx, v: &mut V, lead: &str) {
-    let rec = t.team().agents().await.get(lead).cloned().unwrap_or_default();
+    let rec = t
+        .team()
+        .agents()
+        .await
+        .get(lead)
+        .cloned()
+        .unwrap_or_default();
     v.check(
         "the lead's context window is the model's, so a 70k-character reply is inlined whole",
         rec["context_window"] == json!(WINDOW),
@@ -311,13 +320,14 @@ pub async fn check(
 }
 
 /// What the lead's history says it folded (the real-model report): counts, nothing asserted.
+/// A recall reply is never refolded (fantastic #868), so there is no refold to count.
 #[must_use]
 pub fn report_line(rows: &[Value], recall_calls: usize) -> String {
     let mut ordered: Vec<&Value> = rows.iter().filter(|r| !r["id"].is_null()).collect();
     ordered.sort_by_key(|r| r["id"].as_i64().unwrap_or(0));
-    let (mut large, mut recalled, mut refolds, mut thoughts) = (0, 0, 0, 0);
+    let (mut large, mut recalled, mut thoughts) = (0, 0, 0);
     let rr = Regex::new(r"^\[reply to \S+ · \S+ recall\b").expect("a valid pattern");
-    for (i, r) in ordered.iter().enumerate() {
+    for r in &ordered {
         if fantastic_e2e::value::truthy(&r["has_thinking"]) {
             thoughts += 1;
         }
@@ -327,13 +337,12 @@ pub fn report_line(rows: &[Value], recall_calls: usize) -> String {
         }
         if rr.is_match(head) {
             recalled += 1;
-            refolds += usize::from(ordered[i + 1..].iter().any(|x| x["role"] == "assistant"));
         } else if r["bytes"].as_u64().unwrap_or(0) > FOLD_CHARS {
             large += 1;
         }
     }
     format!(
-        "folds: large replies {large}, thoughts {thoughts}, recalls {recall_calls}, recall replies {recalled}, refolds {refolds} (counted from the lead's history; the model decides, nothing is asserted)"
+        "folds: large replies {large}, thoughts {thoughts}, recalls {recall_calls}, recall replies {recalled} (counted from the lead's history; the model decides, nothing is asserted)"
     )
 }
 
@@ -354,10 +363,16 @@ pub async fn check_ledger(t: &TeamCtx, v: &mut V, pre: &str, lead: &str) {
         crate::cut(&tot.to_string(), 300),
     );
     let sums = reqs.iter().all(|r| {
-        let s: u64 = r["tokens"].as_object().map_or(0, |m| m.values().filter_map(Value::as_u64).sum());
+        let s: u64 = r["tokens"]
+            .as_object()
+            .map_or(0, |m| m.values().filter_map(Value::as_u64).sum());
         Some(s) == r["prompt"].as_u64()
     });
-    v.check(format!("{pre}each request's tokens per part sum to its prompt tokens"), sums, "");
+    v.check(
+        format!("{pre}each request's tokens per part sum to its prompt tokens"),
+        sums,
+        "",
+    );
     // the steps add up to what the newest row keeps: no request lost, none counted twice
     let newest = rows
         .iter()
@@ -367,10 +382,17 @@ pub async fn check_ledger(t: &TeamCtx, v: &mut V, pre: &str, lead: &str) {
         .unwrap_or_default();
     let nonzero = |m: &Value| -> Value {
         m.as_object()
-            .map(|o| o.iter().filter(|(_, n)| n.as_u64().unwrap_or(0) > 0).map(|(k, n)| (k.clone(), n.clone())).collect())
+            .map(|o| {
+                o.iter()
+                    .filter(|(_, n)| n.as_u64().unwrap_or(0) > 0)
+                    .map(|(k, n)| (k.clone(), n.clone()))
+                    .collect()
+            })
             .unwrap_or_default()
     };
-    let same = ["requests", "folds", "recalls", "refolds"].iter().all(|k| tot[*k] == newest[*k])
+    let same = ["requests", "folds", "recalls", "refolds"]
+        .iter()
+        .all(|k| tot[*k] == newest[*k])
         && nonzero(&tot["bytes"]) == nonzero(&newest["bytes"]);
     v.check(
         format!("{pre}the ledger's steps add up to the lead's running totals"),
