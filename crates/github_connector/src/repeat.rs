@@ -2,22 +2,31 @@
 //! so `pr_create`, `issue_create` and `comment` look for what the first try may have made
 //! before they create. A match is answered instead of a second item:
 //! - `pr_create`: an open pull request from the same head branch;
-//! - `issue_create`: an issue with the same title, made by this credential in the last hour;
-//! - `comment`: a comment with the same body on that issue, made by this credential in the
-//!   last hour.
+//! - `issue_create`: an issue with the same title, made by this credential before this
+//!   process started (by the run that was killed);
+//! - `comment`: a comment with the same body on that issue, made by this credential before
+//!   this process started.
+//!
+//! What this process made itself is never a first try: a second create of the same title or
+//! body after the start is a create the lead asked for.
 //!
 //! "This credential" is the app (an item's `performed_via_github_app.id` is the app id) or,
 //! for a personal token, the token's user (its `user.login`, read with `GET /user`).
 
 use reqwest::Method;
 use serde_json::Value;
+use std::sync::OnceLock;
 
 use crate::api::Api;
 use crate::app::{self, Cred};
 use crate::Cfg;
 
-/// How far back an issue or a comment counts as the first try of this one.
-pub(crate) const WINDOW_S: u64 = 3600;
+/// When this process started (epoch seconds): set by the connector's boot, else by the first
+/// check.
+pub(crate) fn started() -> u64 {
+    static START: OnceLock<u64> = OnceLock::new();
+    *START.get_or_init(app::now_secs)
+}
 
 /// Who this call's credential acts as.
 pub(crate) enum Me {
@@ -52,20 +61,16 @@ pub(crate) fn mine(item: &Value, me: &Me) -> bool {
     }
 }
 
-/// Was `item` created within [`WINDOW_S`] of `now`?
-pub(crate) fn recent(item: &Value, now: u64) -> bool {
+/// Was `item` created before `start` (by an earlier process)?
+pub(crate) fn before(item: &Value, start: u64) -> bool {
     item["created_at"]
         .as_str()
         .and_then(secs_of)
-        .is_some_and(|t| t + WINDOW_S >= now)
-}
-
-/// The `since` a list asks for: [`WINDOW_S`] before `now`.
-pub(crate) fn since(now: u64) -> String {
-    iso(now.saturating_sub(WINDOW_S))
+        .is_some_and(|t| t < start)
 }
 
 /// Epoch seconds as GitHub writes a time: `2026-01-02T03:04:05Z`.
+#[cfg(test)]
 pub(crate) fn iso(t: u64) -> String {
     jiff::Timestamp::from_second(t as i64)
         .map(|ts| ts.strftime("%Y-%m-%dT%H:%M:%SZ").to_string())
@@ -98,15 +103,13 @@ mod tests {
     }
 
     #[test]
-    fn recent_is_the_last_hour() {
-        let now = 1_767_323_045;
-        assert!(recent(&json!({"created_at": iso(now - WINDOW_S)}), now));
-        assert!(!recent(
-            &json!({"created_at": iso(now - WINDOW_S - 1)}),
-            now
-        ));
-        assert!(!recent(&json!({}), now));
-        assert_eq!(since(now), iso(now - WINDOW_S));
+    fn only_what_was_made_before_the_start_counts() {
+        let start = 1_767_323_045;
+        assert!(before(&json!({"created_at": iso(start - 1)}), start));
+        assert!(before(&json!({"created_at": iso(start - 86_400)}), start));
+        assert!(!before(&json!({"created_at": iso(start)}), start));
+        assert!(!before(&json!({"created_at": iso(start + 1)}), start));
+        assert!(!before(&json!({}), start));
     }
 
     #[test]

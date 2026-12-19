@@ -88,6 +88,8 @@ async fn route(call: Call, id: &AgentId, kernel: &Arc<Kernel>, cfg: &Cfg) -> Val
         Call::Boot(_) => {
             // A fresh process or agent starts with an empty call log.
             crate::callog::reset(&id.to_string(), &cfg.api_url);
+            // the repeat check's start (#450): what was made before it was a killed run's
+            crate::repeat::started();
             Value::Null
         }
         Call::Directive(_) => json!({"directive": cfg.directive}),
@@ -557,18 +559,16 @@ async fn comment(id: &AgentId, kernel: &Arc<Kernel>, cfg: &Cfg, a: &verbs::Comme
         Err(e) => return e,
     };
     let r: Result<Value, Value> = async {
-        // the repeat check (#450): the same body, by this credential, in the last hour
+        // the repeat check (#450): the same body, by this credential, made before this
+        // process started
         let me = crate::repeat::me(cfg, &api, V, &token).await?;
-        let now = app::now_secs();
+        let start = crate::repeat::started();
         let made = ge(api
             .call(
                 V,
                 Method::GET,
                 &format!("/repos/{repo}/issues/{number}/comments"),
-                &[
-                    ("since", crate::repeat::since(now)),
-                    ("per_page", "100".to_string()),
-                ],
+                &[("per_page", "100".to_string())],
                 &token,
                 None,
             )
@@ -576,7 +576,7 @@ async fn comment(id: &AgentId, kernel: &Arc<Kernel>, cfg: &Cfg, a: &verbs::Comme
         let first = made.as_array().into_iter().flatten().find(|c| {
             c["body"].as_str() == Some(body.as_str())
                 && crate::repeat::mine(c, &me)
-                && crate::repeat::recent(c, now)
+                && crate::repeat::before(c, start)
         });
         if let Some(c) = first {
             return Ok(json!({
@@ -1250,10 +1250,10 @@ async fn issue_create(
     };
     const ADD: &str = "mutation($project: ID!, $content: ID!) { addProjectV2ItemById(input: {projectId: $project, contentId: $content}) { item { id } } }";
     let r: Result<Value, Value> = async {
-        // the repeat check (#450): the same title, by this credential, in the last hour
-        // (a pull request is an issue to this list too: it is passed over)
+        // the repeat check (#450): the same title, by this credential, made before this
+        // process started (a pull request is an issue to this list too: it is passed over)
         let me = crate::repeat::me(cfg, &api, V, &token).await?;
-        let now = app::now_secs();
+        let start = crate::repeat::started();
         let listed = ge(api
             .call(
                 V,
@@ -1261,7 +1261,6 @@ async fn issue_create(
                 &format!("/repos/{repo}/issues"),
                 &[
                     ("state", "all".to_string()),
-                    ("since", crate::repeat::since(now)),
                     ("per_page", "100".to_string()),
                 ],
                 &token,
@@ -1272,7 +1271,7 @@ async fn issue_create(
             i.get("pull_request").is_none()
                 && i["title"].as_str() == Some(title.as_str())
                 && crate::repeat::mine(i, &me)
-                && crate::repeat::recent(i, now)
+                && crate::repeat::before(i, start)
         });
         let issue = match first {
             Some(i) => i.clone(),

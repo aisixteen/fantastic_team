@@ -1695,8 +1695,14 @@ async fn the_connector_is_drawn_by_its_renderer() {
 mod repeat_after_a_kill {
     use super::*;
 
-    fn now_iso(back: u64) -> String {
-        crate::repeat::iso(crate::app::now_secs() - back)
+    /// A GitHub time before this process's start (made by the killed run).
+    fn before_start() -> String {
+        crate::repeat::iso(crate::repeat::started() - 60)
+    }
+
+    /// A GitHub time after this process's start (made by this process).
+    fn after_start() -> String {
+        crate::repeat::iso(crate::repeat::started() + 1)
     }
 
     async fn posts_to(gh: &MockServer, p: &str) -> usize {
@@ -1741,17 +1747,17 @@ mod repeat_after_a_kill {
     }
 
     #[tokio::test(flavor = "multi_thread")]
-    async fn comment_answers_its_own_same_body_from_the_last_hour() {
+    async fn comment_answers_its_own_same_body_made_before_the_start() {
         let f = fx(json!({})).await;
         mock_app(&f.gh).await;
         Mock::given(method("GET"))
             .and(path("/repos/acme/widgets/issues/3/comments"))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!([
-                {"id": 1, "body": "hi", "html_url": "https://x/1", "created_at": now_iso(60),
+                {"id": 1, "body": "hi", "html_url": "https://x/1", "created_at": before_start(),
                  "user": {"login": "someone"}},
-                {"id": 2, "body": "hi", "html_url": "https://x/2", "created_at": now_iso(7200),
+                {"id": 2, "body": "hi", "html_url": "https://x/2", "created_at": after_start(),
                  "performed_via_github_app": {"id": 12345}},
-                {"id": 3, "body": "hi", "html_url": "https://x/3", "created_at": now_iso(60),
+                {"id": 3, "body": "hi", "html_url": "https://x/3", "created_at": before_start(),
                  "performed_via_github_app": {"id": 12345}}
             ])))
             .mount(&f.gh)
@@ -1761,20 +1767,13 @@ mod repeat_after_a_kill {
             .await;
         assert_eq!(
             r["comment_id"], 3,
-            "only the app's own, from the last hour: {r}"
+            "only the app's own, made before the start: {r}"
         );
         assert_eq!(r["url"], "https://x/3", "{r}");
         assert_eq!(
             posts_to(&f.gh, "/repos/acme/widgets/issues/3/comments").await,
             0
         );
-        let since = &requests_to(&f.gh, "/repos/acme/widgets/issues/3/comments").await[0];
-        let asked: Vec<(String, String)> = since
-            .url
-            .query_pairs()
-            .map(|(k, v)| (k.into(), v.into()))
-            .collect();
-        assert!(asked.iter().any(|(k, _)| k == "since"), "{asked:?}");
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -1784,7 +1783,7 @@ mod repeat_after_a_kill {
         Mock::given(method("GET"))
             .and(path("/repos/acme/widgets/issues/3/comments"))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!([
-                {"id": 3, "body": "hello", "created_at": now_iso(60), "performed_via_github_app": {"id": 12345}}
+                {"id": 3, "body": "hello", "created_at": before_start(), "performed_via_github_app": {"id": 12345}}
             ])))
             .mount(&f.gh)
             .await;
@@ -1809,10 +1808,10 @@ mod repeat_after_a_kill {
         Mock::given(method("GET"))
             .and(path("/repos/acme/widgets/issues"))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!([
-                {"number": 6, "title": "T", "pull_request": {}, "created_at": now_iso(60),
+                {"number": 6, "title": "T", "pull_request": {}, "created_at": before_start(),
                  "performed_via_github_app": {"id": 12345}},
                 {"number": 5, "title": "T", "html_url": "https://x/5", "node_id": "I_5",
-                 "created_at": now_iso(60), "performed_via_github_app": {"id": 12345}}
+                 "created_at": before_start(), "performed_via_github_app": {"id": 12345}}
             ])))
             .mount(&f.gh)
             .await;
@@ -1838,6 +1837,39 @@ mod repeat_after_a_kill {
     }
 
     #[tokio::test(flavor = "multi_thread")]
+    async fn issue_create_makes_a_new_one_when_its_same_title_was_made_after_the_start() {
+        let f = fx(json!({})).await;
+        mock_app(&f.gh).await;
+        Mock::given(method("GET"))
+            .and(path("/repos/acme/widgets/issues"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!([
+                {"number": 5, "title": "T", "html_url": "https://x/5", "node_id": "I_5",
+                 "created_at": after_start(), "performed_via_github_app": {"id": 12345}}
+            ])))
+            .mount(&f.gh)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/repos/acme/widgets/issues"))
+            .respond_with(
+                ResponseTemplate::new(201).set_body_json(
+                    json!({"number": 9, "html_url": "https://x/9", "node_id": "I_9"}),
+                ),
+            )
+            .mount(&f.gh)
+            .await;
+        let r = f
+            .call(
+                json!({"type": "issue_create", "repo": "acme/widgets", "title": "T", "body": "B"}),
+            )
+            .await;
+        assert_eq!(
+            r["number"], 9,
+            "this process's own issue is no first try: {r}"
+        );
+        assert_eq!(posts_to(&f.gh, "/repos/acme/widgets/issues").await, 1);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
     async fn a_personal_token_matches_its_own_login() {
         let f = fx_fields(json!({}), json!({"token": pat()})).await;
         Mock::given(method("GET"))
@@ -1848,8 +1880,8 @@ mod repeat_after_a_kill {
         Mock::given(method("GET"))
             .and(path("/repos/acme/widgets/issues/3/comments"))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!([
-                {"id": 1, "body": "hi", "created_at": now_iso(60), "user": {"login": "bob"}},
-                {"id": 2, "body": "hi", "created_at": now_iso(60), "user": {"login": "ann"}}
+                {"id": 1, "body": "hi", "created_at": before_start(), "user": {"login": "bob"}},
+                {"id": 2, "body": "hi", "created_at": before_start(), "user": {"login": "ann"}}
             ])))
             .mount(&f.gh)
             .await;
