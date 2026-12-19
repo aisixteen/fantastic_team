@@ -384,6 +384,24 @@ jobs:
           else
             echo "::warning::the two builds differ; strict is off, so the job passes (docs/install.md, Reproducible builds)"
           fi
+      # verify.sh on the real build: it accepts the built binary against SHA256SUMS and refuses
+      # a copy with one byte changed (#137)
+      - name: verify.sh accepts the build and refuses one changed byte
+        run: |
+          set -u
+          BIN=$(ls "$RUNNER_TEMP"/out-a/fantastic_team-* | head -1)
+          sh scripts/verify.sh "$BIN"
+          mkdir -p "$RUNNER_TEMP/tampered"
+          cp "$BIN" "$RUNNER_TEMP/out-a/SHA256SUMS" "$RUNNER_TEMP/tampered/"
+          T="$RUNNER_TEMP/tampered/$(basename "$BIN")"
+          printf 'X' | dd of="$T" bs=1 seek=1000 conv=notrunc 2>/dev/null
+          rc=0
+          sh scripts/verify.sh "$T" || rc=$?
+          if [ "$rc" -ne 1 ]; then
+            echo "::error::verify.sh gave exit $rc on a binary with one byte changed (want 1)"
+            exit 1
+          fi
+          echo "verify.sh refused the changed byte"
       - name: upload the checksums (unsigned)
         uses: actions/upload-artifact@v4
         with:

@@ -377,3 +377,18 @@ fn ci_coverage_job_gates_every_crate_on_its_floor() {
         "units shell tests must run tests/coverage_check.sh"
     );
 }
+
+#[test]
+fn repro_job_runs_verify_on_the_build_and_on_one_changed_byte() {
+    let doc = doc();
+    let text = run_text(job(&doc, "repro"));
+    assert!(
+        text.contains("sh scripts/verify.sh \"$BIN\"")
+            && text.contains("sh scripts/verify.sh \"$T\""),
+        "repro runs verify.sh on the build and on the tampered copy: {text}"
+    );
+    assert!(
+        text.contains("conv=notrunc") && text.contains("\"$rc\" -ne 1"),
+        "the tampered copy has one byte changed and verify.sh must exit 1"
+    );
+}
