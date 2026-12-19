@@ -627,8 +627,12 @@ fn digest_row(tree: &[Node], leads: &[String], at: u64) -> Value {
 
 /// Take the last digest row back (the store's `read` reply): its tree becomes the one the
 /// next beat compares against, its `at` (wall seconds) its leads' last digest time on this
-/// cadencer's clock (`now_wall` the wall second now). A reply with no row changes nothing.
+/// cadencer's clock (`now_wall` the wall second now). A reply with no row changes nothing,
+/// and neither does one that comes after a beat ran: that beat's tree and digests are newer.
 fn restore_digest(inner: &mut Inner, reply: &Value, now_wall: u64) {
+    if inner.last_beat_s.is_some() {
+        return;
+    }
     let Some(row) = reply["rows"].as_array().and_then(|r| r.first()) else {
         return;
     };
@@ -2496,6 +2500,23 @@ mod tests {
         // a change after the restart is sent
         now.tree[1].state = "idle".into();
         assert_eq!(to_a(&beat(&mut now)).len(), 1);
+    }
+
+    #[test]
+    fn a_row_read_back_after_a_beat_restores_nothing() {
+        let mut was = quiet_inner(["busy", "busy"], ["t", "t"], 0);
+        was.prev = vec![];
+        beat(&mut was);
+        let row = digest_row(&was.prev, &was.last_leads, 10_000);
+        let mut now = quiet_inner(["busy", "busy"], ["t", "t"], 0);
+        now.prev = vec![];
+        now.tree[1].state = "idle".into();
+        beat(&mut now);
+        let (prev, digests) = (now.prev.clone(), now.last_digest_s.clone());
+        assert!(now.last_beat_s.is_some(), "a beat ran");
+        restore_digest(&mut now, &json!({"rows": [row]}), 10_030);
+        assert_eq!(now.prev, prev, "the beat's tree stays");
+        assert_eq!(now.last_digest_s, digests, "the beat's digest times stay");
     }
 
     #[test]
