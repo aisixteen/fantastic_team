@@ -13,7 +13,7 @@
 //! There is no code here that creates, updates or grants an agent: the blueprint is the
 //! one declaration.
 
-use crate::tree::{BUNDLES_ID, TASKS_ID};
+use crate::tree::BUNDLES_ID;
 
 /// The main lead: the agent the person chats with.
 pub const LEAD: &str = "lead";
@@ -22,7 +22,7 @@ pub const BUNDLES: &str = BUNDLES_ID;
 /// The GitHub connector: the tracker of the tasks and the source control.
 pub const GITHUB: &str = "github";
 /// The task registry (`task_registry`, crates/task_registry): the team's one tasks agent.
-pub const TASKS: &str = TASKS_ID;
+pub const TASKS: &str = "tasks";
 /// The worker's restricted exec.
 pub const WORKER_EXEC: &str = "worker_exec";
 /// The worker's file bridge on the work folder.

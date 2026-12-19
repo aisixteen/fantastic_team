@@ -131,10 +131,15 @@ fn find_node(tree: &Value, id: &str) -> Option<Value> {
 
 /// The three reads, through public verbs only: the root's `reflect` of who runs on
 /// `project_lead` (`tree: ids`), the root's `reflect` of the first one's branch (with the
-/// wiring detail, so each node names its `handler_module`) and the task registry's `list`, one
-/// after the other. A peer that errors leaves its part an error value (or `Null` for the
-/// tree); nothing panics. `next` gets `(leads, tree, tasks)`.
-fn reads(peers: Arc<dyn Peers>, next: Then<(Value, Value, Value)>) -> Fut {
+/// wiring detail, so each node names its `handler_module`) and the `list` of the task registry
+/// `task_registry` (the consumer's `task_registry_id`), one after the other. A peer that errors
+/// leaves its part an error value (or `Null` for the tree), and no registry leaves the tasks
+/// `Null`; nothing panics. `next` gets `(leads, tree, tasks)`.
+fn reads(
+    peers: Arc<dyn Peers>,
+    task_registry: Option<String>,
+    next: Then<(Value, Value, Value)>,
+) -> Fut {
     Box::pin(async move {
         let p = Arc::clone(&peers);
         peers
@@ -144,8 +149,11 @@ fn reads(peers: Arc<dyn Peers>, next: Then<(Value, Value, Value)>) -> Fut {
                 then(move |leads: Value| async move {
                     let tasks_then = move |leads: Value, tree: Value, p3: Arc<dyn Peers>| -> Fut {
                         Box::pin(async move {
+                            let Some(registry) = task_registry else {
+                                return next((leads, tree, Value::Null)).await;
+                            };
                             p3.ask(
-                                crate::tree::TASKS_ID,
+                                &registry,
                                 json!({"type": "list"}),
                                 then(move |tasks: Value| async move {
                                     next((leads, tree, tasks)).await;
@@ -175,11 +183,13 @@ fn reads(peers: Arc<dyn Peers>, next: Then<(Value, Value, Value)>) -> Fut {
     })
 }
 
-/// The plan read through the public verbs only ([`reads`]), as [`section`] shapes it. A
-/// peer that errors leaves its part empty; nothing panics. `next` gets it.
-pub fn read(peers: Arc<dyn Peers>, next: Then<Value>) -> Fut {
+/// The plan read through the public verbs only ([`reads`]), the tasks from the registry
+/// `task_registry`, as [`section`] shapes it. A peer that errors leaves its part empty; nothing
+/// panics. `next` gets it.
+pub fn read(peers: Arc<dyn Peers>, task_registry: Option<String>, next: Then<Value>) -> Fut {
     reads(
         peers,
+        task_registry,
         then(
             move |(leads, tree, tasks): (Value, Value, Value)| async move {
                 next(section(&leads, &tree, &tasks)).await;
@@ -327,16 +337,18 @@ pub fn load(rows: &[Value], tasks: &Value, stall_after_s: u64) -> Value {
 }
 
 /// The created tree for the cadencer: the rows ([`rows`]) and the load ([`load`]), read
-/// through [`reads`] (public verbs only; no created agent is called). A peer that errors
-/// gives no rows. `next` gets `(rows, load)`.
+/// through [`reads`] (public verbs only; no created agent is called), the tasks from the
+/// registry `task_registry`. A peer that errors gives no rows. `next` gets `(rows, load)`.
 pub fn tree_rows(
     peers: Arc<dyn Peers>,
+    task_registry: Option<String>,
     now: u64,
     stall_after_s: u64,
     next: Then<(Vec<Value>, Value)>,
 ) -> Fut {
     reads(
         peers,
+        task_registry,
         then(move |(_, tree, tasks): (Value, Value, Value)| async move {
             let rows = rows(&tree, &tasks, now);
             let load = load(&rows, &tasks, stall_after_s);
@@ -382,6 +394,11 @@ mod tests {
             ]}),
             calls: Mutex::new(Vec::new()),
         }
+    }
+
+    /// The task registry the reads name (the consumer's `task_registry_id`).
+    fn tasks() -> Option<String> {
+        Some("tasks".into())
     }
 
     fn down_peers() -> BundlesPeers {
@@ -495,7 +512,7 @@ mod tests {
     async fn read_goes_through_the_public_verbs_only() {
         let peers = Arc::new(bundles_peers());
         let p: Arc<dyn Peers> = peers.clone();
-        let v = crate::peers::run(|n| read(p, n)).await;
+        let v = crate::peers::run(|n| read(p, tasks(), n)).await;
         let calls: Vec<(String, String)> = peers
             .calls
             .lock()
@@ -531,7 +548,7 @@ mod tests {
 
     #[tokio::test]
     async fn read_survives_errors() {
-        let v = crate::peers::run(|n| read(Arc::new(down_peers()), n)).await;
+        let v = crate::peers::run(|n| read(Arc::new(down_peers()), tasks(), n)).await;
         assert!(v["tree"].is_null());
         assert!(v["lead"].is_null());
         assert_eq!(v["agents"], json!([]));
@@ -641,7 +658,7 @@ mod tests {
     async fn tree_rows_reads_the_public_verbs_only() {
         let peers = Arc::new(bundles_peers());
         let p: Arc<dyn Peers> = peers.clone();
-        let (rows, load) = crate::peers::run(|n| tree_rows(p, 1000, 300, n)).await;
+        let (rows, load) = crate::peers::run(|n| tree_rows(p, tasks(), 1000, 300, n)).await;
         assert_eq!(rows.len(), 3);
         assert_eq!(load["workers"]["busy"], 1);
         let calls: Vec<String> = peers
@@ -654,10 +671,33 @@ mod tests {
         assert_eq!(calls, ["kernel:reflect", "kernel:reflect", "tasks:list"]);
     }
 
+    /// E8: the tasks come from the registry the consumer names, and from none without one.
+    #[tokio::test]
+    async fn tree_rows_reads_the_named_task_registry_only() {
+        let calls = |registry: Option<String>| async move {
+            let peers = Arc::new(bundles_peers());
+            let p: Arc<dyn Peers> = peers.clone();
+            crate::peers::run(|n| tree_rows(p, registry, 1000, 300, n)).await;
+            let c: Vec<String> = peers
+                .calls
+                .lock()
+                .unwrap()
+                .iter()
+                .map(|(to, p)| format!("{to}:{}", p["type"].as_str().unwrap_or("")))
+                .collect();
+            c
+        };
+        assert_eq!(
+            calls(Some("todo".into())).await,
+            ["kernel:reflect", "kernel:reflect", "todo:list"]
+        );
+        assert_eq!(calls(None).await, ["kernel:reflect", "kernel:reflect"]);
+    }
+
     #[tokio::test]
     async fn tree_rows_survives_peer_errors() {
         let (rows, load) =
-            crate::peers::run(|n| tree_rows(Arc::new(down_peers()), 1000, 300, n)).await;
+            crate::peers::run(|n| tree_rows(Arc::new(down_peers()), tasks(), 1000, 300, n)).await;
         assert!(rows.is_empty());
         assert_eq!(load["tasks"]["queued"], 0);
     }

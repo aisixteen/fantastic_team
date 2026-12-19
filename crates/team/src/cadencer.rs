@@ -589,6 +589,11 @@ fn load_from_record(inner: &mut Inner, meta: &serde_json::Map<String, Value>) ->
         .and_then(|v| v.as_str())
         .filter(|s| !s.is_empty())
         .map(str::to_string);
+    inner.task_registry = meta
+        .get("task_registry_id")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
     loaded |= ["enabled", "cadence", "stall_after", "quiet", "off"]
         .iter()
         .any(|k| meta.contains_key(*k));
@@ -686,6 +691,8 @@ struct Inner {
     fresh: bool,
     /// The record's `memory_store_id`: where the digest rows go (the digest memory).
     store: Option<String>,
+    /// The record's `task_registry_id`: the task registry whose `list` the digests read.
+    task_registry: Option<String>,
     /// The leads the last beat built a digest for.
     last_leads: Vec<String>,
     timer_cfg: Option<(bool, u64)>,
@@ -800,6 +807,7 @@ fn beat(inner: &mut Inner) -> Vec<Digest> {
 /// call, fantastic#795): `next` gets it.
 fn read_bundles(
     peers: Arc<dyn Peers>,
+    task_registry: Option<String>,
     stall_after_s: u64,
     next: Then<Option<(Vec<Node>, Value)>>,
 ) -> Fut {
@@ -807,6 +815,7 @@ fn read_bundles(
     let p = Arc::clone(&peers);
     crate::plan::tree_rows(
         peers,
+        task_registry,
         now,
         stall_after_s,
         then(move |(rows, load): (Vec<Value>, Value)| async move {
@@ -939,9 +948,14 @@ fn deliver(
 /// them, then publish [`TICKED`]. Steps; `next` runs at the end.
 fn beat_once(shared: Arc<Mutex<Inner>>, next: Then<()>) -> Fut {
     Box::pin(async move {
-        let (peers, bundles, stall_after_s) = {
+        let (peers, bundles, task_registry, stall_after_s) = {
             let g = shared.lock().expect("cadencer state");
-            (g.peers.clone(), g.bundles.clone(), g.settings.stall_after_s)
+            (
+                g.peers.clone(),
+                g.bundles.clone(),
+                g.task_registry.clone(),
+                g.settings.stall_after_s,
+            )
         };
         let rest = {
             let shared = Arc::clone(&shared);
@@ -989,7 +1003,9 @@ fn beat_once(shared: Arc<Mutex<Inner>>, next: Then<()>) -> Fut {
             }
         };
         match (peers, bundles) {
-            (Some(p), Some(_)) => read_bundles(p, stall_after_s, Box::new(rest)).await,
+            (Some(p), Some(_)) => {
+                read_bundles(p, task_registry, stall_after_s, Box::new(rest)).await
+            }
             _ => rest(None).await,
         }
     })
@@ -2108,6 +2124,17 @@ mod tests {
         assert_eq!(b.bundles.as_deref(), Some("bundles"));
     }
 
+    /// E8: the record names the task registry it consumes; the digests read that one.
+    #[test]
+    fn task_registry_id_loads_from_the_record() {
+        let mut meta = serde_json::Map::new();
+        meta.insert("task_registry_id".into(), json!("todo"));
+        let mut b = Inner::default();
+        load_from_record(&mut b, &meta);
+        assert_eq!(b.task_registry.as_deref(), Some("todo"));
+        assert!(record::RECORD.get(&meta, "task_registry_id").is_some());
+    }
+
     #[tokio::test(start_paused = true)]
     async fn timer_starts_with_bundles() {
         let b = shared();
@@ -2210,6 +2237,7 @@ mod tests {
             let mut g = b.lock().unwrap();
             g.peers = Some(peers);
             g.bundles = Some("bundles".into());
+            g.task_registry = Some("tasks".into());
         }
         b
     }
@@ -2248,7 +2276,7 @@ mod tests {
             .unwrap()
             .insert("sub".into(), json!({"inquiry_from": ["operator"]}));
         let p: Arc<dyn Peers> = peers.clone();
-        let (nodes, _) = crate::peers::run(|n| read_bundles(p, 300, n))
+        let (nodes, _) = crate::peers::run(|n| read_bundles(p, Some("tasks".into()), 300, n))
             .await
             .expect("the tree");
         let open = |id: &str| nodes.iter().find(|n| n.id == id).unwrap().open_inquiry;
@@ -2274,7 +2302,7 @@ mod tests {
             st.insert("sub".into(), json!({}));
         }
         let p: Arc<dyn Peers> = peers.clone();
-        let (nodes, _) = crate::peers::run(|n| read_bundles(p, 300, n))
+        let (nodes, _) = crate::peers::run(|n| read_bundles(p, Some("tasks".into()), 300, n))
             .await
             .expect("the tree");
         for id in ["pl", "sub"] {
@@ -2442,7 +2470,7 @@ mod tests {
             json!({"generating": true, "inquiry_from": ["x"]}),
         );
         let p: Arc<dyn Peers> = peers.clone();
-        let (nodes, _) = crate::peers::run(|n| read_bundles(p, 300, n))
+        let (nodes, _) = crate::peers::run(|n| read_bundles(p, Some("tasks".into()), 300, n))
             .await
             .expect("the tree");
         let get = |id: &str| nodes.iter().find(|n| n.id == id).unwrap().clone();

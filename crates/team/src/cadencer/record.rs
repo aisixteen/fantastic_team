@@ -41,6 +41,9 @@ pub struct Record {
     /// The bundles registry agent (bundles mode): set, the digest tree is the created tree, read from the root's reflect.
     #[schemars(length(min = 1))]
     pub bundles: Option<String>,
+    /// The task registry it reads the tasks from (its `list`): the tasks the digests show.
+    #[schemars(length(min = 1))]
+    pub task_registry_id: Option<String>,
 }
 
 fn enabled() -> bool {

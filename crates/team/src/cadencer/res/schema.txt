@@ -108,3 +108,6 @@ Whether this group is quiet.
 
 @@ record.Record.bundles
 The bundles registry agent (bundles mode): set, the digest tree is the created tree, read from the root's reflect.
+
+@@ record.Record.task_registry_id
+The task registry it reads the tasks from (its `list`): the tasks the digests show.
