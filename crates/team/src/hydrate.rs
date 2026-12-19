@@ -46,9 +46,12 @@ fn fill(v: &mut Value, dir: &Path) {
         }
         Value::Array(a) => a.iter_mut().for_each(|x| fill(x, dir)),
         Value::Object(o) => {
-            // The worker's exec record has one source, `worker_exec_record`; the
-            // blueprint's own fields win (`allowed` is the blueprint's alone).
-            if o.get("id").and_then(Value::as_str) == Some(crate::new_team::WORKER_EXEC) {
+            // The worker's exec record has one source, `worker_exec_record`: an entry on its
+            // bundle (`handler_module`) gets it; the blueprint's own fields win (`allowed` is
+            // the blueprint's alone).
+            if o.get("handler_module").and_then(Value::as_str)
+                == Some(crate::worker_exec::EXEC_HANDLER)
+            {
                 if let Value::Object(rec) = crate::worker_exec::worker_exec_record(dir) {
                     for (k, x) in rec {
                         o.entry(k).or_insert(x);
