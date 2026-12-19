@@ -400,7 +400,10 @@ fn every_worker_exec_line_holds_the_ten_verbs() {
     let mut found = Vec::new();
     lines(&doc, &mut found);
     // the lead, the project lead, and the rule lines for lead, project_lead and worker
-    assert!(found.len() >= 5, "the blueprint's worker_exec lines: {found:?}");
+    assert!(
+        found.len() >= 5,
+        "the blueprint's worker_exec lines: {found:?}"
+    );
     let want = json!({"call": ["run", "start", "status", "tail", "grep", "output", "write", "resize", "interrupt", "stop"]});
     for l in &found {
         assert_eq!(l, &want);

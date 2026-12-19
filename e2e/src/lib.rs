@@ -33,8 +33,8 @@ pub mod page;
 pub mod real;
 pub mod remote;
 pub mod scenarios;
-pub mod setup;
 pub mod scripted;
+pub mod setup;
 pub mod ssh;
 pub mod team;
 

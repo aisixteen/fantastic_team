@@ -7,8 +7,8 @@
 //! order; no record file is written.
 
 use crate::cli::{self, CHECK_INS, EXEC, LEAD};
-use crate::ssh::{AUTHOR, GIT, GIT_ENV, GIT_REF, GIT_STORE};
 use crate::ctx::{split_knobs, TeamCtx};
+use crate::ssh::{AUTHOR, GIT, GIT_ENV, GIT_REF, GIT_STORE};
 use crate::team;
 use crate::Result;
 use serde_json::{json, Map, Value};
@@ -35,9 +35,21 @@ fn var(t: &TeamCtx, k: &str) -> String {
 
 /// The steps [`run`] knows (`provider_<shape>` is one step per plug shape).
 const STEPS: [&str; 15] = [
-    "cli_base", "cadencer", "git_credentials", "github_app", "github_git", "github_personal",
-    "team_forge", "lead_single", "lead_create", "lead_create_ssh", "lead_create_gpu_ssh",
-    "verify_lead", "merge_lead", "lead_one_two", "lead_tree",
+    "cli_base",
+    "cadencer",
+    "git_credentials",
+    "github_app",
+    "github_git",
+    "github_personal",
+    "team_forge",
+    "lead_single",
+    "lead_create",
+    "lead_create_ssh",
+    "lead_create_gpu_ssh",
+    "verify_lead",
+    "merge_lead",
+    "lead_one_two",
+    "lead_tree",
 ];
 
 /// Is `step` (a `{{mark}}` unfilled) one [`run`] knows?
@@ -88,7 +100,10 @@ pub async fn run(t: &mut TeamCtx, key: &str) -> Result<()> {
 /// The kernel refused it.
 pub async fn add_refs(t: &TeamCtx, store: &str, refs: Map<String, Value>) -> Result<()> {
     let have = t.team().agents().await;
-    let mut cur = have.get(store).and_then(|a| a["refs"].as_object().cloned()).unwrap_or_default();
+    let mut cur = have
+        .get(store)
+        .and_then(|a| a["refs"].as_object().cloned())
+        .unwrap_or_default();
     cur.extend(refs);
     team::update(t.team(), store, obj(json!({"refs": cur}))).await?;
     Ok(())
@@ -101,9 +116,11 @@ async fn cli_base(t: &mut TeamCtx) -> Result<()> {
     team::update(
         t.team(),
         EXEC,
-        obj(json!({"cwd": format!("{work}/repo"), "inherit_env": ["PATH", "LANG", "TMPDIR"],
+        obj(
+            json!({"cwd": format!("{work}/repo"), "inherit_env": ["PATH", "LANG", "TMPDIR"],
             "env": {"HOME": format!("{work}/sandbox"), "GIT_CONFIG_NOSYSTEM": "1",
-                    "GIT_TERMINAL_PROMPT": "0", "PYTHONDONTWRITEBYTECODE": "1"}})),
+                    "GIT_TERMINAL_PROMPT": "0", "PYTHONDONTWRITEBYTECODE": "1"}}),
+        ),
     )
     .await?;
     Ok(())
@@ -124,7 +141,12 @@ async fn cadencer(t: &mut TeamCtx) -> Result<()> {
 /// agent here in the lead's tree, its `credentials` naming the store, with no line on it: the
 /// lead gives it that line (`update_agent`), from its own written one.
 async fn git_credentials(t: &mut TeamCtx) -> Result<()> {
-    add_refs(t, GIT_STORE, obj(json!({GIT_REF: {"host": var(t, "forge_host"), "env": {"api_key": GIT_ENV}}}))).await?;
+    add_refs(
+        t,
+        GIT_STORE,
+        obj(json!({GIT_REF: {"host": var(t, "forge_host"), "env": {"api_key": GIT_ENV}}})),
+    )
+    .await?;
     let run = var(t, "run_dir");
     team::create(
         t.team(),
@@ -165,8 +187,12 @@ async fn github_git(t: &mut TeamCtx) -> Result<()> {
 
 /// The connector on the fake forge (its repo, its git agent), its key a personal token.
 async fn github_personal(t: &mut TeamCtx) -> Result<()> {
-    add_refs(t, GITHUB_KEYS, obj(json!({GITHUB_REF: {"host": var(t, "forge_host"), "env": {"token": "E2E_GH_TOKEN"}}})))
-        .await?;
+    add_refs(
+        t,
+        GITHUB_KEYS,
+        obj(json!({GITHUB_REF: {"host": var(t, "forge_host"), "env": {"token": "E2E_GH_TOKEN"}}})),
+    )
+    .await?;
     forge_connector(t).await
 }
 
@@ -209,13 +235,18 @@ async fn verify_lead(t: &mut TeamCtx) -> Result<()> {
     team::update(
         t.team(),
         "github",
-        obj(json!({"api_url": var(t, "forge_url"), "repos": ["acme/widgets"],
-                   "directive": "Read pull requests and issues only."})),
+        obj(
+            json!({"api_url": var(t, "forge_url"), "repos": ["acme/widgets"],
+                   "directive": "Read pull requests and issues only."}),
+        ),
     )
     .await?;
     lead_chat(t).await?;
     let mut l = Map::new();
-    l.insert("github".into(), team::call_line(&["pr_status", "issue_view"]));
+    l.insert(
+        "github".into(),
+        team::call_line(&["pr_status", "issue_view"]),
+    );
     team::merge_can(t.team(), LEAD, l).await?;
     Ok(())
 }
@@ -231,7 +262,14 @@ async fn merge_lead(t: &mut TeamCtx) -> Result<()> {
 }
 
 /// The lead's chat fields the CLI's leg may write (its shipped `update` line on the lead).
-const LEAD_FIELDS: [&str; 6] = ["provider_id", "model", "max_tokens", "call_form", "temperature", "top_p"];
+const LEAD_FIELDS: [&str; 6] = [
+    "provider_id",
+    "model",
+    "max_tokens",
+    "call_form",
+    "temperature",
+    "top_p",
+];
 
 /// The chat fields of the run's plug: its provider, its model, its request knobs and the call
 /// form the run names (`CALL_FORM`: a chat's field since fantastic#1149; the scripted plug renders
@@ -252,7 +290,12 @@ fn chat_fields(t: &TeamCtx, model: &str) -> Map<String, Value> {
 async fn lead(t: &mut TeamCtx, check_ins: bool) -> Result<()> {
     lead_chat(t).await?;
     if check_ins && cli::check_ins_on(t) {
-        team::update(t.team(), LEAD, obj(json!({"post_system_prompt": CHECK_INS}))).await?;
+        team::update(
+            t.team(),
+            LEAD,
+            obj(json!({"post_system_prompt": CHECK_INS})),
+        )
+        .await?;
     }
     let chat = |more: Value| {
         let mut l = json!({"$parent": {"call": ["send"]}, "$provider": {"call": ["complete", "watch", "models"]},
@@ -264,24 +307,37 @@ async fn lead(t: &mut TeamCtx, check_ins: bool) -> Result<()> {
     };
     // a sub-lead holds every line its workers get (the cap): the files and the prompt file too
     // and the kernel's reflect, to find `delete_agent` for the workers it made
-    let sub = chat(json!({"bundles": {"call": ["create", "reflect"]}, "worker_files": {"call": ["read", "write"]},
+    let sub = chat(
+        json!({"bundles": {"call": ["create", "reflect"]}, "worker_files": {"call": ["read", "write"]},
                           team::ROOT: {"call": ["reflect"]},
-                          "prompt_file": {"call": ["read", "watch"]}}));
+                          "prompt_file": {"call": ["read", "watch"]}}),
+    );
     team::merge_rules(
         t.team(),
         &[
             ("lead", &LEAD_KINDS),
-            ("sublead", &["sublead", "worker", "remote_worker", "scheduler.tools"]),
-            ("remote_sublead", &["remote_sublead", "remote_worker", "scheduler.tools"]),
+            (
+                "sublead",
+                &["sublead", "worker", "remote_worker", "scheduler.tools"],
+            ),
+            (
+                "remote_sublead",
+                &["remote_sublead", "remote_worker", "scheduler.tools"],
+            ),
         ],
-        &[("sublead", sub.clone()), ("remote_sublead", sub), ("remote_worker", chat(json!({})))],
+        &[
+            ("sublead", sub.clone()),
+            ("remote_sublead", sub),
+            ("remote_worker", chat(json!({}))),
+        ],
     )
     .await?;
     Ok(())
 }
 
 /// The person's ask that has the lead make its two workers (`lead_one_two`).
-const ONE_TWO_ASK: &str = "Start your two workers through `bundles`, under you: `w1` and `w2` (bundle `worker`), \
+const ONE_TWO_ASK: &str =
+    "Start your two workers through `bundles`, under you: `w1` and `w2` (bundle `worker`), \
 each on your own provider and model. Give them no task yet; end with `done`.";
 
 /// The person's ask that has the lead make its sub-lead and that sub-lead's workers (`lead_tree`).
@@ -302,10 +358,20 @@ async fn by_lead(t: &TeamCtx, what: &str, turns: usize, made: &[(&str, &str)]) -
         return if cli::hand_over(t, what, 60.0, Some(LEAD), Some(upto)).await {
             Ok(())
         } else {
-            Err(format!("setup: the lead did not play \"{what}\": served {}", t.model().served()).into())
+            Err(format!(
+                "setup: the lead did not play \"{what}\": served {}",
+                t.model().served()
+            )
+            .into())
         };
     }
-    let sent = t.team().send(LEAD, json!({"type": "send", "client_id": "cli", "text": what})).await;
+    let sent = t
+        .team()
+        .send(
+            LEAD,
+            json!({"type": "send", "client_id": "cli", "text": what}),
+        )
+        .await;
     if sent["status"] != "completed" {
         return Err(format!("setup: the lead was not handed \"{what}\": {sent}").into());
     }
@@ -313,11 +379,18 @@ async fn by_lead(t: &TeamCtx, what: &str, turns: usize, made: &[(&str, &str)]) -
     let end = crate::now() + BY_LEAD_S;
     loop {
         let tree = cli::tree(t.team()).await;
-        if made.iter().all(|(i, p)| tree.get(*i).is_some_and(|(_, at)| at == p)) {
+        if made
+            .iter()
+            .all(|(i, p)| tree.get(*i).is_some_and(|(_, at)| at == p))
+        {
             return Ok(());
         }
         if crate::now() > end || t.real().capped() {
-            return Err(format!("setup: the lead did not make {made:?} from \"{what}\": the tree has {:?}", tree.keys().collect::<Vec<_>>()).into());
+            return Err(format!(
+                "setup: the lead did not make {made:?} from \"{what}\": the tree has {:?}",
+                tree.keys().collect::<Vec<_>>()
+            )
+            .into());
         }
         crate::sleep(5.0).await;
     }

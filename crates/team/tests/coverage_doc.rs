@@ -59,8 +59,7 @@ fn every_closed_issue_row_has_a_status_not_missing() {
             row[0]
         );
         assert_ne!(
-            status,
-            "missing",
+            status, "missing",
             "{} is `missing`: a closed issue needs a test before its row lands (#147)",
             row[0]
         );

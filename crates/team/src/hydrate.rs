@@ -25,7 +25,6 @@ use serde_json::Value;
 /// The team's fixed agents, compiled in.
 pub const BLUEPRINT: &str = include_str!("../blueprint.yaml");
 
-
 /// The team folder's work dir, as a blueprint value: the one value that is not the same on
 /// every machine (an absolute path), so the first run fills it in.
 const WORK_PLACEHOLDER: &str = "@work";
@@ -74,7 +73,10 @@ pub fn blueprint_text(dir: &Path) -> Result<String, String> {
 pub fn seed_at(state: &Path, work: &Path) -> Result<bool, String> {
     // the folders the seeded worker tools point at (exec `cwd` and `HOME`, the file bridge's
     // `root`): made on every start, so a team folder never lacks them
-    for d in [crate::worker_exec::work_dir(work), crate::worker_exec::sandbox_home(work)] {
+    for d in [
+        crate::worker_exec::work_dir(work),
+        crate::worker_exec::sandbox_home(work),
+    ] {
         std::fs::create_dir_all(&d).map_err(|e| format!("{}: {e}", d.display()))?;
     }
     // the stock bundles are the kernel's own (embedded, `crate::bundles::register`): nothing
@@ -161,7 +163,18 @@ mod tests {
             .iter()
             .map(|e| e["id"].as_str().unwrap())
             .collect();
-        assert_eq!(parents, ["user", "cli_credentials", "sidebar", "agents", "canvas_ws", "web", "mcp"]);
+        assert_eq!(
+            parents,
+            [
+                "user",
+                "cli_credentials",
+                "sidebar",
+                "agents",
+                "canvas_ws",
+                "web",
+                "mcp"
+            ]
+        );
         for e in doc["agents"].as_array().unwrap() {
             let keys: Vec<&String> = e.as_object().unwrap().keys().collect();
             assert!(
@@ -237,7 +250,11 @@ mod tests {
         let mut out = Vec::new();
         walk(&doc["agents"], DEFAULT_ROOT_ID, &mut out);
         let ids: Vec<&str> = out.iter().map(|(i, _, _)| *i).collect();
-        let reg = out.iter().find(|(i, _, _)| *i == "bundles").map(|(_, _, r)| (*r).clone()).unwrap();
+        let reg = out
+            .iter()
+            .find(|(i, _, _)| *i == "bundles")
+            .map(|(_, _, r)| (*r).clone())
+            .unwrap();
         let lines = reg["rules"]["lines"].as_object().cloned().unwrap();
         assert!(!lines.is_empty());
         for (bundle, l) in lines {
@@ -245,7 +262,17 @@ mod tests {
                 // a placeholder the registry fills from the child (`$parent`, `$provider`, `$store`,
                 // `$self`) or the root, or an id the trees declare
                 let known = ids.contains(&target.as_str())
-                    || ["user", "prompt_file", "memory", "@root", "$parent", "$provider", "$store", "$self"].contains(&target.as_str());
+                    || [
+                        "user",
+                        "prompt_file",
+                        "memory",
+                        "@root",
+                        "$parent",
+                        "$provider",
+                        "$store",
+                        "$self",
+                    ]
+                    .contains(&target.as_str());
                 assert!(known, "the rules give `{bundle}` a line on `{target}`, which the team does not declare");
             }
         }
@@ -376,11 +403,24 @@ mod tests {
         assert_eq!(user["can"][DEFAULT_ROOT_ID], json!({"call": ["reflect"]}));
         // the page leg (the stock `canvas_ws`) holds the team's lines on the lead and its tools
         let leg = disk_record(dir.path(), WS_ID);
-        assert_eq!(leg["can"][LEAD], json!({"call": ["reflect", "watch", "history", "rows", "status", "send", "stop", "context_clear", "inquiries", "set"]}));
-        assert_eq!(leg["can"][TASKS], json!({"call": ["reflect", "watch", "list", "get"]}));
-        assert_eq!(leg["can"][GITHUB], json!({"call": ["reflect", "watch", "pr_status"]}));
+        assert_eq!(
+            leg["can"][LEAD],
+            json!({"call": ["reflect", "watch", "history", "rows", "status", "send", "stop", "context_clear", "inquiries", "set"]})
+        );
+        assert_eq!(
+            leg["can"][TASKS],
+            json!({"call": ["reflect", "watch", "list", "get"]})
+        );
+        assert_eq!(
+            leg["can"][GITHUB],
+            json!({"call": ["reflect", "watch", "pr_status"]})
+        );
         assert_eq!(leg["can"][BUNDLES], json!({"call": ["reflect", "watch"]}));
-        assert_eq!(leg["can"]["canvas_root"], stock_leg()["canvas_root"], "the stock line stays");
+        assert_eq!(
+            leg["can"]["canvas_root"],
+            stock_leg()["canvas_root"],
+            "the stock line stays"
+        );
         let web = disk_record(dir.path(), WEB_ID);
         assert!(
             web["can"]["canvas_root"].is_object(),
@@ -400,12 +440,23 @@ mod tests {
     #[test]
     fn the_seed_makes_the_worker_folders_on_every_start() {
         let dir = tempfile::TempDir::new().unwrap();
-        let (work, home) = (crate::worker_exec::work_dir(dir.path()), crate::worker_exec::sandbox_home(dir.path()));
+        let (work, home) = (
+            crate::worker_exec::work_dir(dir.path()),
+            crate::worker_exec::sandbox_home(dir.path()),
+        );
         assert!(seed(dir.path()).unwrap());
-        assert!(work.is_dir() && home.is_dir(), "{} {}", work.display(), home.display());
+        assert!(
+            work.is_dir() && home.is_dir(),
+            "{} {}",
+            work.display(),
+            home.display()
+        );
         std::fs::remove_dir_all(&work).unwrap();
         std::fs::remove_dir_all(dir.path().join("sandbox")).unwrap();
-        assert!(!seed(dir.path()).unwrap(), "the records are not written again");
+        assert!(
+            !seed(dir.path()).unwrap(),
+            "the records are not written again"
+        );
         assert!(work.is_dir() && home.is_dir());
     }
 
@@ -454,7 +505,10 @@ mod tests {
         for id in [WORKER_EXEC, "exec"] {
             let r = fantastic_kernel::test_support::send_settled(
                 &k,
-                vec![fantastic_kernel::Item::new("kernel", json!({"type": "delete_agent", "id": id}))],
+                vec![fantastic_kernel::Item::new(
+                    "kernel",
+                    json!({"type": "delete_agent", "id": id}),
+                )],
             )
             .await
             .remove(0)
@@ -573,10 +627,16 @@ mod tests {
         for verb in ["issues", "pr_create", "push", "merge"] {
             assert!(may(LEAD, verb, GITHUB), "the lead's line: {verb}");
         }
-        assert!(!may(LEAD, "get", "github_credentials"), "the lead reads no key");
+        assert!(
+            !may(LEAD, "get", "github_credentials"),
+            "the lead reads no key"
+        );
         let lead = disk_record(dir.path(), LEAD);
         assert!(lead["can"].get("github_credentials").is_none(), "{lead}");
-        assert!(may(GITHUB, "get", "github_credentials"), "the connector reads its key");
+        assert!(
+            may(GITHUB, "get", "github_credentials"),
+            "the connector reads its key"
+        );
         for tool in [LEAD, TASKS, GITHUB, BUNDLES] {
             assert!(may(WS_ID, "reflect", tool), "the page leg -> {tool}");
         }
@@ -594,8 +654,14 @@ mod tests {
         let can = disk_record(dir.path(), WS_ID)["can"].clone();
         let mut want = stock_leg();
         want.insert(LEAD.to_string(), json!({"call": ["reflect", "watch", "history", "rows", "status", "send", "stop", "context_clear", "inquiries", "set"]}));
-        want.insert(TASKS.to_string(), json!({"call": ["reflect", "watch", "list", "get"]}));
-        want.insert(GITHUB.to_string(), json!({"call": ["reflect", "watch", "pr_status"]}));
+        want.insert(
+            TASKS.to_string(),
+            json!({"call": ["reflect", "watch", "list", "get"]}),
+        );
+        want.insert(
+            GITHUB.to_string(),
+            json!({"call": ["reflect", "watch", "pr_status"]}),
+        );
         want.insert(BUNDLES.to_string(), json!({"call": ["reflect", "watch"]}));
         assert_eq!(can, Value::Object(want), "{can}");
         for id in [LEAD, TASKS, GITHUB, BUNDLES] {
@@ -607,7 +673,10 @@ mod tests {
     fn stock_leg() -> Map<String, Value> {
         let dir = tempfile::TempDir::new().unwrap();
         fantastic_tui::seed_dir(&dir.path().join(".fantastic")).unwrap();
-        disk_record(dir.path(), WS_ID)["can"].as_object().cloned().unwrap()
+        disk_record(dir.path(), WS_ID)["can"]
+            .as_object()
+            .cloned()
+            .unwrap()
     }
 
     /// The coding CLI's leg (the stock `mcp`) sets a team up by calls: it fills in the shipped
@@ -618,28 +687,60 @@ mod tests {
         let dir = tempfile::TempDir::new().unwrap();
         assert!(seed(dir.path()).unwrap());
         let k = boot_at(dir.path(), Seed::Team, &[], None).await;
-        let may = |verb: &str, target: &str| k.may_call(&AgentId::from("mcp"), verb, &AgentId::from(target));
+        let may = |verb: &str, target: &str| {
+            k.may_call(&AgentId::from("mcp"), verb, &AgentId::from(target))
+        };
         assert!(may("pull", TASKS) && may("add", TASKS));
         assert!(may("reflect", DEFAULT_ROOT_ID));
-        assert!(!may("create_agent", DEFAULT_ROOT_ID), "the root: reflect only");
+        assert!(
+            !may("create_agent", DEFAULT_ROOT_ID),
+            "the root: reflect only"
+        );
         for (stock, verb) in [("exec", "run"), ("files", "read"), ("files", "write")] {
             assert!(!may(verb, stock), "{stock} {verb}");
         }
         let pass = json!({"type": "complete", "rid": "r1", "messages": [{"role": "user", "content": "hi"}]});
         let unset = as_caller(&k, LEAD, "provider", pass).await;
-        assert!(unset.to_string().contains("endpoint"), "the shipped provider is unconfigured: {unset}");
-        let set = as_caller(&k, "mcp", DEFAULT_ROOT_ID, json!({"type": "update_agent", "id": "provider",
-            "endpoint": "http://127.0.0.1:9/v1/messages", "model": "m"})).await;
+        assert!(
+            unset.to_string().contains("endpoint"),
+            "the shipped provider is unconfigured: {unset}"
+        );
+        let set = as_caller(
+            &k,
+            "mcp",
+            DEFAULT_ROOT_ID,
+            json!({"type": "update_agent", "id": "provider",
+            "endpoint": "http://127.0.0.1:9/v1/messages", "model": "m"}),
+        )
+        .await;
         assert!(set.get("error").is_none(), "{set}");
-        let made = as_caller(&k, "mcp", DEFAULT_ROOT_ID, json!({"type": "create_agent", "parent_id": "provider",
-            "id": "provider_keys", "handler_module": "credential_store.tools", "backend": "env"})).await;
+        let made = as_caller(
+            &k,
+            "mcp",
+            DEFAULT_ROOT_ID,
+            json!({"type": "create_agent", "parent_id": "provider",
+            "id": "provider_keys", "handler_module": "credential_store.tools", "backend": "env"}),
+        )
+        .await;
         assert_eq!(made["id"], "provider_keys", "its key store: {made}");
-        let other = as_caller(&k, "mcp", DEFAULT_ROOT_ID, json!({"type": "create_agent", "parent_id": "user",
-            "id": "shell", "handler_module": "exec_bridge.tools"})).await;
+        let other = as_caller(
+            &k,
+            "mcp",
+            DEFAULT_ROOT_ID,
+            json!({"type": "create_agent", "parent_id": "user",
+            "id": "shell", "handler_module": "exec_bridge.tools"}),
+        )
+        .await;
         assert!(other.get("error").is_some(), "no exec bridge: {other}");
         // the person sets the registry's rules
         let rules = json!({"create": {"lead": ["worker"]}, "lines": {"worker": {"$parent": {"call": ["send"]}}}});
-        let set = as_caller(&k, "mcp", DEFAULT_ROOT_ID, json!({"type": "update_agent", "id": "bundles", "rules": rules})).await;
+        let set = as_caller(
+            &k,
+            "mcp",
+            DEFAULT_ROOT_ID,
+            json!({"type": "update_agent", "id": "bundles", "rules": rules}),
+        )
+        .await;
         assert!(set.get("error").is_none(), "{set}");
         k.stop().await;
     }
@@ -655,7 +756,10 @@ mod tests {
         let k = boot_at(dir.path(), Seed::Team, &[], None).await;
         for (tool, verb) in [(WORKER_EXEC, "run"), (WORKER_FILES, "write")] {
             assert!(k.exists(tool), "{tool} is made");
-            assert!(!k.may_call(&AgentId::from(WS_ID), verb, &AgentId::from(tool)), "{WS_ID} -> {tool} {verb}");
+            assert!(
+                !k.may_call(&AgentId::from(WS_ID), verb, &AgentId::from(tool)),
+                "{WS_ID} -> {tool} {verb}"
+            );
             // the lead holds its own line on the tool
             let ok = as_caller(&k, LEAD, tool, json!({"type": "reflect"})).await;
             assert!(ok.get("error").is_none(), "{LEAD} -> {tool} reflect: {ok}");

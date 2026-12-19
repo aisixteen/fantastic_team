@@ -336,7 +336,11 @@ fn bundle_fragment_adds_only_the_headless_sidecar() {
     let frag = bundle_fragment();
     let top: Vec<&String> = frag.as_object().expect("an object").keys().collect();
     assert_eq!(top, ["bundle"]);
-    let bundle: Vec<&String> = frag["bundle"].as_object().expect("an object").keys().collect();
+    let bundle: Vec<&String> = frag["bundle"]
+        .as_object()
+        .expect("an object")
+        .keys()
+        .collect();
     assert_eq!(bundle, ["externalBin"]);
     let team = repo_file("crates/team/Cargo.toml");
     let headless = team
@@ -349,7 +353,10 @@ fn bundle_fragment_adds_only_the_headless_sidecar() {
         serde_json::json!([format!("binaries/{headless}")])
     );
     assert!(load_conf()["bundle"].get("externalBin").is_none());
-    assert!(load_conf().get("version").is_none(), "the scripts pass the version");
+    assert!(
+        load_conf().get("version").is_none(),
+        "the scripts pass the version"
+    );
 }
 
 /// Each bundle target belongs to one desktop OS, and `scripts/app-env.sh` asks the bundler for
@@ -397,7 +404,10 @@ fn the_workspace_version_fits_the_msi() {
         .map(|p| p.parse().unwrap_or_else(|_| panic!("not numeric: {v}")))
         .collect();
     assert_eq!(parts.len(), 3, "{v}");
-    assert!(parts[0] <= 255 && parts[1] <= 255 && parts[2] <= 65535, "{v}");
+    assert!(
+        parts[0] <= 255 && parts[1] <= 255 && parts[2] <= 65535,
+        "{v}"
+    );
 }
 
 /// The build outputs of the scripts stay out of git: the staged sidecar, tauri-build's schemas
@@ -406,7 +416,10 @@ fn the_workspace_version_fits_the_msi() {
 fn build_outputs_are_ignored() {
     let ignore = repo_file(".gitignore");
     for line in ["/app/binaries/", "/app/gen/", "/dist/"] {
-        assert!(ignore.lines().any(|l| l == line), "{line} not in .gitignore");
+        assert!(
+            ignore.lines().any(|l| l == line),
+            "{line} not in .gitignore"
+        );
     }
 }
 

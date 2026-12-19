@@ -203,7 +203,8 @@ async fn quiet(t: &TeamCtx) -> bool {
         return false;
     }
     crate::sleep(POLL_S).await;
-    idle(t.team()).await && scenarios::stored_rows(&t.work.join(".fantastic").join("memory.db")) == rows
+    idle(t.team()).await
+        && scenarios::stored_rows(&t.work.join(".fantastic").join("memory.db")) == rows
 }
 
 async fn idle(team: &Team) -> bool {
@@ -217,7 +218,10 @@ async fn idle(team: &Team) -> bool {
         }
     }
     let jobs = team.result(EXEC, json!({"type": "status"})).await;
-    if jobs["jobs"].as_array().is_some_and(|j| j.iter().any(|j| j["status"] == "running")) {
+    if jobs["jobs"]
+        .as_array()
+        .is_some_and(|j| j.iter().any(|j| j["status"] == "running"))
+    {
         return false;
     }
     cli::schedules_left(team).await.is_empty()
@@ -232,7 +236,10 @@ pub async fn wait_done(t: &mut TeamCtx, w: &mut Lead, wait_s: f64) -> &'static s
     while crate::now() < end {
         let now = t.team().log().len();
         if now != grown && crate::now() - said >= 60.0 {
-            println!("  .. the team works: its log grew by {} bytes", now.saturating_sub(grown));
+            println!(
+                "  .. the team works: its log grew by {} bytes",
+                now.saturating_sub(grown)
+            );
             (grown, said) = (now, crate::now());
         }
         if t.real().capped() {
@@ -318,8 +325,14 @@ pub async fn lead_on_default(t: &TeamCtx, v: &mut V, label: &str) {
 pub async fn workers_on_model(t: &TeamCtx, v: &mut V, label: &str) {
     // without E2E_WORKER_MODEL every agent runs the lead's own model
     let worker = cli::worker_model().unwrap_or_else(|| t.plug.model_name());
-    let u = t.team().send_t(PROVIDER, json!({"type": "usage"}), 60.0).await;
-    let seen: Vec<String> = u["result"]["by_model"].as_object().map(|m| m.keys().cloned().collect()).unwrap_or_default();
+    let u = t
+        .team()
+        .send_t(PROVIDER, json!({"type": "usage"}), 60.0)
+        .await;
+    let seen: Vec<String> = u["result"]["by_model"]
+        .as_object()
+        .map(|m| m.keys().cloned().collect())
+        .unwrap_or_default();
     v.check(
         format!("{label}the workers ran on {worker}, as the task told the lead"),
         seen.contains(&worker),

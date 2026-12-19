@@ -61,8 +61,17 @@ pub fn split(argv: &[String]) -> Result<(Option<WebUi>, Vec<String>), String> {
                 .ok_or_else(|| what.to_string())
         };
         match flag {
-            "--port" => w.port = Some(fantastic_tui::port_of(value("--port needs a number")?, "--port")?),
-            "--host" => w.bind = Some(fantastic_tui::bind_of(value("--host needs an IP address")?)?),
+            "--port" => {
+                w.port = Some(fantastic_tui::port_of(
+                    value("--port needs a number")?,
+                    "--port",
+                )?)
+            }
+            "--host" => {
+                w.bind = Some(fantastic_tui::bind_of(value(
+                    "--host needs an IP address",
+                )?)?)
+            }
             _ => break,
         }
         i += 2;

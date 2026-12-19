@@ -16,12 +16,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 /// The precreated trees: (id, parent), parents first.
 pub const ONE_TWO: [(&str, &str); 3] = [("lead", "user"), ("w1", "lead"), ("w2", "lead")];
-pub const TREE: [(&str, &str); 4] = [
-    ("lead", "user"),
-    ("s1", "lead"),
-    ("w1", "s1"),
-    ("w2", "s1"),
-];
+pub const TREE: [(&str, &str); 4] = [("lead", "user"), ("s1", "lead"), ("w1", "s1"), ("w2", "s1")];
 
 /// A shape: id → (handler, parent).
 pub type Shape = BTreeMap<String, (String, String)>;
@@ -59,7 +54,10 @@ pub fn provider_there(t: &TeamCtx) -> Shape {
     );
     m.insert(PROVIDER_STORE.into(), hp("ram_store.tools", PROVIDER));
     if cli::model_credentials(t).is_some() {
-        m.insert(cli::PROVIDER_KEYS.into(), hp("credential_store.tools", PROVIDER));
+        m.insert(
+            cli::PROVIDER_KEYS.into(),
+            hp("credential_store.tools", PROVIDER),
+        );
     }
     m
 }
@@ -101,7 +99,13 @@ pub async fn single_by_hand(
     let mut expect = provider_there(t);
     expect.insert(LEAD.into(), hp(LEAD_BUNDLE, "user"));
     expect.insert("cadencer".into(), hp("team_cadencer.tools", "user"));
-    fleet_there(v, t, "A: the lead (and its provider with its store) and the cadencer are there, under their ids", &expect).await;
+    fleet_there(
+        v,
+        t,
+        "A: the lead (and its provider with its store) and the cadencer are there, under their ids",
+        &expect,
+    )
+    .await;
     let before = cli::ids(t.team()).await;
     let handler = t.plug.ai_record()["handler_module"]
         .as_str()
@@ -170,11 +174,18 @@ async fn registry_lead(
     .await?;
     check_in_leads(t, &[LEAD]);
     let start = t.team().runs_on(&[]).await;
-    t.vars.insert(RUNNING_AT_START.into(), start.len().to_string());
+    t.vars
+        .insert(RUNNING_AT_START.into(), start.len().to_string());
     let mut expect = provider_there(t);
     expect.insert(LEAD.into(), hp(LEAD_BUNDLE, "user"));
     expect.insert("bundles".into(), hp("agentic_resources.tools", "user"));
-    fleet_there(v, t, "the lead, its provider (and store) and the bundles registry beside it are there", &expect).await;
+    fleet_there(
+        v,
+        t,
+        "the lead, its provider (and store) and the bundles registry beside it are there",
+        &expect,
+    )
+    .await;
     Ok(cli::tree(t.team()).await)
 }
 
@@ -225,7 +236,8 @@ pub fn stored_rows(db: &std::path::Path) -> i64 {
 fn stored_ends(db: &std::path::Path) -> rusqlite::Result<Vec<String>> {
     let c = rusqlite::Connection::open_with_flags(db, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
     c.busy_timeout(std::time::Duration::from_secs(10))?;
-    let mut q = c.prepare("SELECT doc FROM rows WHERE doc LIKE '%[bundles create done]%' ORDER BY id")?;
+    let mut q =
+        c.prepare("SELECT doc FROM rows WHERE doc LIKE '%[bundles create done]%' ORDER BY id")?;
     let rows = q.query_map([], |r| r.get::<_, String>(0))?;
     rows.collect()
 }
@@ -254,13 +266,18 @@ pub fn created_ids(bodies: &[String]) -> Vec<String> {
         for s in &all {
             for (at, _) in s.match_indices(END) {
                 // the whole JSON after the head (a clone's end nests `from`)
-                let made: Value = serde_json::Deserializer::from_str(s[at + END.len()..].trim_start())
-                    .into_iter::<Value>()
-                    .next()
-                    .and_then(std::result::Result::ok)
-                    .unwrap_or(Value::Null);
-                let Some(id) = made["id"].as_str() else { continue };
-                let tool = made["bundle"].as_str().is_some_and(|b| b.ends_with(".tools"));
+                let made: Value =
+                    serde_json::Deserializer::from_str(s[at + END.len()..].trim_start())
+                        .into_iter::<Value>()
+                        .next()
+                        .and_then(std::result::Result::ok)
+                        .unwrap_or(Value::Null);
+                let Some(id) = made["id"].as_str() else {
+                    continue;
+                };
+                let tool = made["bundle"]
+                    .as_str()
+                    .is_some_and(|b| b.ends_with(".tools"));
                 if !tool && !ids.iter().any(|i| i == id) {
                     ids.push(id.to_string());
                 }
@@ -343,7 +360,11 @@ pub async fn precreate(t: &mut TeamCtx, v: &mut V, expect: &[(&str, &str)]) -> R
     let mut shape = provider_there(t);
     for (i, p) in expect {
         // a lead or sub-lead runs the `lead` bundle, a worker the `worker` one
-        let h = if parents.contains(i) { LEAD_BUNDLE } else { "worker" };
+        let h = if parents.contains(i) {
+            LEAD_BUNDLE
+        } else {
+            "worker"
+        };
         shape.insert((*i).into(), hp(h, p));
     }
     shape.insert("cadencer".into(), hp("team_cadencer.tools", "user"));
@@ -494,7 +515,8 @@ pub async fn busy_stuck_end(t: &TeamCtx, v: &mut V, before: &Shape, report: &str
     );
     let busy = ids.first().cloned().unwrap_or_default();
     let stuck = ids.get(1).cloned().unwrap_or_default();
-    let gr = Regex::new(r#""source":"(\w+)","client_id":[^,]*,"generating":(true|false)"#).expect("a valid pattern");
+    let gr = Regex::new(r#""source":"(\w+)","client_id":[^,]*,"generating":(true|false)"#)
+        .expect("a valid pattern");
     let seen: Vec<(String, String)> = gr
         .captures_iter(&lead.replace('\\', ""))
         .map(|c| (c[1].to_string(), c[2].to_string()))
@@ -584,7 +606,11 @@ pub async fn created_cleaned_up(t: &TeamCtx, v: &mut V, before: &Shape) {
         .filter(|(_, (_, p))| !p.is_empty() && !after.contains_key(p))
         .map(|(i, _)| i)
         .collect();
-    v.check("no orphans: every agent's parent exists", orphans.is_empty(), format!("{orphans:?}"));
+    v.check(
+        "no orphans: every agent's parent exists",
+        orphans.is_empty(),
+        format!("{orphans:?}"),
+    );
     let after = cli::without_new_schedulers(team, &after, &keys(before)).await;
     v.check(
         "the records are the ones it started with (a lead's scheduler may stay)",
@@ -592,7 +618,11 @@ pub async fn created_cleaned_up(t: &TeamCtx, v: &mut V, before: &Shape) {
         format!("before {:?} after {:?}", keys(before), keys(&after)),
     );
     let running = team.runs_on(&[]).await;
-    v.check("only what ran at start runs", json!(running.len()) == running_at_start(t), format!("{running:?}"));
+    v.check(
+        "only what ran at start runs",
+        json!(running.len()) == running_at_start(t),
+        format!("{running:?}"),
+    );
 }
 
 #[cfg(test)]
@@ -620,13 +650,18 @@ mod tests {
         }
         drop(c);
         assert_eq!(created_ids(&stored_ends(&db).unwrap()), ["worker_adder"]);
-        assert!(stored_ends(&dir.join("none.db")).is_err(), "a missing store is an error");
+        assert!(
+            stored_ends(&dir.join("none.db")).is_err(),
+            "a missing store is an error"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn created_ids_reads_each_ai_create_end_once_from_every_lane() {
-        let reply = |n: u32, id: &str| format!("[from bundles · msg {n}]\n[bundles create done] {{\"id\":\"{id}\",\"bundle\":\"w\"}}");
+        let reply = |n: u32, id: &str| {
+            format!("[from bundles · msg {n}]\n[bundles create done] {{\"id\":\"{id}\",\"bundle\":\"w\"}}")
+        };
         let body = |texts: &[String]| {
             json!({"messages": texts.iter().map(|t| json!({"role": "user",
                 "content": [{"type": "text", "text": t}]})).collect::<Vec<_>>()})
@@ -648,7 +683,12 @@ mod tests {
         ];
         assert_eq!(
             created_ids(&bodies),
-            ["sublead_4edc1f", "sublead_23dd70", "worker_02a483", "worker_c10e"]
+            [
+                "sublead_4edc1f",
+                "sublead_23dd70",
+                "worker_02a483",
+                "worker_c10e"
+            ]
         );
     }
 }

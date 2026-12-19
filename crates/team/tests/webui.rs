@@ -243,10 +243,15 @@ fn webui_port_serves_the_canvas_page_and_its_socket() {
         serde_json::json!({"type": "renderer", "id": "sidebar"}),
     );
     assert!(head.starts_with("HTTP/1.1 101"), "{head}");
-    assert!(reply["id"].as_str().is_some_and(|i| i.starts_with('p')), "{reply}");
+    assert!(
+        reply["id"].as_str().is_some_and(|i| i.starts_with('p')),
+        "{reply}"
+    );
     assert_eq!(reply["type"], "reply", "{reply}");
     assert!(
-        reply["data"]["source"].as_str().is_some_and(|s| s.contains("export function mount")),
+        reply["data"]["source"]
+            .as_str()
+            .is_some_and(|s| s.contains("export function mount")),
         "{reply}"
     );
     // a team agent the canvas does not hold is served too, through the leg's line on it
@@ -302,7 +307,9 @@ fn webui_announces_the_page_it_serves() {
         }
     }
     assert!(
-        seen.contains(&format!("the team page: http://127.0.0.1:{port}{PAGE}?canvas=canvas_root")),
+        seen.contains(&format!(
+            "the team page: http://127.0.0.1:{port}{PAGE}?canvas=canvas_root"
+        )),
         "{seen}"
     );
 }

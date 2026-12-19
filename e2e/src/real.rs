@@ -237,8 +237,10 @@ mod tests {
     use super::*;
 
     fn env_of(pairs: &[(&str, &str)]) -> impl Fn(&str) -> Option<String> {
-        let m: std::collections::BTreeMap<String, String> =
-            pairs.iter().map(|(k, v)| ((*k).to_string(), (*v).to_string())).collect();
+        let m: std::collections::BTreeMap<String, String> = pairs
+            .iter()
+            .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
+            .collect();
         move |k| m.get(k).cloned()
     }
 
@@ -248,13 +250,25 @@ mod tests {
     fn the_openai_plug_is_bases_with_the_sampling_file() {
         let dir = std::env::temp_dir().join(format!("team-sampling-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join("sampling.json"), r#"{"temperature": 1.0, "top_p": 0.99}"#).unwrap();
-        let e = env_of(&[("OPENAI_ENDPOINT", "http://h:1/v1"), ("FANTASTIC_AI_MODEL", "m"), ("OPENAI_API_KEY", "k"), ("CALL_FORM", "xml")]);
+        std::fs::write(
+            dir.join("sampling.json"),
+            r#"{"temperature": 1.0, "top_p": 0.99}"#,
+        )
+        .unwrap();
+        let e = env_of(&[
+            ("OPENAI_ENDPOINT", "http://h:1/v1"),
+            ("FANTASTIC_AI_MODEL", "m"),
+            ("OPENAI_API_KEY", "k"),
+            ("CALL_FORM", "xml"),
+        ]);
         let b = fantastic_e2e::ai::backends::backend_in("openai", &e, &dir).unwrap();
         let mut rec = b.record(None, &Map::new());
         rec.remove("credentials");
         assert_eq!(rec["handler_module"], "openai_backend.tools");
-        assert_eq!((rec["temperature"].as_f64(), rec["top_p"].as_f64()), (Some(1.0), Some(0.99)));
+        assert_eq!(
+            (rec["temperature"].as_f64(), rec["top_p"].as_f64()),
+            (Some(1.0), Some(0.99))
+        );
         assert_eq!(rec["call_form"], "xml");
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -272,7 +286,10 @@ mod tests {
         }
         assert_eq!(key_env("vllm", &both).as_deref(), Some("VLLM_API_KEY"));
         assert_eq!(key_env("openai", &both).as_deref(), Some("OPENAI_API_KEY"));
-        assert_eq!(key_env("anthropic", &none).as_deref(), Some("ANTHROPIC_API_KEY"));
+        assert_eq!(
+            key_env("anthropic", &none).as_deref(),
+            Some("ANTHROPIC_API_KEY")
+        );
         // the other plug's variable keys nothing
         assert_eq!(key_env("openai", &env_of(&[("VLLM_API_KEY", "v")])), None);
         assert_eq!(key_env("vllm", &env_of(&[("OPENAI_API_KEY", "o")])), None);
@@ -281,14 +298,26 @@ mod tests {
     /// The openai plug's provider shape: `openai` keyless, `openai_keyed` with a key, as vllm's.
     #[test]
     fn an_openai_plug_gives_its_provider_shape() {
-        let e = env_of(&[("OPENAI_ENDPOINT", "http://h:1/v1"), ("FANTASTIC_AI_MODEL", "m"), ("OPENAI_API_KEY", "k")]);
-        let rec = fantastic_e2e::ai::backends::backend_in("openai", &e, &std::env::temp_dir()).unwrap().record(None, &Map::new());
+        let e = env_of(&[
+            ("OPENAI_ENDPOINT", "http://h:1/v1"),
+            ("FANTASTIC_AI_MODEL", "m"),
+            ("OPENAI_API_KEY", "k"),
+        ]);
+        let rec = fantastic_e2e::ai::backends::backend_in("openai", &e, &std::env::temp_dir())
+            .unwrap()
+            .record(None, &Map::new());
         let dir = std::env::temp_dir();
-        for (key, shape) in [(None, "openai"), (Some("OPENAI_API_KEY".to_string()), "openai_keyed")] {
+        for (key, shape) in [
+            (None, "openai"),
+            (Some("OPENAI_API_KEY".to_string()), "openai_keyed"),
+        ] {
             let me = RealPlug::assemble("openai", "m".into(), rec.clone(), key, 200, &dir);
             let vars = crate::ctx::provides_vars(&crate::ctx::Plug::Real(me.clone()));
             assert_eq!(vars["provider_shape"], shape);
-            assert_eq!((vars["model_name"].as_str(), me.host.as_str()), ("m", "h:1"));
+            assert_eq!(
+                (vars["model_name"].as_str(), me.host.as_str()),
+                ("m", "h:1")
+            );
             me.stop();
         }
     }

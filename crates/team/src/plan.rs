@@ -180,9 +180,11 @@ fn reads(peers: Arc<dyn Peers>, next: Then<(Value, Value, Value)>) -> Fut {
 pub fn read(peers: Arc<dyn Peers>, next: Then<Value>) -> Fut {
     reads(
         peers,
-        then(move |(leads, tree, tasks): (Value, Value, Value)| async move {
-            next(section(&leads, &tree, &tasks)).await;
-        }),
+        then(
+            move |(leads, tree, tasks): (Value, Value, Value)| async move {
+                next(section(&leads, &tree, &tasks)).await;
+            },
+        ),
     )
 }
 
@@ -482,7 +484,10 @@ mod tests {
         let v = section(&json!({"tree": ["pl", "pl2"]}), &Value::Null, &json!({}));
         assert_eq!(v["lead"], "pl");
         for none in [json!({"tree": []}), json!({"error": "no"})] {
-            assert!(section(&none, &Value::Null, &json!({}))["lead"].is_null(), "{none}");
+            assert!(
+                section(&none, &Value::Null, &json!({}))["lead"].is_null(),
+                "{none}"
+            );
         }
     }
 
@@ -515,7 +520,10 @@ mod tests {
             json!({"type": "reflect", "tree": "ids", "handler_modules": ["project_lead"]})
         );
         assert_eq!(asked[1].1["show_subtrees"], json!(["pl"]));
-        assert_eq!(asked[1].1["detail"], "full", "each node names its handler_module");
+        assert_eq!(
+            asked[1].1["detail"], "full",
+            "each node names its handler_module"
+        );
         assert_eq!(v["tree"]["id"], "pl");
         assert_eq!(v["tree"]["children"][0]["bundle"], "worker");
         assert_eq!(v["tasks"][0]["id"], "t1");
@@ -643,10 +651,7 @@ mod tests {
             .iter()
             .map(|(to, p)| format!("{to}:{}", p["type"].as_str().unwrap_or("")))
             .collect();
-        assert_eq!(
-            calls,
-            ["kernel:reflect", "kernel:reflect", "tasks:list"]
-        );
+        assert_eq!(calls, ["kernel:reflect", "kernel:reflect", "tasks:list"]);
     }
 
     #[tokio::test]

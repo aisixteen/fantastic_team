@@ -366,7 +366,10 @@ pub async fn plant_provider_default(team: &Team, model: &str) -> Result<()> {
 /// edits before the start (`handler_module` is no field an update writes).
 fn plug_kind(t: &TeamCtx, team: &Team) -> Option<(String, Map<String, Value>)> {
     let want = t.plug.ai_record().get("handler_module").cloned()?;
-    let shipped = team.disk_records().get(PROVIDER).map(|r| r["handler_module"].clone());
+    let shipped = team
+        .disk_records()
+        .get(PROVIDER)
+        .map(|r| r["handler_module"].clone());
     (shipped.as_ref() != Some(&want)).then(|| {
         let mut m = Map::new();
         m.insert("handler_module".into(), want);
@@ -395,14 +398,20 @@ pub fn model_credentials(t: &TeamCtx) -> Option<Value> {
 /// call.
 pub async fn add_provider(t: &mut TeamCtx) -> Result<()> {
     let have = t.team().agents().await;
-    if have.get(PROVIDER).is_some_and(|a| a["endpoint"].as_str().is_some_and(|e| !e.is_empty())) {
+    if have
+        .get(PROVIDER)
+        .is_some_and(|a| a["endpoint"].as_str().is_some_and(|e| !e.is_empty()))
+    {
         return Ok(());
     }
     let (mut rec, _) = split_knobs(&t.plug.ai_record());
     let kind = rec.remove("handler_module");
     let shipped = have.get(PROVIDER).map(|a| a["handler_module"].clone());
     if kind != shipped {
-        return Err(format!("the provider's bundle {shipped:?} is not the plug's {kind:?}: lay it before the start").into());
+        return Err(format!(
+            "the provider's bundle {shipped:?} is not the plug's {kind:?}: lay it before the start"
+        )
+        .into());
     }
     let default = rec
         .remove("model")
@@ -555,8 +564,7 @@ pub async fn check_ins_played(t: &TeamCtx, v: &mut V, lanes: &[&str]) {
     );
     static R: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
     let r = R.get_or_init(|| {
-        Regex::new(r#""command":\s*"sleep"|sleep [1-9]\d*(?:[^\d.]|$)"#)
-            .expect("a valid pattern")
+        Regex::new(r#""command":\s*"sleep"|sleep [1-9]\d*(?:[^\d.]|$)"#).expect("a valid pattern")
     });
     let timer: Vec<String> = m
         .raw_bodies()
@@ -795,11 +803,29 @@ pub async fn bundles_served(team: &Team) -> bool {
 pub async fn create_project_lead(t: &mut TeamCtx) -> Result<Value> {
     let upto = t.model().served() + 2;
     if !hand_over(t, "Start a project lead.", 60.0, None, Some(upto)).await {
-        return Err(format!("the lead did not create the project lead: served {}", t.model().served()).into());
+        return Err(format!(
+            "the lead did not create the project lead: served {}",
+            t.model().served()
+        )
+        .into());
     }
-    let id = t.team().runs_on(&["project_lead"]).await.into_iter().next().unwrap_or_default();
-    let rec = t.team().agents().await.get(&id).cloned().unwrap_or(Value::Null);
-    Ok(json!({"id": id, "bundle": "project_lead", "provider": rec["provider_id"], "model": rec["model"]}))
+    let id = t
+        .team()
+        .runs_on(&["project_lead"])
+        .await
+        .into_iter()
+        .next()
+        .unwrap_or_default();
+    let rec = t
+        .team()
+        .agents()
+        .await
+        .get(&id)
+        .cloned()
+        .unwrap_or(Value::Null);
+    Ok(
+        json!({"id": id, "bundle": "project_lead", "provider": rec["provider_id"], "model": rec["model"]}),
+    )
 }
 
 /// `json.dumps(obj, sort_keys=True)[:600]`.

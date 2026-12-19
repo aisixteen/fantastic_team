@@ -338,7 +338,11 @@ mod tests {
                     if !text.contains("[team] The team of") {
                         continue;
                     }
-                    let agent = row.get("agent").and_then(Value::as_str).unwrap_or("").to_string();
+                    let agent = row
+                        .get("agent")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_string();
                     let n = {
                         let mut v = keep.lock().unwrap();
                         v.push((agent, text));
@@ -358,7 +362,11 @@ mod tests {
         /// Whether agent `id` was sent a notice that its team changed.
         fn told_changed(&self, id: &str) -> bool {
             let want = format!("[team] The team of `{id}` changed");
-            self.seen.lock().unwrap().iter().any(|(a, t)| a == id && t.contains(&want))
+            self.seen
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|(a, t)| a == id && t.contains(&want))
         }
 
         /// Wait until `cond` holds, re-checked on each notice heard; the 20 s bound is a failure
@@ -438,7 +446,9 @@ mod tests {
         fantastic_kernel::test_support::send_settled(&k, vec![Item::new(DEFAULT_ROOT_ID, mk)])
             .await;
         // the notice grants the cadencer `send` on every member it tells, then sends
-        heard.until(|h| ["L", "a", "b", "c"].iter().all(|i| h.told(i))).await;
+        heard
+            .until(|h| ["L", "a", "b", "c"].iter().all(|i| h.told(i)))
+            .await;
         let told = |id: &str| heard.told(id);
         // (M's team is told at boot; that a change tells only the changed team is `plan`'s test)
         assert!(
@@ -492,12 +502,17 @@ mod tests {
             Some(start(&k, crate::tree::CADENCER_ID))
         })
         .await;
-        heard.until(|h| ["L", "a", "c", "M", "x"].iter().all(|i| h.told(i))).await;
+        heard
+            .until(|h| ["L", "a", "c", "M", "x"].iter().all(|i| h.told(i)))
+            .await;
         let told = |id: &str| heard.told(id);
         assert!(
             ["L", "a", "c", "M", "x"].iter().all(|i| told(i)),
             "both AI-led teams are told at boot: {:?}",
-            ["L", "a", "c", "M", "x", "t"].iter().map(|i| (*i, told(i))).collect::<Vec<_>>()
+            ["L", "a", "c", "M", "x", "t"]
+                .iter()
+                .map(|i| (*i, told(i)))
+                .collect::<Vec<_>>()
         );
         assert!(!told("t"), "a tool is told nothing");
         k.stop().await;

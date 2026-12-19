@@ -141,8 +141,12 @@ pub fn fill(v: &Value, vars: &Map<String, Value>) -> Value {
     match v {
         // a string that is only `{{name}}` takes a map or list variable whole (an agent's `can`)
         Value::String(s)
-            if placeholder().find(s).is_some_and(|m| m.range() == (0..s.len()))
-                && vars.get(&s[2..s.len() - 2]).is_some_and(|x| x.is_object() || x.is_array()) =>
+            if placeholder()
+                .find(s)
+                .is_some_and(|m| m.range() == (0..s.len()))
+                && vars
+                    .get(&s[2..s.len() - 2])
+                    .is_some_and(|x| x.is_object() || x.is_array()) =>
         {
             vars[&s[2..s.len() - 2]].clone()
         }
@@ -499,14 +503,20 @@ pub fn create_pending(raw: &str) -> bool {
             running.is_match(body)
         })
         .count();
-    let ends = re(r"\[bundles create (?:done|error)\]", &END).find_iter(&text).count();
+    let ends = re(r"\[bundles create (?:done|error)\]", &END)
+        .find_iter(&text)
+        .count();
     acks > ends
 }
 
 /// Fill `{{id:N}}` and `{{minted:N}}` from the request body.
 #[must_use]
 pub fn resolve_ids(text: &str, raw: &str) -> String {
-    if !text.contains("{{id:") && !text.contains("{{minted:") && !text.contains("{{parent}}") && !text.contains("{{job}}") {
+    if !text.contains("{{id:")
+        && !text.contains("{{minted:")
+        && !text.contains("{{parent}}")
+        && !text.contains("{{job}}")
+    {
         return text.to_string();
     }
     static ID: OnceLock<Regex> = OnceLock::new();
@@ -545,7 +555,10 @@ pub fn resolve_ids(text: &str, raw: &str) -> String {
     };
     let text = if text.contains("{{job}}") {
         static JOB: OnceLock<Regex> = OnceLock::new();
-        match re(r#"\\?"job_id\\?":\s*(\d+)"#, &JOB).captures_iter(raw).last() {
+        match re(r#"\\?"job_id\\?":\s*(\d+)"#, &JOB)
+            .captures_iter(raw)
+            .last()
+        {
             // a job id is a number: `"{{job}}"` in the script becomes the bare number
             Some(c) => text.replace("\"{{job}}\"", &c[1]).replace("{{job}}", &c[1]),
             None => text,
@@ -1113,7 +1126,9 @@ impl Scripted {
         let mut st = self.st();
         let lane = st.lane_of(raw);
         match st.next_index(&lane) {
-            Some(i) => st.digests[i].as_deref().is_some_and(|w| digest_holds(raw, w)),
+            Some(i) => st.digests[i]
+                .as_deref()
+                .is_some_and(|w| digest_holds(raw, w)),
             None => false,
         }
     }
@@ -1252,7 +1267,10 @@ mod tests {
         )
         .unwrap();
         assert_eq!(t["arguments"]["payload"]["list"], json!(["a", "b"]));
-        assert_eq!(render_call(&json!({"name": "done"})).unwrap(), r#"{"name":"done","arguments":{}}"#);
+        assert_eq!(
+            render_call(&json!({"name": "done"})).unwrap(),
+            r#"{"name":"done","arguments":{}}"#
+        );
     }
 
     #[test]
@@ -1265,11 +1283,13 @@ mod tests {
         );
         vars.insert("lines".into(), json!({"github": {"call": ["issues"]}}));
         assert_eq!(
-            fill(&json!({"can": "{{lines}}", "note": "for {{who}}: {{lines}}"}), &vars),
+            fill(
+                &json!({"can": "{{lines}}", "note": "for {{who}}: {{lines}}"}),
+                &vars
+            ),
             json!({"can": {"github": {"call": ["issues"]}}, "note": "for me: {\"github\":{\"call\":[\"issues\"]}}"})
         );
-        let raw =
-            r#"{"id": "lead"} {"id": "worker_7a308a"} {\"id\": \"worker_7a308a\"} {"id": "worker_aaaaaa"}"#;
+        let raw = r#"{"id": "lead"} {"id": "worker_7a308a"} {\"id\": \"worker_7a308a\"} {"id": "worker_aaaaaa"}"#;
         assert_eq!(
             resolve_ids("{{id:1}} {{minted:2}} {{minted:9}}", raw),
             "lead worker_aaaaaa {{minted:9}}"
@@ -1293,8 +1313,14 @@ mod tests {
     #[test]
     fn a_digest_holds_its_text_only_in_the_newest_message() {
         let digest = "[from cadencer · msg 7]\nw1: busy · t1 · 9s on task · cost 0.00 · cache 0% · STALLED 9s\nload: busy 1 idle 0 stalled 1";
-        assert!(digest_holds(&convo("pl", "[lane:pl] go", Some(digest)), "STALLED"));
-        assert!(!digest_holds(&convo("pl", "[lane:pl] go", Some(digest)), "w2: busy"));
+        assert!(digest_holds(
+            &convo("pl", "[lane:pl] go", Some(digest)),
+            "STALLED"
+        ));
+        assert!(!digest_holds(
+            &convo("pl", "[lane:pl] go", Some(digest)),
+            "w2: busy"
+        ));
         // a digest further up the conversation is not the newest message
         let old = json!({"system": "You are `pl`.", "messages": [
             {"role": "user", "content": digest}, {"role": "assistant", "content": "ok"},
@@ -1302,7 +1328,10 @@ mod tests {
         .to_string();
         assert!(!digest_holds(&old, "STALLED"));
         // text holding the word but no load line is no digest
-        assert!(!digest_holds(&convo("pl", "[lane:pl] go", Some("[from lead · msg 2]\nSTALLED")), "STALLED"));
+        assert!(!digest_holds(
+            &convo("pl", "[lane:pl] go", Some("[from lead · msg 2]\nSTALLED")),
+            "STALLED"
+        ));
     }
 
     /// #488: a turn `after` another lane opens its stream at once and is not silent while it
@@ -1371,21 +1400,36 @@ mod tests {
         let first = m.play(&convo("pl", "[lane:pl] start", None), None).await;
         assert_eq!(first.map(|p| p.0).as_deref(), Some("first"));
         // a wake that is not the digest takes no turn while the digest turn is next
-        let wake = m.play(&convo("pl", "[lane:pl] start", Some("[from lead · msg 3]\nhow is it going")), None).await;
+        let wake = m
+            .play(
+                &convo(
+                    "pl",
+                    "[lane:pl] start",
+                    Some("[from lead · msg 3]\nhow is it going"),
+                ),
+                None,
+            )
+            .await;
         assert_eq!(wake.map(|p| p.0), Some(m.st().done.clone()));
         // a digest that does not hold the text is a notice
         let calm = "[from cadencer · msg 5]\nw1: busy · t1 · 1s on task · cost 0.00 · cache 0%\nload: busy 1 idle 0 stalled 0";
-        let n = m.play(&convo("pl", "[lane:pl] start", Some(calm)), None).await;
+        let n = m
+            .play(&convo("pl", "[lane:pl] start", Some(calm)), None)
+            .await;
         assert_eq!(n.map(|p| p.0), Some(m.st().done.clone()));
         assert_eq!(m.notice_bodies().len(), 1);
         assert_eq!(m.served(), 1);
         // the digest that holds it plays the turn
         let stalled = "[from cadencer · msg 8]\nw1: busy · t1 · 9s on task · cost 0.00 · cache 0% · STALLED 9s\nload: busy 1 idle 0 stalled 1";
-        let d = m.play(&convo("pl", "[lane:pl] start", Some(stalled)), None).await;
+        let d = m
+            .play(&convo("pl", "[lane:pl] start", Some(stalled)), None)
+            .await;
         assert_eq!(d.map(|p| p.0).as_deref(), Some("nudge the worker"));
         assert!(m.consumed());
         // past the lane's script, a digest is a notice again
-        let again = m.play(&convo("pl", "[lane:pl] start", Some(stalled)), None).await;
+        let again = m
+            .play(&convo("pl", "[lane:pl] start", Some(stalled)), None)
+            .await;
         assert_eq!(again.map(|p| p.0), Some(m.st().done.clone()));
         assert!(m.consumed());
         m.stop();
@@ -1411,8 +1455,12 @@ mod tests {
         assert!(arrived_only(&late_delete));
         // a create's ack waits for its end; the end (in one request or the next) plays the turn
         let ack = "[reply to 12 · bundles create · ↑9]\n{\"id\":\"w1\",\"bundle\":\"worker\",\"status\":\"running\"}";
-        let end = "[from bundles · msg 15] [bundles create done] {\"id\":\"w1\",\"bundle\":\"worker\"}";
-        let body = |t: &str| json!({"messages": [{"role": "user", "content": [{"type": "text", "text": t}]}]}).to_string();
+        let end =
+            "[from bundles · msg 15] [bundles create done] {\"id\":\"w1\",\"bundle\":\"worker\"}";
+        let body = |t: &str| {
+            json!({"messages": [{"role": "user", "content": [{"type": "text", "text": t}]}]})
+                .to_string()
+        };
         assert!(create_pending(&body(ack)));
         assert!(!create_pending(&body(&format!("{ack}\n\n{end}"))));
         let refused = "[reply to 12 · bundles create · ↑9]\n{\"error\":\"not_ruled\"}";

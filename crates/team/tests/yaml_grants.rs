@@ -164,13 +164,30 @@ impl Site {
 /// The lines the yaml declares, on the records a boot left.
 fn assert_the_declared_lines(site: &Site) {
     let leg = site.record("web/agents/canvas_ws");
-    assert_eq!(leg["can"]["lead"]["call"], json!(["reflect", "watch", "history", "rows", "status", "send", "stop", "context_clear", "inquiries", "set"]));
+    assert_eq!(
+        leg["can"]["lead"]["call"],
+        json!([
+            "reflect",
+            "watch",
+            "history",
+            "rows",
+            "status",
+            "send",
+            "stop",
+            "context_clear",
+            "inquiries",
+            "set"
+        ])
+    );
     // the stock `web` above it holds the cap of each of the page leg's team lines, on `user`'s
     // tree (the lead, tasks, github and bundles are in it)
     let web = site.record("web");
     for id in ["lead", "tasks", "github", "bundles"] {
         for v in leg["can"][id]["call"].as_array().unwrap() {
-            assert!(web["can"]["user"]["call"].as_array().unwrap().contains(v), "web user {v} (for {id}): {web}");
+            assert!(
+                web["can"]["user"]["call"].as_array().unwrap().contains(v),
+                "web user {v} (for {id}): {web}"
+            );
         }
     }
     // the stock `user` holds the root's reflect (the root is outside its tree)

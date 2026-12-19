@@ -306,14 +306,18 @@ fn the_box_image_is_built_once_for_runs_that_start_together() {
     assert_eq!(builds.load(Ordering::SeqCst), 1);
     assert_eq!(built.iter().filter(|b| **b).count(), 1, "{built:?}");
     // made already: no build, no lock file needed
-    let again = crate::remote::build_once(&root.join("other.lock"), || true, || {
-        Err("no build when the image is there".into())
-    });
+    let again = crate::remote::build_once(
+        &root.join("other.lock"),
+        || true,
+        || Err("no build when the image is there".into()),
+    );
     assert!(!again.expect("no build"));
     // a failed build is the caller's error
-    let failed = crate::remote::build_once(&root.join("fail.lock"), || false, || {
-        Err("the build failed".into())
-    });
+    let failed = crate::remote::build_once(
+        &root.join("fail.lock"),
+        || false,
+        || Err("the build failed".into()),
+    );
     assert!(failed.is_err());
     let _ = std::fs::remove_dir_all(&root);
 }
@@ -324,12 +328,25 @@ fn each_box_has_its_own_container_and_a_port_podman_picks() {
     assert_eq!(names.len(), 32);
     let pid = format!("e2e-remote-{}-", std::process::id());
     assert!(names.iter().all(|n| n.starts_with(&pid)), "{names:?}");
-    let args = crate::remote::run_args("e2e-remote-1-ab", vec!["--network".into(), "x".into()], "img:t");
+    let args = crate::remote::run_args(
+        "e2e-remote-1-ab",
+        vec!["--network".into(), "x".into()],
+        "img:t",
+    );
     assert_eq!(
         args,
         [
-            "run", "-d", "--name", "e2e-remote-1-ab", "--network", "x", "-p", "127.0.0.1::22",
-            "-e", "AUTHORIZED_KEY", "img:t"
+            "run",
+            "-d",
+            "--name",
+            "e2e-remote-1-ab",
+            "--network",
+            "x",
+            "-p",
+            "127.0.0.1::22",
+            "-e",
+            "AUTHORIZED_KEY",
+            "img:t"
         ]
     );
 }

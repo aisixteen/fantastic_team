@@ -94,7 +94,6 @@ pub struct Configure {
 #[serde(deny_unknown_fields)]
 pub struct Status {}
 
-
 fantastic_kernel::verbs! {
     texts: crate::cadencer::SCHEMA_TEXTS;
     "boot" => Boot,
