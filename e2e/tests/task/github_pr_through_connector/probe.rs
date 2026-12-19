@@ -1,6 +1,8 @@
-//! The connector pushes and opens the draft PR as the app; the worker never held the token.
+//! The connector pushes and opens the draft PR as the app; the worker never held the token. The
+//! PR body carries the usage footer with the running binary's sha256.
 
 use fantastic_team_e2e::prelude::*;
+use sha2::{Digest, Sha256};
 
 const BRANCH: &str = "team/issue-1";
 
@@ -20,6 +22,14 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
         let auth = rec.header("authorization");
         v.check("it is a draft from the work branch", j["draft"] == true && j["head"] == BRANCH, "");
         v.check("it was opened as the app, with the minted installation token", auth.ends_with(&token), cut(&auth, 12));
+        // the PR footer (#10): the lane's usage, then the hash of the binary the run ran on (#137)
+        let body = j["body"].as_str().unwrap_or_default();
+        let hash: String = Sha256::digest(std::fs::read(&t.binary)?).iter().map(|b| format!("{b:02x}")).collect();
+        v.check(
+            "the PR body ends with the usage footer and the running binary's sha256",
+            body.starts_with("Adds greeting.txt.\n\n") && body.contains("Lane `w1` · model `scripted-model` · wall 0h 01m 15s") && body.ends_with(&format!("binary sha256 `{hash}`")),
+            cut(body, 400),
+        );
     }
     let bodies = m.raw_bodies().join("");
     v.check("no model request ever held the token", !bodies.contains(&token), "");

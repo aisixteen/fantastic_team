@@ -95,7 +95,17 @@
      "repo": "acme/widgets",
      "branch": "team/issue-1",
      "title": "Add a greeting file",
-     "body": "Adds greeting.txt."
+     "body": "Adds greeting.txt.",
+     "usage": {
+      "lane": "w1",
+      "model": "scripted-model",
+      "wall_secs": 75,
+      "requests": 9,
+      "input_tokens": 900,
+      "output_tokens": 120,
+      "cache_read_tokens": 2700,
+      "cost_usd": 0.12
+     }
     }
    }
   ]

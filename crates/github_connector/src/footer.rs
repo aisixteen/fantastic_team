@@ -1,8 +1,12 @@
 //! The PR footer: a lane's usage record rendered as one markdown block that
-//! `pr_create` appends to a pull request body. Pure: the same record always gives
+//! `pr_create` appends to a pull request body, with the SHA-256 of the binary the run ran on
+//! (#137: a buyer compares it with the published `SHA256SUMS` or their own rebuild; it is in
+//! the footer only, no record field). [`footer`] is pure: the same record and hash always give
 //! the same text. It carries no credentials, tokens or paths.
 
 use serde_json::Value;
+use sha2::{Digest, Sha256};
+use std::sync::OnceLock;
 
 /// The first line of the footer, so a reader can detect it.
 pub(crate) const MARKER: &str = "<!-- fantastic-lane-usage -->";
@@ -38,8 +42,36 @@ pub(crate) fn cache_rate(input: u64, cache_read: u64) -> String {
     }
 }
 
-/// The footer text for one usage record.
-pub(crate) fn footer(usage: &Value) -> String {
+/// The SHA-256 (lowercase hex) of a file's bytes, or none when it cannot be read.
+pub(crate) fn file_sha256(path: &std::path::Path) -> Option<String> {
+    let mut f = std::fs::File::open(path).ok()?;
+    let mut h = Sha256::new();
+    std::io::copy(&mut f, &mut h).ok()?;
+    Some(
+        h.finalize()
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect::<String>(),
+    )
+}
+
+/// The SHA-256 of the running binary, read once per process (off the async threads: the
+/// first footer's caller hashes it on a blocking thread), or none when it cannot be read.
+pub(crate) async fn binary_sha256() -> Option<String> {
+    static HASH: OnceLock<Option<String>> = OnceLock::new();
+    if let Some(h) = HASH.get() {
+        return h.clone();
+    }
+    let h =
+        tokio::task::spawn_blocking(|| std::env::current_exe().ok().and_then(|p| file_sha256(&p)))
+            .await
+            .ok()
+            .flatten();
+    HASH.get_or_init(|| h).clone()
+}
+
+/// The footer text for one usage record, and the binary's hash when known.
+pub(crate) fn footer(usage: &Value, binary: Option<&str>) -> String {
     let cost = usage
         .get("cost_usd")
         .and_then(|x| x.as_f64())
@@ -54,13 +86,15 @@ pub(crate) fn footer(usage: &Value) -> String {
         num(usage, "output_tokens"),
         cache_rate(num(usage, "input_tokens"), num(usage, "cache_read_tokens")),
         cost
-    )
+    ) + &binary
+        .map(|h| format!(" · binary sha256 `{h}`"))
+        .unwrap_or_default()
 }
 
 /// The body with the footer appended after a blank line, or unchanged without usage.
-pub(crate) fn with_footer(body: &str, usage: Option<&Value>) -> String {
+pub(crate) fn with_footer(body: &str, usage: Option<&Value>, binary: Option<&str>) -> String {
     match usage.filter(|u| !u.is_null()) {
-        Some(u) => format!("{body}\n\n{}", footer(u)),
+        Some(u) => format!("{body}\n\n{}", footer(u, binary)),
         None => body.to_string(),
     }
 }
@@ -90,7 +124,7 @@ mod tests {
     #[test]
     fn footer_from_fixed_usage_record() {
         assert_eq!(
-            footer(&rec()),
+            footer(&rec(), None),
             "<!-- fantastic-lane-usage -->\n---\nLane `team10` · model `haiku-x` · wall 1h 02m 03s · requests 12 · input 5000 tokens · output 800 tokens · cache hit 75% · cost $0.46"
         );
     }
@@ -99,7 +133,7 @@ mod tests {
     fn footer_cache_rate_zero_input_is_na() {
         assert_eq!(cache_rate(0, 0), "n/a");
         let zero = json!({"lane": "l", "model": "m", "input_tokens": 0, "cache_read_tokens": 0});
-        assert!(footer(&zero).contains("cache hit n/a"));
+        assert!(footer(&zero, None).contains("cache hit n/a"));
     }
 
     #[test]
@@ -112,20 +146,23 @@ mod tests {
     #[test]
     fn footer_cost_two_decimals() {
         let v = json!({"cost_usd": 2.5});
-        assert!(footer(&v).ends_with("cost $2.50"));
+        assert!(footer(&v, None).ends_with("cost $2.50"));
     }
 
     #[test]
     fn with_footer_appends_when_usage_given() {
-        let out = with_footer("body text", Some(&rec()));
-        assert_eq!(out, format!("body text\n\n{}", footer(&rec())));
-        assert!(out.ends_with(&footer(&rec())));
+        let out = with_footer("body text", Some(&rec()), None);
+        assert_eq!(out, format!("body text\n\n{}", footer(&rec(), None)));
+        assert!(out.ends_with(&footer(&rec(), None)));
     }
 
     #[test]
     fn with_footer_body_unchanged_without_usage() {
-        assert_eq!(with_footer("body text", None), "body text");
-        assert_eq!(with_footer("body text", Some(&Value::Null)), "body text");
+        assert_eq!(with_footer("body text", None, None), "body text");
+        assert_eq!(
+            with_footer("body text", Some(&Value::Null), None),
+            "body text"
+        );
     }
 
     async fn mount_repo_and_pulls(gh: &wiremock::MockServer) {
@@ -170,7 +207,17 @@ mod tests {
             .collect();
         assert_eq!(reqs.len(), 1);
         let sent: Value = serde_json::from_slice(&reqs[0].body).unwrap();
-        assert_eq!(sent["body"], json!(format!("Hello\n\n{}", footer(&rec()))));
+        // the footer ends with the running binary's hash (here the test binary's)
+        let exe = std::env::current_exe().unwrap();
+        let hash = file_sha256(&exe).expect("the test binary hashes");
+        assert_eq!(
+            sent["body"],
+            json!(format!("Hello\n\n{}", footer(&rec(), Some(&hash))))
+        );
+        assert!(sent["body"]
+            .as_str()
+            .unwrap()
+            .ends_with(&format!("binary sha256 `{hash}`")));
     }
 
     #[tokio::test]
@@ -195,8 +242,27 @@ mod tests {
     }
 
     #[test]
+    fn footer_names_the_binary_hash_last_when_known() {
+        let h = "ab".repeat(32);
+        let f = footer(&rec(), Some(&h));
+        assert_eq!(f, format!("{} · binary sha256 `{h}`", footer(&rec(), None)));
+    }
+
+    #[test]
+    fn file_sha256_is_the_sha256_of_the_bytes_and_none_for_no_file() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("bin");
+        std::fs::write(&p, b"abc").unwrap();
+        assert_eq!(
+            file_sha256(&p).as_deref(),
+            Some("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+        );
+        assert_eq!(file_sha256(&d.path().join("missing")), None);
+    }
+
+    #[test]
     fn footer_contains_no_secret_like_values() {
-        let f = footer(&rec());
+        let f = footer(&rec(), None);
         assert!(!f.contains('/'));
         assert!(!f.contains("ghp_"));
         assert!(!f.contains("github_pat_"));

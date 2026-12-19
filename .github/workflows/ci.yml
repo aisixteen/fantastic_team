@@ -147,6 +147,7 @@ jobs:
           sh tests/new_task.sh
           sh tests/repro_scripts.sh
           sh tests/app_scripts.sh
+          sh tests/coverage_check.sh
       # cleanup: save the finished cache (a restore-only run leaves it alone)
       - uses: actions/cache/save@v4
         if: inputs.cleanup == true && steps.cache.outputs.cache-hit != 'true'
@@ -156,6 +157,54 @@ jobs:
             ~/.cargo/git
             target
           key: ${{ runner.os }}-test-${{ hashFiles('**/Cargo.lock') }}
+
+  # The coverage gate (#147): each crate's unit line coverage against its floor in
+  # scripts/coverage-floor.txt (raised by hand). Linux only: the floors are Linux numbers.
+  coverage:
+    name: units · coverage floor (linux)
+    if: inputs.os == 'all' || inputs.os == 'linux' || inputs.os == ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: toolchain (rust-toolchain.toml)
+        run: |
+          pin=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
+          echo "pinned: $pin"
+          rustup show
+          # guard: the runner's rustc must be the pin (rustup reads rust-toolchain.toml)
+          case "$(rustc -V)" in
+            "rustc $pin "*) ;;
+            *) echo "::error::rustc is $(rustc -V), not the pin $pin"; exit 1 ;;
+          esac
+          rustup component add llvm-tools-preview
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-llvm-cov
+      # fantastic's canvas page builds esbuild from pinned source with Go, and packs with zip
+      - uses: actions/setup-go@v6
+        with:
+          go-version: "1.23.4"
+          cache: false
+      - uses: actions/cache/restore@v4
+        id: cache
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-coverage-${{ hashFiles('**/Cargo.lock') }}
+      # the shell is bash -eo pipefail: a failed coverage run fails the step as a drop does
+      - name: coverage against the floors
+        run: sh scripts/coverage.sh | sh scripts/coverage-check.sh
+      # cleanup: save the finished cache (a restore-only run leaves it alone)
+      - uses: actions/cache/save@v4
+        if: inputs.cleanup == true && steps.cache.outputs.cache-hit != 'true'
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-coverage-${{ hashFiles('**/Cargo.lock') }}
 
   # The Tauri window crate builds with its off-by-default feature (#37). No secrets, no signing.
   tauri:
@@ -335,6 +384,24 @@ jobs:
           else
             echo "::warning::the two builds differ; strict is off, so the job passes (docs/install.md, Reproducible builds)"
           fi
+      # verify.sh on the real build: it accepts the built binary against SHA256SUMS and refuses
+      # a copy with one byte changed (#137)
+      - name: verify.sh accepts the build and refuses one changed byte
+        run: |
+          set -u
+          BIN=$(ls "$RUNNER_TEMP"/out-a/fantastic_team-* | head -1)
+          sh scripts/verify.sh "$BIN"
+          mkdir -p "$RUNNER_TEMP/tampered"
+          cp "$BIN" "$RUNNER_TEMP/out-a/SHA256SUMS" "$RUNNER_TEMP/tampered/"
+          T="$RUNNER_TEMP/tampered/$(basename "$BIN")"
+          printf 'X' | dd of="$T" bs=1 seek=1000 conv=notrunc 2>/dev/null
+          rc=0
+          sh scripts/verify.sh "$T" || rc=$?
+          if [ "$rc" -ne 1 ]; then
+            echo "::error::verify.sh gave exit $rc on a binary with one byte changed (want 1)"
+            exit 1
+          fi
+          echo "verify.sh refused the changed byte"
       - name: upload the checksums (unsigned)
         uses: actions/upload-artifact@v4
         with:

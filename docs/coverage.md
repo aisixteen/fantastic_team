@@ -37,7 +37,7 @@ The inventory is `gh issue list --state closed` on aisixteen/fantastic_team (114
 | #7 | Tasks as data: the task registry is the one tasks agent; a task is taken with `assign` (a held task's holder replaced, the change kept in its history), moved with `status`, handed back with `report` (the queue of files went in #351) | `crates/task_registry/src/tests.rs::add_appends_one_row_to_the_store_agent`, `crates/task_registry/src/tests.rs::pull_adds_each_ready_issue_as_a_waiting_task_and_skips_known_ones` | `e2e/tests/task/one_issue_to_draft_pr` | covered |
 | #8 | Worker exec: no forge credentials | `crates/team/tests/worker_exec.rs::a_push_from_a_worker_sends_no_credentials`, `crates/team/tests/worker_exec.rs::gh_version_is_not_refused` | n/a | covered |
 | #9 | config is agent records: the team's fixed agents are written once from `crates/team/blueprint.yaml` at the first run (#261) and rehydrated from disk after, so the cards' lines are true as written | `crates/team/src/new_team.rs::bundles_mode_the_lead_holds_the_registry_and_no_create_line`, `crates/team/src/hydrate.rs::every_rule_line_names_an_agent_the_team_or_the_stock_tree_declares`, `crates/team/src/hydrate.rs::the_first_run_seeds_the_fixed_ids_with_their_lines_and_config_from_the_yaml` | `e2e/tests/task/one_issue_to_draft_pr` | covered |
-| #10 | PR footer: lane, model, time, tokens, cost | `crates/github_connector/src/footer.rs::footer_from_fixed_usage_record`, `crates/github_connector/src/footer.rs::pr_create_appends_footer_when_usage_given`, `crates/github_connector/src/footer.rs::footer_contains_no_secret_like_values` | deferred to the e2e phase | units only |
+| #10 | PR footer: lane, model, time, tokens, cost | `crates/github_connector/src/footer.rs::footer_from_fixed_usage_record`, `crates/github_connector/src/footer.rs::pr_create_appends_footer_when_usage_given`, `crates/github_connector/src/footer.rs::footer_contains_no_secret_like_values`, `crates/github_connector/src/footer.rs::footer_names_the_binary_hash_last_when_known` | `e2e/tests/task/github_pr_through_connector` | covered |
 | #11 | Task templates per kind and the generator | `tests/new_task.sh::every_kind_is_listed`, `tests/new_task.sh::fields_and_defaults_are_filled`, `tests/new_task.sh::no_template_holds_a_secret_like_string` | n/a (shell script; the shell test runs it for real) | covered |
 | #12 | How-it-works animation (manim to mp4); the file was later deleted by #152 | none | n/a (superseded by #152) | n/a |
 | #14 | Directives as bundles: worker and lead directives load | `crates/team/src/bundles.rs::the_bundle_bundles_load_as_the_registrys_bundles`, `crates/team/src/bundles.rs::cards_parse_and_have_the_five_coder_names_plus_project_lead` | `e2e/tests/bundles/project_lead_plans_and_runs_issues` | covered |
@@ -285,7 +285,7 @@ Measured with `sh scripts/coverage.sh` (one `cargo llvm-cov -p <crate>` run per 
 | crate or package | line coverage | branch coverage |
 | --- | --- | --- |
 | team | 97.69% (4900 of 5016 lines) | 78.70% (351 of 446 branches) |
-| team_app | 92.74% (715 of 771 lines) | 84.27% (75 of 89 branches) |
+| app (team_app) | 92.74% (715 of 771 lines) | 84.27% (75 of 89 branches) |
 | git_connector | 92.34% (904 of 979 lines) | 76.00% (114 of 150 branches) |
 | github_connector | 94.43% (2593 of 2746 lines) | 69.75% (166 of 238 branches) |
 | agentic_resources | 93.25% (359 of 385 lines) | 72.92% (35 of 48 branches) |
@@ -293,7 +293,7 @@ Measured with `sh scripts/coverage.sh` (one `cargo llvm-cov -p <crate>` run per 
 | agent_view | 76.79% (43 of 56 lines) | 44.44% (8 of 18 branches) |
 | shell scripts (`tests/*.sh`) | not measured: `cargo llvm-cov` instruments Rust code only | not measured |
 
-The CI gate that fails when a crate's coverage drops below the recorded number is not built yet.
+The gate: `scripts/coverage-floor.txt` records each crate's line-coverage floor (the numbers above), and the CI `coverage` job runs `sh scripts/coverage.sh | sh scripts/coverage-check.sh`, which fails when a crate drops below its floor, a crate's run fails, a crate has no floor, or a floor names a crate that was not measured (`tests/coverage_check.sh`, `crates/team/tests/ci_workflow.rs::ci_coverage_job_gates_every_crate_on_its_floor`). Floors are raised by hand after a run; never lowered to make a run pass.
 
 ## Unreached public functions and error paths
 

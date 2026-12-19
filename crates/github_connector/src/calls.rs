@@ -342,9 +342,16 @@ async fn pr_create(id: &AgentId, kernel: &Arc<Kernel>, cfg: &Cfg, a: &verbs::PrC
                 "base": pr["base"]["ref"],
             }));
         }
+        let usage = a.usage.clone().map(Value::Object);
+        // the binary's hash is read only for a footer (a body with usage)
+        let binary = match &usage {
+            Some(_) => crate::footer::binary_sha256().await,
+            None => None,
+        };
         let body_text = crate::footer::with_footer(
             a.body.as_deref().unwrap_or(""),
-            a.usage.clone().map(Value::Object).as_ref(),
+            usage.as_ref(),
+            binary.as_deref(),
         );
         let payload = json!({
             "title": title,
