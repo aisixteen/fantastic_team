@@ -118,14 +118,14 @@ mod tests {
         parse_card(text, name).unwrap_or_else(|e| panic!("{e}"))
     }
 
-    /// Custom-code agents go through `bundles` `create`; delete is final, pause keeps,
+    /// Custom-code agents go through the registry's `create`; delete is final, pause keeps,
     /// a copy is made with `from`.
     #[test]
     fn lead_and_worker_cards_route_custom_code_through_bundles_create() {
         for file in ["lead", "worker"] {
             let d = card(file).directive;
             for want in [
-                "An agent of your own code (a tools bundle) is made with `bundles` `create`",
+                "An agent of your own code (a tools bundle) is made with BUNDLES `create`",
                 "`create_agent` creates only installed bundles",
                 "`delete_agent` is final and purges the agent's memory; a pause keeps it",
                 "`from: {agent, at}`",
@@ -424,7 +424,7 @@ mod tests {
         assert!(section.contains("Your task is TASK. Its instructions: INSTRUCTIONS."));
         assert!(!section.contains("\"task\""));
         assert!(l.contains(
-            "Read the bundles you may start (`reflect` on `bundles`) before starting an agent"
+            "Read the bundles you may start (`reflect` on BUNDLES) before starting an agent"
         ));
         let g = rule("lead");
         assert_eq!(
@@ -604,8 +604,9 @@ mod tests {
         kernel.stop().await;
     }
 
-    /// The "how the system works" brief: every card carries it, with the fixed ids of the
-    /// agents, what each tool agent is for, who creates and deletes, and who grants keys.
+    /// The "how the system works" brief: every card carries it, with the agents by their role
+    /// (their ids are in the agent's own `can`), what each tool agent is for, who creates and
+    /// deletes, and who grants keys.
     #[test]
     fn every_card_carries_the_how_the_system_works_brief() {
         for (file, text) in ALL {
@@ -615,16 +616,17 @@ mod tests {
                 .unwrap_or_else(|| panic!("{file} has no brief"));
             let rest = &d[at + 3..];
             let brief = &d[at..at + 3 + rest.find("\n## ").unwrap_or(rest.len())];
-            // the ids, and what each is for
+            // the roles, each one's placeholder, and what each is for; the ids are the `can`'s
             for id in [
-                "`lead`",
-                "`bundles`",
-                "`tasks`",
+                "The main lead",
+                "BUNDLES, the bundles registry",
+                "TASKS, the task registry",
                 "`pull`",
-                "`cadencer`",
-                "`worker_exec`",
-                "`worker_files`",
-                "`kernel_state`",
+                "The cadencer",
+                "EXEC, the worker's exec",
+                "FILES, the worker's file bridge",
+                "ROOT, the kernel's root",
+                "a role's id from your `can`",
             ] {
                 assert!(brief.contains(id), "{file}: the brief lacks {id}");
             }
@@ -640,7 +642,7 @@ mod tests {
                 "{file}: the brief says keys reach every agent"
             );
             assert!(
-                brief.contains("`cadencer` is not there at the start: a lead makes it, under that id, when it judges it useful."),
+                brief.contains("The cadencer is not there at the start: a lead makes it when it judges it useful."),
                 "{file}"
             );
             assert!(brief.len() < 2500, "{file}: the brief stays short");
@@ -648,12 +650,12 @@ mod tests {
         // the worker's card never names the connector (it has no git or github words)
         assert!(!card("worker.md").directive.contains("`github`"));
         for file in ["lead.md", "project_lead.md", "issue_keeper.md"] {
-            assert!(card(file).directive.contains("- `github`:"), "{file}");
+            assert!(card(file).directive.contains("- GITHUB, "), "{file}");
         }
     }
 
     /// The lead decides how to plan and track the work: its card names the agents it may
-    /// make for it, under the ids and bundles the team's code names.
+    /// make for it, by the bundles the team's code names.
     #[tokio::test(flavor = "multi_thread")]
     async fn the_lead_card_leaves_planning_and_tracking_to_the_lead() {
         let folder = tempfile::TempDir::new().unwrap();
@@ -666,13 +668,10 @@ mod tests {
         let section = &rest[..rest.find("\n## ").unwrap_or(rest.len())];
         assert!(section.contains("in your own context"));
         // the registry is there from the start; the cadencer it may make is named with its module
-        assert!(section.contains("`tasks`, the task registry, which is there from the start"));
+        assert!(section.contains("TASKS, the task registry, which is there from the start"));
         assert!(booted.bundles.get("task_registry.tools").is_some());
-        let (id, module) = ("cadencer", "team_cadencer.tools");
-        assert!(
-            section.contains(&format!("\"id\": \"{id}\"")) && section.contains(module),
-            "{id}"
-        );
+        let module = "team_cadencer.tools";
+        assert!(section.contains(module), "{module}");
         assert!(
             booted.bundles.get(module).is_some(),
             "{module} is registered"
