@@ -38,17 +38,17 @@ fn main() -> ExitCode {
             return ExitCode::from(1);
         }
     }
-    // The port is known before the boot only when `--port` was given.
+    // The port is known before the boot only when `--port` was given; the page is the main
+    // canvas on the canvas page, found by bundle in the seeded state folder (`webui.rs`).
     if let Some(port) = page.as_ref().and_then(|w| w.port) {
         let host = page
             .as_ref()
             .and_then(|w| w.bind.as_deref())
             .unwrap_or(fantastic_web::DEFAULT_HOST);
-        match fantastic_team::webui::main_canvas() {
-            Ok(canvas) => println!(
-                "the team page: {}",
-                fantastic_team::webui::page_url(host, port, &canvas)
-            ),
+        match fantastic_tui::state_dir_of(&argv)
+            .and_then(|state| fantastic_team::webui::main_page(&state, host, port))
+        {
+            Ok(url) => println!("the team page: {url}"),
             Err(e) => eprintln!("fantastic_team: the team page: {e}"),
         }
     }

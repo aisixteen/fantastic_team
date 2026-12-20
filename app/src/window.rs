@@ -115,11 +115,11 @@ mod tests {
 
     #[test]
     fn window_spec_opens_the_teams_page_url() {
-        let url = page_url(9123, "c");
+        let url = page_url(9123, "pg", "c");
         let spec = window_spec(&url).unwrap();
         assert_eq!(
             spec.url,
-            "http://127.0.0.1:9123/canvas_page/file/index.html?canvas=c"
+            "http://127.0.0.1:9123/pg/file/index.html?canvas=c"
         );
         assert_eq!(spec.label, "main");
         assert_eq!(spec.title, TITLE);
@@ -159,7 +159,7 @@ mod tests {
         assert_eq!(w["title"].as_str(), Some(TITLE));
         assert_eq!(w["width"].as_f64(), Some(WIDTH));
         assert_eq!(w["height"].as_f64(), Some(HEIGHT));
-        let url = page_url(DEFAULT_PORT, "c");
+        let url = page_url(DEFAULT_PORT, "pg", "c");
         let conf_url = w["url"].as_str().expect("window url");
         assert!(
             url.starts_with(conf_url.trim_end_matches('/')),

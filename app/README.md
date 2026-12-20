@@ -21,8 +21,8 @@ kernel IN ITS OWN PROCESS (the fantastic crates are linked in; there is no
 
 - `fantastic_team_app` seeds the folder when it is fresh, boots its kernel with
   the team's bundles, serves the page on port 8765 (the port the packaged
-  window loads) and prints `web UI at http://127.0.0.1:8765/canvas_page/file/index.html?canvas=<id>`
-  (the main canvas the root names).
+  window loads) and prints `web UI at http://127.0.0.1:8765/<page>/file/index.html?canvas=<id>`
+  (the main canvas on the canvas page its web host holds, both found by bundle).
 - `--port <n>` picks another port (1-65535; the window still loads 8765).
 - `--dir <path>` is the team folder (the current directory without it). A
   folder another kernel holds is refused with the lock error.

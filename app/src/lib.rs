@@ -30,9 +30,6 @@ pub const STOP_GRACE: Duration = fantastic_tui::fantastic_kernel::kernel::STOP_B
 /// How long a quit waits for running calls before the stop hurries: a person is waiting.
 pub const QUIT_QUIET: Duration = fantastic_tui::fantastic_kernel::kernel::INTERACTIVE_QUIET;
 
-/// The page the window opens (and the web host serves): the team's own `webui` page.
-pub const PAGE_PATH: &str = fantastic_team::webui::PAGE_PATH;
-
 /// What the command line asked for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Opts {
@@ -65,9 +62,22 @@ pub fn parse(args: &[String]) -> Result<Opts, String> {
     Ok(Opts { dir, port })
 }
 
-/// The page's URL on `port`, open on `canvas`: plain http on loopback.
-pub fn page_url(port: u16, canvas: &str) -> String {
-    fantastic_team::webui::page_url(LOOPBACK, port, canvas)
+/// The page of canvas `canvas` on the canvas page `page`, on `port`: plain http on loopback.
+pub fn page_url(port: u16, page: &str, canvas: &str) -> String {
+    fantastic_team::webui::page_url(LOOPBACK, port, page, canvas)
+}
+
+/// The main canvas's page on `port` (base#920, as base's desktop app finds it): the canvas found
+/// by its bundle (a `main` one first) on the canvas page a web host holds, found by its bundle
+/// too. No root field and no id names either.
+fn main_page(kernel: &Kernel, port: u16) -> Result<String, String> {
+    use fantastic_tui::find;
+    let canvas = find::canvas(kernel)?;
+    let page = find::by_bundle(kernel, find::WEB)
+        .iter()
+        .find_map(|w| find::under(kernel, w, find::PAGE).into_iter().next())
+        .ok_or_else(|| format!("no web host holds a canvas page (`{}`)", find::PAGE))?;
+    Ok(page_url(port, &page, &canvas))
 }
 
 /// Plain http on loopback, with no user info or fragment: the one URL shape the window may open
@@ -140,9 +150,9 @@ pub async fn serve(dir: &Path, port: u16) -> Result<Served, String> {
     let url = match rx
         .await
         .map_err(|_| "the web never said it served".to_string())
-        .and_then(|()| fantastic_tui::root_id(&kernel, fantastic_tui::ids::CANVAS))
+        .and_then(|()| main_page(&kernel, port))
     {
-        Ok(canvas) => page_url(port, &canvas),
+        Ok(url) => url,
         Err(e) => {
             fantastic_tui::stop_kernel(&kernel, QUIT_QUIET).await;
             return Err(named(e));
@@ -215,10 +225,10 @@ mod tests {
     #[test]
     fn the_page_is_the_teams_page_on_loopback() {
         assert_eq!(
-            page_url(9123, "c"),
-            "http://127.0.0.1:9123/canvas_page/file/index.html?canvas=c"
+            page_url(9123, "pg", "c"),
+            "http://127.0.0.1:9123/pg/file/index.html?canvas=c"
         );
-        assert!(validate_loopback(&page_url(DEFAULT_PORT, "c")).is_ok());
+        assert!(validate_loopback(&page_url(DEFAULT_PORT, "pg", "c")).is_ok());
     }
 
     #[test]

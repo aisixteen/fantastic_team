@@ -7,7 +7,6 @@ use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
-use fantastic_team_app::PAGE_PATH;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 const APP: &str = env!("CARGO_BIN_EXE_fantastic_team_app");
@@ -94,12 +93,12 @@ fn children_of(pid: u32) -> Vec<u32> {
         .collect()
 }
 
-async fn answers(port: u16) -> bool {
+/// Does `path` on `port` answer 200?
+async fn answers(port: u16, path: &str) -> bool {
     let Ok(mut c) = tokio::net::TcpStream::connect(("127.0.0.1", port)).await else {
         return false;
     };
-    let req =
-        format!("GET {PAGE_PATH} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n");
+    let req = format!("GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n");
     if c.write_all(req.as_bytes()).await.is_err() {
         return false;
     }
@@ -121,15 +120,19 @@ async fn the_app_serves_the_page_from_its_own_process_and_stop_leaves_nothing() 
         &log,
     );
     let line = wait_line(&mut a, &log, "web UI at", Duration::from_secs(60));
-    // the page, open on the main canvas the root names
-    let page = format!("web UI at http://127.0.0.1:{port}{PAGE_PATH}?canvas=");
+    // the page, open on the main canvas (both found by bundle)
+    let at = format!("web UI at http://127.0.0.1:{port}");
+    let path = line
+        .as_deref()
+        .and_then(|l| l.trim().split_once(&at))
+        .map(|(_, path)| path.to_string())
+        .unwrap_or_default();
     assert!(
-        line.as_deref()
-            .and_then(|l| l.trim().split_once(&page))
-            .is_some_and(|(_, canvas)| !canvas.is_empty()),
+        path.split_once("/file/index.html?canvas=")
+            .is_some_and(|(page, canvas)| page.len() > 1 && !canvas.is_empty()),
         "{line:?}"
     );
-    assert!(answers(port).await, "the page answers 200");
+    assert!(answers(port, &path).await, "the page answers 200");
     assert!(
         children_of(a.id()).is_empty(),
         "the kernel runs in the app's process: no child"
@@ -157,7 +160,10 @@ async fn the_app_serves_the_page_from_its_own_process_and_stop_leaves_nothing() 
         Some(0),
         "exits 0 on Ctrl-C"
     );
-    assert!(!answers(port).await, "the port is closed after the stop");
+    assert!(
+        !answers(port, &path).await,
+        "the port is closed after the stop"
+    );
 }
 
 #[test]
