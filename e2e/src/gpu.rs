@@ -522,7 +522,7 @@ pub async fn ssh_create_run(t: &mut TeamCtx, v: &mut V, name: &str) -> Result<()
     expect.insert(LEAD.into(), (cli::LEAD_BUNDLE.into(), team::ROOT.into()));
     expect.insert(
         "bundles".into(),
-        ("agentic_resources.tools".into(), team::ROOT.into()),
+        ("agentic_resources.tools".into(), LEAD.into()),
     );
     scenarios::fleet_there(v, t, "the lead, its provider (and store) and its bundles registry are loaded, under the ids laid", &expect).await;
     let before = cli::tree(t.team()).await;

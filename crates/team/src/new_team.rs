@@ -4,8 +4,8 @@
 //! name the tool agents by id in their grants (fantastic's import would give every agent a
 //! fresh id: `github` becomes `github_1`).
 //!
-//! The ids: the main lead [`LEAD`]; beside it, at the top, the bundles registry [`BUNDLES`], the GitHub
-//! connector [`GITHUB`], the task registry [`TASKS`] (its tracker is the connector) and the
+//! The ids: the main lead [`LEAD`]; under it (team #491) the bundles registry [`BUNDLES`], the
+//! GitHub connector [`GITHUB`], the task registry [`TASKS`] (its tracker is the connector) and the
 //! worker's tools [`WORKER_EXEC`] and [`WORKER_FILES`]. The cards (the
 //! stock bundles, embedded meta bundles in [`crate::bundles`]) are the kernel's own: registered
 //! in RAM, nothing written to the folder; the registry reads them from the kernel.
@@ -623,7 +623,7 @@ mod tests {
         // the root: no agent creates by position
         assert_eq!(shipped["root"]["position_creates"], json!(false));
         // and writes a git agent's `can`, its key store's line among them, by its create line
-        // (on the root: the team's agents sit at the top, base#1270)
+        // (on the root: the lead sits at the top, base#1270)
         assert!(
             shipped_lead["can"]["@root"]["create"]["what"]
                 .get("team_git.tools")
@@ -988,8 +988,9 @@ mod tests {
             )
             .await;
             assert_eq!(made["id"], format!("github_{name}"), "{made}");
-            // the lead reads no key, so it hands out no line on the key store
-            let refused = call_as(
+            // the key store sits in the lead's tree (team #491): the lead reaches it by
+            // position, so it hands the connector it made the line on its key
+            let given = call_as(
                 &kernel,
                 LEAD,
                 ROOT_ID,
@@ -997,7 +998,7 @@ mod tests {
                 "id": format!("github_{name}"), "can": {"github_credentials": {"call": ["get"]}}}),
             )
             .await;
-            assert!(refused.get("error").is_some(), "{refused}");
+            assert!(given.get("error").is_none(), "{given}");
         }
         for name in ["alpha", "beta"] {
             let wt = call_as(

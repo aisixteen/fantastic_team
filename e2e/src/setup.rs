@@ -15,7 +15,7 @@ use serde_json::{json, Map, Value};
 
 /// The CLI's key store (the stock tree's): the model's and the forge's refs.
 pub const KEYS: &str = "cli_credentials";
-/// The connector's own key store (the team's), at the top beside [`KEYS`].
+/// The connector's own key store (the team's), under the lead beside the connector (team #491).
 pub const GITHUB_KEYS: &str = "github_credentials";
 /// The ref of the connector's forge key on [`GITHUB_KEYS`].
 pub const GITHUB_REF: &str = "github";
@@ -124,11 +124,12 @@ async fn cli_base(t: &mut TeamCtx) -> Result<()> {
     Ok(())
 }
 
-/// A cadencer beside the lead (at the top, under the root), with its line on the lead's tree.
+/// A cadencer under the lead (its scope the team, by position, team #491), with its line on the
+/// lead's tree.
 async fn cadencer(t: &mut TeamCtx) -> Result<()> {
     team::create(
         t.team(),
-        json!({"id": "cadencer", "parent_id": team::ROOT, "handler_module": "team_cadencer.tools",
+        json!({"id": "cadencer", "parent_id": LEAD, "handler_module": "team_cadencer.tools",
                "can": {LEAD: {"call": ["send", "status"]}}}),
     )
     .await?;
@@ -385,12 +386,12 @@ async fn by_lead(t: &TeamCtx, what: &str, turns: usize, made: &[(&str, &str)]) -
     }
 }
 
-/// A cadencer beside the lead (at the top, under the root) that reads the registry and the
-/// tasks for its digests.
+/// A cadencer under the lead (its scope the team, by position, team #491) that reads the
+/// registry and the tasks for its digests.
 async fn bundles_cadencer(t: &mut TeamCtx) -> Result<()> {
     team::create(
         t.team(),
-        json!({"id": "cadencer", "parent_id": team::ROOT, "handler_module": "team_cadencer.tools",
+        json!({"id": "cadencer", "parent_id": LEAD, "handler_module": "team_cadencer.tools",
                "bundles": "bundles", "task_registry_id": "tasks",
                "can": {LEAD: {"call": ["send", "status"]},
                        "tasks": {"call": ["list"]}, team::ROOT: {"call": ["reflect"]}}}),

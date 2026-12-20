@@ -188,16 +188,17 @@ fn assert_the_declared_lines(site: &Site) {
             );
         }
     }
-    let tasks = site.record("tasks");
+    // the team's tools sit under the lead (team #491)
+    let tasks = site.record("lead/agents/tasks");
     assert_eq!(tasks["can"]["memory"], json!({"call": ["append", "read"]}));
-    let github = site.record("github");
+    let github = site.record("lead/agents/github");
     assert_eq!(
         github["can"]["github_credentials"],
         json!({"call": ["get"]})
     );
-    // the key store sits at the top beside the stock key stores, out of the team's tree
+    // the key store sits under the lead beside the connector
     assert_eq!(
-        site.record("github_credentials")["handler_module"],
+        site.record("lead/agents/github_credentials")["handler_module"],
         "credential_store.tools"
     );
 }

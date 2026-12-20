@@ -108,18 +108,19 @@ mod tests {
     use serde_json::{json, Map};
     use std::collections::BTreeMap;
 
-    /// The blueprint's ids with their parents, in order: the team's at the top, under the root.
+    /// The blueprint's ids with their parents, in order: the lead and the provider at the top,
+    /// under the root, and everything else of the team under the lead (team #491).
     const TREE: [(&str, &str); 10] = [
         (LEAD, DEFAULT_ROOT_ID),
         ("git_credentials", LEAD),
+        (GITHUB, LEAD),
+        (BUNDLES, LEAD),
+        (TASKS, LEAD),
+        (WORKER_EXEC, LEAD),
+        (WORKER_FILES, LEAD),
+        ("github_credentials", LEAD),
         ("provider", DEFAULT_ROOT_ID),
         ("provider_store", "provider"),
-        (GITHUB, DEFAULT_ROOT_ID),
-        (BUNDLES, DEFAULT_ROOT_ID),
-        (TASKS, DEFAULT_ROOT_ID),
-        (WORKER_EXEC, DEFAULT_ROOT_ID),
-        (WORKER_FILES, DEFAULT_ROOT_ID),
-        ("github_credentials", DEFAULT_ROOT_ID),
     ];
 
     /// The agents of `doc` with their parents and records, parents first.
@@ -166,9 +167,8 @@ mod tests {
         walk(&doc["agents"], DEFAULT_ROOT_ID, &mut out);
         let got: Vec<(&str, &str)> = out.iter().map(|(i, p, _)| (*i, *p)).collect();
         assert_eq!(got, TREE);
-        // disk position is the parent; the top entries: the root, twice (the team's agents, then
-        // the connector's key store beside the stock ones), and the stock bundles it adds the
-        // team's lines to, selected by bundle (base#1271), never by id
+        // disk position is the parent; the top entries: the root (the team's agents), and the
+        // stock bundles it adds the team's lines to, selected by bundle (base#1271), never by id
         assert!(out.iter().all(|(_, _, r)| !r.contains_key("parent_id")));
         let parents: Vec<String> = doc["agents"]
             .as_array()
@@ -183,7 +183,6 @@ mod tests {
         assert_eq!(
             parents,
             [
-                "@root",
                 "@root",
                 "bundle: web_ws.tools",
                 "bundle: web.tools",
@@ -624,10 +623,10 @@ mod tests {
         assert!(d.contains("its checks do not stop the merge"), "{d}");
     }
 
-    /// The lead's tools sit beside it at the top, not under it: the lead reaches them only by
-    /// its written lines (never the connector's `merge`), holds no line on the connector's key
-    /// store, and the connector still reads its key (its own line; the root's tree holds the
-    /// store). The page's leg reaches each tool's renderer.
+    /// The lead's tools sit under it (team #491): the lead reaches them by position, the
+    /// connector's key store included (the owner's choice), and holds no written line on that
+    /// store, so it hands none out; the connector reads its key by its own line. The page's leg
+    /// reaches each tool's renderer and never the key.
     #[tokio::test(flavor = "multi_thread")]
     async fn the_lead_calls_its_tools_by_its_lines_only() {
         let dir = tempfile::TempDir::new().unwrap();
@@ -641,8 +640,12 @@ mod tests {
             assert!(may(LEAD, verb, GITHUB), "the lead's line: {verb}");
         }
         assert!(
-            !may(LEAD, "get", "github_credentials"),
-            "the lead reads no key"
+            may(LEAD, "get", "github_credentials"),
+            "the lead's own tree, by position"
+        );
+        assert!(
+            !may(WS_ID, "get", "github_credentials"),
+            "the page's leg reads no key"
         );
         let lead = disk_record(dir.path(), LEAD);
         assert!(lead["can"].get("github_credentials").is_none(), "{lead}");
@@ -758,9 +761,9 @@ mod tests {
         k.stop().await;
     }
 
-    /// The worker's tools sit at the top, outside the lead's tree: the page's leg holds lines on
-    /// the lead (and so its whole tree), and it may call none of their verbs. The lead holds its
-    /// own lines on them.
+    /// The worker's tools sit under the lead (team #491): the page's leg holds a line on the
+    /// lead's whole tree, and none of its verbs runs a command or writes a file there. The lead
+    /// holds its own lines on them.
     #[tokio::test(flavor = "multi_thread")]
     async fn the_page_leg_is_refused_on_the_workers_tools() {
         let dir = tempfile::TempDir::new().unwrap();

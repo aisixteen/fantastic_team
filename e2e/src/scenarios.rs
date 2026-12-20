@@ -103,7 +103,7 @@ pub async fn single_by_hand(
     .await?;
     let mut expect = provider_there(t);
     expect.insert(LEAD.into(), hp(LEAD_BUNDLE, team::ROOT));
-    expect.insert("cadencer".into(), hp("team_cadencer.tools", team::ROOT));
+    expect.insert("cadencer".into(), hp("team_cadencer.tools", LEAD));
     fleet_there(
         v,
         t,
@@ -183,11 +183,11 @@ async fn registry_lead(
         .insert(RUNNING_AT_START.into(), start.len().to_string());
     let mut expect = provider_there(t);
     expect.insert(LEAD.into(), hp(LEAD_BUNDLE, team::ROOT));
-    expect.insert("bundles".into(), hp("agentic_resources.tools", team::ROOT));
+    expect.insert("bundles".into(), hp("agentic_resources.tools", LEAD));
     fleet_there(
         v,
         t,
-        "the lead, its provider (and store) and the bundles registry beside it are there",
+        "the lead, its provider (and store) and the bundles registry under it are there",
         &expect,
     )
     .await;
@@ -372,7 +372,7 @@ pub async fn precreate(t: &mut TeamCtx, v: &mut V, expect: &[(&str, &str)]) -> R
         };
         shape.insert((*i).into(), hp(h, p));
     }
-    shape.insert("cadencer".into(), hp("team_cadencer.tools", team::ROOT));
+    shape.insert("cadencer".into(), hp("team_cadencer.tools", LEAD));
     fleet_there(
         v,
         t,
