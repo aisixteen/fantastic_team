@@ -522,29 +522,45 @@ fn http_backend(root: &Path, r: &Req) -> (u16, Vec<(String, String)>, Vec<u8>) {
 
 fn squash(root: &Path, pr: &Pr, method: &str) -> std::result::Result<String, String> {
     let bare = bare_of(root);
-    let git = |args: &[&str]| -> std::result::Result<String, String> {
-        let o = Command::new("git")
-            .arg("-C")
-            .arg(&bare)
-            .args(args)
-            .envs([
-                ("GIT_AUTHOR_NAME", "Forge"),
-                ("GIT_AUTHOR_EMAIL", "forge@example.invalid"),
-                ("GIT_COMMITTER_NAME", "Forge"),
-                ("GIT_COMMITTER_EMAIL", "forge@example.invalid"),
-            ])
-            .output()
-            .map_err(|e| e.to_string())?;
+    // the scratch index of the three-way merge below (`None`: the repository's own)
+    let index = bare.join(format!("forge-merge-{}.index", pr.number));
+    let git_with = |idx: Option<&Path>, args: &[&str]| -> std::result::Result<String, String> {
+        let mut c = Command::new("git");
+        c.arg("-C").arg(&bare).args(args).envs([
+            ("GIT_AUTHOR_NAME", "Forge"),
+            ("GIT_AUTHOR_EMAIL", "forge@example.invalid"),
+            ("GIT_COMMITTER_NAME", "Forge"),
+            ("GIT_COMMITTER_EMAIL", "forge@example.invalid"),
+        ]);
+        if let Some(i) = idx {
+            c.env("GIT_INDEX_FILE", i);
+        }
+        let o = c.output().map_err(|e| e.to_string())?;
         if !o.status.success() {
             return Err(String::from_utf8_lossy(&o.stderr).to_string());
         }
         Ok(String::from_utf8_lossy(&o.stdout).trim().to_string())
     };
-    let tree = git(&["merge-tree", "--write-tree", "main", &pr.head])?
-        .lines()
-        .next()
-        .unwrap_or("")
-        .to_string();
+    let git = |args: &[&str]| git_with(None, args);
+    // the merged tree: a three-way merge of main and the PR's head from their merge base, in a
+    // scratch index (`read-tree -m`, which every git has; `merge-tree --write-tree` needs git
+    // 2.38); a path both sides changed is a conflict, refused as GitHub refuses one
+    let base = git(&["merge-base", "main", &pr.head])?;
+    let merged = git_with(
+        Some(&index),
+        &[
+            "read-tree",
+            "-m",
+            "-i",
+            "--aggressive",
+            &base,
+            "main",
+            &pr.head,
+        ],
+    )
+    .and_then(|_| git_with(Some(&index), &["write-tree"]));
+    let _ = std::fs::remove_file(&index);
+    let tree = merged?;
     let msg = format!("{} (#{})", pr.title, pr.number);
     let mut args = vec!["commit-tree", tree.as_str(), "-p", "main"];
     if method == "merge" {
