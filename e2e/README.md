@@ -49,7 +49,7 @@ sets `exclusive: true` in its `test.yaml`: it runs after the others, alone.
   http-backend`), the minted installation token only.
 - `team.rs`: the team binary as fantastic's CLI in a run folder, started on exactly the shipped
   tree (its own first-run seed), every call through the kernel's MCP channel as the `mcp` leg
-  (its lines are the shipped team blueprint's `mcp` entry). An agent's record
+  (its lines are the shipped team blueprint's `web_mcp.tools` entry). An agent's record
   is its own `reflect` over its file on disk; the list of agents is the root's id index.
 - `setup.rs`: a test's case set up by calls after the start, as a person does (`setup:` in
   `test.yaml` names the steps): the provider and its store, key refs, a git agent, a cadencer, the lead's provider and lines, a tree a test lays out. No record file is written.

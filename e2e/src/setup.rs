@@ -1,6 +1,6 @@
 //! A TEST'S CASE, SET UP BY CALLS: every test starts on exactly the shipped team (its first run's
 //! own seed in an empty folder) and makes what it needs beyond it the way a person does, through
-//! the coding CLI's leg (`mcp`) and its lines (the team blueprint's `mcp` entry): the shipped
+//! the coding CLI's leg (`mcp`) and its lines (the team blueprint's `web_mcp.tools` entry): the shipped
 //! provider's fields and its key store, key refs, a git agent, a cadencer, the lead's model and
 //! lines, the connector's forge, the worker's sandbox; and what the lead makes itself (a tree),
 //! by its scripted turns. `setup:` in a test's `test.yaml` names the steps, in

@@ -5,7 +5,9 @@
 # (nesting under `agents:`); no entry carries `parent_id`. `'@root'` writes the team's agents at
 # the top, beside the stock ones (the person is outside the kernel: no `user` agent, base#1270);
 # `cli_credentials` is a PARENT entry: the stock blueprint wrote it, so the team goes beneath it
-# (`agents`). `@root` in a line names the kernel's root. Every later run rehydrates from
+# (`agents`). A `bundle:` entry patches the stock agents of that bundle (base#1271): its `can`
+# lines are added to each, never naming a stock agent by its id. `@root` in a line names the
+# kernel's root. Every later run rehydrates from
 # disk (the fs loader is the root loader) and never reads this file again, exactly as for
 # fantastic's own: editing it does not touch a folder that already has its `.fantastic`.
 #
@@ -13,9 +15,9 @@
 # agent calls its own tree by position, with no line. A line on an agent reaches that agent's
 # whole tree, and every ancestor whose tree does not hold the target must allow the call too
 # (the cap). An agent hands out (to a child it makes) only what its own written lines hold.
-# Nothing in the team's code writes a line. A line a parent entry adds to a stock record is
+# Nothing in the team's code writes a line. A line a `bundle:` entry adds to a stock record is
 # checked by the seed writer as the kernel checks a line handed out: each ancestor of that
-# record whose tree does not hold the target holds the line too (the team's `web` entry adds
+# record whose tree does not hold the target holds the line too (the `web.tools` entry adds
 # the cap of the page leg's lines below).
 #
 # ONE PLACEHOLDER is filled by the first run: `@work` is the team folder's work dir (an
@@ -40,7 +42,7 @@
 #
 # The page is fantastic's own canvas page (`web/canvas_page`, `kernels | agents | canvas`), served by the
 # stock `web` host and its stock leg `canvas_ws`; the team has no page agent and no leg of its own. The
-# leg's lines on the team's agents are the `canvas_ws` parent entry below.
+# leg's lines on the team's agents are the `web_ws.tools` entry below.
 #
 # THE ROOT'S FIELD (fantastic's `root:`): `position_creates: false`, so no agent makes an
 # agent by position, even under itself: a create needs a create line naming the bundle. Only
@@ -234,7 +236,7 @@ agents:
       memory: {call: [append, read]}
       github: {call: [reflect, issues]}
   # the worker's tools sit at the top, like the stock `exec` and `files`: the page's leg holds its
-  # lines on the lead's tree and the lead's tools (the `canvas_ws` entry), which must not reach
+  # lines on the lead's tree and the lead's tools (the `web_ws.tools` entry), which must not reach
   # them. The lead holds its own lines on them, and the bundles hand those down.
   - id: worker_exec
     handler_module: exec_bridge.tools
@@ -258,22 +260,22 @@ agents:
         host: api.github.com
         env:
           token: GH_TOKEN
-# THE PAGE'S LEG: the stock `canvas_ws`, every socket of the canvas page runs as it. Its lines on the
-# lead (its tree: every chat it creates, and the cadencer and scheduler a lead makes under
-# itself) and the lead's tools beside it: `reflect` and `watch` (the kernel's `renderer {id}` needs a
+# THE PAGE'S LEG, by its bundle `web_ws.tools` (the stock `canvas_ws`): every socket of the canvas
+# page runs as it. Its lines on the lead (its tree: every chat it creates, and the cadencer and
+# scheduler a lead makes under itself) and the lead's tools beside it: `reflect` and `watch` (the kernel's `renderer {id}` needs a
 # line on the agent) and the verbs each view calls on its own agent (#1125): a chat's (`history`,
 # `rows`, `status`, `send`, `stop`, `context_clear`, `inquiries`) and the cadencer's (`status`, `set`)
 # on the lead's tree, the task registry's `list` and `get`, the connector's `pr_status`.
-- id: canvas_ws
+- bundle: web_ws.tools
   can:
     lead: {call: [reflect, watch, history, rows, status, send, stop, context_clear, inquiries, set]}
     tasks: {call: [reflect, watch, list, get]}
     github: {call: [reflect, watch, pr_status]}
     bundles: {call: [reflect, watch]}
-# THE STOCK `web`, above `mcp` and `canvas_ws`, holds the cap of their lines (its tree holds
-# none of the targets): the CLI leg's, and on the root's tree (the lead, tasks, github, bundles)
-# the page leg's call lines. It calls nothing with them.
-- id: web
+# THE WEB HOST, by its bundle `web.tools` (the stock `web`), above both legs, holds the cap of
+# their lines (its tree holds none of the targets): the CLI leg's, and the page leg's call lines
+# (on the root's tree: the lead, tasks, github, bundles). It calls nothing with them.
+- bundle: web.tools
   can:
     '@root':
       call: [reflect, watch, history, rows, status, send, stop, context_clear, inquiries, set, list, get, pr_status]
@@ -301,13 +303,13 @@ agents:
     bundles: {update: [rules]}
     tasks: {call: [pull, add, list, get, reflect, watch]}
     memory: {call: [append, read, search]}
-# THE CODING CLI'S LEG: the stock `mcp` (every `fantastic_team send` and every MCP client runs as
-# it) sets a team up by calls, as a person does: the shipped provider's fields and its key
-# store, the shipped git key store's refs, the git agent in the lead's tree (the lead and what it creates reach
+# THE CODING CLI'S LEG, by its bundle `web_mcp.tools` (the stock `mcp`; every `fantastic_team
+# send` and every MCP client runs as it) sets a team up by calls, as a person does: the shipped
+# provider's fields and its key store, the shipped git key store's refs, the git agent in the lead's tree (the lead and what it creates reach
 # it by position: a create line hands out no line on the agents it makes), a cadencer,
 # the lead's lines, the connector's forge, the worker's sandbox, the registry's
 # rules; and it reads and fills the tasks. Nothing on the stock `exec`, `files` or `store`.
-- id: mcp
+- bundle: web_mcp.tools
   can:
     '@root':
       call: [reflect]

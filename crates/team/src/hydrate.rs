@@ -5,8 +5,9 @@
 //!   (`crates/team/blueprint.yaml`), before the kernel boots; ids as written, the grants and
 //!   the config as the yaml says (fantastic `src/tui/src/boot/seed.rs`, `seed_dir_with`
 //!   and `write_blueprint`).
-//!   The team's lines on stock records (the sidebar's lists and the page leg `canvas_ws`)
-//!   are the blueprint's parent entries, which the same writer adds and checks.
+//!   The team's lines on stock records (the web host and its two legs) are the blueprint's
+//!   `bundle:` entries, which select those records by bundle (base#1271); the same writer adds
+//!   and checks them.
 //! * EVERY RUN AFTER: the fs loader (`kernel_state`) is the root loader. It rehydrates
 //!   `.fantastic/agents/**/agent.yaml` and writes every change back, and fantastic's own
 //!   boot (`kern/host.rs`, `Host::boot`) does the rest (`bundle_watch` follows the
@@ -129,8 +130,12 @@ mod tests {
     ) {
         for e in list.as_array().into_iter().flatten() {
             let o = e.as_object().unwrap();
+            // a `bundle:` entry patches stock agents by their bundle: it writes no agent
+            let Some(id) = o.get("id").and_then(Value::as_str) else {
+                continue;
+            };
             // `'@root'` writes its agents at the top, under the kernel's root
-            let id = match o["id"].as_str().unwrap() {
+            let id = match id {
                 "@root" => DEFAULT_ROOT_ID,
                 id => id,
             };
@@ -162,24 +167,34 @@ mod tests {
         let got: Vec<(&str, &str)> = out.iter().map(|(i, p, _)| (*i, *p)).collect();
         assert_eq!(got, TREE);
         // disk position is the parent; the top entries: the root (the team's agents beneath it),
-        // and stock agents it places the team's agents beneath (`cli_credentials`) or adds the
-        // team's lines to
+        // a stock agent it places the team's agents beneath (`cli_credentials`), and the stock
+        // bundles it adds the team's lines to, selected by bundle (base#1271), never by id
         assert!(out.iter().all(|(_, _, r)| !r.contains_key("parent_id")));
-        let parents: Vec<&str> = doc["agents"]
+        let parents: Vec<String> = doc["agents"]
             .as_array()
             .unwrap()
             .iter()
-            .map(|e| e["id"].as_str().unwrap())
+            .map(|e| match (e["id"].as_str(), e["bundle"].as_str()) {
+                (Some(id), None) => id.to_string(),
+                (None, Some(b)) => format!("bundle: {b}"),
+                _ => panic!("a top entry names an id or a bundle: {e}"),
+            })
             .collect();
         assert_eq!(
             parents,
-            ["@root", "cli_credentials", "canvas_ws", "web", "mcp"]
+            [
+                "@root",
+                "cli_credentials",
+                "bundle: web_ws.tools",
+                "bundle: web.tools",
+                "bundle: web_mcp.tools"
+            ]
         );
         for e in doc["agents"].as_array().unwrap() {
             let keys: Vec<&String> = e.as_object().unwrap().keys().collect();
             assert!(
-                keys == ["id", "agents"] || keys == ["id", "can"],
-                "a parent entry carries its id and its agents or its lines: {keys:?}"
+                keys == ["id", "agents"] || keys == ["bundle", "can"],
+                "a parent entry carries its id and its agents, a bundle entry its bundle and its lines: {keys:?}"
             );
         }
     }
