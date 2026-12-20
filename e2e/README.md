@@ -46,7 +46,8 @@ sets `exclusive: true` in its `test.yaml`: it runs after the others, alone.
   own check-in tick wakes its lane when the lane's next turn is ready (grant model v9, everything
   async: a `send`'s ack gives the sender no pass, a report or a check-in does).
 - `forge.rs`: a fake GitHub (its API, merges, check runs) and git over smart HTTP (`git
-  http-backend`), the minted installation token only.
+  http-backend`), the minted installation token only; a second repo (`acme/gadgets`, no issue)
+  once a probe makes its bare repo, for a second git and github pair (team #414).
 - `team.rs`: the team binary as fantastic's CLI in a run folder, started on exactly the shipped
   tree (its own first-run seed), every call through the kernel's MCP channel as the `mcp` leg
   (its lines are the shipped team blueprint's `web_mcp.tools` entry). An agent's record

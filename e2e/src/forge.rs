@@ -4,7 +4,9 @@
 //! one open issue with a task comment, `POST /repos/acme/widgets/pulls` (recorded verbatim),
 //! merges (squash or merge into the bare repo's main), check runs, the ready-for-review mutation,
 //! and `/acme/widgets.git/...` served by `git http-backend` from a bare repo, only for the minted
-//! installation token. Base's loopback server keeps no query string and reads no chunked body,
+//! installation token. A second repo, `acme/gadgets` (team #414: one git and github pair per
+//! repo), has the same git, installation, repo and pull request routes once a probe makes its bare
+//! repo ([`make_bare`]); it has no issue. Base's loopback server keeps no query string and reads no chunked body,
 //! both of which git's smart HTTP needs, so the forge parses its own requests.
 //!
 //! The token is built at run time from pieces: no token-shaped literal is in source.
@@ -21,6 +23,11 @@ use tokio::net::{TcpListener, TcpStream};
 pub const OWNER: &str = "acme";
 pub const NAME: &str = "widgets";
 pub const REPO: &str = "acme/widgets";
+/// The second repo's name and `owner/name` (no issue; its bare repo is made by the probe).
+pub const SECOND_NAME: &str = "gadgets";
+pub const SECOND_REPO: &str = "acme/gadgets";
+/// The repos the forge answers for.
+const REPOS: [&str; 2] = [REPO, SECOND_REPO];
 pub const MAINTAINER: &str = "maintainer-login";
 pub const ISSUE_NUMBER: u64 = 1;
 /// The head of the forge's pull request 7.
@@ -94,6 +101,8 @@ impl Rec {
 #[derive(Debug, Clone)]
 pub struct Pr {
     pub number: u64,
+    /// `owner/name` of the repo it is opened on.
+    pub repo: String,
     pub head: String,
     pub base: String,
     pub title: String,
@@ -209,7 +218,12 @@ impl Forge {
     /// `POST /repos/acme/widgets/pulls`, with their JSON bodies.
     #[must_use]
     pub fn pulls(&self) -> Vec<(Rec, Value)> {
-        self.to("POST", &format!("/repos/{REPO}/pulls"))
+        self.pulls_of(REPO)
+    }
+    /// `POST /repos/<repo>/pulls`, with their JSON bodies.
+    #[must_use]
+    pub fn pulls_of(&self, repo: &str) -> Vec<(Rec, Value)> {
+        self.to("POST", &format!("/repos/{repo}/pulls"))
             .into_iter()
             .map(|r| {
                 let j = r.json();
@@ -252,7 +266,12 @@ impl Forge {
     /// The bare repo.
     #[must_use]
     pub fn bare(&self) -> PathBuf {
-        bare_of(&self.root)
+        bare_of(&self.root, REPO)
+    }
+    /// The bare repo of `repo` (`owner/name`).
+    #[must_use]
+    pub fn bare_repo(&self, repo: &str) -> PathBuf {
+        bare_of(&self.root, repo)
     }
     /// A ref's commit, or "".
     #[must_use]
@@ -275,8 +294,8 @@ impl Drop for Forge {
     }
 }
 
-fn bare_of(root: &Path) -> PathBuf {
-    root.join(OWNER).join(format!("{NAME}.git"))
+fn bare_of(root: &Path, repo: &str) -> PathBuf {
+    root.join(format!("{repo}.git"))
 }
 
 fn git_out(bare: &Path, args: &[&str]) -> String {
@@ -411,7 +430,9 @@ async fn answer(
 
 async fn serve(mut s: TcpStream, root: &Path, st: &Arc<Mutex<State>>, token: &str) -> Result<()> {
     let r = read_req(&mut s).await?;
-    let git = r.path.starts_with(&format!("/{REPO}.git/"));
+    let git = REPOS
+        .iter()
+        .any(|repo| r.path.starts_with(&format!("/{repo}.git/")));
     let mut rec = Rec {
         method: r.method.clone(),
         path: r.path.clone(),
@@ -521,7 +542,7 @@ fn http_backend(root: &Path, r: &Req) -> (u16, Vec<(String, String)>, Vec<u8>) {
 }
 
 fn squash(root: &Path, pr: &Pr, method: &str) -> std::result::Result<String, String> {
-    let bare = bare_of(root);
+    let bare = bare_of(root, &pr.repo);
     // the scratch index of the three-way merge below (`None`: the repository's own)
     let index = bare.join(format!("forge-merge-{}.index", pr.number));
     let git_with = |idx: Option<&Path>, args: &[&str]| -> std::result::Result<String, String> {
@@ -574,10 +595,21 @@ fn squash(root: &Path, pr: &Pr, method: &str) -> std::result::Result<String, Str
 
 #[allow(clippy::too_many_lines)]
 fn api(root: &Path, st: &Arc<Mutex<State>>, token: &str, r: &Req) -> (u16, Value) {
-    let base = format!("/repos/{REPO}");
     let (m, p) = (r.method.as_str(), r.path.as_str());
+    // the repo the path names (`/repos/<owner>/<name>[/...]`); the first one otherwise
+    let repo = REPOS
+        .iter()
+        .copied()
+        .find(|repo| {
+            let b = format!("/repos/{repo}");
+            p == b || p.starts_with(&format!("{b}/"))
+        })
+        .unwrap_or(REPO);
+    let base = format!("/repos/{repo}");
+    // the issue routes and the canned pull request 7 are the first repo's only
+    let first = repo == REPO;
     let body: Value = serde_json::from_slice(&r.body).unwrap_or_else(|_| json!({}));
-    let rev = |rf: &str| git_out(&bare_of(root), &["rev-parse", "--verify", "-q", rf]);
+    let rev = |rf: &str| git_out(&bare_of(root, repo), &["rev-parse", "--verify", "-q", rf]);
     let labeled = json!([{"name": "team-ready"}]);
     if m == "GET" && p == "/app" {
         return (
@@ -595,9 +627,9 @@ fn api(root: &Path, st: &Arc<Mutex<State>>, token: &str, r: &Req) -> (u16, Value
         );
     }
     if m == "GET" && p == base {
-        return (200, json!({"full_name": REPO, "default_branch": "main"}));
+        return (200, json!({"full_name": repo, "default_branch": "main"}));
     }
-    if m == "GET" && p == format!("{base}/issues") {
+    if first && m == "GET" && p == format!("{base}/issues") {
         let extra = st.lock().expect("forge").extra_issues;
         let mut issues = vec![
             json!({"number": ISSUE_NUMBER, "title": ISSUE_TITLE, "state": "open", "labels": labeled}),
@@ -607,20 +639,20 @@ fn api(root: &Path, st: &Arc<Mutex<State>>, token: &str, r: &Req) -> (u16, Value
         }
         return (200, Value::Array(issues));
     }
-    if m == "GET" && p == format!("{base}/issues/{ISSUE_NUMBER}") {
+    if first && m == "GET" && p == format!("{base}/issues/{ISSUE_NUMBER}") {
         return (
             200,
             json!({"number": ISSUE_NUMBER, "title": ISSUE_TITLE, "state": "open", "body": "Please add a greeting.", "labels": labeled}),
         );
     }
-    if m == "GET" && p == format!("{base}/issues/{ISSUE_NUMBER}/comments") {
+    if first && m == "GET" && p == format!("{base}/issues/{ISSUE_NUMBER}/comments") {
         let mut all = vec![
             json!({"user": {"login": MAINTAINER}, "created_at": "2026-01-01T00:00:00Z", "body": SPEC}),
         ];
         all.extend(st.lock().expect("forge").comments.iter().cloned());
         return (200, Value::Array(all));
     }
-    if m == "POST" && p == format!("{base}/issues/{ISSUE_NUMBER}/comments") {
+    if first && m == "POST" && p == format!("{base}/issues/{ISSUE_NUMBER}/comments") {
         let mut s = st.lock().expect("forge");
         let id = 1000 + s.comments.len() as u64;
         let c = json!({
@@ -638,7 +670,7 @@ fn api(root: &Path, st: &Arc<Mutex<State>>, token: &str, r: &Req) -> (u16, Value
         s.comments.push(c.clone());
         return (201, c);
     }
-    if m == "GET" && p == format!("{base}/issues/{ISSUE_NUMBER}/events") {
+    if first && m == "GET" && p == format!("{base}/issues/{ISSUE_NUMBER}/events") {
         return (
             200,
             json!([{"event": "labeled", "label": {"name": "team-ready"}, "actor": {"login": MAINTAINER}, "created_at": "2026-01-01T00:00:00Z"}]),
@@ -659,22 +691,26 @@ fn api(root: &Path, st: &Arc<Mutex<State>>, token: &str, r: &Req) -> (u16, Value
             .expect("forge")
             .prs
             .values()
-            .filter(|pr| pr.state == "open" && branch.as_ref().is_none_or(|b| &pr.head == b))
-            .map(|pr| json!({"number": pr.number, "html_url": format!("https://forge.invalid/{REPO}/pull/{}", pr.number), "draft": pr.draft, "base": {"ref": pr.base}, "head": {"ref": pr.head}}))
+            .filter(|pr| {
+                pr.repo == repo
+                    && pr.state == "open"
+                    && branch.as_ref().is_none_or(|b| &pr.head == b)
+            })
+            .map(|pr| json!({"number": pr.number, "html_url": format!("https://forge.invalid/{repo}/pull/{}", pr.number), "draft": pr.draft, "base": {"ref": pr.base}, "head": {"ref": pr.head}}))
             .collect();
         return (200, Value::Array(open));
     }
     let has7 = st.lock().expect("forge").prs.contains_key(&7);
-    if m == "GET" && p == format!("{base}/pulls/7") && !has7 {
+    if first && m == "GET" && p == format!("{base}/pulls/7") && !has7 {
         return (
             200,
             json!({"number": 7, "state": "open", "draft": true, "head": {"sha": PR_SHA}}),
         );
     }
-    if m == "GET" && p == format!("{base}/commits/{PR_SHA}/check-runs") {
+    if first && m == "GET" && p == format!("{base}/commits/{PR_SHA}/check-runs") {
         return (200, json!({"total_count": 0, "check_runs": []}));
     }
-    if m == "GET" && p == format!("{base}/pulls/7/reviews") {
+    if first && m == "GET" && p == format!("{base}/pulls/7/reviews") {
         return (200, json!([]));
     }
     if m == "POST" && p == format!("{base}/pulls") {
@@ -684,6 +720,7 @@ fn api(root: &Path, st: &Arc<Mutex<State>>, token: &str, r: &Req) -> (u16, Value
             n,
             Pr {
                 number: n,
+                repo: repo.into(),
                 head: body["head"].as_str().unwrap_or("").into(),
                 base: body["base"].as_str().unwrap_or("main").into(),
                 title: body["title"].as_str().unwrap_or("").into(),
@@ -693,7 +730,7 @@ fn api(root: &Path, st: &Arc<Mutex<State>>, token: &str, r: &Req) -> (u16, Value
         );
         return (
             201,
-            json!({"number": n, "html_url": format!("https://forge.invalid/{REPO}/pull/{n}"), "draft": true}),
+            json!({"number": n, "html_url": format!("https://forge.invalid/{repo}/pull/{n}"), "draft": true}),
         );
     }
     if let Some(rest) = p.strip_prefix(&format!("{base}/pulls/")) {
@@ -703,7 +740,7 @@ fn api(root: &Path, st: &Arc<Mutex<State>>, token: &str, r: &Req) -> (u16, Value
         };
         if let Ok(n) = num.parse::<u64>() {
             let pr = st.lock().expect("forge").prs.get(&n).cloned();
-            if let Some(pr) = pr {
+            if let Some(pr) = pr.filter(|pr| pr.repo == repo) {
                 if m == "GET" && !merge {
                     return (
                         200,
@@ -745,7 +782,7 @@ fn api(root: &Path, st: &Arc<Mutex<State>>, token: &str, r: &Req) -> (u16, Value
         if m == "GET" && !sha.is_empty() && sha.chars().all(|c| c.is_ascii_hexdigit()) {
             let s = st.lock().expect("forge");
             let mut runs: Vec<(String, String, Option<String>)> = Vec::new();
-            for pr in s.prs.values() {
+            for pr in s.prs.values().filter(|pr| pr.repo == repo) {
                 if rev(&format!("refs/heads/{}", pr.head)) == sha {
                     runs = s.checks.get(&pr.head).cloned().unwrap_or_else(|| {
                         vec![("ci".into(), "completed".into(), Some("success".into()))]
@@ -806,12 +843,12 @@ fn run_git(args: &[&str], cwd: Option<&Path>, env: &[(&str, &str)]) -> Result<()
     Ok(())
 }
 
-/// `<root>/acme/widgets.git`: a bare repo that accepts pushes over HTTP.
+/// `<root>/<repo>.git` (`repo` is `owner/name`): a bare repo that accepts pushes over HTTP.
 ///
 /// # Errors
 /// git fails.
-pub fn make_bare(root: &Path) -> Result<PathBuf> {
-    let bare = bare_of(root);
+pub fn make_bare(root: &Path, repo: &str) -> Result<PathBuf> {
+    let bare = bare_of(root, repo);
     std::fs::create_dir_all(bare.parent().unwrap_or(root))?;
     let b = bare.display().to_string();
     run_git(&["init", "-q", "--bare", "-b", "main", &b], None, &[])?;
@@ -819,7 +856,8 @@ pub fn make_bare(root: &Path) -> Result<PathBuf> {
     Ok(bare)
 }
 
-/// A clone of `bare` with one commit on main, pushed back (plain file path).
+/// A clone of `bare` with one commit on main (a README naming the repo), pushed back (plain
+/// file path).
 ///
 /// # Errors
 /// git fails.
@@ -841,7 +879,10 @@ pub fn seed_clone(bare: &Path, clone: &Path) -> Result<()> {
         &env,
     )?;
     run_git(&["checkout", "-q", "-B", "main"], Some(clone), &env)?;
-    std::fs::write(clone.join("README.md"), "# widgets\n")?;
+    let name = bare
+        .file_stem()
+        .map_or_else(|| NAME.into(), |n| n.to_string_lossy());
+    std::fs::write(clone.join("README.md"), format!("# {name}\n"))?;
     run_git(&["add", "-A"], Some(clone), &env)?;
     run_git(&["commit", "-q", "-m", "seed"], Some(clone), &env)?;
     run_git(&["push", "-q", "origin", "main"], Some(clone), &env)?;
@@ -908,5 +949,76 @@ mod tests {
         q.query = "state=open&head=acme%3Awork%2Fb".into();
         let (_, other) = api(root, &st, "tok", &q);
         assert_eq!(other, json!([]));
+    }
+
+    #[test]
+    fn the_second_repo_has_its_own_pulls_and_no_issue() {
+        let st = Arc::new(Mutex::new(State::default()));
+        let root = Path::new("/nonexistent");
+        let (code, repo) = api(
+            root,
+            &st,
+            "tok",
+            &req("GET", &format!("/repos/{SECOND_REPO}"), ""),
+        );
+        assert_eq!(code, 200);
+        assert_eq!(repo["full_name"], SECOND_REPO);
+        let (code, inst) = api(
+            root,
+            &st,
+            "tok",
+            &req("GET", &format!("/repos/{SECOND_REPO}/installation"), ""),
+        );
+        assert_eq!((code, inst["id"].clone()), (200, json!(42)));
+        let (code, pr) = api(
+            root,
+            &st,
+            "tok",
+            &req(
+                "POST",
+                &format!("/repos/{SECOND_REPO}/pulls"),
+                r#"{"head":"work/g","base":"main","title":"t"}"#,
+            ),
+        );
+        assert_eq!(code, 201);
+        assert!(pr["html_url"]
+            .as_str()
+            .is_some_and(|u| u.contains(SECOND_REPO)));
+        let (_, second) = api(
+            root,
+            &st,
+            "tok",
+            &req("GET", &format!("/repos/{SECOND_REPO}/pulls"), ""),
+        );
+        assert_eq!(second.as_array().map(Vec::len), Some(1), "{second}");
+        let (_, first) = api(
+            root,
+            &st,
+            "tok",
+            &req("GET", &format!("/repos/{REPO}/pulls"), ""),
+        );
+        assert_eq!(first, json!([]), "a pull request stays on its own repo");
+        let n = pr["number"].as_u64().unwrap_or(0);
+        let (code, _) = api(
+            root,
+            &st,
+            "tok",
+            &req("GET", &format!("/repos/{REPO}/pulls/{n}"), ""),
+        );
+        assert_eq!(
+            code, 404,
+            "the first repo does not answer the second's pull request"
+        );
+        let (code, _) = api(
+            root,
+            &st,
+            "tok",
+            &req(
+                "GET",
+                &format!("/repos/{SECOND_REPO}/issues/{ISSUE_NUMBER}"),
+                "",
+            ),
+        );
+        assert_eq!(code, 404, "the second repo has no issue");
     }
 }
