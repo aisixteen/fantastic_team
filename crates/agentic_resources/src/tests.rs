@@ -810,10 +810,10 @@ async fn a_self_line_lets_a_sub_lead_admit_what_it_started() {
     assert!(out.get("error").is_some(), "outside its tree: {out}");
 }
 
-/// A rig whose writer's rules name its exec by KIND (team #491 U4): `exec_bridge.tools` (a
-/// stand-in over `caller.tools`) runs `worker_exec` and `team2_exec`, the registry holds every
-/// exec verb on both (it hands out only what it holds), and a writer may have `allowed` on an
-/// exec. Callers: `lead`, `lead2` and `bare`, none holding an exec line yet.
+/// A rig whose writer's rules name its exec by KIND, `bundle:exec_bridge.tools` (team #491 U4):
+/// `exec_bridge.tools` (a stand-in over `caller.tools`) runs `worker_exec` and `team2_exec`, the
+/// registry holds every exec verb on both (it hands out only what it holds), and a writer may
+/// have `allowed` on an exec. Callers: `lead`, `lead2` and `bare`, none holding an exec line yet.
 async fn exec_rig(tmp: &TempDir, allowed: &[&str]) -> (Rig, String, String) {
     let r = rig(tmp, &["lead", "lead2", "bare"], &[("writer.md", WRITER)]).await;
     r.kernel.bundles.register_meta(
@@ -834,7 +834,7 @@ async fn exec_rig(tmp: &TempDir, allowed: &[&str]) -> (Rig, String, String) {
     for id in [&worker_exec, &team2_exec] {
         can[id.as_str()] = json!({"call": ["run", "tail", "stop", "write"]});
     }
-    rules["lines"]["writer"]["exec_bridge.tools"] = json!({"call": allowed});
+    rules["lines"]["writer"]["bundle:exec_bridge.tools"] = json!({"call": allowed});
     let up = send(
         &r.kernel,
         "kernel_state",
@@ -878,7 +878,7 @@ async fn a_second_leads_worker_gets_its_exec_not_the_first_teams() {
         let can = &meta["can"];
         assert_eq!(can[mine.as_str()], line, "{w}: {can}");
         assert!(can.get(other.as_str()).is_none(), "{w}: {can}");
-        assert!(can.get("exec_bridge.tools").is_none(), "{w}: {can}");
+        assert!(can.get("bundle:exec_bridge.tools").is_none(), "{w}: {can}");
         assert!(meta.get("exec_id").is_none(), "no record field: {meta:?}");
         let may = |t: &str| {
             r.kernel
@@ -925,7 +925,7 @@ async fn an_asker_with_no_exec_line_gives_its_child_none() {
     for id in [
         worker_exec.as_str(),
         team2_exec.as_str(),
-        "exec_bridge.tools",
+        "bundle:exec_bridge.tools",
     ] {
         assert!(can.get(id).is_none(), "{w}: {can}");
     }

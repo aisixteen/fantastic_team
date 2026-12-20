@@ -274,6 +274,20 @@ mod tests {
         assert!(!lines.is_empty());
         for (bundle, l) in lines {
             for target in l.as_object().unwrap().keys() {
+                // a team resource by its kind (`bundle:<handler_module>`, team #491 U4): the team
+                // declares an agent of that bundle, and the registry holds a line on it
+                if let Some(kind) = target.strip_prefix("bundle:") {
+                    let of_kind: Vec<&str> = out
+                        .iter()
+                        .filter(|(_, _, r)| r["handler_module"] == kind)
+                        .map(|(i, _, _)| *i)
+                        .collect();
+                    assert!(
+                        of_kind.iter().any(|i| reg["can"].get(*i).is_some()),
+                        "the rules give `{bundle}` `{target}`; the registry holds a line on none of the team's {of_kind:?}"
+                    );
+                    continue;
+                }
                 // a placeholder the registry fills from the child (`$parent`, `$provider`, `$store`,
                 // `$self`) or the root, or an id the trees declare
                 let known = ids.contains(&target.as_str())

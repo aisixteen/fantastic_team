@@ -153,7 +153,11 @@ agents:
       worker_files: {call: [read, write]}
     # THE RULES. `create`: by the asker's bundle, the bundles it may start. `lines`: by the
     # child's bundle, its `can`; `$provider` and `$store` become the child's provider and memory
-    # store, `$parent` its parent (the kernel's own name).
+    # store, `$parent` its parent (the kernel's own name). A `bundle:<handler_module>` target is
+    # a team resource by its kind (team #491 U4): the child copies its asker's lines on agents
+    # of that bundle (the worker's exec and file bridge, the task registry), narrowed to the
+    # verbs written here, and only the lines this registry holds (its `can` above). So a second
+    # team's lead holding a line on its own exec makes workers on that exec.
     rules:
       create:
         lead: [lead, project_lead, worker, issue_keeper, issue_writer, spec_reviewer, team_cadencer.tools, scheduler.tools, py_agent.tools]
@@ -169,10 +173,10 @@ agents:
           bundles: {call: [create, reflect]}
           # the kernel's verbs (`delete_agent` of an agent it made): a refused reflect reads as no agent
           '@root': {call: [reflect]}
-          tasks: {call: [pull, list, get, add, assign, status, report]}
+          'bundle:task_registry.tools': {call: [pull, list, get, add, assign, status, report]}
           github: {call: [issues, issue_view, comment, label, issue_state]}
-          worker_exec: {call: [run, start, status, tail, grep, output, write, resize, interrupt, stop]}
-          worker_files: {call: [read, write]}
+          'bundle:exec_bridge.tools': {call: [run, start, status, tail, grep, output, write, resize, interrupt, stop]}
+          'bundle:file_bridge.tools': {call: [read, write]}
           prompt_file: {call: [read, watch]}
         project_lead:
           $parent: {call: [send]}
@@ -184,17 +188,17 @@ agents:
           bundles: {call: [create, reflect]}
           # the kernel's verbs (`delete_agent` of an agent it made): a refused reflect reads as no agent
           '@root': {call: [reflect]}
-          tasks: {call: [pull, list, get, add, assign, status, report]}
+          'bundle:task_registry.tools': {call: [pull, list, get, add, assign, status, report]}
           github: {call: [issues, issue_view, issue_edit, issue_state, comment, label, project_field_set, pr_create, pr_status, staleness, push]}
-          worker_exec: {call: [run, start, status, tail, grep, output, write, resize, interrupt, stop]}
-          worker_files: {call: [read, write]}
+          'bundle:exec_bridge.tools': {call: [run, start, status, tail, grep, output, write, resize, interrupt, stop]}
+          'bundle:file_bridge.tools': {call: [read, write]}
           prompt_file: {call: [read, watch]}
         worker:
           $parent: {call: [send]}
           $provider: {call: [complete, watch, models]}
           $store: {call: [append, read, search]}
-          worker_exec: {call: [run, start, status, tail, grep, output, write, resize, interrupt, stop]}
-          worker_files: {call: [read, write]}
+          'bundle:exec_bridge.tools': {call: [run, start, status, tail, grep, output, write, resize, interrupt, stop]}
+          'bundle:file_bridge.tools': {call: [read, write]}
           prompt_file: {call: [read, watch]}
         issue_keeper:
           $parent: {call: [send]}
@@ -210,7 +214,7 @@ agents:
           $parent: {call: [send]}
           $provider: {call: [complete, watch, models]}
           $store: {call: [append, read, search]}
-          worker_files: {call: [read]}
+          'bundle:file_bridge.tools': {call: [read]}
           lead: {call: [status, diff_stat]}
           prompt_file: {call: [read, watch]}
         scheduler.tools:
@@ -219,7 +223,7 @@ agents:
           # its digest memory (team #450): its last digest row, in the store its create names
           $store: {call: [append, read]}
           lead: {call: [send, status]}
-          tasks: {call: [list]}
+          'bundle:task_registry.tools': {call: [list]}
           '@root': {call: [reflect]}
         # a program agent (custom code, run by `py_agent`): it is called, it calls nothing
         py_agent.tools: {}

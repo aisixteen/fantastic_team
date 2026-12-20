@@ -340,7 +340,7 @@ mod tests {
         let g = rule("lead");
         for v in ["pull", "list", "get", "assign", "status", "report"] {
             assert!(
-                g["tasks"]["call"]
+                g["bundle:task_registry.tools"]["call"]
                     .as_array()
                     .unwrap()
                     .contains(&serde_json::json!(v)),
@@ -352,7 +352,7 @@ mod tests {
             .unwrap()
             .contains(&serde_json::json!("issue_view")));
         let wr = rule("worker");
-        assert!(!wr.contains_key("tasks") && !wr.contains_key("github"));
+        assert!(!wr.contains_key("bundle:task_registry.tools") && !wr.contains_key("github"));
     }
 
     /// Base #952, decision C: the lead's text says who the person is (the page leg

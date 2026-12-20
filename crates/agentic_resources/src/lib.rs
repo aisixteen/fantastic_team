@@ -23,9 +23,10 @@
 //! lines a child gets, knowing the parent, the child and the bundle. The kernel judges the
 //! create and its lines as the registry's.
 //!
-//! THE TEAM'S RESOURCES (team #491 U4): the rules name a resource by its KIND, a tool bundle
-//! (`exec_bridge.tools`, `file_bridge.tools`, `task_registry.tools`) with the verbs a child of
-//! each bundle may have there, never by an agent's id. At create the child copies its asker's
+//! THE TEAM'S RESOURCES (team #491 U4): the rules name a resource by its KIND, a bundle written
+//! `bundle:<handler_module>` (`bundle:exec_bridge.tools`, `bundle:file_bridge.tools`,
+//! `bundle:task_registry.tools`) with the verbs a child of each bundle may have there, never by
+//! an agent's id. At create the child copies its asker's
 //! own lines on agents of that bundle, narrowed to those verbs: a second team's lead holding a
 //! line on `team2_exec` makes workers whose line is on `team2_exec`. The registry hands out
 //! only a line it holds, and an asker with no such line gives none.
@@ -757,14 +758,18 @@ fn may_start(
     }
 }
 
-/// A rules target naming a TOOL BUNDLE (`exec_bridge.tools`), not an agent: a resource kind.
-/// The child's lines on it are its asker's own ([`asker_lines`]).
-fn is_kind(target: &str) -> bool {
-    target.ends_with(".tools")
+/// The prefix of a rules target naming a BUNDLE, not an agent: `bundle:<handler_module>`, the
+/// prefix of base's `bundle:` selector. Any other target is an agent's id or a `$`/`@` form.
+const BUNDLE_PICK: &str = "bundle:";
+
+/// The bundle a rules target names (`bundle:exec_bridge.tools` → `exec_bridge.tools`): a
+/// resource kind, whose lines the child copies from its asker ([`asker_lines`]).
+fn kind_of(target: &str) -> Option<&str> {
+    target.strip_prefix(BUNDLE_PICK)
 }
 
 /// THE ASKER'S LINES ON THE TEAM'S RESOURCES (team #491 U4): for each resource kind of the
-/// child's rules (a target naming a tool bundle, with the verbs the child may have there),
+/// child's rules (a `bundle:<handler_module>` target, with the verbs the child may have there),
 /// each line the asker holds on an agent of that bundle, narrowed to those verbs. A line the
 /// registry does not hold is not handed out (only the team's resources: the registry holds
 /// every line it gives), and an asker holding no such line gives none. So a second team's
@@ -788,14 +793,14 @@ fn asker_lines(
         return Vec::new();
     };
     let mut out = Vec::new();
-    for (kind, template) in lines.iter().filter(|(t, _)| is_kind(t)) {
+    for (kind, template) in lines.iter().filter_map(|(t, l)| Some((kind_of(t)?, l))) {
         let Some(allowed) = template.get("call").and_then(Value::as_array) else {
             continue;
         };
         for (target, line) in &held {
             let Some(agent) = kernel
                 .resolve_target(target)
-                .filter(|a| a.handler_module.as_deref() == Some(kind.as_str()))
+                .filter(|a| a.handler_module.as_deref() == Some(kind))
             else {
                 continue;
             };
@@ -845,7 +850,7 @@ fn resolve_lines(
     };
     let mut can: Map<String, Value> = lines
         .into_iter()
-        .filter(|(target, _)| !is_kind(target))
+        .filter(|(target, _)| kind_of(target).is_none())
         .filter_map(|(target, line)| {
             let target = match target.as_str() {
                 "$provider" => field(fantastic_ai::remote_provider::PROVIDER_FIELD)?,
