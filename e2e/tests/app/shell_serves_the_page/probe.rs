@@ -12,21 +12,6 @@ use std::time::Duration;
 
 fantastic_team_e2e::probe!("shell_serves_the_page", body);
 
-/// The pids of `pid`'s child processes (Linux: `/proc/<pid>/task/*/children`); None elsewhere.
-fn children_of(pid: u32) -> Option<Vec<String>> {
-    if !cfg!(target_os = "linux") {
-        return None;
-    }
-    let tasks = std::fs::read_dir(format!("/proc/{pid}/task")).ok()?;
-    let mut kids = Vec::new();
-    for t in tasks.flatten() {
-        if let Ok(s) = std::fs::read_to_string(t.path().join("children")) {
-            kids.extend(s.split_whitespace().map(str::to_string));
-        }
-    }
-    Some(kids)
-}
-
 async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     let app = t.binary.with_file_name("fantastic_team_app");
     if !app.is_file() {
@@ -57,15 +42,14 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     .stderr(f);
     let mut proc = HostProc::spawn(&mut cmd)?;
     let read = || fantastic_e2e::oslayer::read_lossy(&log);
-    // no event: the line is in the app's log file; a short try, its exit ends the wait, 90 s a
-    // failure guard
-    let end = fantastic_team_e2e::now() + 90.0;
-    while fantastic_team_e2e::now() < end
-        && proc.exited().is_none()
-        && !read().contains("web UI at")
-    {
-        fantastic_team_e2e::sleep(0.2).await;
-    }
+    // the line lands in the app's log file: a file event resumes the wait, its exit ends it, 90 s
+    // a failure guard
+    fantastic_e2e::fswatch::until(
+        &t.run_dir,
+        || proc.exited().is_some() || read().contains("web UI at"),
+        90.0,
+    )
+    .await;
     let at = format!("web UI at http://127.0.0.1:{port}");
     let path = read()
         .lines()
@@ -87,15 +71,13 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
         first == 200,
         format!("status {first}"),
     );
-    if let Some(kids) = children_of(proc.pid()) {
-        v.check(
-            "the kernel runs in the app's own process: the app has no child",
-            kids.is_empty(),
-            format!("children {kids:?}"),
-        );
-    } else {
-        println!("  the child-process check reads /proc: Linux only");
-    }
+    // base's reading of it: the folder's state lock is held by the app itself, no subprocess
+    let holder = fantastic_e2e::app::lock_holder(&folder);
+    v.check(
+        "the kernel runs in the app's own process: the app holds the folder's lock",
+        holder == Some(u64::from(proc.pid())),
+        format!("lock holder {holder:?} · app {}", proc.pid()),
+    );
     let ids = probe.agent_ids().await;
     v.check(
         "the app's kernel is the team's, seeded in the empty folder with the lead",
