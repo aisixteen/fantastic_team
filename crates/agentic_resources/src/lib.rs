@@ -23,6 +23,13 @@
 //! lines a child gets, knowing the parent, the child and the bundle. The kernel judges the
 //! create and its lines as the registry's.
 //!
+//! THE TEAM'S RESOURCES (team #491 U4): the rules name a resource by its KIND, a tool bundle
+//! (`exec_bridge.tools`, `file_bridge.tools`, `task_registry.tools`) with the verbs a child of
+//! each bundle may have there, never by an agent's id. At create the child copies its asker's
+//! own lines on agents of that bundle, narrowed to those verbs: a second team's lead holding a
+//! line on `team2_exec` makes workers whose line is on `team2_exec`. The registry hands out
+//! only a line it holds, and an asker with no such line gives none.
+//!
 //! NO CLEANUP: nothing is retired or deleted when a child is done;
 //! `delete_agent` is the only way out.
 //!
@@ -397,9 +404,11 @@ where
             let mut ev = started;
             ev["type"] = json!(AGENT_STARTED);
             kernel.emit(reg, ev).await;
+            let picked = asker_lines(kernel, reg, caller.as_ref(), &lines);
             let (k, reg) = (Arc::clone(kernel), reg.clone());
             let end = move |result: Value| async move { finish(&k, &reg, asker, result).await };
-            return create_from(kernel, bundle, lines, c.from.agent, c.from.at, end).await;
+            let src = (c.from.agent, c.from.at);
+            return create_from(kernel, bundle, (lines, picked), src, end).await;
         }
         verbs::Create::Fresh(f) => f,
     };
@@ -458,7 +467,8 @@ where
             Err(r) => return done(r).await,
         }
     }
-    let can = resolve_lines(kernel, lines, &fields, &child);
+    let picked = asker_lines(kernel, reg, caller.as_ref(), &lines);
+    let can = resolve_lines(kernel, lines, &fields, &child, picked);
     if let Some(n) = &fresh.name {
         fields.insert("display_name".to_string(), json!(n));
     }
@@ -747,14 +757,84 @@ fn may_start(
     }
 }
 
+/// A rules target naming a TOOL BUNDLE (`exec_bridge.tools`), not an agent: a resource kind.
+/// The child's lines on it are its asker's own ([`asker_lines`]).
+fn is_kind(target: &str) -> bool {
+    target.ends_with(".tools")
+}
+
+/// THE ASKER'S LINES ON THE TEAM'S RESOURCES (team #491 U4): for each resource kind of the
+/// child's rules (a target naming a tool bundle, with the verbs the child may have there),
+/// each line the asker holds on an agent of that bundle, narrowed to those verbs. A line the
+/// registry does not hold is not handed out (only the team's resources: the registry holds
+/// every line it gives), and an asker holding no such line gives none. So a second team's
+/// lead holding a line on `team2_exec` makes workers whose line is on `team2_exec`.
+fn asker_lines(
+    kernel: &Kernel,
+    reg: &AgentId,
+    asker: Option<&AgentId>,
+    lines: &Map<String, Value>,
+) -> Vec<(String, Value)> {
+    let Some(held) = asker
+        .and_then(|a| kernel.resolve_target(a.as_str()))
+        .and_then(|a| {
+            a.record()
+                .meta
+                .get("can")
+                .and_then(Value::as_object)
+                .cloned()
+        })
+    else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for (kind, template) in lines.iter().filter(|(t, _)| is_kind(t)) {
+        let Some(allowed) = template.get("call").and_then(Value::as_array) else {
+            continue;
+        };
+        for (target, line) in &held {
+            let Some(agent) = kernel
+                .resolve_target(target)
+                .filter(|a| a.handler_module.as_deref() == Some(kind.as_str()))
+            else {
+                continue;
+            };
+            // an `update` line calls every verb; a `call` line its own (or `*`)
+            let holds = |v: &Value| {
+                line.get("update").is_some()
+                    || line
+                        .get("call")
+                        .and_then(Value::as_array)
+                        .is_some_and(|c| c.contains(v) || c.contains(&json!("*")))
+            };
+            let verbs: Vec<Value> = allowed
+                .iter()
+                .filter(|v| holds(v))
+                .filter(|v| {
+                    v.as_str()
+                        .is_some_and(|verb| kernel.may_call(reg, verb, &agent.id))
+                })
+                .cloned()
+                .collect();
+            if !verbs.is_empty() {
+                out.push((target.clone(), json!({"call": verbs})));
+            }
+        }
+    }
+    out
+}
+
 /// The child's `can`: its bundle's lines from the rules, `$provider` and `$store` made the
 /// child's provider and memory store (a line naming one the child has none of is left out),
-/// `$self` the child's own id, `@root` the kernel's root (as in a blueprint line), `$parent` kept for the kernel.
+/// `$self` the child's own id, `@root` the kernel's root (as in a blueprint line), `$parent`
+/// kept for the kernel; then `picked`, its asker's lines on the resource kinds
+/// ([`asker_lines`]), whose verbs join a line the rules give on the same agent.
 fn resolve_lines(
     kernel: &Kernel,
     lines: Map<String, Value>,
     fields: &Map<String, Value>,
     child: &str,
+    picked: Vec<(String, Value)>,
 ) -> Map<String, Value> {
     let field = |k: &str| {
         fields
@@ -763,8 +843,9 @@ fn resolve_lines(
             .filter(|s| !s.is_empty())
             .map(str::to_string)
     };
-    lines
+    let mut can: Map<String, Value> = lines
         .into_iter()
+        .filter(|(target, _)| !is_kind(target))
         .filter_map(|(target, line)| {
             let target = match target.as_str() {
                 "$provider" => field(fantastic_ai::remote_provider::PROVIDER_FIELD)?,
@@ -776,19 +857,41 @@ fn resolve_lines(
             };
             Some((target, line))
         })
-        .collect()
+        .collect();
+    for (target, line) in picked {
+        let Some(have) = can.get_mut(&target) else {
+            can.insert(target, line);
+            continue;
+        };
+        if have.get("update").is_some() {
+            continue; // an update line already calls every verb
+        }
+        let verbs = line["call"].as_array().cloned().unwrap_or_default();
+        match have.get_mut("call").and_then(Value::as_array_mut) {
+            Some(calls) => {
+                for v in verbs {
+                    if !calls.contains(&v) {
+                        calls.push(v);
+                    }
+                }
+            }
+            None => {
+                have["call"] = Value::Array(verbs);
+            }
+        }
+    }
+    can
 }
 
 /// `create {from:{agent, at}}`: `subagent {fork, at}` of `src`, sent by the registry as itself, makes a CLONE
 /// of it — same bundle, same record, BESIDE it, under the source's parent (its conversation copied up to `at`). Its `can` is then the registry's `lines` for the bundle (resolved for the clone, its
-/// `$self` the clone's id), never the source's copy; whatever the fork or that write refuses
+/// `$self` the clone's id, with the asker's lines on the resource kinds), never the source's copy; whatever the fork or that write refuses
 /// passes through (a refused write with the clone's id).
 async fn create_from<F, Fut>(
     kernel: &Arc<Kernel>,
     bundle: String,
-    lines: Map<String, Value>,
-    src: String,
-    at: i64,
+    (lines, picked): (Map<String, Value>, Vec<(String, Value)>),
+    (src, at): (String, i64),
     done: F,
 ) where
     F: FnOnce(Value) -> Fut + Send + 'static,
@@ -816,7 +919,7 @@ async fn create_from<F, Fut>(
                 .map(|f| f.record().meta)
                 .unwrap_or_default();
             let model = meta.get("model").cloned().unwrap_or(Value::Null);
-            let can = resolve_lines(&k, lines, &meta, &child);
+            let can = resolve_lines(&k, lines, &meta, &child, picked);
             let answer = json!({
                 "id": child, "bundle": bundle, "model": model,
                 "from": {"agent": src, "at": at}, "copied": copied,

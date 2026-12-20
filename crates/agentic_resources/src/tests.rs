@@ -810,6 +810,127 @@ async fn a_self_line_lets_a_sub_lead_admit_what_it_started() {
     assert!(out.get("error").is_some(), "outside its tree: {out}");
 }
 
+/// A rig whose writer's rules name its exec by KIND (team #491 U4): `exec_bridge.tools` (a
+/// stand-in over `caller.tools`) runs `worker_exec` and `team2_exec`, the registry holds every
+/// exec verb on both (it hands out only what it holds), and a writer may have `allowed` on an
+/// exec. Callers: `lead`, `lead2` and `bare`, none holding an exec line yet.
+async fn exec_rig(tmp: &TempDir, allowed: &[&str]) -> (Rig, String, String) {
+    let r = rig(tmp, &["lead", "lead2", "bare"], &[("writer.md", WRITER)]).await;
+    r.kernel.bundles.register_meta(
+        "exec_bridge.tools",
+        json!({"name": "exec_bridge.tools", "handler_module": "exec_bridge.tools",
+               "base": "caller.tools", "record": {}}),
+    );
+    let (worker_exec, team2_exec) = (uid(tmp, "worker_exec"), uid(tmp, "team2_exec"));
+    for id in [&worker_exec, &team2_exec] {
+        create(
+            &r.kernel,
+            json!({"handler_module": "exec_bridge.tools", "id": id}),
+        )
+        .await;
+    }
+    let mut can = r.meta(&r.reg)["can"].clone();
+    let mut rules = r.meta(&r.reg)["rules"].clone();
+    for id in [&worker_exec, &team2_exec] {
+        can[id.as_str()] = json!({"call": ["run", "tail", "stop", "write"]});
+    }
+    rules["lines"]["writer"]["exec_bridge.tools"] = json!({"call": allowed});
+    let up = send(
+        &r.kernel,
+        "kernel_state",
+        json!({"type": "update_agent", "id": r.reg, "can": can, "rules": rules}),
+    )
+    .await;
+    assert!(up.get("error").is_none(), "{up}");
+    (r, worker_exec, team2_exec)
+}
+
+/// `who` holds `line` on `exec`, beside its other lines.
+async fn hold(r: &Rig, who: &str, exec: &str, line: Value) {
+    let mut can = r.meta(who)["can"].clone();
+    can[exec] = line;
+    let up = send(
+        &r.kernel,
+        "kernel_state",
+        json!({"type": "update_agent", "id": who, "can": can}),
+    )
+    .await;
+    assert!(up.get("error").is_none(), "{up}");
+}
+
+/// Team #491 U4, the owner's case: a second team's lead holding a line on `team2_exec` makes
+/// a worker whose line is on `team2_exec`, not on `worker_exec`; the first team's lead, on
+/// `worker_exec`. The child copies its asker's line; no record field names the exec.
+#[tokio::test]
+async fn a_second_leads_worker_gets_its_exec_not_the_first_teams() {
+    let tmp = TempDir::new().unwrap();
+    let (r, worker_exec, team2_exec) = exec_rig(&tmp, &["run", "tail", "stop"]).await;
+    let (lead, lead2) = (&r.callers[0], &r.callers[1]);
+    let line = json!({"call": ["run", "tail", "stop"]});
+    hold(&r, lead, &worker_exec, line.clone()).await;
+    hold(&r, lead2, &team2_exec, line.clone()).await;
+    for (who, mine, other) in [
+        (lead2, &team2_exec, &worker_exec),
+        (lead, &worker_exec, &team2_exec),
+    ] {
+        let w = id_of(&r.create_as(who, json!({"bundle": "writer"})).await);
+        let meta = r.meta(&w);
+        let can = &meta["can"];
+        assert_eq!(can[mine.as_str()], line, "{w}: {can}");
+        assert!(can.get(other.as_str()).is_none(), "{w}: {can}");
+        assert!(can.get("exec_bridge.tools").is_none(), "{w}: {can}");
+        assert!(meta.get("exec_id").is_none(), "no record field: {meta:?}");
+        let may = |t: &str| {
+            r.kernel
+                .may_call(&AgentId::from(w.as_str()), "run", &AgentId::from(t))
+        };
+        assert!(may(mine) && !may(other), "{w} runs on {mine} only");
+    }
+}
+
+/// The child's line is its asker's, narrowed to the verbs its rules allow there: an asker
+/// holding `[run, tail, stop, write]` and rules allowing `[run, tail, stop]` give exactly those.
+#[tokio::test]
+async fn the_copied_line_is_narrowed_to_the_verbs_the_rules_allow() {
+    let tmp = TempDir::new().unwrap();
+    let (r, worker_exec, _) = exec_rig(&tmp, &["run", "tail", "stop"]).await;
+    let lead = &r.callers[0];
+    hold(
+        &r,
+        lead,
+        &worker_exec,
+        json!({"call": ["run", "tail", "stop", "write"]}),
+    )
+    .await;
+    let w = id_of(&r.create_as(lead, json!({"bundle": "writer"})).await);
+    assert_eq!(
+        r.meta(&w)["can"][worker_exec.as_str()],
+        json!({"call": ["run", "tail", "stop"]})
+    );
+    assert!(!r.kernel.may_call(
+        &AgentId::from(w.as_str()),
+        "write",
+        &AgentId::from(worker_exec.as_str())
+    ));
+}
+
+/// An asker holding no line on any exec gives its child none: nothing is invented.
+#[tokio::test]
+async fn an_asker_with_no_exec_line_gives_its_child_none() {
+    let tmp = TempDir::new().unwrap();
+    let (r, worker_exec, team2_exec) = exec_rig(&tmp, &["run", "tail", "stop"]).await;
+    let bare = &r.callers[2];
+    let w = id_of(&r.create_as(bare, json!({"bundle": "writer"})).await);
+    let can = r.meta(&w)["can"].clone();
+    for id in [
+        worker_exec.as_str(),
+        team2_exec.as_str(),
+        "exec_bridge.tools",
+    ] {
+        assert!(can.get(id).is_none(), "{w}: {can}");
+    }
+}
+
 /// Two sub-leads of one lead: each makes, calls and deletes in its own subtree only.
 #[tokio::test]
 async fn a_sub_lead_reaches_no_sibling_nor_its_children() {
