@@ -767,6 +767,95 @@ mod tests {
         k.stop().await;
     }
 
+    /// #450: a key that was refused is set again on a RUNNING team by the CLI's leg with the
+    /// existing verbs, whether its store keeps the key or its record names an environment
+    /// variable (the `env` backend, read-only: a variable cannot change under a running
+    /// process). The env-named ref moves to a store (`update_agent`: `backend` and `refs`), then
+    /// `set`; a key kept in a store is `set` again. The provider reads the new key on its next
+    /// request (it reads at every request), with no restart.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_cli_leg_sets_a_refused_key_again_on_a_running_team() {
+        let dir = tempfile::TempDir::new().unwrap();
+        assert!(seed(dir.path()).unwrap());
+        let k = boot_at(dir.path(), Seed::Team, &[], None).await;
+        let mcp = |target: &'static str, p: Value| as_caller(&k, "mcp", target, p);
+        let read = || {
+            as_caller(
+                &k,
+                "provider",
+                "provider_keys",
+                json!({"type": "get", "ref": "model/h", "host": "h"}),
+            )
+        };
+        // the provider's key named by an environment variable that is not set
+        let made = mcp(
+            DEFAULT_ROOT_ID,
+            json!({"type": "create_agent", "parent_id": "provider", "id": "provider_keys",
+            "handler_module": "credential_store.tools", "backend": "env",
+            "refs": {"model/h": {"host": "h", "env": {"api_key": "TEAM_450_UNSET_KEY"}}}}),
+        )
+        .await;
+        assert_eq!(made["id"], "provider_keys", "{made}");
+        assert!(read().await.get("error").is_some(), "no key yet");
+        // an env record takes no `set`
+        let refused = mcp(
+            "provider_keys",
+            json!({"type": "set", "ref": "model/h", "fields": {"api_key": "k1"}}),
+        )
+        .await;
+        assert!(refused.get("error").is_some(), "{refused}");
+        // the env-named ref moves to a store, and the key is set there
+        let file = dir.path().join("keys").join("provider_keys.yaml");
+        let moved = mcp(
+            DEFAULT_ROOT_ID,
+            json!({"type": "update_agent", "id": "provider_keys", "backend": "file",
+            "file": file.display().to_string(), "refs": {"model/h": {"host": "h"}}}),
+        )
+        .await;
+        assert!(moved.get("error").is_none(), "{moved}");
+        let set = mcp(
+            "provider_keys",
+            json!({"type": "set", "ref": "model/h", "fields": {"api_key": "k1"}}),
+        )
+        .await;
+        assert_eq!(set["stored"], true, "{set}");
+        assert_eq!(read().await["fields"]["api_key"], "k1");
+        // a key kept in a store is set again: the next read has it
+        let again = mcp(
+            "provider_keys",
+            json!({"type": "set", "ref": "model/h", "fields": {"api_key": "k2"}}),
+        )
+        .await;
+        assert_eq!(again["stored"], true, "{again}");
+        assert_eq!(read().await["fields"]["api_key"], "k2");
+        // the shipped connector's store (env) moves the same way
+        let gh = mcp(
+            DEFAULT_ROOT_ID,
+            json!({"type": "update_agent", "id": "github_credentials", "backend": "file",
+            "file": dir.path().join("keys").join("github_credentials.yaml").display().to_string(),
+            "refs": {"github": {"host": "api.github.com"}}}),
+        )
+        .await;
+        assert!(gh.get("error").is_none(), "{gh}");
+        let gset = mcp(
+            "github_credentials",
+            json!({"type": "set", "ref": "github", "fields": {"token": "t1"}}),
+        )
+        .await;
+        assert_eq!(gset["stored"], true, "{gset}");
+        // the page's leg sets no key
+        let page = as_caller(
+            &k,
+            WS_ID,
+            "provider_keys",
+            json!({"type": "set", "ref": "model/h", "fields": {"api_key": "k3"}}),
+        )
+        .await;
+        assert!(page.get("error").is_some(), "{page}");
+        assert_eq!(read().await["fields"]["api_key"], "k2");
+        k.stop().await;
+    }
+
     /// The worker's tools sit under the lead (team #491): the page's leg holds a line on the
     /// lead's whole tree, and none of its verbs runs a command or writes a file there. The lead
     /// holds its own lines on them.

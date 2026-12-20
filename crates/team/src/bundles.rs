@@ -766,6 +766,34 @@ mod tests {
             .contains(&format!("the moment you meet a blocker, {LINE}")));
     }
 
+    /// #450: after a restart, or once a refused key is set again, the lead re-reads its ledger
+    /// and the task registry and reconciles them before going on: no task lost or doubled.
+    #[test]
+    fn the_lead_reconciles_its_ledger_and_the_registry_after_a_restart() {
+        let lead = card("lead").directive;
+        let r = section(&lead, "After a restart or a refused key");
+        for s in [
+            "your ledger",
+            "TASKS is the truth",
+            "\"type\": \"list\"",
+            "\"handler_modules\": [\"worker\", \"lead\"]",
+            "`[restart]`",
+            "your first check-in after a restart",
+            "`wake: you hold T, continue`",
+            "is not yours to hand out again",
+            "goes back (`status` `waiting`)",
+            "never a second `assign` of a task whose holder is alive",
+            "the slacking push of The cycle",
+            "`pr_status`",
+            "write the reconciled ledger",
+        ] {
+            assert!(r.contains(s), "the section lacks {s}: {r}");
+        }
+        // it sits beside the tasks it reconciles, before the work is handed out
+        assert!(lead.find("## The tasks") < lead.find("## After a restart or a refused key"));
+        assert!(lead.find("## After a restart or a refused key") < lead.find("## The cycle"));
+    }
+
     #[test]
     fn lead_card_starting_an_agent_section_names_create_agent_only_as_the_wrong_route() {
         let l = card("lead.md").directive;

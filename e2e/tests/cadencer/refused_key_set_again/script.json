@@ -1,0 +1,113 @@
+[
+ {
+  "say": "Starting the project lead.",
+  "calls": [
+   {
+    "target": "bundles",
+    "type": "create",
+    "args": {
+     "bundle": "project_lead"
+    }
+   }
+  ]
+ },
+ {
+  "say": "The project lead is started.",
+  "calls": [
+   {
+    "name": "done"
+   }
+  ]
+ },
+ {
+  "say": "Starting a second project lead.",
+  "calls": [
+   {
+    "target": "bundles",
+    "type": "create",
+    "args": {
+     "bundle": "project_lead"
+    }
+   }
+  ]
+ },
+ {
+  "say": "The second project lead is started.",
+  "calls": [
+   {
+    "name": "done"
+   }
+  ]
+ },
+ {
+  "lane": "pl",
+  "say": "Starting the worker.",
+  "calls": [
+   {
+    "target": "bundles",
+    "type": "create",
+    "args": {
+     "bundle": "worker"
+    }
+   }
+  ]
+ },
+ {
+  "lane": "pl",
+  "say": "Putting the worker on its task.",
+  "calls": [
+   {
+    "target": "tasks",
+    "type": "add",
+    "args": {
+     "id": "half_done",
+     "source": "spec:half_done",
+     "holder": "{{minted:1}}",
+     "status": "running"
+    }
+   }
+  ]
+ },
+ {
+  "lane": "pl",
+  "say": "The worker holds its task.",
+  "calls": [
+   {
+    "name": "done"
+   }
+  ]
+ },
+ {
+  "lane": "pl",
+  "digest": "STALLED",
+  "say": "My worker stopped on half_done: its pass was cut. It continues.",
+  "calls": [
+   {
+    "target": "{{minted:1}}",
+    "type": "send",
+    "args": {
+     "text": "Your task half_done was cut before it ended: continue it from where you stopped and report done."
+    }
+   }
+  ]
+ },
+ {
+  "lane": "w1",
+  "say": "Continuing half_done.",
+  "calls": [
+   {
+    "name": "done"
+   }
+  ]
+ },
+ {
+  "lane": "lone",
+  "digest": "wake: you hold lone_task",
+  "say": "Continuing lone_task.",
+  "calls": [
+   {
+    "name": "done"
+   }
+  ]
+ }
+]

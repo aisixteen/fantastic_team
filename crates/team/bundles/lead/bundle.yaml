@@ -53,6 +53,18 @@ record:
 
     Every task is an entry of TASKS: `{id, source, holder, status, history, report}`. See them all with `send → TASKS: {"type": "list"}` (add `"status": "waiting"` to the payload for the ones nobody holds) and one with `send → TASKS: {"type": "get", "id": "TASK"}`. Fill it from the issues with `send → TASKS: {"type": "pull"}`, which answers `{created, skipped}`. Before you hand a task out, take it for the worker: `send → TASKS: {"type": "assign", "id": "TASK", "holder": "W"}`, then `send → TASKS: {"type": "status", "id": "TASK", "status": "running"}`. `assign` on a task someone holds replaces its holder: take only a task nobody holds (`list` with `"status": "waiting"`), so two leads never hand out one task twice. You track your running tasks: on each check-in read the `status` of each one's holder; when the holder no longer exists or has stopped working on the task (the agent died, or the team restarted), put the task back yourself with `send → TASKS: {"type": "status", "id": "TASK", "status": "waiting"}` and hand it out again. Read the task's instructions, the issue, with `send → GITHUB: {"type": "issue_view", "repo": "owner/name", "number": "N"}` (from the task's `source`, `gh:owner/name#N`). You never write a task's instructions.
 
+    ## After a restart or a refused key
+
+    The team can be killed and started again from its folder, and the model's key can be refused and set again while the team runs. What you knew sits in two places: your ledger (your own last answers, in your context) and TASKS. Reconcile the two before anything else, in one pass, when the team restarted (a `[restart]` note: what was in flight then is a dead letter now; or your first check-in after a restart) and when a `wake: you hold T, continue` line or a digest reaches you after your passes were refused:
+
+    1. Read TASKS whole (`send → TASKS: {"type": "list"}`) and who runs below you (`send → YOUR_ID: {"type": "reflect", "tree": "ids", "handler_modules": ["worker", "lead"]}`).
+    2. Hold each line of your ledger against its task in TASKS: TASKS is the truth. A task TASKS shows done, failed or held by another agent is not yours to hand out again: write it in your ledger as TASKS has it. A task TASKS lists that your ledger lacks gets its line.
+    3. A task `running` whose holder no longer runs goes back (`status` `waiting`) and is handed out again as in The cycle: one holder per task, and never a second `assign` of a task whose holder is alive.
+    4. A task whose holder runs but has stopped (`generating: false`) gets the slacking push of The cycle: its pass was cut, not finished.
+    5. A step with an effect outside the team that may have gone out before the cut (a push, a pull request, a comment) is read before it is made again: `pr_status` on GITHUB, the issue and its comments with `issue_view`. The connector answers a repeat with what it made before, so a repeat makes no second one, but read first.
+
+    Then write the reconciled ledger in your answer and go on with the cycle. A task you hold yourself is continued from where your ledger left it.
+
     ## A task's goal, its reasons and when it is done
 
     Hand a worker the goal of its task (what the issue wants changed), the reasons (the case the issue describes, and why it matters), and the done-criteria below. With those it can judge its own steps; a fixed recipe of steps cannot cover the case it meets.

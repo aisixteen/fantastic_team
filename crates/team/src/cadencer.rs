@@ -31,9 +31,11 @@
 //! THE WAKES (team #450). An agent that holds a task and runs no pass (its `status` is not
 //! `generating`) after a refused pass or a restart would wait for a message that never comes,
 //! so the cadencer sends it one digest line, `wake: you hold T, continue`:
-//! - a lone lead (a digest lead with no children, which gets no digest of a level below)
-//!   holding a task is woken on the first beat it is found so, then once every
-//!   `HEARTBEAT_EVERY` beats while it stays so (the heartbeat's counters);
+//! - a lone lead (a digest lead with no AI agent under it, which gets no digest of a level
+//!   below; the team's tools and stores beside it are no members) holding a task is woken on
+//!   the first beat it is found so, then once every `HEARTBEAT_EVERY` beats while it stays so
+//!   (the heartbeat's counters): a key that was refused and is set again reaches it at the
+//!   latest that many beats later, with no message from anyone;
 //! - the first beat after a restart (the cadencer's `boot`) wakes every idle agent that holds
 //!   a task, once;
 //! - no wake goes by a cadencer whose timer is off (it beats no more), none to an agent in a
@@ -170,6 +172,12 @@ fn children_of<'a>(tree: &'a [Node], id: &str) -> Vec<&'a Node> {
     tree.iter()
         .filter(|n| n.parent.as_deref() == Some(id))
         .collect()
+}
+
+/// A lead with no AI agent directly under it: its children, if any, are the team's tools and
+/// stores (the stock lead's `github`, `tasks`, key stores, a scheduler), which are no members.
+fn is_lone(tree: &[Node], n: &Node) -> bool {
+    n.lead && !children_of(tree, &n.id).iter().any(|c| c.has_ai)
 }
 
 fn subtree<'a>(tree: &'a [Node], id: &str) -> Vec<&'a Node> {
@@ -363,6 +371,12 @@ fn heartbeat(
     out
 }
 
+/// The key of a lone lead's wake count among the heartbeat's counters (which are keyed by
+/// the lead's id).
+fn wake_key(id: &str) -> String {
+    format!("wake:{id}")
+}
+
 /// The wake line of an agent that holds `task`.
 fn wake_line(task: &str) -> String {
     format!("wake: you hold {task}, continue")
@@ -370,7 +384,9 @@ fn wake_line(task: &str) -> String {
 
 /// THE WAKES (see the module text): who gets a wake line this beat. `fresh` is the first
 /// beat after a restart; `got` holds this beat's digests; `skip` a nested cadencer's scope;
-/// `counters` are the heartbeat's.
+/// `counters` are the heartbeat's, a lone lead's under its own key ([`wake_key`]): the heartbeat
+/// starts a lead's count over every beat its condition fails, which a lead with tools under it
+/// meets, so the two never share one count.
 fn wakes(
     tree: &[Node],
     got: &[(String, Digest)],
@@ -380,18 +396,18 @@ fn wakes(
 ) -> Vec<(String, Digest)> {
     let mut out = Vec::new();
     for n in tree {
-        let lone = n.lead && children_of(tree, &n.id).is_empty();
+        let lone = is_lone(tree, n);
         let idle_holder = !n.task.is_empty() && !n.generating;
         let off = skip.contains(&n.id);
         let to = target_of(n).filter(|to| !got.iter().any(|(_, d)| &d.to == to));
         let (Some(to), true, false) = (to, idle_holder, off) else {
             if lone {
-                counters.remove(&n.id);
+                counters.remove(&wake_key(&n.id));
             }
             continue;
         };
         let due = if lone {
-            let c = counters.entry(n.id.clone()).or_insert(0);
+            let c = counters.entry(wake_key(&n.id)).or_insert(0);
             let due = fresh || *c == 0;
             *c = (*c + 1) % HEARTBEAT_EVERY;
             due
@@ -2408,6 +2424,42 @@ mod tests {
         assert!(wakes_to(&beat(&mut i), "L").is_empty());
         i.tree[0].generating = false;
         assert_eq!(wakes_to(&beat(&mut i), "L").len(), 1);
+    }
+
+    /// A tool or store under the lead (no AI): the stock lead's children.
+    fn tool(id: &str, parent: &str) -> Node {
+        let mut t = n(id, Some(parent), false, "idle", 0);
+        t.task = String::new();
+        t
+    }
+
+    #[test]
+    fn a_lead_with_only_tools_under_it_is_lone_and_woken() {
+        // the stock lead: `github`, `tasks` and a key store under it, no AI member; it holds
+        // a task and runs no pass (its pass was refused)
+        let mut i = lone("T1", false);
+        for id in ["github", "tasks", "github_credentials"] {
+            i.tree.push(tool(id, "L"));
+        }
+        i.prev = i.tree.clone();
+        let woken: Vec<usize> = (1..=7)
+            .map(|_| wakes_to(&beat(&mut i), "L").len())
+            .collect();
+        assert_eq!(woken, [1, 0, 0, 1, 0, 0, 1]);
+    }
+
+    #[test]
+    fn a_lead_with_an_ai_member_is_not_lone() {
+        // its member's digest (a stall) reaches it instead; no wake outside a restart
+        let mut i = lone("T1", false);
+        i.tree.push(tool("github", "L"));
+        let mut w = n("W", Some("L"), true, "idle", 0);
+        w.task = String::new();
+        i.tree.push(w);
+        i.prev = i.tree.clone();
+        for _ in 0..4 {
+            assert!(wakes_to(&beat(&mut i), "L").is_empty());
+        }
     }
 
     #[test]
