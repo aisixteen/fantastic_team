@@ -210,7 +210,7 @@ impl TeamCtx {
         println!("\n=== {name}\n    run dir: {}", run_dir.display());
         let spec = fantastic_e2e::host::ensure_runtime(&ctx.repo, &ctx.runtime)?;
         let binary = spec.cmd[0].clone();
-        let bare = forge::make_bare(&run_dir.join("forge"))?;
+        let bare = forge::make_bare(&run_dir.join("forge"), forge::REPO)?;
         forge::seed_clone(&bare, &run_dir.join("clone"))?;
         let forge = Forge::start(&run_dir.join("forge")).await?;
         let mut vars = BTreeMap::new();

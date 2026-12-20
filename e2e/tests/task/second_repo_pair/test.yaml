@@ -1,0 +1,10 @@
+id: second_repo_pair
+group: task
+title: 'The lead makes a git and github pair for a second repo, and a worker does a task on it'
+runner: probe.rs
+runtimes: [rust]
+costs: free
+timeout: 240
+plug: scripted
+setup: provider_{{provider_shape}} team_forge
+hard_stop_minutes: 6
