@@ -1961,14 +1961,17 @@ mod tests {
         keys.task = String::new();
         let mut pl = n("pl", Some("R"), true, "idle", 0);
         pl.task = String::new();
-        let mut i = Inner::default();
-        i.tree = vec![r, keys, pl];
+        let mut tree = vec![r, keys, pl];
         for w in ["w1", "w2"] {
             let mut x = n(w, Some("pl"), true, "idle", 0);
             x.task = String::new();
-            i.tree.push(x);
+            tree.push(x);
         }
-        i.load = json!({"tasks": {"queued": 0}, "workers": {"busy": 0, "idle": 5, "stalled": 0}});
+        let mut i = Inner {
+            tree,
+            load: json!({"tasks": {"queued": 0}, "workers": {"busy": 0, "idle": 5, "stalled": 0}}),
+            ..Inner::default()
+        };
         let ds = beat(&mut i);
         let line = |to: &str| {
             ds.iter()
