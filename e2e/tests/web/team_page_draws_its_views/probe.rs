@@ -135,7 +135,7 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     let skinned = ui.until(30.0, || async { Ok(ui.skin().await?.as_deref() == Some("ember")) }).await?;
     let bg = fantastic_e2e::browser::canvas::page_call(port, "canvas_root", "background", json!({"type": "reflect"}), 30.0).await.map_err(|e| e.to_string());
     let picked = bg.as_ref().is_ok_and(|r| r["background"] == "halftone");
-    let drawn = ui.until(30.0, || async { Ok(pg.js("document.querySelector('[data-background]')?.dataset.background").await?.as_str() == Some("drawn")) }).await?;
+    let drawn = ui.until(30.0, || async { Ok(ui.bg_drawn().await?.as_str() == Some("drawn")) }).await?;
     v.check("the page opens on the team's look: the ember skin and the halftone background, drawn", skinned && picked && drawn, format!("{bg:?}"));
     // 2: the agent list draws the team tree
     let rows = ui.until(30.0, || async { ui.agents_list().row("lead").present().await }).await?;
