@@ -2,7 +2,7 @@
 //! bundles added to the registry (the `extras` of `fantastic_tui::main_with`).
 //! The team's bundles sit on top of fantastic: no config file of its own.
 //!
-//! The binary takes fantastic's words: `--headless`, `ai <backend> …`, `run …`,
+//! The binary takes fantastic's words: `--headless`, `run …`,
 //! `system`, `mcp`, `send`, `import`, `migrate-home` and `readme`. Fantastic runs in the directory it is started in.
 //! `fantastic_team readme` prints fantastic's readme followed by this repo's. One recipe word is the team's own, `webui [--port N] [--host ADDR]`: the team page from the binary (`webui.rs`), which passes its flags to fantastic's `--headless --port --host`.
 

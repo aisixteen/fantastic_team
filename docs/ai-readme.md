@@ -13,9 +13,9 @@ You are reading the text of the `fantastic_team` binary, the team's start-up. Us
 
 Run it from the directory the team lives in (`cd` there first).
 
-- The command line is fantastic's, unchanged (`fantastic readme` documents it): `--headless` (no screen; the page's `web` host listens on its recorded or a free 127.0.0.1 port), `webui [--port N] [--host ADDR]` (serves the team page; the team's own word, refused with `canvas`), `ai <backend> …`, `run …`, `system`, `mcp`, `send`, `import`, `migrate-home`, `readme`. It runs in the directory it is started in: there is no `--dir`. `--tui`, a bare `--port`, `--instructions` and `--resend-instructions` are gone; fantastic refuses them.
+- The command line is fantastic's, unchanged (`fantastic readme` documents it): `--headless` (no screen; the page's `web` host listens on its recorded or a free 127.0.0.1 port), `webui [--port N] [--host ADDR]` (serves the team page; the team's own word, refused with `canvas`), `run …`, `system`, `mcp`, `send`, `import`, `migrate-home`, `readme`. It runs in the directory it is started in: there is no `--dir`. `--tui`, a bare `--port`, `--instructions` and `--resend-instructions` are gone; fantastic refuses them.
 
-Nothing is read from a config file: the team is the agent records in `.fantastic/agents/`. Make them with a recipe and `send` (`create_agent` payloads, under ids you choose; see section 3). The team uses no blueprints.
+Nothing is read from a config file: the team is the agent records in `.fantastic/agents/`. Make them with `send` (`create_agent` payloads, under ids you choose; see section 3). The team uses no blueprints.
 
 The web UI is fantastic's own canvas page, open on the main canvas (the canvas and the canvas page found by bundle, never by id): `kernels | agents | canvas`, with the `fit | col | spatial` switch. A click on an agent shows it on the right. The task registry, the cadencer, the github connector and the bundles registry each draw there through their own renderer, which calls only its own agent (`web_call`). The team keeps no page of its own.
 

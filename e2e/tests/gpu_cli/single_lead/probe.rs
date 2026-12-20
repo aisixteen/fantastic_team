@@ -1,5 +1,5 @@
 //! gpu_cli/single_lead: `cli/single_lead` on a real model (no script): the lead finds the bugs,
-//! fixes them and commits. A only (B waits for fantastic#518). Run by hand: `BACKEND=… `.
+//! fixes them and commits. A only (B, fantastic's `ai` recipe, is gone: base#1165). Run by hand: `BACKEND=… `.
 
 use fantastic_team_e2e::prelude::*;
 
@@ -12,7 +12,7 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     scenarios::single_end(t, v, "A", &before).await;
     gpu::report(t, Some(&mut w)).await;
     t.team_mut().stop().await;
-    println!("  B: skipped until fantastic#518 (the recipe makes a provider-only root)");
+    println!("  B: none: fantastic's `ai` recipe is gone (base#1165)");
     gpu::check_key_not_on_disk(t, v);
     Ok(())
 }

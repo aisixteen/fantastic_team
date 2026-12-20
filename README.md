@@ -32,7 +32,7 @@ For the step-by-step version, with the GitHub App registration and troubleshooti
 
 There is no config file. A team is agent records, and config is fantastic's: a record's own fields, a recipe's arguments and `send`. The `fantastic_team` binary is fantastic's command line with this repo's bundles added (see Run), so the records are made the way fantastic makes any agent: with `create_agent` under an id you choose. The first run in a folder seeds the team's fixed agents from `crates/team/blueprint.yaml` (ids as written: the bundles grant their tools by id, and fantastic's `import` would rename `github` to `github_1`) and its bundles under `.fantastic/bundles/`; every later run rehydrates them from disk.
 
-- **A recipe, then `send`**: `fantastic_team --headless ai anthropic --model M` makes the root AI; further agents are `create_agent` payloads: `fantastic_team send '{"target": "kernel_state", "payload": {"type": "create_agent", ...}}'`.
+- **`send`**: every agent is a `create_agent` payload, an AI agent too (a chat, its provider and a key store are plain records: fantastic's `ai` recipe and its wizards are gone, base#1165): `fantastic_team send '{"target": "kernel_state", "payload": {"type": "create_agent", ...}}'`.
 - **A directory that already holds `.fantastic/agents/`** (records you wrote or copied).
 
 The agents are record files under `.fantastic/agents/` that the kernel loads at start; change one with `update_agent`.
@@ -90,13 +90,12 @@ The command line is fantastic's, unchanged. `fantastic_team` is `fantastic` with
 fantastic_team                                  # the terminal UI, on a terminal
 fantastic_team --headless                       # no screen; the page's web host listens on its recorded or a free 127.0.0.1 port
 fantastic_team webui --port 8123                # serves the team page on 127.0.0.1:8123
-fantastic_team ai anthropic --model M           # the root AI on a backend, then the terminal
 fantastic_team run htop                         # a terminal cell running that command
 fantastic_team send '<item json>'               # one call into the team running here
 fantastic_team readme                           # fantastic's own readme
 ```
 
-`ai <backend> …`, `run …`, `system`, `--headless`, `mcp`, `send`, `import`, `migrate-home` and `readme` are fantastic's words; `fantastic readme` documents them. The team page and the task registry are agents like any other: the bundles are registered, and an agent comes from a record. `webui [--port N] [--host ADDR]` is the team's own recipe word: it serves the team page (two columns and the agent list) and its socket from the binary, headless like `canvas` (the browser is the View), with the same `--port` and `--host`. Without `--port` it keeps the port recorded here, else picks a free one, and it prints `the team page: <url>` when `--port` is given. A recorded `web` boots in every mode, so a plain `--headless` listens on a free 127.0.0.1 port. `webui` and `canvas` together are refused: both mount a socket leg on the web host's one `/{host_id}/ws` route and the second would win, so run one. The team no longer has its own `--dir`, `--port`, `--tui`, `--instructions` or `--resend-instructions`; they are refused as unknown. Ctrl-C to stop.
+`run …`, `system`, `--headless`, `mcp`, `send`, `import`, `migrate-home` and `readme` are fantastic's words; `fantastic readme` documents them. The team page and the task registry are agents like any other: the bundles are registered, and an agent comes from a record. `webui [--port N] [--host ADDR]` is the team's own recipe word: it serves the team page (two columns and the agent list) and its socket from the binary, headless like `canvas` (the browser is the View), with the same `--port` and `--host`. Without `--port` it keeps the port recorded here, else picks a free one, and it prints `the team page: <url>` when `--port` is given. A recorded `web` boots in every mode, so a plain `--headless` listens on a free 127.0.0.1 port. `webui` and `canvas` together are refused: both mount a socket leg on the web host's one `/{host_id}/ws` route and the second would win, so run one. The team no longer has its own `--dir`, `--port`, `--tui`, `--instructions` or `--resend-instructions`; they are refused as unknown. Ctrl-C to stop.
 
 A directive for the lead is its record's `system_prompt_file`, or a message sent to it: `fantastic_team send '{"target": "lead", "payload": {"type": "send", "client_id": "cli", "text": "..."}}'`.
 

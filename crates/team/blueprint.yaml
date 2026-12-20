@@ -288,7 +288,6 @@ agents:
           team_git.tools: {'*': '*'}
           team_cadencer.tools: {'*': '*'}
           ai_chat.tools: {'*': '*'}
-          setup.tools: {'*': '*'}
           worker: {'*': '*'}
           remote_worker: {'*': '*'}
           sublead: {'*': '*'}
@@ -323,7 +322,6 @@ agents:
           team_git.tools: {'*': '*'}
           team_cadencer.tools: {'*': '*'}
           ai_chat.tools: {'*': '*'}
-          setup.tools: {'*': '*'}
           worker: {'*': '*'}
           remote_worker: {'*': '*'}
           sublead: {'*': '*'}

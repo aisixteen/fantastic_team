@@ -184,7 +184,7 @@ mod tests {
             "",
             "--headless",
             "canvas --port 8123",
-            "ai anthropic --model m",
+            "--statedir /s --workdir /w",
         ] {
             assert_eq!(split(&s(line)).unwrap(), (None, s(line)));
         }
@@ -216,9 +216,9 @@ mod tests {
 
     #[test]
     fn the_other_words_go_to_fantastic_headless() {
-        let (w, rest) = split(&s("ai anthropic --model m webui --port 5")).unwrap();
+        let (w, rest) = split(&s("--statedir /s webui --port 5")).unwrap();
         assert_eq!(w.unwrap().port, Some(5));
-        assert_eq!(rest, s("--headless ai anthropic --model m"));
+        assert_eq!(rest, s("--headless --statedir /s"));
         let (_, rest) = split(&s("webui --headless")).unwrap();
         assert_eq!(rest, s("--headless"), "--headless is not doubled");
         // a flag after another word is that word's, left for fantastic to judge
@@ -251,7 +251,7 @@ mod tests {
         for line in [
             "webui canvas",
             "canvas webui --port 5",
-            "webui --port 5 ai canvas",
+            "webui --port 5 --statedir /s canvas",
         ] {
             assert_eq!(split(&s(line)).unwrap_err(), WITH_CANVAS, "{line}");
         }

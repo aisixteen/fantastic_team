@@ -1,5 +1,5 @@
-//! gpu_cli_ssh/single_lead: `cli_ssh/single_lead` on a real model (A only; B waits for
-//! fantastic#518): told in plain words where the box is and that its commands go there with ssh
+//! gpu_cli_ssh/single_lead: `cli_ssh/single_lead` on a real model (A only; B, fantastic's
+//! `ai` recipe, is gone: base#1165): told in plain words where the box is and that its commands go there with ssh
 //! through its host exec, the lead fixes adder.py here and muler.py on the box. Run by hand.
 
 use fantastic_team_e2e::prelude::*;
@@ -22,6 +22,6 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     gpu::report(t, Some(&mut w)).await;
     t.team_mut().stop().await;
     b.removed(v, "A: ");
-    println!("  B: skipped until fantastic#518 (the recipe makes a provider-only root)");
+    println!("  B: none: fantastic's `ai` recipe is gone (base#1165)");
     Ok(())
 }

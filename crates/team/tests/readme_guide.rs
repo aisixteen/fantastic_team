@@ -144,7 +144,6 @@ fn readme_names_every_cli_subcommand_and_flag() {
     );
     for word in [
         "--headless",
-        "ai ",
         "run ",
         "system",
         "mcp",

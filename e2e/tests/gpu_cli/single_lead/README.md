@@ -6,9 +6,8 @@ a real model, the shared vLLM server, with no script.
 
 - A, the lead laid as a record file under the fixed id `lead`, with the vllm record, before the first
   start of `fantastic_team --headless`.
-- B, the recipe: `--headless ai vllm -p PORT --host H --kv-overflow O` (the root AI `ai`), then `send`
-  of `update_agent`: the server's URL as given (the recipe only knows `http://H:P/v1`), the model, the
-  budgets, `kv_slots` (never read from the shared server), the credential ref and the exec grant.
+- B, fantastic's recipe (`--headless ai vllm …`, the root AI `ai`): gone with the recipe (base#1165);
+  it waited for fantastic#518 and never ran.
 
 The probe hands the lead the task in plain words (`helpers/gpu_cli.py TASKS`), waits for the lead to
 answer `done` (or the test's `timeout`), then checks: solved, and the records are the ones the run

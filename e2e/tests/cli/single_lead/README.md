@@ -4,8 +4,8 @@ One lead solves the shared fixture (a git repo with one failing test; solved = t
 passes on HEAD and the fix is committed), started the two ways #219 allows:
 
 - A, the lead laid as a record file under the fixed id `lead`, before the first start of `fantastic_team --headless`.
-- B, with the recipe: fantastic's recipe `--headless ai anthropic --model M --endpoint URL` (the
-  root AI `ai`), then `send` of `create_agent` / `update_agent`.
+- B, with fantastic's recipe (`--headless ai anthropic …`, the root AI `ai`): gone with the recipe
+  (base#1165, its wizards and the `ai` word); it waited for fantastic#518 and never ran.
 
 Checks, each variant: the test passes on HEAD and fails on the start commit, the work tree is
 clean, and the record set after is the record set before the task (nothing was added).
