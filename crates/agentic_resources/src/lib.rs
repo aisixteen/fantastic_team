@@ -800,6 +800,7 @@ fn asker_lines(
         let Some(allowed) = template.get("call").and_then(Value::as_array) else {
             continue;
         };
+        let allowed = Verbs::of_call(allowed);
         for (target, line) in &held {
             let Some(agent) = kernel
                 .resolve_target(target)
@@ -807,12 +808,15 @@ fn asker_lines(
             else {
                 continue;
             };
-            let theirs = mine.get(agent.id.as_str());
-            let verbs: Vec<Value> = allowed
-                .iter()
-                .filter(|v| line_holds(line, v) && theirs.is_some_and(|l| line_holds(l, v)))
-                .cloned()
-                .collect();
+            let Some(theirs) = mine.get(agent.id.as_str()) else {
+                continue;
+            };
+            // the template's verbs, of those the asker holds, of those the registry holds
+            let verbs = allowed
+                .clone()
+                .meet(Verbs::of_line(line))
+                .meet(Verbs::of_line(theirs))
+                .into_list();
             if !verbs.is_empty() {
                 out.push((target.clone(), json!({"call": verbs})));
             }
@@ -821,14 +825,53 @@ fn asker_lines(
     out
 }
 
-/// Does a written `line` hold the verb `v`: an `update` line calls every verb, a `call` line
-/// its own (or `*`).
-fn line_holds(line: &Value, v: &Value) -> bool {
-    line.get("update").is_some()
-        || line
-            .get("call")
-            .and_then(Value::as_array)
-            .is_some_and(|c| c.contains(v) || c.contains(&json!("*")))
+/// The verbs a written line calls: every verb (an `update` line, or a `call` holding `*`), or
+/// the ones its `call` names.
+#[derive(Clone)]
+enum Verbs {
+    Every,
+    These(Vec<Value>),
+}
+
+impl Verbs {
+    /// A `call` list: `*` in it is every verb.
+    fn of_call(call: &[Value]) -> Self {
+        if call.contains(&json!("*")) {
+            Verbs::Every
+        } else {
+            Verbs::These(call.to_vec())
+        }
+    }
+
+    /// A written line: an `update` line calls every verb, a `call` line its own, any other none.
+    fn of_line(line: &Value) -> Self {
+        if line.get("update").is_some() {
+            return Verbs::Every;
+        }
+        match line.get("call").and_then(Value::as_array) {
+            Some(call) => Verbs::of_call(call),
+            None => Verbs::These(Vec::new()),
+        }
+    }
+
+    /// The verbs both hold, in this one's order (every verb meets any set as that set).
+    fn meet(self, other: Verbs) -> Verbs {
+        match (self, other) {
+            (Verbs::Every, o) => o,
+            (s, Verbs::Every) => s,
+            (Verbs::These(a), Verbs::These(b)) => {
+                Verbs::These(a.into_iter().filter(|v| b.contains(v)).collect())
+            }
+        }
+    }
+
+    /// As a `call` list: every verb is `*`.
+    fn into_list(self) -> Vec<Value> {
+        match self {
+            Verbs::Every => vec![json!("*")],
+            Verbs::These(v) => v,
+        }
+    }
 }
 
 /// The child's `can`: its bundle's lines from the rules, `$provider` and `$store` made the

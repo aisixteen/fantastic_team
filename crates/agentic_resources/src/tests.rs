@@ -914,6 +914,18 @@ async fn the_copied_line_is_narrowed_to_the_verbs_the_rules_allow() {
     ));
 }
 
+/// A template `*` allows every verb: the child gets exactly the verbs its asker holds there.
+#[tokio::test]
+async fn a_star_template_gives_the_child_exactly_its_askers_verbs() {
+    let tmp = TempDir::new().unwrap();
+    let (r, worker_exec, _) = exec_rig(&tmp, &["*"]).await;
+    let lead = &r.callers[0];
+    let line = json!({"call": ["run", "tail"]});
+    hold(&r, lead, &worker_exec, line.clone()).await;
+    let w = id_of(&r.create_as(lead, json!({"bundle": "writer"})).await);
+    assert_eq!(r.meta(&w)["can"][worker_exec.as_str()], line);
+}
+
 /// An asker holding no line on any exec gives its child none: nothing is invented.
 #[tokio::test]
 async fn an_asker_with_no_exec_line_gives_its_child_none() {
