@@ -7,7 +7,7 @@
 //! order; no record file is written.
 
 use crate::cli::{self, CHECK_INS, EXEC, LEAD};
-use crate::ctx::{split_knobs, TeamCtx};
+use crate::ctx::TeamCtx;
 use crate::ssh::{AUTHOR, GIT, GIT_ENV, GIT_REF, GIT_STORE};
 use crate::team;
 use crate::Result;
@@ -216,12 +216,11 @@ async fn team_forge(t: &mut TeamCtx) -> Result<()> {
 
 /// The lead on the run's provider and model (the shipped provider: the lead holds its line).
 ///
-/// The CLI's leg writes the lead's `provider_id`, `model` and `max_tokens` only (its shipped
-/// line). A gpu plug's other request knobs (`temperature`, `top_p`, ...) are not written here:
-/// the shipped lead runs on the lead card's own knobs or the backend's defaults. Those are model
-/// runs; nothing runs them now.
+/// The CLI's leg writes the lead's `provider_id`, `model` and `call_form` (its shipped line). A
+/// chat carries no request knob: the plug's knobs (`max_tokens`, `temperature`, `top_p`, ...) are
+/// the shipped provider's (fantastic#632), written with its other fields.
 async fn lead_chat(t: &TeamCtx) -> Result<()> {
-    let mut f = chat_fields(t, &var(t, "model_name"));
+    let mut f = chat_fields(&var(t, "model_name"));
     f.retain(|k, _| LEAD_FIELDS.contains(&k.as_str()));
     team::update(t.team(), LEAD, f).await?;
     Ok(())
@@ -260,21 +259,13 @@ async fn merge_lead(t: &mut TeamCtx) -> Result<()> {
 }
 
 /// The lead's chat fields the CLI's leg may write (its shipped `update` line on the lead).
-const LEAD_FIELDS: [&str; 6] = [
-    "provider_id",
-    "model",
-    "max_tokens",
-    "call_form",
-    "temperature",
-    "top_p",
-];
+const LEAD_FIELDS: [&str; 3] = ["provider_id", "model", "call_form"];
 
-/// The chat fields of the run's plug: its provider, its model, its request knobs and the call
-/// form the run names (`CALL_FORM`: a chat's field since fantastic#1149; the scripted plug renders
-/// its turns in it).
-fn chat_fields(t: &TeamCtx, model: &str) -> Map<String, Value> {
-    let (_, knobs) = split_knobs(&t.plug.ai_record());
-    let mut f = knobs;
+/// The chat fields of the run's plug: its provider, its model and the call form the run names
+/// (`CALL_FORM`: a chat's field since fantastic#1149; the scripted plug renders its turns in it).
+/// No request knob: those are the provider's (fantastic#632).
+fn chat_fields(model: &str) -> Map<String, Value> {
+    let mut f = Map::new();
     if let Some(form) = crate::env("CALL_FORM") {
         f.insert("call_form".into(), json!(form));
     }

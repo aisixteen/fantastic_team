@@ -103,37 +103,6 @@ impl Plug {
     }
 }
 
-/// The request knobs (fantastic#632): a CHAT's own; a provider record refuses them.
-pub const KNOBS: [&str; 12] = [
-    "temperature",
-    "top_p",
-    "top_k",
-    "min_p",
-    "effort",
-    "presence_penalty",
-    "frequency_penalty",
-    "repetition_penalty",
-    "no_repeat_ngram_size",
-    "seed",
-    "stop",
-    "max_tokens",
-];
-
-/// A plug's AI record as (the provider's fields, the chat's request knobs).
-#[must_use]
-pub fn split_knobs(rec: &Map<String, Value>) -> (Map<String, Value>, Map<String, Value>) {
-    let mut p = Map::new();
-    let mut k = Map::new();
-    for (a, b) in rec {
-        if KNOBS.contains(&a.as_str()) {
-            k.insert(a.clone(), b.clone());
-        } else {
-            p.insert(a.clone(), b.clone());
-        }
-    }
-    (p, k)
-}
-
 /// The fake keys of a run: the model key, an app id, a throwaway app PEM.
 #[derive(Debug, Clone, Default)]
 pub struct Keys {
@@ -174,7 +143,7 @@ pub struct TeamCtx {
 }
 
 /// The variables a plug gives a test: its model name, the shape of its provider (a fleet
-/// layer's name), the provider's fields and the chats' request knobs as JSON text.
+/// layer's name), the provider's fields and its request knobs (fantastic#632) as JSON text.
 #[must_use]
 pub fn provides_vars(plug: &Plug) -> BTreeMap<String, String> {
     let rec = plug.ai_record();

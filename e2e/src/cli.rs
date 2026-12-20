@@ -9,7 +9,7 @@
 //! it with the exec agent; the harness only runs it to judge the outcome.)
 
 use crate::check::V;
-use crate::ctx::{split_knobs, Plug, TeamCtx};
+use crate::ctx::{Plug, TeamCtx};
 use crate::scripted::Scripted;
 use crate::team::{self, Team};
 use crate::Result;
@@ -404,7 +404,8 @@ pub async fn add_provider(t: &mut TeamCtx) -> Result<()> {
     {
         return Ok(());
     }
-    let (mut rec, _) = split_knobs(&t.plug.ai_record());
+    // the plug's whole record: the request knobs are the provider's (fantastic#632)
+    let mut rec = t.plug.ai_record();
     let kind = rec.remove("handler_module");
     let shipped = have.get(PROVIDER).map(|a| a["handler_module"].clone());
     if kind != shipped {

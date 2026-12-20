@@ -295,7 +295,7 @@ agents:
           sublead: {'*': '*'}
           remote_sublead: {'*': '*'}
           scheduler.tools: {'*': '*'}
-    lead: {update: [provider_id, model, max_tokens, call_form, temperature, top_p, post_system_prompt, can]}
+    lead: {update: [provider_id, model, call_form, post_system_prompt, can]}
     github: {update: [api_url, git, repos, directive, can]}
     cli_credentials: {call: [set]}
     worker_exec: {update: [cwd, env, inherit_env]}
@@ -329,7 +329,7 @@ agents:
           sublead: {'*': '*'}
           remote_sublead: {'*': '*'}
           scheduler.tools: {'*': '*'}
-    lead: {update: [provider_id, model, max_tokens, call_form, temperature, top_p, post_system_prompt, can]}
+    lead: {update: [provider_id, model, call_form, post_system_prompt, can]}
     github: {update: [api_url, git, repos, directive, can]}
     cli_credentials: {call: [set]}
     worker_exec: {update: [cwd, env, inherit_env]}

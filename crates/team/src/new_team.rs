@@ -273,11 +273,13 @@ mod tests {
                     .push(json!("lead_stand_in"));
                 reg["rules"]["lines"]["lead_stand_in"] = reg["rules"]["lines"]["lead"].clone();
                 let lead = entry_mut(list, LEAD).unwrap();
-                lead["model"] = json!("claude-test-5"); // the user's choice for this chat
-                lead["max_tokens"] = json!(1000); // a request knob: the chat's own (fantastic#632)
-                                                  // the shipped provider filled in, its key store under it (reached by position)
+                // the user's choice for this chat
+                lead["model"] = json!("claude-test-5");
+                // the shipped provider filled in, its key store under it (reached by position);
+                // the request knobs are the provider's (fantastic#632), `max_tokens` among them
                 let prov = entry_mut(list, PROV).unwrap();
                 prov["endpoint"] = json!(endpoint);
+                prov["max_tokens"] = json!(1000);
                 prov["credentials"] = json!({"store": "plugcreds", "ref": "plug"});
                 prov["context_window"] = json!(200000);
                 prov["agents"].as_array_mut().unwrap().push(json!({
