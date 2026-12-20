@@ -173,7 +173,7 @@ A worker or the whole team is exported and imported with fantastic's own bluepri
 
 ## Tests and CI
 
-Unit tests: `cargo test --workspace`. Also `cargo clippy --workspace --all-targets -- -D warnings`, `cargo fmt --check`, and the shell tests `sh tests/new_task.sh`, `sh tests/repro_scripts.sh`, `sh tests/app_scripts.sh`. None of them needs a network or a key.
+Unit tests: `cargo test --workspace`. Also `cargo clippy --workspace --all-targets -- -D warnings`, `cargo fmt --check`, and the shell tests `sh tests/new_task.sh`, `sh tests/repro_scripts.sh`, `sh tests/app_scripts.sh`, `sh tests/coverage_check.sh`. None of them needs a network or a key.
 
 End to end (e2e/README.md): a Rust crate on fantastic's own e2e harness (`fantastic-e2e`, a dependency: its launcher, lanes and probe process), the team binary as the kernel under test. Three tiers:
 
