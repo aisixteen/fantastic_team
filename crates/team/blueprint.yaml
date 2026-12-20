@@ -272,8 +272,8 @@ agents:
     - id: provider_store
       handler_module: ram_store.tools
 # THE PAGE'S LOOK (#490), by bundle: the stock skin and background agents (base#845) show the
-# team's picks from fantastic's stock lists, by name: the warm `ember` skin and the still 2D
-# `halftone` background (one quad at 2 Hz, light on the GPU). Each agent's own record field,
+# team's picks from fantastic's stock lists, by name: the warm `ember` skin and the 2D `halftone`
+# background (an image the page fetches: no GL, nothing drawn once it loads). Each agent's own record field,
 # judged by its bundle at the write as `update_agent` judges it.
 - bundle: skin.tools
   skin: ember
