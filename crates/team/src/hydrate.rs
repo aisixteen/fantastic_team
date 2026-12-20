@@ -5,8 +5,9 @@
 //!   (`crates/team/blueprint.yaml`), before the kernel boots; ids as written, the grants and
 //!   the config as the yaml says (fantastic `src/tui/src/boot/seed.rs`, `seed_dir_with`
 //!   and `write_blueprint`).
-//!   The team's lines on stock records (the sidebar's lists and the page leg `canvas_ws`)
-//!   are the blueprint's parent entries, which the same writer adds and checks.
+//!   The team's lines on stock records (the web host and its two legs) are the blueprint's
+//!   `bundle:` entries, which select those records by bundle (base#1271); the same writer adds
+//!   and checks them.
 //! * EVERY RUN AFTER: the fs loader (`kernel_state`) is the root loader. It rehydrates
 //!   `.fantastic/agents/**/agent.yaml` and writes every change back, and fantastic's own
 //!   boot (`kern/host.rs`, `Host::boot`) does the rest (`bundle_watch` follows the
@@ -24,7 +25,6 @@ use serde_json::Value;
 
 /// The team's fixed agents, compiled in.
 pub const BLUEPRINT: &str = include_str!("../blueprint.yaml");
-
 
 /// The team folder's work dir, as a blueprint value: the one value that is not the same on
 /// every machine (an absolute path), so the first run fills it in.
@@ -47,9 +47,12 @@ fn fill(v: &mut Value, dir: &Path) {
         }
         Value::Array(a) => a.iter_mut().for_each(|x| fill(x, dir)),
         Value::Object(o) => {
-            // The worker's exec record has one source, `worker_exec_record`; the
-            // blueprint's own fields win (`allowed` is the blueprint's alone).
-            if o.get("id").and_then(Value::as_str) == Some(crate::new_team::WORKER_EXEC) {
+            // The worker's exec record has one source, `worker_exec_record`: an entry on its
+            // bundle (`handler_module`) gets it; the blueprint's own fields win (`allowed` is
+            // the blueprint's alone).
+            if o.get("handler_module").and_then(Value::as_str)
+                == Some(crate::worker_exec::EXEC_HANDLER)
+            {
                 if let Value::Object(rec) = crate::worker_exec::worker_exec_record(dir) {
                     for (k, x) in rec {
                         o.entry(k).or_insert(x);
@@ -74,7 +77,10 @@ pub fn blueprint_text(dir: &Path) -> Result<String, String> {
 pub fn seed_at(state: &Path, work: &Path) -> Result<bool, String> {
     // the folders the seeded worker tools point at (exec `cwd` and `HOME`, the file bridge's
     // `root`): made on every start, so a team folder never lacks them
-    for d in [crate::worker_exec::work_dir(work), crate::worker_exec::sandbox_home(work)] {
+    for d in [
+        crate::worker_exec::work_dir(work),
+        crate::worker_exec::sandbox_home(work),
+    ] {
         std::fs::create_dir_all(&d).map_err(|e| format!("{}: {e}", d.display()))?;
     }
     // the stock bundles are the kernel's own (embedded, `crate::bundles::register`): nothing
@@ -102,18 +108,19 @@ mod tests {
     use serde_json::{json, Map};
     use std::collections::BTreeMap;
 
-    /// The blueprint's ids with their parents, in order.
+    /// The blueprint's ids with their parents, in order: the lead and the provider at the top,
+    /// under the root, and everything else of the team under the lead (team #491).
     const TREE: [(&str, &str); 10] = [
-        (LEAD, "user"),
+        (LEAD, DEFAULT_ROOT_ID),
         ("git_credentials", LEAD),
-        ("provider", "user"),
+        (GITHUB, LEAD),
+        (BUNDLES, LEAD),
+        (TASKS, LEAD),
+        (WORKER_EXEC, LEAD),
+        (WORKER_FILES, LEAD),
+        ("github_credentials", LEAD),
+        ("provider", DEFAULT_ROOT_ID),
         ("provider_store", "provider"),
-        (GITHUB, "user"),
-        (BUNDLES, "user"),
-        (TASKS, "user"),
-        (WORKER_EXEC, "user"),
-        (WORKER_FILES, "user"),
-        ("github_credentials", "cli_credentials"),
     ];
 
     /// The agents of `doc` with their parents and records, parents first.
@@ -124,7 +131,15 @@ mod tests {
     ) {
         for e in list.as_array().into_iter().flatten() {
             let o = e.as_object().unwrap();
-            let id = o["id"].as_str().unwrap();
+            // a `bundle:` entry patches stock agents by their bundle: it writes no agent
+            let Some(id) = o.get("id").and_then(Value::as_str) else {
+                continue;
+            };
+            // `'@root'` writes its agents at the top, under the kernel's root
+            let id = match id {
+                "@root" => DEFAULT_ROOT_ID,
+                id => id,
+            };
             // a parent entry (`id` and `agents`, no `handler_module`) names an agent the stock
             // tree wrote
             if o.contains_key("handler_module") {
@@ -152,21 +167,33 @@ mod tests {
         walk(&doc["agents"], DEFAULT_ROOT_ID, &mut out);
         let got: Vec<(&str, &str)> = out.iter().map(|(i, p, _)| (*i, *p)).collect();
         assert_eq!(got, TREE);
-        // disk position is the parent; every top entry names a stock agent: it places the team's
-        // agents beneath it (`user`, `cli_credentials`) or adds the team's lines to it
+        // disk position is the parent; the top entries: the root (the team's agents), and the
+        // stock bundles it adds the team's lines to, selected by bundle (base#1271), never by id
         assert!(out.iter().all(|(_, _, r)| !r.contains_key("parent_id")));
-        let parents: Vec<&str> = doc["agents"]
+        let parents: Vec<String> = doc["agents"]
             .as_array()
             .unwrap()
             .iter()
-            .map(|e| e["id"].as_str().unwrap())
+            .map(|e| match (e["id"].as_str(), e["bundle"].as_str()) {
+                (Some(id), None) => id.to_string(),
+                (None, Some(b)) => format!("bundle: {b}"),
+                _ => panic!("a top entry names an id or a bundle: {e}"),
+            })
             .collect();
-        assert_eq!(parents, ["user", "cli_credentials", "sidebar", "agents", "canvas_ws", "web", "mcp"]);
+        assert_eq!(
+            parents,
+            [
+                "@root",
+                "bundle: web_ws.tools",
+                "bundle: web.tools",
+                "bundle: web_mcp.tools"
+            ]
+        );
         for e in doc["agents"].as_array().unwrap() {
             let keys: Vec<&String> = e.as_object().unwrap().keys().collect();
             assert!(
-                keys == ["id", "agents"] || keys == ["id", "can"],
-                "a parent entry carries its id and its agents or its lines: {keys:?}"
+                keys == ["id", "agents"] || keys == ["bundle", "can"],
+                "a parent entry carries its id and its agents, a bundle entry its bundle and its lines: {keys:?}"
             );
         }
     }
@@ -237,15 +264,42 @@ mod tests {
         let mut out = Vec::new();
         walk(&doc["agents"], DEFAULT_ROOT_ID, &mut out);
         let ids: Vec<&str> = out.iter().map(|(i, _, _)| *i).collect();
-        let reg = out.iter().find(|(i, _, _)| *i == "bundles").map(|(_, _, r)| (*r).clone()).unwrap();
+        let reg = out
+            .iter()
+            .find(|(i, _, _)| *i == "bundles")
+            .map(|(_, _, r)| (*r).clone())
+            .unwrap();
         let lines = reg["rules"]["lines"].as_object().cloned().unwrap();
         assert!(!lines.is_empty());
         for (bundle, l) in lines {
             for target in l.as_object().unwrap().keys() {
+                // a team resource by its kind (`bundle:<handler_module>`, team #491 U4): the team
+                // declares an agent of that bundle, and the registry holds a line on it
+                if let Some(kind) = target.strip_prefix("bundle:") {
+                    let of_kind: Vec<&str> = out
+                        .iter()
+                        .filter(|(_, _, r)| r["handler_module"] == kind)
+                        .map(|(i, _, _)| *i)
+                        .collect();
+                    assert!(
+                        of_kind.iter().any(|i| reg["can"].get(*i).is_some()),
+                        "the rules give `{bundle}` `{target}`; the registry holds a line on none of the team's {of_kind:?}"
+                    );
+                    continue;
+                }
                 // a placeholder the registry fills from the child (`$parent`, `$provider`, `$store`,
                 // `$self`) or the root, or an id the trees declare
                 let known = ids.contains(&target.as_str())
-                    || ["user", "prompt_file", "memory", "@root", "$parent", "$provider", "$store", "$self"].contains(&target.as_str());
+                    || [
+                        "prompt_file",
+                        "memory",
+                        "@root",
+                        "$parent",
+                        "$provider",
+                        "$store",
+                        "$self",
+                    ]
+                    .contains(&target.as_str());
                 assert!(known, "the rules give `{bundle}` a line on `{target}`, which the team does not declare");
             }
         }
@@ -258,13 +312,9 @@ mod tests {
         if id == WS_ID {
             path.push(WEB_ID.to_string());
         }
-        while let Some((_, parent)) = TREE.iter().find(|(i, _)| *i == at) {
+        while let Some((_, parent)) = TREE.iter().find(|(i, p)| *i == at && *p != DEFAULT_ROOT_ID) {
             path.push(parent.to_string());
             at = parent;
-        }
-        // every top parent is the stock `user` or under it
-        if at != "user" {
-            path.push("user".into());
         }
         let mut p = dir.join(".fantastic/agents");
         for seg in path.iter().rev() {
@@ -328,8 +378,8 @@ mod tests {
     }
 
     /// FIRST RUN: a fresh directory gets every blueprint id on disk, under its parent, as
-    /// written, with the lines and the config the yaml says; the stock `user` and `web` get
-    /// the cap of the team's lines; a directory that has a kernel is not seeded again.
+    /// written, with the lines and the config the yaml says; the stock `web` gets the cap of
+    /// the team's lines; a directory that has a kernel is not seeded again.
     #[tokio::test(flavor = "multi_thread")]
     async fn the_first_run_seeds_the_fixed_ids_with_their_lines_and_config_from_the_yaml() {
         let dir = tempfile::TempDir::new().unwrap();
@@ -357,7 +407,7 @@ mod tests {
         // the lines and the config, by name
         let lead = disk_record(dir.path(), LEAD);
         assert_eq!(lead["memory_store_id"], "memory");
-        assert_eq!(lead["can"][DEFAULT_ROOT_ID], json!({"call": ["reflect"]}));
+        assert_eq!(lead["can"][DEFAULT_ROOT_ID]["call"], json!(["reflect"]));
         assert_eq!(
             lead["can"]["bundles"],
             json!({"call": crate::new_team::LEAD_BUNDLES_VERBS})
@@ -370,17 +420,26 @@ mod tests {
             disk_record(dir.path(), GITHUB)["can"]["github_credentials"],
             json!({"call": ["get"]})
         );
-        // the stock records, with the cap of the team's lines
-        let user = disk_record(dir.path(), "user");
-        assert_eq!(user["handler_module"], "user.tools");
-        assert_eq!(user["can"][DEFAULT_ROOT_ID], json!({"call": ["reflect"]}));
         // the page leg (the stock `canvas_ws`) holds the team's lines on the lead and its tools
         let leg = disk_record(dir.path(), WS_ID);
-        assert_eq!(leg["can"][LEAD], json!({"call": ["reflect", "watch", "history", "rows", "status", "send", "stop", "context_clear", "inquiries", "set"]}));
-        assert_eq!(leg["can"][TASKS], json!({"call": ["reflect", "watch", "list", "get"]}));
-        assert_eq!(leg["can"][GITHUB], json!({"call": ["reflect", "watch", "pr_status"]}));
+        assert_eq!(
+            leg["can"][LEAD],
+            json!({"call": ["reflect", "watch", "history", "rows", "status", "send", "stop", "context_clear", "inquiries", "set"]})
+        );
+        assert_eq!(
+            leg["can"][TASKS],
+            json!({"call": ["reflect", "watch", "list", "get"]})
+        );
+        assert_eq!(
+            leg["can"][GITHUB],
+            json!({"call": ["reflect", "watch", "pr_status"]})
+        );
         assert_eq!(leg["can"][BUNDLES], json!({"call": ["reflect", "watch"]}));
-        assert_eq!(leg["can"]["canvas_root"], stock_leg()["canvas_root"], "the stock line stays");
+        assert_eq!(
+            leg["can"]["canvas_root"],
+            stock_leg()["canvas_root"],
+            "the stock line stays"
+        );
         let web = disk_record(dir.path(), WEB_ID);
         assert!(
             web["can"]["canvas_root"].is_object(),
@@ -400,12 +459,23 @@ mod tests {
     #[test]
     fn the_seed_makes_the_worker_folders_on_every_start() {
         let dir = tempfile::TempDir::new().unwrap();
-        let (work, home) = (crate::worker_exec::work_dir(dir.path()), crate::worker_exec::sandbox_home(dir.path()));
+        let (work, home) = (
+            crate::worker_exec::work_dir(dir.path()),
+            crate::worker_exec::sandbox_home(dir.path()),
+        );
         assert!(seed(dir.path()).unwrap());
-        assert!(work.is_dir() && home.is_dir(), "{} {}", work.display(), home.display());
+        assert!(
+            work.is_dir() && home.is_dir(),
+            "{} {}",
+            work.display(),
+            home.display()
+        );
         std::fs::remove_dir_all(&work).unwrap();
         std::fs::remove_dir_all(dir.path().join("sandbox")).unwrap();
-        assert!(!seed(dir.path()).unwrap(), "the records are not written again");
+        assert!(
+            !seed(dir.path()).unwrap(),
+            "the records are not written again"
+        );
         assert!(work.is_dir() && home.is_dir());
     }
 
@@ -447,14 +517,17 @@ mod tests {
         seed(dir.path()).unwrap();
         let port = free_port();
         boot_and_stop_on(dir.path(), port).await;
-        let stock = dir.path().join(".fantastic/agents/user/agents/exec");
+        let stock = dir.path().join(".fantastic/agents/exec");
         assert!(stock.is_dir());
         // deleted by the operator (the lines on a deleted id go with it)
         let k = boot_at(dir.path(), Seed::Team, &[], Some(port)).await;
         for id in [WORKER_EXEC, "exec"] {
             let r = fantastic_kernel::test_support::send_settled(
                 &k,
-                vec![fantastic_kernel::Item::new("kernel", json!({"type": "delete_agent", "id": id}))],
+                vec![fantastic_kernel::Item::new(
+                    "kernel",
+                    json!({"type": "delete_agent", "id": id}),
+                )],
             )
             .await
             .remove(0)
@@ -497,9 +570,7 @@ mod tests {
         edit(on_disk(dir.path(), GITHUB), &|r| {
             r["repos"] = json!(["me/mine"])
         });
-        let files = dir
-            .path()
-            .join(".fantastic/agents/user/agents/files/agent.yaml");
+        let files = dir.path().join(".fantastic/agents/files/agent.yaml");
         edit(files, &|r| r["allow"] = json!(["docs"]));
         boot_and_stop_on(dir.path(), port).await;
         let live = boot_and_stop(dir.path()).await;
@@ -519,8 +590,7 @@ mod tests {
     }
 
     /// The lines on stock agents work from the records alone: the task registry's store
-    /// line, the page leg's inquiry line on `user` and the connector's key line (through
-    /// `user`, whose tree holds the store). An agent with no line is refused.
+    /// line and the connector's key line. An agent with no line is refused.
     #[tokio::test(flavor = "multi_thread")]
     async fn the_records_lines_on_stock_agents_are_admitted_and_nothing_else() {
         let dir = tempfile::TempDir::new().unwrap();
@@ -534,11 +604,7 @@ mod tests {
         )
         .await;
         assert!(r.get("error").is_none(), "tasks -> memory read: {r}");
-        for (who, target, verb) in [
-            (WORKER_EXEC, "memory", "read"),
-            (WS_ID, "memory", "read"),
-            (WS_ID, "user", "forward"),
-        ] {
+        for (who, target, verb) in [(WORKER_EXEC, "memory", "read"), (WS_ID, "memory", "read")] {
             let r = as_caller(&k, who, target, json!({"type": verb})).await;
             assert!(r.get("error").is_some(), "{who} -> {target} {verb}: {r}");
         }
@@ -557,10 +623,10 @@ mod tests {
         assert!(d.contains("its checks do not stop the merge"), "{d}");
     }
 
-    /// The lead's tools sit beside it under `user`, not under it: the lead reaches them only by
-    /// its written lines (never the connector's `merge`), holds no line on the connector's key
-    /// store, and the connector still reads its key (the cap is `user`'s tree). The page's leg
-    /// reaches each tool's renderer.
+    /// The lead's tools sit under it (team #491): the lead reaches them by position, the
+    /// connector's key store included (the owner's choice), and holds no written line on that
+    /// store, so it hands none out; the connector reads its key by its own line. The page's leg
+    /// reaches each tool's renderer and never the key.
     #[tokio::test(flavor = "multi_thread")]
     async fn the_lead_calls_its_tools_by_its_lines_only() {
         let dir = tempfile::TempDir::new().unwrap();
@@ -573,10 +639,20 @@ mod tests {
         for verb in ["issues", "pr_create", "push", "merge"] {
             assert!(may(LEAD, verb, GITHUB), "the lead's line: {verb}");
         }
-        assert!(!may(LEAD, "get", "github_credentials"), "the lead reads no key");
+        assert!(
+            may(LEAD, "get", "github_credentials"),
+            "the lead's own tree, by position"
+        );
+        assert!(
+            !may(WS_ID, "get", "github_credentials"),
+            "the page's leg reads no key"
+        );
         let lead = disk_record(dir.path(), LEAD);
         assert!(lead["can"].get("github_credentials").is_none(), "{lead}");
-        assert!(may(GITHUB, "get", "github_credentials"), "the connector reads its key");
+        assert!(
+            may(GITHUB, "get", "github_credentials"),
+            "the connector reads its key"
+        );
         for tool in [LEAD, TASKS, GITHUB, BUNDLES] {
             assert!(may(WS_ID, "reflect", tool), "the page leg -> {tool}");
         }
@@ -594,8 +670,14 @@ mod tests {
         let can = disk_record(dir.path(), WS_ID)["can"].clone();
         let mut want = stock_leg();
         want.insert(LEAD.to_string(), json!({"call": ["reflect", "watch", "history", "rows", "status", "send", "stop", "context_clear", "inquiries", "set"]}));
-        want.insert(TASKS.to_string(), json!({"call": ["reflect", "watch", "list", "get"]}));
-        want.insert(GITHUB.to_string(), json!({"call": ["reflect", "watch", "pr_status"]}));
+        want.insert(
+            TASKS.to_string(),
+            json!({"call": ["reflect", "watch", "list", "get"]}),
+        );
+        want.insert(
+            GITHUB.to_string(),
+            json!({"call": ["reflect", "watch", "pr_status"]}),
+        );
         want.insert(BUNDLES.to_string(), json!({"call": ["reflect", "watch"]}));
         assert_eq!(can, Value::Object(want), "{can}");
         for id in [LEAD, TASKS, GITHUB, BUNDLES] {
@@ -607,7 +689,10 @@ mod tests {
     fn stock_leg() -> Map<String, Value> {
         let dir = tempfile::TempDir::new().unwrap();
         fantastic_tui::seed_dir(&dir.path().join(".fantastic")).unwrap();
-        disk_record(dir.path(), WS_ID)["can"].as_object().cloned().unwrap()
+        disk_record(dir.path(), WS_ID)["can"]
+            .as_object()
+            .cloned()
+            .unwrap()
     }
 
     /// The coding CLI's leg (the stock `mcp`) sets a team up by calls: it fills in the shipped
@@ -618,36 +703,67 @@ mod tests {
         let dir = tempfile::TempDir::new().unwrap();
         assert!(seed(dir.path()).unwrap());
         let k = boot_at(dir.path(), Seed::Team, &[], None).await;
-        let may = |verb: &str, target: &str| k.may_call(&AgentId::from("mcp"), verb, &AgentId::from(target));
+        let may = |verb: &str, target: &str| {
+            k.may_call(&AgentId::from("mcp"), verb, &AgentId::from(target))
+        };
         assert!(may("pull", TASKS) && may("add", TASKS));
         assert!(may("reflect", DEFAULT_ROOT_ID));
-        assert!(!may("create_agent", DEFAULT_ROOT_ID), "the root: reflect only");
+        assert!(
+            !may("create_agent", DEFAULT_ROOT_ID),
+            "the root: reflect only"
+        );
         for (stock, verb) in [("exec", "run"), ("files", "read"), ("files", "write")] {
             assert!(!may(verb, stock), "{stock} {verb}");
         }
         let pass = json!({"type": "complete", "rid": "r1", "messages": [{"role": "user", "content": "hi"}]});
         let unset = as_caller(&k, LEAD, "provider", pass).await;
-        assert!(unset.to_string().contains("endpoint"), "the shipped provider is unconfigured: {unset}");
-        let set = as_caller(&k, "mcp", DEFAULT_ROOT_ID, json!({"type": "update_agent", "id": "provider",
-            "endpoint": "http://127.0.0.1:9/v1/messages", "model": "m"})).await;
+        assert!(
+            unset.to_string().contains("endpoint"),
+            "the shipped provider is unconfigured: {unset}"
+        );
+        let set = as_caller(
+            &k,
+            "mcp",
+            DEFAULT_ROOT_ID,
+            json!({"type": "update_agent", "id": "provider",
+            "endpoint": "http://127.0.0.1:9/v1/messages", "model": "m"}),
+        )
+        .await;
         assert!(set.get("error").is_none(), "{set}");
-        let made = as_caller(&k, "mcp", DEFAULT_ROOT_ID, json!({"type": "create_agent", "parent_id": "provider",
-            "id": "provider_keys", "handler_module": "credential_store.tools", "backend": "env"})).await;
+        let made = as_caller(
+            &k,
+            "mcp",
+            DEFAULT_ROOT_ID,
+            json!({"type": "create_agent", "parent_id": "provider",
+            "id": "provider_keys", "handler_module": "credential_store.tools", "backend": "env"}),
+        )
+        .await;
         assert_eq!(made["id"], "provider_keys", "its key store: {made}");
-        let other = as_caller(&k, "mcp", DEFAULT_ROOT_ID, json!({"type": "create_agent", "parent_id": "user",
-            "id": "shell", "handler_module": "exec_bridge.tools"})).await;
+        let other = as_caller(
+            &k,
+            "mcp",
+            DEFAULT_ROOT_ID,
+            json!({"type": "create_agent", "parent_id": DEFAULT_ROOT_ID,
+            "id": "shell", "handler_module": "exec_bridge.tools"}),
+        )
+        .await;
         assert!(other.get("error").is_some(), "no exec bridge: {other}");
         // the person sets the registry's rules
         let rules = json!({"create": {"lead": ["worker"]}, "lines": {"worker": {"$parent": {"call": ["send"]}}}});
-        let set = as_caller(&k, "mcp", DEFAULT_ROOT_ID, json!({"type": "update_agent", "id": "bundles", "rules": rules})).await;
+        let set = as_caller(
+            &k,
+            "mcp",
+            DEFAULT_ROOT_ID,
+            json!({"type": "update_agent", "id": "bundles", "rules": rules}),
+        )
+        .await;
         assert!(set.get("error").is_none(), "{set}");
         k.stop().await;
     }
 
-    /// The worker's tools are children of `user`, outside the lead's tree: the page's leg holds
-    /// lines on the lead (and so its whole tree), and it may call none of their verbs (its stock
-    /// `answer_inquiry` line on `user` lets it read them, as base's reflect does). The lead holds
-    /// its own lines on them.
+    /// The worker's tools sit under the lead (team #491): the page's leg holds a line on the
+    /// lead's whole tree, and none of its verbs runs a command or writes a file there. The lead
+    /// holds its own lines on them.
     #[tokio::test(flavor = "multi_thread")]
     async fn the_page_leg_is_refused_on_the_workers_tools() {
         let dir = tempfile::TempDir::new().unwrap();
@@ -655,7 +771,10 @@ mod tests {
         let k = boot_at(dir.path(), Seed::Team, &[], None).await;
         for (tool, verb) in [(WORKER_EXEC, "run"), (WORKER_FILES, "write")] {
             assert!(k.exists(tool), "{tool} is made");
-            assert!(!k.may_call(&AgentId::from(WS_ID), verb, &AgentId::from(tool)), "{WS_ID} -> {tool} {verb}");
+            assert!(
+                !k.may_call(&AgentId::from(WS_ID), verb, &AgentId::from(tool)),
+                "{WS_ID} -> {tool} {verb}"
+            );
             // the lead holds its own line on the tool
             let ok = as_caller(&k, LEAD, tool, json!({"type": "reflect"})).await;
             assert!(ok.get("error").is_none(), "{LEAD} -> {tool} reflect: {ok}");

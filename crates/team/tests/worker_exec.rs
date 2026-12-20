@@ -373,9 +373,10 @@ fn sandbox_path_check_rejects_foreign_homes() {
     ));
 }
 
-/// #481: every line on the worker's exec in the blueprint (the lead's, the project lead's, the
-/// rule lines each hands down, the worker's) holds the ten verbs that run, start, read, drive
-/// and stop a job, a terminal job included.
+/// #481: every line on the worker's exec in the blueprint (the lead's, the registry's, and the
+/// rule lines by its kind, `bundle:exec_bridge.tools` (team #491 U4), for lead, project_lead
+/// and worker) holds the ten verbs that run, start, read, drive and stop a job, a terminal job
+/// included.
 #[test]
 fn every_worker_exec_line_holds_the_ten_verbs() {
     fn lines(v: &Value, out: &mut Vec<Value>) {
@@ -383,7 +384,9 @@ fn every_worker_exec_line_holds_the_ten_verbs() {
             Value::Array(a) => a.iter().for_each(|x| lines(x, out)),
             Value::Object(o) => {
                 for (k, x) in o {
-                    if k == fantastic_team::new_team::WORKER_EXEC && x.get("call").is_some() {
+                    let exec = k == fantastic_team::new_team::WORKER_EXEC
+                        || k == "bundle:exec_bridge.tools";
+                    if exec && x.get("call").is_some() {
                         out.push(x.clone());
                     } else {
                         lines(x, out);
@@ -399,8 +402,11 @@ fn every_worker_exec_line_holds_the_ten_verbs() {
             .unwrap();
     let mut found = Vec::new();
     lines(&doc, &mut found);
-    // the lead, the project lead, and the rule lines for lead, project_lead and worker
-    assert!(found.len() >= 5, "the blueprint's worker_exec lines: {found:?}");
+    // the lead, the registry, and the rule lines for lead, project_lead and worker
+    assert!(
+        found.len() >= 5,
+        "the blueprint's worker_exec lines: {found:?}"
+    );
     let want = json!({"call": ["run", "start", "status", "tail", "grep", "output", "write", "resize", "interrupt", "stop"]});
     for l in &found {
         assert_eq!(l, &want);

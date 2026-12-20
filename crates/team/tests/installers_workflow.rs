@@ -54,10 +54,7 @@ fn installers_run_by_hand_only() {
     let keys: Vec<&str> = on.keys().filter_map(Value::as_str).collect();
     assert_eq!(keys, ["workflow_dispatch"]);
     let perms = key(&doc, "permissions").expect("permissions:");
-    assert_eq!(
-        key(perms, "contents").and_then(Value::as_str),
-        Some("read")
-    );
+    assert_eq!(key(perms, "contents").and_then(Value::as_str), Some("read"));
     assert_eq!(perms.as_mapping().unwrap().len(), 1, "{perms:?}");
 }
 
@@ -127,5 +124,8 @@ fn installers_build_through_the_scripts_unsigned() {
     ] {
         assert!(!text.contains(word), "{word} in installers.yml");
     }
-    assert!(!text.contains("gh release"), "the workflow publishes nothing");
+    assert!(
+        !text.contains("gh release"),
+        "the workflow publishes nothing"
+    );
 }

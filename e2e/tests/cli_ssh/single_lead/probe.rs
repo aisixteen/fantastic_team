@@ -1,5 +1,5 @@
 //! cli_ssh/single_lead: one lead, its workspace split across this host and a clean box (A: the
-//! lead laid as a record file; B waits for fantastic#518). Here it fixes adder.py and pushes; on
+//! lead laid as a record file; B, fantastic's `ai` recipe, is gone: base#1165). Here it fixes adder.py and pushes; on
 //! the box (ssh through its host exec) it clones, pulls, fixes muler.py, commits and pushes; then
 //! the folds.
 
@@ -40,7 +40,7 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     b.end(t, v, "A: ", true, true).await;
     t.team_mut().stop().await;
     b.removed(v, "A: ");
-    println!("  B: skipped until fantastic#518 (the recipe makes a provider-only root)");
+    println!("  B: none: fantastic's `ai` recipe is gone (base#1165)");
     let m = t.model();
     v.check("the scripted model played exactly A's turns, none past them", m.served() == per_run && m.overrun() == 0, format!("served {} of {per_run}", m.served()));
     Ok(())

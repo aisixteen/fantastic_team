@@ -33,18 +33,18 @@ AR=$($FANTASTIC kernel_state create_agent handler_module=agentic_resources.tools
 
 ### Test 1: the kernel lists the bundles the caller may create (none is built in)
 
-The list is the base's filtered `reflect`, not a verb of the registry. The operator holds the
-create line of the stock `user`:
+The list is the base's filtered `reflect`, not a verb of the registry, asked of the root (the
+operator is ungated):
 
 ```bash
-$FANTASTIC user reflect bundles=all tree=none | jq -e '[.bundles[].name] | index("writer") != null'
+$FANTASTIC kernel_state reflect bundles=all tree=none | jq -e '[.bundles[].name] | index("writer") != null'
 ```
 
 ### Test 2: the kernel's reflect shows a bundle's own card; an unknown name lists nothing
 
 ```bash
-$FANTASTIC user reflect bundles=all tree=none 'bundle_names=["writer"]' | jq -e '.bundles[0].record.post_system_prompt == "You write clearly and briefly."'
-$FANTASTIC user reflect bundles=all tree=none 'bundle_names=["ghost"]' | jq -e '.bundles | length == 0'
+$FANTASTIC kernel_state reflect bundles=all tree=none 'bundle_names=["writer"]' | jq -e '.bundles[0].record.post_system_prompt == "You write clearly and briefly."'
+$FANTASTIC kernel_state reflect bundles=all tree=none 'bundle_names=["ghost"]' | jq -e '.bundles | length == 0'
 ```
 
 ### Test 3: create makes an agent on the bundle and the root's reflect lists it

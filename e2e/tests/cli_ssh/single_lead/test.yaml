@@ -1,6 +1,6 @@
 id: single_lead
 group: cli_ssh
-title: 'one lead, its workspace split across this host and a clean box it works on with ssh through its host exec (A: the lead laid as a record file; B waits for fantastic#518)'
+title: 'one lead, its workspace split across this host and a clean box it works on with ssh through its host exec (A: the lead laid as a record file; B, fantastic''s `ai` recipe, is gone: base#1165)'
 runner: probe.rs
 runtimes: [rust]
 costs: free

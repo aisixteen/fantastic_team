@@ -103,12 +103,18 @@ pub fn requests(rows: &[Value]) -> Vec<Request> {
         let (was, is) = (bytes_of(&prev), bytes_of(now));
         let bytes: BTreeMap<String, u64> = is
             .iter()
-            .map(|(k, v)| (k.clone(), v.saturating_sub(was.get(k).copied().unwrap_or(0))))
+            .map(|(k, v)| {
+                (
+                    k.clone(),
+                    v.saturating_sub(was.get(k).copied().unwrap_or(0)),
+                )
+            })
             .filter(|(_, v)| *v > 0)
             .collect();
         let w = &a["window"];
         let (cache_read, cache_write) = (opt(w, "cache_read"), opt(w, "cache_write"));
-        let prompt = opt(w, "prompt").map(|i| i + cache_read.unwrap_or(0) + cache_write.unwrap_or(0));
+        let prompt =
+            opt(w, "prompt").map(|i| i + cache_read.unwrap_or(0) + cache_write.unwrap_or(0));
         let output = prompt.and(opt(&a["used"]["pass"]["pass"]["accepted"], "completion"));
         let tokens = prompt.map(|p| share(p, &bytes)).unwrap_or_default();
         out.push(Request {
@@ -135,7 +141,11 @@ fn add_into(to: &mut BTreeMap<String, u64>, from: &BTreeMap<String, u64>) {
 }
 
 fn map_of(m: &BTreeMap<String, u64>) -> Value {
-    Value::Object(m.iter().map(|(k, v)| (k.clone(), json!(v))).collect::<Map<_, _>>())
+    Value::Object(
+        m.iter()
+            .map(|(k, v)| (k.clone(), json!(v)))
+            .collect::<Map<_, _>>(),
+    )
 }
 
 fn opt_sum(it: impl Iterator<Item = Option<u64>>) -> Option<u64> {
@@ -237,13 +247,22 @@ mod tests {
     fn rows() -> Vec<Value> {
         vec![
             json!({"id": 1, "role": "user", "attributes": {"ts": 1}}),
-            row(2, json!({"input": 100, "output": 7, "cache_write": 50}),
-                json!({"requests": 1, "bytes": {"system_text": 300, "row": 0, "new_input": 300}, "folds": 0, "recalls": 0, "refolds": 0})),
+            row(
+                2,
+                json!({"input": 100, "output": 7, "cache_write": 50}),
+                json!({"requests": 1, "bytes": {"system_text": 300, "row": 0, "new_input": 300}, "folds": 0, "recalls": 0, "refolds": 0}),
+            ),
             json!({"id": 3, "role": "user", "attributes": {"ts": 2}}),
-            row(4, json!({"input": 10, "output": 3, "cache_read": 140}),
-                json!({"requests": 2, "bytes": {"system_text": 600, "row": 400, "new_input": 500}, "folds": 1, "recalls": 0, "refolds": 0})),
-            row(6, json!({"input": 33, "output": 1}),
-                json!({"requests": 3, "bytes": {"system_text": 900, "row": 500, "new_input": 600}, "folds": 1, "recalls": 2, "refolds": 1})),
+            row(
+                4,
+                json!({"input": 10, "output": 3, "cache_read": 140}),
+                json!({"requests": 2, "bytes": {"system_text": 600, "row": 400, "new_input": 500}, "folds": 1, "recalls": 0, "refolds": 0}),
+            ),
+            row(
+                6,
+                json!({"input": 33, "output": 1}),
+                json!({"requests": 3, "bytes": {"system_text": 900, "row": 500, "new_input": 600}, "folds": 1, "recalls": 2, "refolds": 1}),
+            ),
         ]
     }
 
@@ -264,10 +283,24 @@ mod tests {
         assert_eq!(r.len(), 3);
         assert_eq!(r[0].row, 2);
         // the first request carries its totals whole; a part with no bytes is left out
-        assert_eq!(r[0].bytes, [("new_input".into(), 300), ("system_text".into(), 300)].into());
+        assert_eq!(
+            r[0].bytes,
+            [("new_input".into(), 300), ("system_text".into(), 300)].into()
+        );
         assert_eq!(r[0].prompt, Some(150));
-        assert_eq!(r[0].tokens, [("new_input".into(), 75), ("system_text".into(), 75)].into());
-        assert_eq!(r[1].bytes, [("new_input".into(), 200), ("row".into(), 400), ("system_text".into(), 300)].into());
+        assert_eq!(
+            r[0].tokens,
+            [("new_input".into(), 75), ("system_text".into(), 75)].into()
+        );
+        assert_eq!(
+            r[1].bytes,
+            [
+                ("new_input".into(), 200),
+                ("row".into(), 400),
+                ("system_text".into(), 300)
+            ]
+            .into()
+        );
         assert_eq!(r[1].prompt, Some(150));
         assert_eq!(r[1].tokens.values().sum::<u64>(), 150);
         assert_eq!((r[1].folds, r[1].recalls, r[1].refolds), (1, 0, 0));
@@ -294,16 +327,38 @@ mod tests {
         assert_eq!(t["prompt"], 150 + 150 + 33);
         assert_eq!(t["cache_read"], 140);
         assert_eq!(t["cache_write"], 50);
-        assert_eq!(t["bytes"], json!({"new_input": 600, "row": 500, "system_text": 900}));
-        let tok: u64 = t["tokens"].as_object().unwrap().values().map(|v| v.as_u64().unwrap()).sum();
+        assert_eq!(
+            t["bytes"],
+            json!({"new_input": 600, "row": 500, "system_text": 900})
+        );
+        let tok: u64 = t["tokens"]
+            .as_object()
+            .unwrap()
+            .values()
+            .map(|v| v.as_u64().unwrap())
+            .sum();
         assert_eq!(tok, 333);
-        assert_eq!((t["folds"].clone(), t["recalls"].clone(), t["refolds"].clone()), (json!(1), json!(2), json!(1)));
+        assert_eq!(
+            (
+                t["folds"].clone(),
+                t["recalls"].clone(),
+                t["refolds"].clone()
+            ),
+            (json!(1), json!(2), json!(1))
+        );
         // a provider that gives no usage: the tokens are absent, not zero
-        let bare = vec![row(2, json!({}), json!({"requests": 1, "bytes": {"row": 10}, "folds": 0, "recalls": 0, "refolds": 0}))];
+        let bare = vec![row(
+            2,
+            json!({}),
+            json!({"requests": 1, "bytes": {"row": 10}, "folds": 0, "recalls": 0, "refolds": 0}),
+        )];
         let l = ledger(&bare);
         assert!(l["total"]["prompt"].is_null());
         assert!(l["total"]["cache_read"].is_null());
-        assert!(l["total"]["output"].is_null(), "no window, no output either: {l}");
+        assert!(
+            l["total"]["output"].is_null(),
+            "no window, no output either: {l}"
+        );
         assert_eq!(l["total"]["unmetered"], 1);
         assert!(report_line(&l).contains("no token counts from the provider"));
         assert!(report_line(&ledger(&rows())).contains("folds 1, recalls 2, refolds 1"));
@@ -311,7 +366,10 @@ mod tests {
 
     #[test]
     fn rows_without_totals_make_no_request() {
-        let l = ledger(&[json!({"id": 1, "role": "assistant"}), json!({"id": 2, "role": "user", "attributes": {"ts": 1}})]);
+        let l = ledger(&[
+            json!({"id": 1, "role": "assistant"}),
+            json!({"id": 2, "role": "user", "attributes": {"ts": 1}}),
+        ]);
         assert_eq!(l["total"]["requests"], 0);
         assert!(l["requests"].as_array().unwrap().is_empty());
     }

@@ -1,14 +1,21 @@
-//! The `webui` word: `fantastic_team webui [--port N] [--host ADDR]` serves the team
-//! page from the binary, the way fantastic's `canvas` serves the canvas.
+//! The `webui` word: `fantastic_team webui [--port N] [--host ADDR]` serves the team page from
+//! the binary, the way fantastic's `canvas` serves the canvas.
 //!
 //! The word is cut out by [`split`] and its flags are passed to fantastic's
 //! `--headless --port --host`; the browser is the View.
 //!
 //! `webui` and `canvas` together are refused: both serve the one canvas page on the one web host.
+//!
+//! THE PAGE IT ANNOUNCES is found by bundle and position (#920), never by an id: the main canvas
+//! (a `canvas.tools` no other canvas holds, a `main` one first) on the canvas page a web host
+//! holds (a `canvas_page.tools` directly under a `web.tools`), as base's desktop app finds them.
+//! The word reads them from the state folder the first run seeded, before the boot: no root field
+//! names either (base#920).
 
-/// The page the web host serves: fantastic's own canvas page (its `kernels | agents | canvas` layout
-/// and the `fit | col | spatial` switch) on the stock `canvas_root`; the team has no page of its own.
-pub const PAGE_PATH: &str = "/canvas_page/file/index.html";
+use std::path::Path;
+
+use fantastic_tui::find;
+use serde_json::Value;
 
 /// What `webui` was given.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -22,25 +29,96 @@ pub struct WebUi {
 /// Why the two are refused together.
 pub const WITH_CANVAS: &str = "`webui` and `canvas` cannot run together: both put a socket leg on the web host's one /{host_id}/ws route and the second would win; run one of them";
 
-/// The page the web host serves for `webui`, at the authority a browser dials for `host`, open on
-/// canvas `canvas`: base's page names its canvas in the URL and has no default (fantastic#1125).
-pub fn page_url(host: &str, port: u16, canvas: &str) -> String {
+/// The page of canvas `canvas` on the canvas page `page`, at the authority a browser dials for
+/// `host` on `port`: base's page names its canvas in the URL and has no default (fantastic#1125,
+/// a bare page URL is refused since fantastic#1271).
+pub fn page_url(host: &str, port: u16, page: &str, canvas: &str) -> String {
     format!(
-        "http://{}{PAGE_PATH}?canvas={canvas}",
+        "http://{}/{page}/file/index.html?canvas={canvas}",
         fantastic_tui::canvas_authority(host, port)
     )
 }
 
-/// The main canvas: the root's `canvas_id`, as base's stock blueprint gives it to the root at
-/// boot (the field, never an id); read before the boot, when a fresh folder has no root yet.
-pub fn main_canvas() -> Result<String, String> {
-    let field = fantastic_tui::ids::CANVAS;
-    fantastic_tui::root_fields()?
-        .get(field)
-        .and_then(serde_json::Value::as_str)
-        .filter(|s| !s.is_empty())
-        .map(str::to_string)
-        .ok_or_else(|| format!("the blueprint's root names no `{field}`"))
+/// One agent the state folder holds: its id, its parent (none at the top: the root's), its
+/// bundle and whether its record says `main: true`. Disk position is the parent.
+#[derive(Debug, Clone)]
+struct Held {
+    id: String,
+    parent: Option<String>,
+    bundle: String,
+    main: bool,
+}
+
+/// Every agent record under `state/agents`, parents first, each level in name order.
+fn held(state: &Path) -> Result<Vec<Held>, String> {
+    fn walk(dir: &Path, parent: Option<&str>, out: &mut Vec<Held>) -> Result<(), String> {
+        let rd = match std::fs::read_dir(dir) {
+            Ok(rd) => rd,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(e) => return Err(format!("{}: {e}", dir.display())),
+        };
+        let mut at: Vec<std::path::PathBuf> = rd
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.join("agent.yaml").is_file())
+            .collect();
+        at.sort();
+        for p in at {
+            let file = p.join("agent.yaml");
+            let text =
+                std::fs::read_to_string(&file).map_err(|e| format!("{}: {e}", file.display()))?;
+            let rec: Value =
+                serde_yaml::from_str(&text).map_err(|e| format!("{}: {e}", file.display()))?;
+            let id = rec["id"]
+                .as_str()
+                .map(str::to_string)
+                .unwrap_or_else(|| p.file_name().unwrap_or_default().to_string_lossy().into());
+            out.push(Held {
+                id: id.clone(),
+                parent: parent.map(str::to_string),
+                bundle: rec["handler_module"].as_str().unwrap_or_default().into(),
+                main: rec["main"].as_bool() == Some(true),
+            });
+            walk(&p.join("agents"), Some(&id), out)?;
+        }
+        Ok(())
+    }
+    let mut out = Vec::new();
+    walk(&state.join("agents"), None, &mut out)?;
+    Ok(out)
+}
+
+/// The page `webui` announces for the state folder `state`, at `host` on `port`: the main canvas
+/// (the canvases no other canvas holds, a `main` one first, then in id order) on the canvas page
+/// the first web host holding one holds (each by its bundle, `fantastic_tui::find`'s names), or
+/// why there is none.
+pub fn main_page(state: &Path, host: &str, port: u16) -> Result<String, String> {
+    let all = held(state)?;
+    let bundle_of = |id: &str| all.iter().find(|a| a.id == id).map(|a| a.bundle.as_str());
+    let of = |b: &str| {
+        let mut ids: Vec<&Held> = all.iter().filter(|a| a.bundle == b).collect();
+        ids.sort_by(|a, b| a.id.cmp(&b.id));
+        ids
+    };
+    let mut tops: Vec<&Held> = of(find::CANVAS)
+        .into_iter()
+        .filter(|c| c.parent.as_deref().and_then(bundle_of) != Some(find::CANVAS))
+        .collect();
+    tops.sort_by_key(|c| !c.main);
+    let canvas = tops
+        .first()
+        .map(|c| c.id.clone())
+        .ok_or_else(|| format!("the tree holds no canvas (`{}`)", find::CANVAS))?;
+    let page = of(find::WEB)
+        .iter()
+        .find_map(|w| {
+            of(find::PAGE)
+                .into_iter()
+                .find(|p| p.parent.as_deref() == Some(w.id.as_str()))
+        })
+        .map(|p| p.id.clone())
+        .ok_or_else(|| format!("no web host holds a canvas page (`{}`)", find::PAGE))?;
+    Ok(page_url(host, port, &page, &canvas))
 }
 
 /// Cut `webui [--port N] [--host ADDR]` out of `argv`. Returns what it was given (none
@@ -61,8 +139,17 @@ pub fn split(argv: &[String]) -> Result<(Option<WebUi>, Vec<String>), String> {
                 .ok_or_else(|| what.to_string())
         };
         match flag {
-            "--port" => w.port = Some(fantastic_tui::port_of(value("--port needs a number")?, "--port")?),
-            "--host" => w.bind = Some(fantastic_tui::bind_of(value("--host needs an IP address")?)?),
+            "--port" => {
+                w.port = Some(fantastic_tui::port_of(
+                    value("--port needs a number")?,
+                    "--port",
+                )?)
+            }
+            "--host" => {
+                w.bind = Some(fantastic_tui::bind_of(value(
+                    "--host needs an IP address",
+                )?)?)
+            }
             _ => break,
         }
         i += 2;
@@ -97,7 +184,7 @@ mod tests {
             "",
             "--headless",
             "canvas --port 8123",
-            "ai anthropic --model m",
+            "--statedir /s --workdir /w",
         ] {
             assert_eq!(split(&s(line)).unwrap(), (None, s(line)));
         }
@@ -129,9 +216,9 @@ mod tests {
 
     #[test]
     fn the_other_words_go_to_fantastic_headless() {
-        let (w, rest) = split(&s("ai anthropic --model m webui --port 5")).unwrap();
+        let (w, rest) = split(&s("--statedir /s webui --port 5")).unwrap();
         assert_eq!(w.unwrap().port, Some(5));
-        assert_eq!(rest, s("--headless ai anthropic --model m"));
+        assert_eq!(rest, s("--headless --statedir /s"));
         let (_, rest) = split(&s("webui --headless")).unwrap();
         assert_eq!(rest, s("--headless"), "--headless is not doubled");
         // a flag after another word is that word's, left for fantastic to judge
@@ -164,7 +251,7 @@ mod tests {
         for line in [
             "webui canvas",
             "canvas webui --port 5",
-            "webui --port 5 ai canvas",
+            "webui --port 5 --statedir /s canvas",
         ] {
             assert_eq!(split(&s(line)).unwrap_err(), WITH_CANVAS, "{line}");
         }
@@ -175,21 +262,84 @@ mod tests {
     #[test]
     fn the_page_url_names_a_dialable_host() {
         assert_eq!(
-            page_url("127.0.0.1", 8123, "canvas_root"),
-            "http://127.0.0.1:8123/canvas_page/file/index.html?canvas=canvas_root"
+            page_url("127.0.0.1", 8123, "pg", "c1"),
+            "http://127.0.0.1:8123/pg/file/index.html?canvas=c1"
         );
         assert_eq!(
-            page_url("0.0.0.0", 8123, "c2"),
-            "http://localhost:8123/canvas_page/file/index.html?canvas=c2"
+            page_url("0.0.0.0", 8123, "pg", "c2"),
+            "http://localhost:8123/pg/file/index.html?canvas=c2"
         );
         assert_eq!(
-            page_url("::1", 8123, "canvas_root"),
-            "http://[::1]:8123/canvas_page/file/index.html?canvas=canvas_root"
+            page_url("::1", 8123, "pg", "c1"),
+            "http://[::1]:8123/pg/file/index.html?canvas=c1"
+        );
+    }
+
+    /// Write `rec` as the record at `rel` (`a/agents/b`) under `state/agents`.
+    fn put(state: &Path, rel: &str, rec: &str) {
+        let d = state.join("agents").join(rel);
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::write(d.join("agent.yaml"), rec).unwrap();
+    }
+
+    /// The main canvas and the canvas page are found by bundle and position: a sub-canvas and a
+    /// canvas page outside a web host are not picked, a `main` canvas comes first, and no id is
+    /// known to the code.
+    #[test]
+    fn the_main_page_is_found_by_bundle_and_position() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let s = dir.path();
+        put(
+            s,
+            "a_canvas",
+            "id: a_canvas\nhandler_module: canvas.tools\n",
+        );
+        put(
+            s,
+            "m_canvas",
+            "id: m_canvas\nhandler_module: canvas.tools\nmain: true\n",
+        );
+        put(
+            s,
+            "a_canvas/agents/inner",
+            "id: inner\nhandler_module: canvas.tools\nmain: true\n",
+        );
+        put(
+            s,
+            "stray_page",
+            "id: stray_page\nhandler_module: canvas_page.tools\n",
+        );
+        put(s, "host", "id: host\nhandler_module: web.tools\n");
+        put(
+            s,
+            "host/agents/pg",
+            "id: pg\nhandler_module: canvas_page.tools\n",
+        );
+        assert_eq!(
+            main_page(s, "127.0.0.1", 9).unwrap(),
+            "http://127.0.0.1:9/pg/file/index.html?canvas=m_canvas"
         );
     }
 
     #[test]
-    fn the_main_canvas_is_the_one_the_blueprint_root_names() {
-        assert_eq!(main_canvas().unwrap(), "canvas_root");
+    fn no_canvas_or_no_page_is_said_by_bundle() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let s = dir.path();
+        let e = main_page(s, "127.0.0.1", 9).unwrap_err();
+        assert!(e.contains("canvas.tools"), "{e}");
+        put(s, "c", "id: c\nhandler_module: canvas.tools\n");
+        let e = main_page(s, "127.0.0.1", 9).unwrap_err();
+        assert!(e.contains("canvas_page.tools"), "{e}");
+    }
+
+    /// The stock tree a first run seeds: its main canvas on the canvas page its web host holds.
+    #[test]
+    fn a_seeded_folder_announces_its_main_canvas_page() {
+        let dir = tempfile::TempDir::new().unwrap();
+        crate::hydrate::seed(dir.path()).unwrap();
+        assert_eq!(
+            main_page(&dir.path().join(".fantastic"), "127.0.0.1", 8123).unwrap(),
+            "http://127.0.0.1:8123/canvas_page/file/index.html?canvas=canvas_root"
+        );
     }
 }

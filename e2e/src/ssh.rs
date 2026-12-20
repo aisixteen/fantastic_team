@@ -248,10 +248,7 @@ impl BoxRun {
                 e.to_string(),
             );
         }
-        let server = tmp
-            .as_ref()
-            .map(|d| d.join("server"))
-            .unwrap_or_default();
+        let server = tmp.as_ref().map(|d| d.join("server")).unwrap_or_default();
         let _ = std::process::Command::new("git")
             .arg("clone")
             .arg("-q")
@@ -335,7 +332,10 @@ impl BoxRun {
 pub async fn hand(t: &TeamCtx, lead: &str, text: &str, upto: Option<usize>, wait_s: f64) -> bool {
     let r = t
         .team()
-        .send(lead, json!({"type": "send", "client_id": "cli", "text": text}))
+        .send(
+            lead,
+            json!({"type": "send", "client_id": "cli", "text": text}),
+        )
         .await;
     let served = cli::wait_served(t, wait_s, upto).await;
     r["status"] == "completed" && served

@@ -1,6 +1,6 @@
 id: window_per_platform
 group: app
-title: 'the packaged window opens on the web UI, and closing it stops the headless child (#37)'
+title: 'the packaged window opens on the web UI, and closing it ends the app, the kernel running in its own process (#37)'
 runner: probe.rs
 runtimes: [rust]
 costs: free

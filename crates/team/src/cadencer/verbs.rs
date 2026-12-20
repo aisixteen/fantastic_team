@@ -59,7 +59,7 @@ pub struct Tick {
     pub tree: Vec<TreeNode>,
 }
 
-/// Change the settings; the sender must be the parent, maintainer, user, the CLI or the team page. They are persisted in the agent record and restored at boot. Returns the settings.
+/// Change the cadencer's own settings, for its whole scope (its parent's subtree). They are persisted in the agent record and restored at boot. Returns the settings.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Set {
@@ -72,28 +72,17 @@ pub struct Set {
     pub stall_after: Option<u64>,
     /// Whether a quiet lead gets only changes and a heartbeat.
     pub quiet: Option<bool>,
-    /// A lead whose digests `on` switches.
-    #[schemars(length(min = 1))]
-    pub lead: Option<String>,
-    /// With `lead`: whether its digests are sent.
-    #[serde(default = "yes")]
-    pub on: bool,
 }
 
-/// Name the parent (kept as `cadencer_parent`, persisted in the agent record and restored at boot); the timer restarts. Returns {parent}.
+/// Restart the timer with the current settings, persisted in the agent record and restored at boot. Returns {}.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct Configure {
-    /// The parent's id.
-    #[schemars(length(min = 1))]
-    pub parent: Option<String>,
-}
+pub struct Configure {}
 
-/// The cadencer's state. Returns {settings, ticks, last_beat_s, next_beat_s, digests_sent, digest_bytes_per_hour, load}; load is the bundles registry's counts (workers busy/idle/stalled per group, tasks held/in_review/done/blocked/queued, done_last_hour) and carries no mode.
+/// The cadencer's state. Returns {settings, ticks, last_beat_s, next_beat_s, digests_sent, digest_bytes_per_hour, load}; load is the bundles registry's counts (workers busy/idle/stalled per group, tasks held/done/blocked/queued, done_last_hour) and carries no mode.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Status {}
-
 
 fantastic_kernel::verbs! {
     texts: crate::cadencer::SCHEMA_TEXTS;

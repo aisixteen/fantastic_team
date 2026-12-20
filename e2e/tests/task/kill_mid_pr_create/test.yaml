@@ -1,0 +1,10 @@
+id: kill_mid_pr_create
+group: task
+title: 'A pr_create made again after a kill -9 answers the pull request the first one opened: the forge holds one'
+runner: probe.rs
+runtimes: [rust]
+costs: free
+timeout: 240
+plug: scripted
+setup: provider_{{provider_shape}} team_forge
+hard_stop_minutes: 6

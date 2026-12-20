@@ -59,49 +59,19 @@ async fn configure_survives_restart() {
     let dir = tempfile::tempdir().unwrap();
     let kernel = boot_at(dir.path(), Seed::Stock, &[], None).await;
     create_cadencer(&kernel).await;
-    call(
-        &kernel,
-        "cad",
-        json!({"type": "configure", "parent": "lead"}),
-    )
-    .await;
+    call(&kernel, "cad", json!({"type": "configure"})).await;
 
     let kernel = kernel.restart().await;
 
-    // The record holds the parent under `cadencer_parent`, never `parent`.
+    // The record keeps the settings, never a `parent` of the cadencer's own.
     let yaml =
         std::fs::read_to_string(dir.path().join(".fantastic/agents/cad/agent.yaml")).unwrap();
     let rec: serde_yaml::Value = serde_yaml::from_str(&yaml).unwrap();
-    assert_eq!(rec["cadencer_parent"], "lead", "record: {yaml}");
     assert_ne!(rec["parent"], "lead", "record: {yaml}");
 
-    // The restored parent is still accepted as a sender.
+    // A set after the restart is still accepted.
     let set = call(&kernel, "cad", json!({"type": "set", "cadence": 9})).await;
-    assert!(set.get("error").is_none(), "set from parent refused: {set}");
-
-    kernel.stop().await;
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn off_list_survives_restart() {
-    let dir = tempfile::tempdir().unwrap();
-    let kernel = boot_at(dir.path(), Seed::Stock, &[], None).await;
-    create_cadencer(&kernel).await;
-    let set = call(
-        &kernel,
-        "cad",
-        json!({"type": "set", "lead": "g", "on": false}),
-    )
-    .await;
     assert!(set.get("error").is_none(), "set refused: {set}");
-
-    let kernel = kernel.restart().await;
-    let st = call(&kernel, "cad", json!({"type": "status"})).await;
-    assert_eq!(
-        st["settings"]["off"],
-        json!(["g"]),
-        "off not restored: {st}"
-    );
 
     kernel.stop().await;
 }

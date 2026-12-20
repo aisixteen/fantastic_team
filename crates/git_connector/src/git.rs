@@ -393,7 +393,15 @@ pub(crate) async fn repair(cfg: &Cfg) {
             let _ = std::fs::remove_file(&lock);
         }
     }
-    let _ = run(cfg, &cfg.repo_dir, &[], &["worktree", "prune"], None, "repair").await;
+    let _ = run(
+        cfg,
+        &cfg.repo_dir,
+        &[],
+        &["worktree", "prune"],
+        None,
+        "repair",
+    )
+    .await;
 }
 
 /// Make a worktree `path` on `branch` from `base`.
@@ -433,9 +441,25 @@ pub(crate) async fn worktree_add(cfg: &Cfg, a: &WorktreeAdd) -> Result<Value, Va
     // `git commit` in an agent's shell, carries the record's author; the repo's
     // own checkout and every other directory keep theirs
     if let Some((name, email)) = &cfg.author {
-        run(cfg, &cfg.repo_dir, &[], &["config", "extensions.worktreeConfig", "true"], None, V).await?;
+        run(
+            cfg,
+            &cfg.repo_dir,
+            &[],
+            &["config", "extensions.worktreeConfig", "true"],
+            None,
+            V,
+        )
+        .await?;
         for (k, v) in [("user.name", name), ("user.email", email)] {
-            run(cfg, &path, &[], &["config", "--worktree", k, v.as_str()], None, V).await?;
+            run(
+                cfg,
+                &path,
+                &[],
+                &["config", "--worktree", k, v.as_str()],
+                None,
+                V,
+            )
+            .await?;
         }
     }
     Ok(json!({"path": target, "branch": branch, "base": base, "created": true}))

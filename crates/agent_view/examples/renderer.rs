@@ -11,6 +11,9 @@ fn main() {
             (k.to_string(), v.to_string())
         })
         .collect();
-    let pairs: Vec<(&str, &str)> = fills.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+    let pairs: Vec<(&str, &str)> = fills
+        .iter()
+        .map(|(k, v)| (k.as_str(), v.as_str()))
+        .collect();
     print!("{}", team_agent_view::renderer(&template, &pairs));
 }

@@ -225,7 +225,6 @@ pub struct Get {
 #[serde(deny_unknown_fields)]
 pub struct Pull {}
 
-
 fantastic_kernel::verbs! {
     texts: crate::SCHEMA_TEXTS;
     "add" => Add,

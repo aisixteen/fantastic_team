@@ -9,7 +9,7 @@
 //! it with the exec agent; the harness only runs it to judge the outcome.)
 
 use crate::check::V;
-use crate::ctx::{split_knobs, Plug, TeamCtx};
+use crate::ctx::{Plug, TeamCtx};
 use crate::scripted::Scripted;
 use crate::team::{self, Team};
 use crate::Result;
@@ -295,10 +295,11 @@ pub async fn start(t: &mut TeamCtx, s: Start) -> Result<()> {
         None => None,
     };
     let args = start_args(s.args.as_deref(), webui);
-    if let Some(port) = webui.filter(|p| args == webui_args(*p)) {
+    let own_webui = webui.is_some_and(|p| args == webui_args(p));
+    team.start(&args).await?;
+    if let Some(port) = team.port.filter(|_| own_webui) {
         println!("WEBUI {} http://127.0.0.1:{port}/", t.name);
     }
-    team.start(&args).await?;
     // a person's own bundle is a folder they write into the team's `bundles/`, and a record
     // they edit before the start (the provider's bundle, a test's field) is on disk: the
     // kernel reads both at its start only, so the first run seeds, stops, and starts again
@@ -312,6 +313,8 @@ pub async fn start(t: &mut TeamCtx, s: Start) -> Result<()> {
         for (id, fields) in &records {
             team.lay_record(id, fields)?;
         }
+        // the words of the first start: its port is the one the team took (#325)
+        let args = team.args.clone();
         team.start(&args).await?;
         t.team = Some(team);
     } else {
@@ -363,7 +366,10 @@ pub async fn plant_provider_default(team: &Team, model: &str) -> Result<()> {
 /// edits before the start (`handler_module` is no field an update writes).
 fn plug_kind(t: &TeamCtx, team: &Team) -> Option<(String, Map<String, Value>)> {
     let want = t.plug.ai_record().get("handler_module").cloned()?;
-    let shipped = team.disk_records().get(PROVIDER).map(|r| r["handler_module"].clone());
+    let shipped = team
+        .disk_records()
+        .get(PROVIDER)
+        .map(|r| r["handler_module"].clone());
     (shipped.as_ref() != Some(&want)).then(|| {
         let mut m = Map::new();
         m.insert("handler_module".into(), want);
@@ -392,14 +398,21 @@ pub fn model_credentials(t: &TeamCtx) -> Option<Value> {
 /// call.
 pub async fn add_provider(t: &mut TeamCtx) -> Result<()> {
     let have = t.team().agents().await;
-    if have.get(PROVIDER).is_some_and(|a| a["endpoint"].as_str().is_some_and(|e| !e.is_empty())) {
+    if have
+        .get(PROVIDER)
+        .is_some_and(|a| a["endpoint"].as_str().is_some_and(|e| !e.is_empty()))
+    {
         return Ok(());
     }
-    let (mut rec, _) = split_knobs(&t.plug.ai_record());
+    // the plug's whole record: the request knobs are the provider's (fantastic#632)
+    let mut rec = t.plug.ai_record();
     let kind = rec.remove("handler_module");
     let shipped = have.get(PROVIDER).map(|a| a["handler_module"].clone());
     if kind != shipped {
-        return Err(format!("the provider's bundle {shipped:?} is not the plug's {kind:?}: lay it before the start").into());
+        return Err(format!(
+            "the provider's bundle {shipped:?} is not the plug's {kind:?}: lay it before the start"
+        )
+        .into());
     }
     let default = rec
         .remove("model")
@@ -552,8 +565,7 @@ pub async fn check_ins_played(t: &TeamCtx, v: &mut V, lanes: &[&str]) {
     );
     static R: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
     let r = R.get_or_init(|| {
-        Regex::new(r#""command":\s*"sleep"|sleep [1-9]\d*(?:[^\d.]|$)"#)
-            .expect("a valid pattern")
+        Regex::new(r#""command":\s*"sleep"|sleep [1-9]\d*(?:[^\d.]|$)"#).expect("a valid pattern")
     });
     let timer: Vec<String> = m
         .raw_bodies()
@@ -792,11 +804,29 @@ pub async fn bundles_served(team: &Team) -> bool {
 pub async fn create_project_lead(t: &mut TeamCtx) -> Result<Value> {
     let upto = t.model().served() + 2;
     if !hand_over(t, "Start a project lead.", 60.0, None, Some(upto)).await {
-        return Err(format!("the lead did not create the project lead: served {}", t.model().served()).into());
+        return Err(format!(
+            "the lead did not create the project lead: served {}",
+            t.model().served()
+        )
+        .into());
     }
-    let id = t.team().runs_on(&["project_lead"]).await.into_iter().next().unwrap_or_default();
-    let rec = t.team().agents().await.get(&id).cloned().unwrap_or(Value::Null);
-    Ok(json!({"id": id, "bundle": "project_lead", "provider": rec["provider_id"], "model": rec["model"]}))
+    let id = t
+        .team()
+        .runs_on(&["project_lead"])
+        .await
+        .into_iter()
+        .next()
+        .unwrap_or_default();
+    let rec = t
+        .team()
+        .agents()
+        .await
+        .get(&id)
+        .cloned()
+        .unwrap_or(Value::Null);
+    Ok(
+        json!({"id": id, "bundle": "project_lead", "provider": rec["provider_id"], "model": rec["model"]}),
+    )
 }
 
 /// `json.dumps(obj, sort_keys=True)[:600]`.

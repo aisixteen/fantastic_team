@@ -1,8 +1,8 @@
 //! The plan: the created tree and the tasks it holds, read through public verbs (the root's
 //! `reflect` of who runs on `project_lead` and of the project_lead's branch, the task
 //! registry's `list`) and shaped for the
-//! plan's section ([`read`], [`section`]) and the cadencer's digest rows ([`tree_rows`],
-//! [`rows`], [`load`]). Pure functions over the replies; one read path, as steps (every
+//! plan's section ([`read`], [`section`]), and the cadencer's digest rows of its scope (its
+//! parent's subtree, [`tree_rows`], [`rows`], [`load`]). Pure functions over the replies; one read path, as steps (every
 //! read is a call, fantastic#795). No created agent is called and nothing here writes.
 
 use std::sync::Arc;
@@ -131,10 +131,15 @@ fn find_node(tree: &Value, id: &str) -> Option<Value> {
 
 /// The three reads, through public verbs only: the root's `reflect` of who runs on
 /// `project_lead` (`tree: ids`), the root's `reflect` of the first one's branch (with the
-/// wiring detail, so each node names its `handler_module`) and the task registry's `list`, one
-/// after the other. A peer that errors leaves its part an error value (or `Null` for the
-/// tree); nothing panics. `next` gets `(leads, tree, tasks)`.
-fn reads(peers: Arc<dyn Peers>, next: Then<(Value, Value, Value)>) -> Fut {
+/// wiring detail, so each node names its `handler_module`) and the `list` of the task registry
+/// `task_registry` (the consumer's `task_registry_id`), one after the other. A peer that errors
+/// leaves its part an error value (or `Null` for the tree), and no registry leaves the tasks
+/// `Null`; nothing panics. `next` gets `(leads, tree, tasks)`.
+fn reads(
+    peers: Arc<dyn Peers>,
+    task_registry: Option<String>,
+    next: Then<(Value, Value, Value)>,
+) -> Fut {
     Box::pin(async move {
         let p = Arc::clone(&peers);
         peers
@@ -144,8 +149,11 @@ fn reads(peers: Arc<dyn Peers>, next: Then<(Value, Value, Value)>) -> Fut {
                 then(move |leads: Value| async move {
                     let tasks_then = move |leads: Value, tree: Value, p3: Arc<dyn Peers>| -> Fut {
                         Box::pin(async move {
+                            let Some(registry) = task_registry else {
+                                return next((leads, tree, Value::Null)).await;
+                            };
                             p3.ask(
-                                crate::tree::TASKS_ID,
+                                &registry,
                                 json!({"type": "list"}),
                                 then(move |tasks: Value| async move {
                                     next((leads, tree, tasks)).await;
@@ -175,14 +183,18 @@ fn reads(peers: Arc<dyn Peers>, next: Then<(Value, Value, Value)>) -> Fut {
     })
 }
 
-/// The plan read through the public verbs only ([`reads`]), as [`section`] shapes it. A
-/// peer that errors leaves its part empty; nothing panics. `next` gets it.
-pub fn read(peers: Arc<dyn Peers>, next: Then<Value>) -> Fut {
+/// The plan read through the public verbs only ([`reads`]), the tasks from the registry
+/// `task_registry`, as [`section`] shapes it. A peer that errors leaves its part empty; nothing
+/// panics. `next` gets it.
+pub fn read(peers: Arc<dyn Peers>, task_registry: Option<String>, next: Then<Value>) -> Fut {
     reads(
         peers,
-        then(move |(leads, tree, tasks): (Value, Value, Value)| async move {
-            next(section(&leads, &tree, &tasks)).await;
-        }),
+        task_registry,
+        then(
+            move |(leads, tree, tasks): (Value, Value, Value)| async move {
+                next(section(&leads, &tree, &tasks)).await;
+            },
+        ),
     )
 }
 
@@ -207,22 +219,35 @@ fn task_since(t: &Value) -> Option<f64> {
         .fold(None, |m: Option<f64>, a| Some(m.map_or(a, |m| m.min(a))))
 }
 
+/// Whether an agent of a bundle (its `handler_module`) has an AI: the reader's test, by the
+/// bundle (the cadencer's: the bundle's base is the AI chat), never by an id.
+pub type HasAi = Arc<dyn Fn(&str) -> bool + Send + Sync>;
+
 /// One row per agent of the created tree, in the shape `cadencer` reads (`id`, `parent`,
 /// `has_ai`, `driver`, `state`, `task`, `idle_s`, `time_on_task_s`, `cost`, `cache_hit`,
-/// `new_results`): the project_lead is the root (`parent` null), every other agent has
-/// its asker as parent. From the registries' replies and the clock in seconds.
+/// `new_results`, `bundle`): the tree's top node is the root (`parent` null), every other
+/// agent has its asker as parent; `has_ai` is `has_ai` of its bundle. From the registries'
+/// replies and the clock in seconds.
 /// An agent holding a running, waiting or blocked task (itself, or by `{subtree}` of an
 /// ancestor) is `busy` with that task, and idles for `now` minus the newest `at` of the
 /// task's history and report; one holding a paused task is `paused`; one whose tasks
 /// are all done is `done`; the rest are `idle`. No tree, no rows.
-pub fn rows(tree: &Value, tasks: &Value, now: u64) -> Vec<Value> {
+pub fn rows(tree: &Value, tasks: &Value, now: u64, has_ai: &dyn Fn(&str) -> bool) -> Vec<Value> {
     let rows: &[Value] = tasks
         .get("tasks")
         .and_then(Value::as_array)
         .map_or(&[], Vec::as_slice);
     let mut out = Vec::new();
     if tree.get("id").is_some() {
-        rows_of(tree, None, &mut Vec::new(), rows, now as f64, &mut out);
+        rows_of(
+            tree,
+            None,
+            &mut Vec::new(),
+            rows,
+            now as f64,
+            has_ai,
+            &mut out,
+        );
     }
     out
 }
@@ -233,9 +258,11 @@ fn rows_of(
     ancestors: &mut Vec<String>,
     tasks: &[Value],
     now: f64,
+    has_ai: &dyn Fn(&str) -> bool,
     out: &mut Vec<Value>,
 ) {
     let id = node["id"].as_str().unwrap_or("").to_string();
+    let bundle = node["handler_module"].as_str().unwrap_or("");
     let held: Vec<&Value> = tasks
         .iter()
         .filter(|t| holds(&t["holder"], &id, ancestors))
@@ -271,7 +298,7 @@ fn rows_of(
     out.push(json!({
         "id": id,
         "parent": parent,
-        "has_ai": true,
+        "has_ai": has_ai(bundle),
         "driver": "",
         "state": state,
         "task": current.and_then(|t| t["id"].as_str()).unwrap_or(""),
@@ -280,19 +307,23 @@ fn rows_of(
         "cost": 0,
         "cache_hit": 0,
         "new_results": 0,
+        "bundle": bundle,
     }));
     ancestors.push(id.clone());
     for k in node["children"].as_array().into_iter().flatten() {
-        rows_of(k, Some(&id), ancestors, tasks, now, out);
+        rows_of(k, Some(&id), ancestors, tasks, now, has_ai, out);
     }
     ancestors.pop();
 }
 
-/// The `load` object: the agents below the project_lead busy, idle and stalled, and the
-/// registry's tasks by status, with `queued` the waiting ones, so the quiet heartbeat
-/// can fire.
+/// The `load` object: the agents with an AI below the scope's root (workers and sub-leads;
+/// a tool or a store is no worker) busy, idle and stalled, and the registry's tasks by
+/// status, with `queued` the waiting ones, so the quiet heartbeat can fire.
 pub fn load(rows: &[Value], tasks: &Value, stall_after_s: u64) -> Value {
-    let workers: Vec<&Value> = rows.iter().filter(|r| !r["parent"].is_null()).collect();
+    let workers: Vec<&Value> = rows
+        .iter()
+        .filter(|r| !r["parent"].is_null() && r["has_ai"] == true)
+        .collect();
     let busy = workers.iter().filter(|r| r["state"] == "busy").count();
     let idle = workers.iter().filter(|r| r["state"] == "idle").count();
     let stalled = workers
@@ -324,23 +355,63 @@ pub fn load(rows: &[Value], tasks: &Value, stall_after_s: u64) -> Value {
     })
 }
 
-/// The created tree for the cadencer: the rows ([`rows`]) and the load ([`load`]), read
-/// through [`reads`] (public verbs only; no created agent is called). A peer that errors
-/// gives no rows. `next` gets `(rows, load)`.
+/// The scope of the agent `me` in a `reflect` reply's `tree`: the node `me` is a child of (its
+/// parent, with that parent's whole subtree), `me` itself cut out. `None` when `me` is not in
+/// the tree, or has no parent there.
+pub fn scope_of(tree: &Value, me: &str) -> Option<Value> {
+    let list = tree.as_array().or_else(|| tree["children"].as_array())?;
+    let kids = tree["children"].as_array();
+    if tree.get("id").is_some() && kids.is_some_and(|k| k.iter().any(|c| c["id"] == me)) {
+        let mut scope = tree.clone();
+        if let Some(k) = scope["children"].as_array_mut() {
+            k.retain(|c| c["id"] != me);
+        }
+        return Some(scope);
+    }
+    list.iter().find_map(|n| scope_of(n, me))
+}
+
+/// The cadencer's scope for its digests (team #491): the rows ([`rows`]) and the load
+/// ([`load`]) of its parent's subtree, the parent the root (`parent` null). Two public reads,
+/// one after the other: the root's `reflect` of the whole tree with the wiring detail (each
+/// node names its `handler_module`), where it finds itself (`me`), then the `list` of the task
+/// registry `task_registry` (none, no tasks). `has_ai` says which bundles have an AI. A peer
+/// that errors, or a tree without `me`, gives no rows. `next` gets `(rows, load)`.
 pub fn tree_rows(
     peers: Arc<dyn Peers>,
+    me: String,
+    task_registry: Option<String>,
+    has_ai: HasAi,
     now: u64,
     stall_after_s: u64,
     next: Then<(Vec<Value>, Value)>,
 ) -> Fut {
-    reads(
-        peers,
-        then(move |(_, tree, tasks): (Value, Value, Value)| async move {
-            let rows = rows(&tree, &tasks, now);
-            let load = load(&rows, &tasks, stall_after_s);
-            next((rows, load)).await;
-        }),
-    )
+    Box::pin(async move {
+        let p = Arc::clone(&peers);
+        peers
+            .ask(
+                "kernel",
+                json!({"type": "reflect", "tree": "all", "detail": "full"}),
+                then(move |r: Value| async move {
+                    let scope = scope_of(&r["tree"], &me).unwrap_or(Value::Null);
+                    let shape = move |tasks: Value| {
+                        let rows = rows(&scope, &tasks, now, &*has_ai);
+                        let load = load(&rows, &tasks, stall_after_s);
+                        (rows, load)
+                    };
+                    let Some(registry) = task_registry else {
+                        return next(shape(Value::Null)).await;
+                    };
+                    p.ask(
+                        &registry,
+                        json!({"type": "list"}),
+                        then(move |tasks: Value| async move { next(shape(tasks)).await }),
+                    )
+                    .await;
+                }),
+            )
+            .await;
+    })
 }
 
 #[cfg(test)]
@@ -380,6 +451,34 @@ mod tests {
             ]}),
             calls: Mutex::new(Vec::new()),
         }
+    }
+
+    /// Every agent of these trees has an AI.
+    fn every(_: &str) -> bool {
+        true
+    }
+
+    /// The AI test of these trees, by bundle (the cadencer's reads its bundle's base): the
+    /// project lead and the workers have an AI; a tool, a store or the cadencer has none.
+    fn ai() -> HasAi {
+        Arc::new(|b: &str| matches!(b, "project_lead" | "worker"))
+    }
+
+    /// The task registry the reads name (the consumer's `task_registry_id`).
+    fn tasks() -> Option<String> {
+        Some("tasks".into())
+    }
+
+    /// [`bundles_peers`] with the cadencer `cad` under `pl` in the reflect: `pl`'s subtree is
+    /// its scope.
+    fn scoped_peers() -> BundlesPeers {
+        let mut p = bundles_peers();
+        p.reflect = json!({"tree": [{"id": crate::tree::ROOT_ID, "children": [
+            {"id": "pl", "handler_module": "project_lead", "children": [
+                {"id": "w1", "handler_module": "worker", "children": []},
+                {"id": "cad", "handler_module": "team_cadencer.tools", "children": []},
+                {"id": "w2", "handler_module": "worker", "children": []}]}]}]});
+        p
     }
 
     fn down_peers() -> BundlesPeers {
@@ -482,7 +581,10 @@ mod tests {
         let v = section(&json!({"tree": ["pl", "pl2"]}), &Value::Null, &json!({}));
         assert_eq!(v["lead"], "pl");
         for none in [json!({"tree": []}), json!({"error": "no"})] {
-            assert!(section(&none, &Value::Null, &json!({}))["lead"].is_null(), "{none}");
+            assert!(
+                section(&none, &Value::Null, &json!({}))["lead"].is_null(),
+                "{none}"
+            );
         }
     }
 
@@ -490,7 +592,7 @@ mod tests {
     async fn read_goes_through_the_public_verbs_only() {
         let peers = Arc::new(bundles_peers());
         let p: Arc<dyn Peers> = peers.clone();
-        let v = crate::peers::run(|n| read(p, n)).await;
+        let v = crate::peers::run(|n| read(p, tasks(), n)).await;
         let calls: Vec<(String, String)> = peers
             .calls
             .lock()
@@ -515,7 +617,10 @@ mod tests {
             json!({"type": "reflect", "tree": "ids", "handler_modules": ["project_lead"]})
         );
         assert_eq!(asked[1].1["show_subtrees"], json!(["pl"]));
-        assert_eq!(asked[1].1["detail"], "full", "each node names its handler_module");
+        assert_eq!(
+            asked[1].1["detail"], "full",
+            "each node names its handler_module"
+        );
         assert_eq!(v["tree"]["id"], "pl");
         assert_eq!(v["tree"]["children"][0]["bundle"], "worker");
         assert_eq!(v["tasks"][0]["id"], "t1");
@@ -523,7 +628,7 @@ mod tests {
 
     #[tokio::test]
     async fn read_survives_errors() {
-        let v = crate::peers::run(|n| read(Arc::new(down_peers()), n)).await;
+        let v = crate::peers::run(|n| read(Arc::new(down_peers()), tasks(), n)).await;
         assert!(v["tree"].is_null());
         assert!(v["lead"].is_null());
         assert_eq!(v["agents"], json!([]));
@@ -550,7 +655,7 @@ mod tests {
              "history": history(900.0), "report": {"from": "w1", "at": 940.0}},
             {"id": "t2", "source": "s", "holder": "w2", "status": "waiting", "history": history(990.0)}
         ]});
-        let rows = rows(&tree, &tasks, 1000);
+        let rows = rows(&tree, &tasks, 1000, &every);
         assert_eq!(rows.len(), 4);
         let pl = row_of(&rows, "pl");
         assert!(pl["parent"].is_null());
@@ -577,7 +682,7 @@ mod tests {
         let tasks = json!({"tasks": [
             {"id": "a", "source": "s", "holder": {"subtree": "sub"}, "status": "running", "history": history(500.0)}
         ]});
-        let rows = rows(&tree, &tasks, 600);
+        let rows = rows(&tree, &tasks, 600, &every);
         assert_eq!(row_of(&rows, "sub")["state"], "busy");
         assert_eq!(row_of(&rows, "kid")["state"], "busy");
         assert_eq!(row_of(&rows, "kid")["task"], "a");
@@ -592,7 +697,7 @@ mod tests {
         let tasks = json!({"tasks": [
             {"id": "a", "source": "s", "holder": "w2", "status": "done", "history": history(1.0)}
         ]});
-        let rows = rows(&tree, &tasks, 100_000);
+        let rows = rows(&tree, &tasks, 100_000, &every);
         let w1 = row_of(&rows, "w1");
         assert_eq!(
             (w1["state"].as_str(), w1["task"].as_str()),
@@ -606,6 +711,27 @@ mod tests {
         assert_eq!(load["workers"]["idle"], 1);
     }
 
+    /// Owner on team #491: the load counts the agents with an AI only (workers and sub-leads);
+    /// a tool or a store in the scope is no worker, though it is a row.
+    #[test]
+    fn the_load_counts_no_tool_or_store_in_scope() {
+        let tree = json!({"id": "pl", "handler_module": "project_lead", "children": [
+            {"id": "w1", "handler_module": "worker", "children": []},
+            {"id": "keys", "handler_module": "credential_store.tools", "children": []},
+            {"id": "w2", "handler_module": "worker", "children": []},
+            {"id": "shell", "handler_module": "exec_bridge.tools", "children": []}]});
+        let tasks = json!({"tasks": []});
+        let rows = rows(&tree, &tasks, 1000, &*ai());
+        assert_eq!(rows.len(), 5);
+        assert_eq!(row_of(&rows, "w1")["has_ai"], true);
+        for tool in ["keys", "shell"] {
+            assert_eq!(row_of(&rows, tool)["has_ai"], false, "{tool}");
+        }
+        let load = load(&rows, &tasks, 300);
+        assert_eq!(load["workers"]["idle"], 2, "{load}");
+        assert_eq!(load["workers"]["busy"], 0);
+    }
+
     #[test]
     fn load_counts_queued_and_stalled() {
         let tree = json!({"id": "pl", "children": [{"id": "w1", "children": []}]});
@@ -614,7 +740,7 @@ mod tests {
             {"id": "b", "source": "s", "holder": null, "status": "waiting", "history": []},
             {"id": "c", "source": "s", "holder": null, "status": "waiting", "history": []}
         ]});
-        let rows = rows(&tree, &tasks, 1000);
+        let rows = rows(&tree, &tasks, 1000, &every);
         let load = load(&rows, &tasks, 300);
         assert_eq!(load["tasks"]["queued"], 2);
         assert_eq!(load["tasks"]["held"], 1);
@@ -631,9 +757,10 @@ mod tests {
 
     #[tokio::test]
     async fn tree_rows_reads_the_public_verbs_only() {
-        let peers = Arc::new(bundles_peers());
+        let peers = Arc::new(scoped_peers());
         let p: Arc<dyn Peers> = peers.clone();
-        let (rows, load) = crate::peers::run(|n| tree_rows(p, 1000, 300, n)).await;
+        let (rows, load) =
+            crate::peers::run(|n| tree_rows(p, "cad".into(), tasks(), ai(), 1000, 300, n)).await;
         assert_eq!(rows.len(), 3);
         assert_eq!(load["workers"]["busy"], 1);
         let calls: Vec<String> = peers
@@ -643,16 +770,62 @@ mod tests {
             .iter()
             .map(|(to, p)| format!("{to}:{}", p["type"].as_str().unwrap_or("")))
             .collect();
+        assert_eq!(calls, ["kernel:reflect", "tasks:list"]);
+    }
+
+    /// E8: the tasks come from the registry the consumer names, and from none without one.
+    #[tokio::test]
+    async fn tree_rows_reads_the_named_task_registry_only() {
+        let calls = |registry: Option<String>| async move {
+            let peers = Arc::new(scoped_peers());
+            let p: Arc<dyn Peers> = peers.clone();
+            crate::peers::run(|n| tree_rows(p, "cad".into(), registry, ai(), 1000, 300, n)).await;
+            let c: Vec<String> = peers
+                .calls
+                .lock()
+                .unwrap()
+                .iter()
+                .map(|(to, p)| format!("{to}:{}", p["type"].as_str().unwrap_or("")))
+                .collect();
+            c
+        };
         assert_eq!(
-            calls,
-            ["kernel:reflect", "kernel:reflect", "tasks:list"]
+            calls(Some("todo".into())).await,
+            ["kernel:reflect", "todo:list"]
         );
+        assert_eq!(calls(None).await, ["kernel:reflect"]);
+    }
+
+    /// Team #491: the scope is the parent of `me`, its whole subtree with `me` cut out; the
+    /// parent is the rows' root. Not in the tree, no scope.
+    #[test]
+    fn the_scope_is_the_parent_of_me() {
+        let tree = scoped_peers().reflect["tree"].clone();
+        let scope = scope_of(&tree, "cad").expect("a scope");
+        assert_eq!(scope["id"], "pl");
+        let rows = rows(&scope, &json!({"tasks": []}), 0, &*ai());
+        let ids: Vec<&str> = rows.iter().filter_map(|r| r["id"].as_str()).collect();
+        assert_eq!(ids, ["pl", "w1", "w2"]);
+        assert!(rows[0]["parent"].is_null());
+        assert_eq!(scope_of(&tree, "w1").unwrap()["id"], "pl");
+        assert_eq!(scope_of(&tree, "pl").unwrap()["id"], crate::tree::ROOT_ID);
+        assert!(scope_of(&tree, "nobody").is_none());
     }
 
     #[tokio::test]
     async fn tree_rows_survives_peer_errors() {
-        let (rows, load) =
-            crate::peers::run(|n| tree_rows(Arc::new(down_peers()), 1000, 300, n)).await;
+        let (rows, load) = crate::peers::run(|n| {
+            tree_rows(
+                Arc::new(down_peers()),
+                "cad".into(),
+                tasks(),
+                ai(),
+                1000,
+                300,
+                n,
+            )
+        })
+        .await;
         assert!(rows.is_empty());
         assert_eq!(load["tasks"]["queued"], 0);
     }

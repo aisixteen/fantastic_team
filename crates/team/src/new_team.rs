@@ -4,8 +4,8 @@
 //! name the tool agents by id in their grants (fantastic's import would give every agent a
 //! fresh id: `github` becomes `github_1`).
 //!
-//! The ids: the main lead [`LEAD`]; beside it, under `user`, the bundles registry [`BUNDLES`], the GitHub
-//! connector [`GITHUB`], the task registry [`TASKS`] (its tracker is the connector) and the
+//! The ids: the main lead [`LEAD`]; under it (team #491) the bundles registry [`BUNDLES`], the
+//! GitHub connector [`GITHUB`], the task registry [`TASKS`] (its tracker is the connector) and the
 //! worker's tools [`WORKER_EXEC`] and [`WORKER_FILES`]. The cards (the
 //! stock bundles, embedded meta bundles in [`crate::bundles`]) are the kernel's own: registered
 //! in RAM, nothing written to the folder; the registry reads them from the kernel.
@@ -13,7 +13,7 @@
 //! There is no code here that creates, updates or grants an agent: the blueprint is the
 //! one declaration.
 
-use crate::tree::{BUNDLES_ID, TASKS_ID};
+use crate::tree::BUNDLES_ID;
 
 /// The main lead: the agent the person chats with.
 pub const LEAD: &str = "lead";
@@ -22,24 +22,22 @@ pub const BUNDLES: &str = BUNDLES_ID;
 /// The GitHub connector: the tracker of the tasks and the source control.
 pub const GITHUB: &str = "github";
 /// The task registry (`task_registry`, crates/task_registry): the team's one tasks agent.
-pub const TASKS: &str = TASKS_ID;
+pub const TASKS: &str = "tasks";
 /// The worker's restricted exec.
 pub const WORKER_EXEC: &str = "worker_exec";
 /// The worker's file bridge on the work folder.
 pub const WORKER_FILES: &str = "worker_files";
 
-/// The home agent the lead is made under.
-pub const PARENT: &str = "user";
-/// The home's AI store.
+/// The stock AI store.
 pub const MEMORY: &str = "memory";
-/// The home's file bridge.
+/// The stock file bridge on the work folder.
 pub const FILES: &str = "files";
 
 /// What the lead may call on the bundles registry (`create`, and `reflect`: the cards it may
 /// start). Who runs is base's `reflect {tree: "ids", handler_modules}`.
 pub const LEAD_BUNDLES_VERBS: [&str; 2] = ["create", "reflect"];
 
-/// What the lead may call on the home's `files`: `read`,
+/// What the lead may call on the stock `files`: `read`,
 /// and the verbs its `system_prompt_file` is read and followed with through its
 /// `file_bridge_id` (fantastic's ai_core `prompt_file.rs`: `read_stream` at :290, `watch_path`
 /// at :232 and :253, `unwatch_path` at :340, and the bridge `watch` at :239).
@@ -168,7 +166,15 @@ mod tests {
                 Some("subagent") => {
                     let src = kernel.resolve_target(agent_id.as_str()).unwrap();
                     let mut meta = src.record().meta;
-                    for k in ["id", "parent_id", "handler_module", "display_name", "delete_lock", "type", "can"] {
+                    for k in [
+                        "id",
+                        "parent_id",
+                        "handler_module",
+                        "display_name",
+                        "delete_lock",
+                        "type",
+                        "can",
+                    ] {
                         meta.remove(k);
                     }
                     let mut hm = src.handler_module.clone().unwrap_or_default();
@@ -192,13 +198,20 @@ mod tests {
                     let k = Arc::clone(kernel);
                     let asker = fantastic_kernel::Asker::current().unwrap();
                     kernel
-                        .call_for_then(&asker, Item::new("kernel", Value::Object(meta)), move |out| async move {
-                            let reply = match out.result.get("id") {
-                                Some(id) => json!({"id": id}),
-                                None => out.result,
-                            };
-                            k.settle_deferred(d.pid(), fantastic_kernel::Outcome::of_reply(Some(d.pid()), reply));
-                        })
+                        .call_for_then(
+                            &asker,
+                            Item::new("kernel", Value::Object(meta)),
+                            move |out| async move {
+                                let reply = match out.result.get("id") {
+                                    Some(id) => json!({"id": id}),
+                                    None => out.result,
+                                };
+                                k.settle_deferred(
+                                    d.pid(),
+                                    fantastic_kernel::Outcome::of_reply(Some(d.pid()), reply),
+                                );
+                            },
+                        )
                         .await;
                     Ok(None)
                 }
@@ -254,14 +267,19 @@ mod tests {
                     .to_string();
                 // the sub-lead stand-in's bundle (made below) is one the lead may start: the
                 // registry's rules name it, with the lead's lines
-                reg["rules"]["create"]["lead"].as_array_mut().unwrap().push(json!("lead_stand_in"));
+                reg["rules"]["create"]["lead"]
+                    .as_array_mut()
+                    .unwrap()
+                    .push(json!("lead_stand_in"));
                 reg["rules"]["lines"]["lead_stand_in"] = reg["rules"]["lines"]["lead"].clone();
                 let lead = entry_mut(list, LEAD).unwrap();
-                lead["model"] = json!("claude-test-5"); // the user's choice for this chat
-                lead["max_tokens"] = json!(1000); // a request knob: the chat's own (fantastic#632)
-                // the shipped provider filled in, its key store under it (reached by position)
+                // the user's choice for this chat
+                lead["model"] = json!("claude-test-5");
+                // the shipped provider filled in, its key store under it (reached by position);
+                // the request knobs are the provider's (fantastic#632), `max_tokens` among them
                 let prov = entry_mut(list, PROV).unwrap();
                 prov["endpoint"] = json!(endpoint);
+                prov["max_tokens"] = json!(1000);
                 prov["credentials"] = json!({"store": "plugcreds", "ref": "plug"});
                 prov["context_window"] = json!(200000);
                 prov["agents"].as_array_mut().unwrap().push(json!({
@@ -318,11 +336,18 @@ mod tests {
     /// A registry `create` (`ask` sends it) and its END: the registry answers `running` at
     /// once and publishes the end as `agent_done`, whose result this returns; a refusal at
     /// the start is the answer.
-    async fn create_done(kernel: &Arc<Kernel>, ask: impl std::future::Future<Output = Value>) -> Value {
+    async fn create_done(
+        kernel: &Arc<Kernel>,
+        ask: impl std::future::Future<Output = Value>,
+    ) -> Value {
         static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-        let w = AgentId::from(format!("_t_ends_{}", N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
+        let w = AgentId::from(format!(
+            "_t_ends_{}",
+            N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        ));
         let mut rx = kernel.ensure_inbox(&w);
-        let watched = fantastic_kernel::send::as_operator(kernel.watch(&AgentId::from(BUNDLES), w)).await;
+        let watched =
+            fantastic_kernel::send::as_operator(kernel.watch(&AgentId::from(BUNDLES), w)).await;
         assert!(watched.is_none(), "{watched:?}");
         let ack = ask.await;
         if ack["status"] != "running" {
@@ -400,7 +425,12 @@ mod tests {
             .await;
         let _turn = REAL_LEAD.lock().await;
         let (_dir, kernel, _) = build(Some(&format!("{}/v1/messages", srv.uri()))).await;
-        let r = ask(&kernel, LEAD, json!({"type": "send", "client_id": "cli", "text": "go"})).await;
+        let r = ask(
+            &kernel,
+            LEAD,
+            json!({"type": "send", "client_id": "cli", "text": "go"}),
+        )
+        .await;
         assert!(r.get("error").is_none(), "{r}");
         let seen = requests(&srv, 1).await;
         assert_eq!(seen.len(), 1, "the model got no request: {r}");
@@ -429,19 +459,39 @@ mod tests {
         let (_dir, kernel) = team().await;
         kernel
             .bundles
-            .register_meta_yaml("lead_stand_in", &crate::bundles::LEAD.replace("base: ai_chat.tools", "base: caller.tools"))
+            .register_meta_yaml(
+                "lead_stand_in",
+                &crate::bundles::LEAD.replace("base: ai_chat.tools", "base: caller.tools"),
+            )
             .unwrap();
         let mut rules = meta(&kernel, BUNDLES)["rules"].clone();
-        rules["create"]["caller.tools"].as_array_mut().unwrap().push(json!("lead_stand_in"));
+        rules["create"]["caller.tools"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!("lead_stand_in"));
         rules["create"]["lead_stand_in"] = rules["create"]["lead"].clone();
         rules["lines"]["lead_stand_in"] = rules["lines"]["lead"].clone();
-        let up = ask(&kernel, ROOT_ID, json!({"type": "update_agent", "id": BUNDLES, "rules": rules})).await;
+        let up = ask(
+            &kernel,
+            ROOT_ID,
+            json!({"type": "update_agent", "id": BUNDLES, "rules": rules}),
+        )
+        .await;
         assert!(up.get("error").is_none(), "{up}");
         let sub = create_as(&kernel, LEAD, "lead_stand_in").await;
         let w = create_as(&kernel, &sub, "worker").await;
         let seen = call_as(&kernel, &sub, ROOT_ID, json!({"type": "reflect"})).await;
-        assert!(seen.get("error").is_none(), "the lead's lines reflect the kernel: {seen}");
-        let gone = call_as(&kernel, &sub, ROOT_ID, json!({"type": "delete_agent", "id": w})).await;
+        assert!(
+            seen.get("error").is_none(),
+            "the lead's lines reflect the kernel: {seen}"
+        );
+        let gone = call_as(
+            &kernel,
+            &sub,
+            ROOT_ID,
+            json!({"type": "delete_agent", "id": w}),
+        )
+        .await;
         assert!(gone.get("error").is_none(), "{gone}");
         assert!(!kernel.exists(&w));
         kernel.stop().await;
@@ -500,7 +550,13 @@ mod tests {
             "{sub} may send its parent"
         );
         let text = format!("{sub}: my branch is done, the test passes");
-        let out = call_as(&kernel, &sub, LEAD, json!({"type": "send", "client_id": sub, "text": text})).await;
+        let out = call_as(
+            &kernel,
+            &sub,
+            LEAD,
+            json!({"type": "send", "client_id": sub, "text": text}),
+        )
+        .await;
         assert!(out.get("error").is_none(), "the send is admitted: {out}");
         // the message starts a lead pass that carries it (the child's create told the lead
         // too, a pass of its own)
@@ -521,7 +577,7 @@ mod tests {
 
     /// Bundles mode: the lead holds the registry's verbs and no create line (the registry holds
     /// the team's one, and the root says position creates nothing), the registry reads the
-    /// cards, and the tasks agent's lines reach the home's store and the connector.
+    /// cards, and the tasks agent's lines reach the stock store and the connector.
     #[tokio::test(flavor = "multi_thread")]
     async fn bundles_mode_the_lead_holds_the_registry_and_no_create_line() {
         let (_dir, kernel) = team().await;
@@ -548,45 +604,89 @@ mod tests {
                 .unwrap();
         let shipped_lead = entry_mut(&mut shipped["agents"], LEAD).unwrap().clone();
         assert_eq!(shipped_lead["provider_id"], PROV, "{shipped_lead}");
-        assert_eq!(shipped_lead["can"][PROV], json!({"call": ["complete", "watch", "models"]}));
+        assert_eq!(
+            shipped_lead["can"][PROV],
+            json!({"call": ["complete", "watch", "models"]})
+        );
         let shipped_prov = entry_mut(&mut shipped["agents"], PROV).unwrap().clone();
         for f in ["endpoint", "credentials", "model", "models"] {
-            assert!(shipped_prov.get(f).is_none(), "{f} is the person's: {shipped_prov}");
+            assert!(
+                shipped_prov.get(f).is_none(),
+                "{f} is the person's: {shipped_prov}"
+            );
         }
         // and the git key store empty beneath the lead, which holds the line on it it hands out
-        assert_eq!(shipped_lead["can"]["git_credentials"], json!({"call": ["get"]}));
+        assert_eq!(
+            shipped_lead["can"]["git_credentials"],
+            json!({"call": ["get"]})
+        );
         // the root: no agent creates by position
         assert_eq!(shipped["root"]["position_creates"], json!(false));
         // and writes a git agent's `can`, its key store's line among them, by its create line
-        assert!(shipped_lead["can"]["user"]["create"]["what"].get("team_git.tools").is_some(), "{shipped_lead}");
-        let shipped_git = entry_mut(&mut shipped["agents"], "git_credentials").unwrap().clone();
-        assert_eq!(shipped_git["handler_module"], "credential_store.tools", "{shipped_git}");
-        assert!(shipped_git.get("refs").is_none(), "its refs are the person's: {shipped_git}");
+        // (on the root: the lead sits at the top, base#1270)
+        assert!(
+            shipped_lead["can"]["@root"]["create"]["what"]
+                .get("team_git.tools")
+                .is_some(),
+            "{shipped_lead}"
+        );
+        let shipped_git = entry_mut(&mut shipped["agents"], "git_credentials")
+            .unwrap()
+            .clone();
+        assert_eq!(
+            shipped_git["handler_module"], "credential_store.tools",
+            "{shipped_git}"
+        );
+        assert!(
+            shipped_git.get("refs").is_none(),
+            "its refs are the person's: {shipped_git}"
+        );
         assert_eq!(lead["can"]["bundles"], json!({"call": LEAD_BUNDLES_VERBS}));
         assert_eq!(lead["can"]["files"], json!({"call": LEAD_FILES_VERBS}));
         let creates = |m: &Value| {
-            m["can"].as_object().is_some_and(|c| c.values().any(|l| l.get("create").is_some()))
+            m["can"]
+                .as_object()
+                .is_some_and(|c| c.values().any(|l| l.get("create").is_some()))
         };
-        // the lead's one create line names the git connector only: no AI agent
+        // the lead's one create line names the git and github connectors only: no AI agent
         assert_eq!(
-            lead["can"]["user"]["create"]["what"],
-            json!({"team_git.tools": {"*": "*"}}),
+            lead["can"][ROOT_ID]["create"]["what"],
+            json!({"team_git.tools": {"*": "*"}, "team_github.tools": {"*": "*"}}),
             "{lead:?}"
         );
-        assert!(creates(&meta(&kernel, BUNDLES)), "the registry holds the team's create line");
+        assert!(
+            creates(&meta(&kernel, BUNDLES)),
+            "the registry holds the team's create line"
+        );
         // a plain `create_agent` by the lead is refused, even under itself
-        let own = call_as(&kernel, LEAD, "kernel", json!({"type": "create_agent", "parent_id": LEAD,
-            "handler_module": "worker", "id": "w_by_hand"})).await;
+        let own = call_as(
+            &kernel,
+            LEAD,
+            "kernel",
+            json!({"type": "create_agent", "parent_id": LEAD,
+            "handler_module": "worker", "id": "w_by_hand"}),
+        )
+        .await;
         assert!(own.get("error").is_some(), "{own}");
         assert!(!kernel.exists("w_by_hand"));
         // the lead lists the bundles it may start from the registry's `reflect`: the cards its
         // rules name, each with its purpose and directive
         let all = call_as(&kernel, LEAD, BUNDLES, json!({"type": "reflect"})).await;
-        let names: Vec<&str> = all["bundles"].as_array().unwrap_or_else(|| panic!("{all}")).iter().filter_map(|b| b["name"].as_str()).collect();
+        let names: Vec<&str> = all["bundles"]
+            .as_array()
+            .unwrap_or_else(|| panic!("{all}"))
+            .iter()
+            .filter_map(|b| b["name"].as_str())
+            .collect();
         for (name, _) in bundles::ALL {
             assert!(names.contains(&name), "{name}: {all}");
         }
-        assert!(all["bundles"][0]["directive"].as_str().is_some_and(|d| !d.is_empty()), "{all}");
+        assert!(
+            all["bundles"][0]["directive"]
+                .as_str()
+                .is_some_and(|d| !d.is_empty()),
+            "{all}"
+        );
         kernel.stop().await;
     }
 
@@ -611,7 +711,16 @@ mod tests {
     }
 
     async fn create_as(kernel: &Arc<Kernel>, caller: &str, bundle: &str) -> String {
-        let r = create_done(kernel, call_as(kernel, caller, BUNDLES, json!({"type": "create", "bundle": bundle}))).await;
+        let r = create_done(
+            kernel,
+            call_as(
+                kernel,
+                caller,
+                BUNDLES,
+                json!({"type": "create", "bundle": bundle}),
+            ),
+        )
+        .await;
         assert!(r.get("error").is_none(), "{caller} creates {bundle}: {r}");
         r["id"]
             .as_str()
@@ -638,10 +747,21 @@ mod tests {
         let wm = meta(&kernel, &worker);
         assert_eq!(wm["model"], "claude-haiku-5-5");
         assert_eq!(wm["memory_store_id"], "memory");
-        assert_eq!(wm["can"][WORKER_EXEC], json!({"call": ["run", "start", "status", "tail", "grep", "output", "write", "resize", "interrupt", "stop"]}));
+        assert_eq!(
+            wm["can"][WORKER_EXEC],
+            json!({"call": ["run", "start", "status", "tail", "grep", "output", "write", "resize", "interrupt", "stop"]})
+        );
         assert_eq!(wm["can"][WORKER_FILES], json!({"call": ["read", "write"]}));
-        assert_eq!(wm["can"][MEMORY], json!({"call": ["append", "read", "search"]}));
-        assert_eq!(wm["can"][PROV], json!({"call": ["complete", "watch", "models"]}));
+        // the lead's line on the stock file bridge is not the team's: the registry holds none
+        assert!(wm["can"].get(FILES).is_none(), "{wm:?}");
+        assert_eq!(
+            wm["can"][MEMORY],
+            json!({"call": ["append", "read", "search"]})
+        );
+        assert_eq!(
+            wm["can"][PROV],
+            json!({"call": ["complete", "watch", "models"]})
+        );
         assert_eq!(wm["can"]["$parent"], json!({"call": ["send"]}));
         let pl = create_as(&kernel, LEAD, "project_lead").await;
         let pm = meta(&kernel, &pl);
@@ -666,7 +786,10 @@ mod tests {
         let pl = create_as(&kernel, LEAD, "project_lead").await;
         let w2 = create_as(&kernel, &pl, "worker").await;
         for w in [&w1, &w2] {
-            assert_eq!(meta(&kernel, w)["can"][WORKER_EXEC], json!({"call": ["run", "start", "status", "tail", "grep", "output", "write", "resize", "interrupt", "stop"]}));
+            assert_eq!(
+                meta(&kernel, w)["can"][WORKER_EXEC],
+                json!({"call": ["run", "start", "status", "tail", "grep", "output", "write", "resize", "interrupt", "stop"]})
+            );
             assert_eq!(
                 meta(&kernel, w)["can"][WORKER_FILES],
                 json!({"call": ["read", "write"]})
@@ -682,7 +805,10 @@ mod tests {
         // each holds its `lead` line beside its create line, so it makes a spec_reviewer (#441)
         for asker in [&sub, &pl] {
             let r = create_as(&kernel, asker, "spec_reviewer").await;
-            assert_eq!(meta(&kernel, &r)["can"][LEAD], json!({"call": ["status", "diff_stat"]}));
+            assert_eq!(
+                meta(&kernel, &r)["can"][LEAD],
+                json!({"call": ["status", "diff_stat"]})
+            );
         }
         kernel.stop().await;
     }
@@ -693,7 +819,16 @@ mod tests {
     async fn the_main_lead_can_create_every_card() {
         let (_dir, kernel) = team().await;
         for (name, _) in bundles::ALL {
-            let r = create_done(&kernel, call_as(&kernel, LEAD, BUNDLES, json!({"type": "create", "bundle": name}))).await;
+            let r = create_done(
+                &kernel,
+                call_as(
+                    &kernel,
+                    LEAD,
+                    BUNDLES,
+                    json!({"type": "create", "bundle": name}),
+                ),
+            )
+            .await;
             assert!(r["id"].is_string(), "{name}: {r}");
         }
         kernel.stop().await;
@@ -712,7 +847,11 @@ mod tests {
                 .args(args)
                 .output()
                 .unwrap();
-            assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+            assert!(
+                out.status.success(),
+                "git {args:?}: {}",
+                String::from_utf8_lossy(&out.stderr)
+            );
         };
         let repo = dir.path().join("repo");
         std::fs::create_dir_all(&repo).unwrap();
@@ -723,69 +862,231 @@ mod tests {
         // the worktrees sit in the work folder, as the git agent's workspace_root
         let ws = crate::worker_exec::work_dir(dir.path()).join("wt");
         std::fs::create_dir_all(&ws).unwrap();
-        let made = ask(&kernel, ROOT_ID, json!({"type": "create_agent", "id": "git", "parent_id": LEAD,
+        let made = ask(
+            &kernel,
+            ROOT_ID,
+            json!({"type": "create_agent", "id": "git", "parent_id": LEAD,
             "handler_module": "team_git.tools", "repo_dir": repo.to_string_lossy(),
             "workspace_root": ws.to_string_lossy(), "remote": "origin", "default_branch": "main",
-            "author_name": "Team Bot", "author_email": "bot@team.test"})).await;
+            "author_name": "Team Bot", "author_email": "bot@team.test"}),
+        )
+        .await;
         assert_eq!(made["id"], "git", "{made}");
-        let wt = call_as(&kernel, LEAD, "git",
-            json!({"type": "worktree_add", "path": "t1", "branch": "team/t1", "base": "main"})).await;
+        let wt = call_as(
+            &kernel,
+            LEAD,
+            "git",
+            json!({"type": "worktree_add", "path": "t1", "branch": "team/t1", "base": "main"}),
+        )
+        .await;
         assert!(wt.get("error").is_none(), "{wt}");
         std::fs::write(ws.join("t1/README"), "one\ntwo\n").unwrap();
         let rev = create_as(&kernel, LEAD, "spec_reviewer").await;
-        let read = call_as(&kernel, &rev, WORKER_FILES, json!({"type": "read", "path": "wt/t1/README"})).await;
-        assert!(read.to_string().contains("two"), "{rev} reads a file: {read}");
-        let st = call_as(&kernel, &rev, "git", json!({"type": "status", "path": "t1"})).await;
+        let read = call_as(
+            &kernel,
+            &rev,
+            WORKER_FILES,
+            json!({"type": "read", "path": "wt/t1/README"}),
+        )
+        .await;
+        assert!(
+            read.to_string().contains("two"),
+            "{rev} reads a file: {read}"
+        );
+        let st = call_as(
+            &kernel,
+            &rev,
+            "git",
+            json!({"type": "status", "path": "t1"}),
+        )
+        .await;
         assert_eq!(st["clean"], false, "{rev} reads the status: {st}");
-        let diff = call_as(&kernel, &rev, "git", json!({"type": "diff_stat", "path": "t1"})).await;
-        assert!(diff["stat"].to_string().contains("README"), "{rev} reads the diff: {diff}");
+        let diff = call_as(
+            &kernel,
+            &rev,
+            "git",
+            json!({"type": "diff_stat", "path": "t1"}),
+        )
+        .await;
+        assert!(
+            diff["stat"].to_string().contains("README"),
+            "{rev} reads the diff: {diff}"
+        );
         for (target, p) in [
-            (WORKER_FILES, json!({"type": "write", "path": "wt/t1/README", "bytes": "x"})),
-            ("git", json!({"type": "commit", "path": "t1", "message": "x"})),
-            (WORKER_EXEC, json!({"type": "run", "command": "sh", "args": ["-c", "echo x > wt/t1/README"]})),
+            (
+                WORKER_FILES,
+                json!({"type": "write", "path": "wt/t1/README", "bytes": "x"}),
+            ),
+            (
+                "git",
+                json!({"type": "commit", "path": "t1", "message": "x"}),
+            ),
+            (
+                WORKER_EXEC,
+                json!({"type": "run", "command": "sh", "args": ["-c", "echo x > wt/t1/README"]}),
+            ),
         ] {
             let r = call_as(&kernel, &rev, target, p.clone()).await;
             assert!(r.get("error").is_some(), "{rev} is refused {p}: {r}");
         }
-        assert_eq!(std::fs::read_to_string(ws.join("t1/README")).unwrap(), "one\ntwo\n");
+        assert_eq!(
+            std::fs::read_to_string(ws.join("t1/README")).unwrap(),
+            "one\ntwo\n"
+        );
         kernel.stop().await;
     }
 
-    /// The cadencer, made with `create_agent` and its lines: its `group_settings` ride in its
-    /// record, and a beat reaches a created project_lead through the real gate.
+    /// team#414: one git and github pair per repo, made by the lead itself with its create
+    /// line (as the lead card says): a second repo is a second pair, each git agent on its own
+    /// clone, each github agent pushing through its own git agent.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_lead_makes_one_git_and_github_pair_per_repo() {
+        let (dir, kernel) = team().await;
+        let git = |at: &Path, args: &[&str]| {
+            let out = std::process::Command::new("git")
+                .current_dir(at)
+                .args(["-c", "user.name=t", "-c", "user.email=t@t.test"])
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(
+                out.status.success(),
+                "git {args:?}: {}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+        };
+        let work = crate::worker_exec::work_dir(dir.path());
+        for name in ["alpha", "beta"] {
+            let clone = work.join(name);
+            std::fs::create_dir_all(&clone).unwrap();
+            git(&clone, &["init", "-b", "main"]);
+            std::fs::write(clone.join("README"), format!("{name}\n")).unwrap();
+            git(&clone, &["add", "-A"]);
+            git(&clone, &["commit", "-m", "init"]);
+            let wt = work.join("wt").join(name);
+            std::fs::create_dir_all(&wt).unwrap();
+            let made = call_as(
+                &kernel,
+                LEAD,
+                ROOT_ID,
+                json!({"type": "create_agent", "parent_id": LEAD,
+                "id": format!("git_{name}"), "handler_module": "team_git.tools",
+                "repo_dir": clone.to_string_lossy(), "workspace_root": wt.to_string_lossy(),
+                "remote": "origin", "default_branch": "main"}),
+            )
+            .await;
+            assert_eq!(made["id"], format!("git_{name}"), "{made}");
+            let made = call_as(
+                &kernel,
+                LEAD,
+                ROOT_ID,
+                json!({"type": "create_agent", "parent_id": LEAD,
+                "id": format!("github_{name}"), "handler_module": "team_github.tools",
+                "repos": [format!("owner/{name}")], "git": format!("git_{name}"),
+                "app": {"credentials": {"store": "github_credentials", "ref": "github"}},
+                "directive": "Push a work branch and open a draft pull request."}),
+            )
+            .await;
+            assert_eq!(made["id"], format!("github_{name}"), "{made}");
+            // the key store sits in the lead's tree (team #491): the lead reaches it by
+            // position, so it hands the connector it made the line on its key
+            let given = call_as(
+                &kernel,
+                LEAD,
+                ROOT_ID,
+                json!({"type": "update_agent",
+                "id": format!("github_{name}"), "can": {"github_credentials": {"call": ["get"]}}}),
+            )
+            .await;
+            assert!(given.get("error").is_none(), "{given}");
+        }
+        for name in ["alpha", "beta"] {
+            let wt = call_as(
+                &kernel,
+                LEAD,
+                &format!("git_{name}"),
+                json!({"type": "worktree_add", "path": "t1", "branch": "team/t1", "base": "main"}),
+            )
+            .await;
+            assert!(wt.get("error").is_none(), "{name}: {wt}");
+            let readme =
+                std::fs::read_to_string(work.join("wt").join(name).join("t1/README")).unwrap();
+            assert_eq!(
+                readme,
+                format!("{name}\n"),
+                "each git agent works on its own repo"
+            );
+            let gh = call_as(
+                &kernel,
+                LEAD,
+                &format!("github_{name}"),
+                json!({"type": "reflect"}),
+            )
+            .await;
+            assert_eq!(gh["repos"], json!([format!("owner/{name}")]), "{gh}");
+            assert_eq!(gh["git"], format!("git_{name}"), "{gh}");
+        }
+        kernel.stop().await;
+    }
+
+    /// The cadencer, made with `create_agent` and its lines, under the lead (its scope the team,
+    /// team #491): a beat reaches a created project_lead through the real gate. A digest goes to
+    /// an agent with an AI, so the leads here are the real AI chats, their model scripted on
+    /// 127.0.0.1: the digest about the worker is in the project_lead's request.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn the_cadencer_made_with_create_agent_delivers_a_digest() {
-        let (_dir, kernel, sent) = build(None).await;
-        let settings =
-            json!({"lead": {"cadence": 120, "stall_after": 600, "quiet": false, "enabled": true}});
+        use wiremock::matchers::{method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+        let srv = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/v1/messages"))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_raw(answer("ready"), "text/event-stream"),
+            )
+            .mount(&srv)
+            .await;
+        let _turn = REAL_LEAD.lock().await;
+        let (_dir, kernel, _) = build(Some(&format!("{}/v1/messages", srv.uri()))).await;
         let o = ask(
             &kernel,
             ROOT_ID,
-            json!({"type": "create_agent", "id": "cadencer", "parent_id": ROOT_ID,
+            json!({"type": "create_agent", "id": "cadencer", "parent_id": LEAD,
                    "handler_module": "team_cadencer.tools", "bundles": "bundles",
-                   "group_settings": settings,
                    "can": {"tasks": {"call": ["list"]},
                            (ROOT_ID): {"call": ["reflect"]}, "lead": {"call": ["send", "status"]}}}),
         )
         .await;
         assert!(o.get("error").is_none(), "{o}");
-        assert_eq!(
-            meta(&kernel, "cadencer")["group_settings"],
-            settings,
-            "the groups get their settings"
-        );
         let st = ask(&kernel, "cadencer", json!({"type": "status"})).await;
         assert_eq!(st["settings"]["enabled"], true, "{st}");
-        // a project_lead the main lead creates, and the worker it creates: a beat digests the branch
-        let pl = create_as(&kernel, LEAD, "project_lead").await;
-        let w = create_as(&kernel, &pl, "worker").await;
+        // a project_lead the main lead creates, and the worker it creates (each its own call on
+        // the registry): a beat digests the branch
+        let made_by = |caller: String, bundle: &'static str| {
+            let k = Arc::clone(&kernel);
+            async move {
+                let ask_it = fantastic_kernel::test_support::as_agent(
+                    caller.as_str(),
+                    ask(&k, BUNDLES, json!({"type": "create", "bundle": bundle})),
+                );
+                let r = create_done(&k, ask_it).await;
+                r["id"]
+                    .as_str()
+                    .unwrap_or_else(|| panic!("{caller} creates {bundle}: {r}"))
+                    .to_string()
+            }
+        };
+        let pl = made_by(LEAD.to_string(), "project_lead").await;
+        let w = made_by(pl.clone(), "worker").await;
         let set = ask(&kernel, "cadencer", json!({"type": "set", "cadence": 1})).await;
         assert!(set.get("error").is_none(), "{set}");
+        // the project_lead's digest names its worker and carries the load line; the lead's
+        // rolls the branch up under the project_lead's id, and the registry's end of the create
+        // (which names `w` too) carries no load line
         let mut got = false;
         for _ in 0..40 {
-            got = sent.lock().unwrap().iter().any(|(to, p)| {
-                // the cadencer's digest, not the registry's end of the create (which names `w` too)
-                to == &pl && p["client_id"] != BUNDLES && p["text"].as_str().is_some_and(|t| t.contains(w.as_str()))
+            got = chats(&srv).await.iter().any(|q| {
+                let body = String::from_utf8_lossy(&q.body);
+                body.contains(w.as_str()) && body.contains("load: ")
             });
             if got {
                 break;
@@ -793,11 +1094,7 @@ mod tests {
             tokio::time::sleep(std::time::Duration::from_millis(250)).await;
         }
         let st = ask(&kernel, "cadencer", json!({"type": "status"})).await;
-        assert!(
-            got,
-            "no digest about {w} reached {pl}: {st} {:?}",
-            sent.lock().unwrap()
-        );
+        assert!(got, "no digest about {w} reached {pl}: {st}");
         assert!(st["digests_sent"].as_u64().unwrap_or(0) >= 1, "{st}");
         kernel.stop().await;
     }

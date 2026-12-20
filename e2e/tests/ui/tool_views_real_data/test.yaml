@@ -1,0 +1,9 @@
+id: tool_views_real_data
+group: ui
+title: 'the cadencer, the GitHub connector and the bundles registry, each opened from the agent list in a real Chrome, show their own agent''s data, and their controls act on that agent'
+runner: probe.rs
+runtimes: [rust]
+costs: free
+timeout: 240
+plug: scripted
+hard_stop_minutes: 6

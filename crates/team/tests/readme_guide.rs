@@ -90,8 +90,16 @@ async fn the_bundles_registry_reads_each_stock_card() {
             )
             .await;
             let listed = &got[0].result["bundles"][0];
-            assert_eq!(listed["name"], card, "{card} is not listed: {}", got[0].result);
-            assert!(listed["record"]["post_system_prompt"].is_string(), "{card} has no card: {}", got[0].result);
+            assert_eq!(
+                listed["name"], card,
+                "{card} is not listed: {}",
+                got[0].result
+            );
+            assert!(
+                listed["record"]["post_system_prompt"].is_string(),
+                "{card} has no card: {}",
+                got[0].result
+            );
         }
         kernel.stop().await;
     }
@@ -136,7 +144,6 @@ fn readme_names_every_cli_subcommand_and_flag() {
     );
     for word in [
         "--headless",
-        "ai ",
         "run ",
         "system",
         "mcp",
@@ -166,8 +173,14 @@ fn readme_record_fields_are_the_ones_the_code_reads() {
     let text = readme();
     // each field the README sends a former config key to is read by the code
     let sources = rust_sources(&root().join("crates/team/src"));
-    assert!(text.contains("`group_settings`"), "README must document the `group_settings` field");
-    assert!(sources.contains("\"group_settings\""), "`group_settings` is not read by the code");
+    assert!(
+        text.contains("`task_registry_id`"),
+        "README must document the `task_registry_id` field"
+    );
+    assert!(
+        sources.contains("\"task_registry_id\""),
+        "`task_registry_id` is not read by the code"
+    );
     assert!(
         text.contains("crates/team/src/new_team.rs") && text.contains("templates/"),
         "README must point to new_team.rs and templates/"
@@ -284,7 +297,10 @@ fn the_docs_name_no_part_of_the_old_team_page() {
             "the page controls",
             "loading the dispatcher instead of the",
         ] {
-            assert!(!text.contains(gone), "{doc} still names `{gone}`, which the code no longer has");
+            assert!(
+                !text.contains(gone),
+                "{doc} still names `{gone}`, which the code no longer has"
+            );
         }
     }
 }

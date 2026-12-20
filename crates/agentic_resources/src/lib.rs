@@ -23,6 +23,14 @@
 //! lines a child gets, knowing the parent, the child and the bundle. The kernel judges the
 //! create and its lines as the registry's.
 //!
+//! THE TEAM'S RESOURCES (team #491 U4): the rules name a resource by its KIND, a bundle written
+//! `bundle:<handler_module>` (`bundle:exec_bridge.tools`, `bundle:file_bridge.tools`,
+//! `bundle:task_registry.tools`) with the verbs a child of each bundle may have there, never by
+//! an agent's id. At create the child copies its asker's
+//! own lines on agents of that bundle, narrowed to those verbs: a second team's lead holding a
+//! line on `team2_exec` makes workers whose line is on `team2_exec`. The registry hands out
+//! only a line it holds, and an asker with no such line gives none.
+//!
 //! NO CLEANUP: nothing is retired or deleted when a child is done;
 //! `delete_agent` is the only way out.
 //!
@@ -58,9 +66,7 @@ use cards::Card;
 use fantastic_bundle::quote_str;
 use fantastic_kernel::bundle::{BundleError, Handler, Reply};
 use fantastic_kernel::refusal;
-use fantastic_kernel::{
-    current_origin, AgentId, Item, Kernel, Outcome, SubscriberToken,
-};
+use fantastic_kernel::{current_origin, AgentId, Item, Kernel, Outcome, SubscriberToken};
 use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -134,7 +140,13 @@ fn lifecycle_of(ev: &Value) -> Option<(&'static str, String)> {
 /// to (the tool bundles it makes: a program, a scheduler, a cadencer).
 fn fleet_bundles(kernel: &Kernel, reg: &AgentId) -> Vec<String> {
     let mut names: Vec<String> = cards::of(kernel).into_iter().map(|c| c.name).collect();
-    names.extend(rules_of(kernel, reg).lines.into_keys().filter(|b| !names.contains(b)).collect::<Vec<_>>());
+    names.extend(
+        rules_of(kernel, reg)
+            .lines
+            .into_keys()
+            .filter(|b| !names.contains(b))
+            .collect::<Vec<_>>(),
+    );
     names
 }
 
@@ -281,10 +293,18 @@ impl Handler for AgenticResourcesBundle {
                 let names: Vec<Value> = cards_of(kernel)
                     .0
                     .into_iter()
-                    .filter(|c| mine.as_ref().is_none_or(|l| l.iter().any(|b| b.as_str() == Some(c.name.as_str()))))
-                    .map(|c| json!({"name": c.name, "purpose": c.purpose, "directive": c.directive}))
+                    .filter(|c| {
+                        mine.as_ref()
+                            .is_none_or(|l| l.iter().any(|b| b.as_str() == Some(c.name.as_str())))
+                    })
+                    .map(
+                        |c| json!({"name": c.name, "purpose": c.purpose, "directive": c.directive}),
+                    )
                     .collect();
-                let meta = kernel.resolve_target(agent_id.as_str()).map(|a| a.record().meta).unwrap_or_default();
+                let meta = kernel
+                    .resolve_target(agent_id.as_str())
+                    .map(|a| a.record().meta)
+                    .unwrap_or_default();
                 // its `rules`: who starts what, and the lines each child gets (a card holds none)
                 let rules = meta.get("rules").cloned().unwrap_or(Value::Null);
                 json!({
@@ -348,7 +368,9 @@ where
             // a clone is of the source's own bundle
             let src = AgentId::from(c.from.agent.as_str());
             // the asker clones only an agent of its own tree: outside it, it is no agent
-            let source = kernel.resolve_target(src.as_str()).filter(|_| in_tree(kernel, caller.as_ref(), src.as_str()));
+            let source = kernel
+                .resolve_target(src.as_str())
+                .filter(|_| in_tree(kernel, caller.as_ref(), src.as_str()));
             let Some(source) = source else {
                 return done(refusal::refusal(
                     refusal::NOT_FOUND,
@@ -371,7 +393,11 @@ where
                 return done(r).await;
             }
             let Some(lines) = rules.lines.get(&bundle).cloned() else {
-                return done(not_ruled(&bundle, "no lines for it in the registry's rules (`rules.lines`)")).await;
+                return done(not_ruled(
+                    &bundle,
+                    "no lines for it in the registry's rules (`rules.lines`)",
+                ))
+                .await;
             };
             let asker = fantastic_kernel::Asker::current();
             let started = json!({"bundle": bundle, "from": {"agent": c.from.agent, "at": c.from.at}, "status": "running"});
@@ -379,9 +405,11 @@ where
             let mut ev = started;
             ev["type"] = json!(AGENT_STARTED);
             kernel.emit(reg, ev).await;
+            let picked = asker_lines(kernel, reg, caller.as_ref(), &lines);
             let (k, reg) = (Arc::clone(kernel), reg.clone());
             let end = move |result: Value| async move { finish(&k, &reg, asker, result).await };
-            return create_from(kernel, bundle, lines, c.from.agent, c.from.at, end).await;
+            let src = (c.from.agent, c.from.at);
+            return create_from(kernel, bundle, (lines, picked), src, end).await;
         }
         verbs::Create::Fresh(f) => f,
     };
@@ -401,7 +429,12 @@ where
         .into_iter()
         .find(|k| fields.contains_key(*k))
     {
-        return done(refusal::bad("create", &format!("fields.{k}"), "a record field the registry does not set itself")).await;
+        return done(refusal::bad(
+            "create",
+            &format!("fields.{k}"),
+            "a record field the registry does not set itself",
+        ))
+        .await;
     }
     // THE RULES (the registry's record): may the asker start `bundle`, and its lines
     let rules = rules_of(kernel, reg);
@@ -409,13 +442,20 @@ where
         return done(r).await;
     }
     let Some(lines) = rules.lines.get(&bundle).cloned() else {
-        return done(not_ruled(&bundle, "no lines for it in the registry's rules (`rules.lines`)")).await;
+        return done(not_ruled(
+            &bundle,
+            "no lines for it in the registry's rules (`rules.lines`)",
+        ))
+        .await;
     };
     let parent = match place(kernel, caller.as_ref(), reg, fresh.parent_id.as_deref()) {
         Ok(p) => p,
         Err(r) => return done(r).await,
     };
-    let child = fresh.id.clone().unwrap_or_else(|| fantastic_kernel::lifecycle::mint_id(&bundle));
+    let child = fresh
+        .id
+        .clone()
+        .unwrap_or_else(|| fantastic_kernel::lifecycle::mint_id(&bundle));
     // a card is a chat: on the asker's provider (or the one named), with the
     // model named (or the asker's)
     if card.is_some() {
@@ -428,7 +468,8 @@ where
             Err(r) => return done(r).await,
         }
     }
-    let can = resolve_lines(kernel, lines, &fields, &child);
+    let picked = asker_lines(kernel, reg, caller.as_ref(), &lines);
+    let can = resolve_lines(kernel, lines, &fields, &child, picked);
     if let Some(n) = &fresh.name {
         fields.insert("display_name".to_string(), json!(n));
     }
@@ -445,7 +486,10 @@ where
     // runs as the parent runs (call form, repeat check, request settings) unless the card or
     // its bundle names them; any other child is a plain create
     let make = if is_chat_of_kind(kernel, &parent, &bundle) {
-        Item::new(parent.clone(), json!({"type": "subagent", "id": child, "fields": fields}))
+        Item::new(
+            parent.clone(),
+            json!({"type": "subagent", "id": child, "fields": fields}),
+        )
     } else {
         fields.insert("type".to_string(), json!("create_agent"));
         fields.insert("parent_id".to_string(), json!(parent.as_str()));
@@ -505,18 +549,39 @@ const DONE_MESSAGE: &str = include_str!("res/done_message.txt");
 /// registry as `agent_done` (`status` `done` or `error`) for every watcher, and reaches the
 /// asker as ONE message (`send`, with the asker's own standing, as exec's job end does). An
 /// asker with no id (the operator) has no inbox: it watches `agent_done`.
-async fn finish(k: &Arc<Kernel>, reg: &AgentId, asker: Option<fantastic_kernel::Asker>, result: Value) {
-    let status = if result.get("error").is_some() { "error" } else { "done" };
-    k.emit(reg, json!({"type": AGENT_DONE, "status": status, "result": result})).await;
+async fn finish(
+    k: &Arc<Kernel>,
+    reg: &AgentId,
+    asker: Option<fantastic_kernel::Asker>,
+    result: Value,
+) {
+    let status = if result.get("error").is_some() {
+        "error"
+    } else {
+        "done"
+    };
+    k.emit(
+        reg,
+        json!({"type": AGENT_DONE, "status": status, "result": result}),
+    )
+    .await;
     let Some((asker, to)) = asker.and_then(|a| a.id().cloned().map(|s| (a, s))) else {
         return;
     };
-    let text = DONE_MESSAGE.replace("{status}", status).replace("{result}", &result.to_string());
-    let item = Item::new(to.clone(), json!({"type": "send", "text": text, "client_id": reg.as_str()}));
+    let text = DONE_MESSAGE
+        .replace("{status}", status)
+        .replace("{result}", &result.to_string());
+    let item = Item::new(
+        to.clone(),
+        json!({"type": "send", "text": text, "client_id": reg.as_str()}),
+    );
     let who = reg.clone();
     k.call_for_then(&asker, item, move |out| async move {
         if out.status != fantastic_kernel::Status::Completed {
-            eprintln!("  [agentic_resources] {who}: the end of a create was not taken by {to}: {}", out.result);
+            eprintln!(
+                "  [agentic_resources] {who}: the end of a create was not taken by {to}: {}",
+                out.result
+            );
         }
     })
     .await;
@@ -596,8 +661,20 @@ fn rules_of(kernel: &Kernel, reg: &AgentId) -> RulesNow {
         .resolve_target(reg.as_str())
         .and_then(|a| a.record().meta.get("rules").cloned())
         .unwrap_or(Value::Null);
-    let map = |k: &str| rules.get(k).and_then(Value::as_object).cloned().unwrap_or_default();
-    RulesNow { create: map("create"), lines: map("lines").into_iter().filter_map(|(b, l)| Some((b, l.as_object()?.clone()))).collect() }
+    let map = |k: &str| {
+        rules
+            .get(k)
+            .and_then(Value::as_object)
+            .cloned()
+            .unwrap_or_default()
+    };
+    RulesNow {
+        create: map("create"),
+        lines: map("lines")
+            .into_iter()
+            .filter_map(|(b, l)| Some((b, l.as_object()?.clone())))
+            .collect(),
+    }
 }
 
 /// The rules as read for one create.
@@ -608,13 +685,22 @@ struct RulesNow {
 
 /// WHERE THE CHILD GOES: the asker (the registry for the operator), or `parent_id` when it is
 /// the asker or in the asker's tree.
-fn place(kernel: &Kernel, asker: Option<&AgentId>, reg: &AgentId, parent_id: Option<&str>) -> Result<AgentId, Value> {
+fn place(
+    kernel: &Kernel,
+    asker: Option<&AgentId>,
+    reg: &AgentId,
+    parent_id: Option<&str>,
+) -> Result<AgentId, Value> {
     let me = asker.cloned().unwrap_or_else(|| reg.clone());
     let Some(want) = parent_id else { return Ok(me) };
     if in_tree(kernel, asker, want) {
         Ok(AgentId::from(want))
     } else {
-        Err(refusal::bad("create", "parent_id", "you, or an agent in your tree"))
+        Err(refusal::bad(
+            "create",
+            "parent_id",
+            "you, or an agent in your tree",
+        ))
     }
 }
 
@@ -626,21 +712,37 @@ fn in_tree(kernel: &Kernel, asker: Option<&AgentId>, id: &str) -> bool {
         if &a == me {
             return true;
         }
-        at = kernel.resolve_target(a.as_str()).and_then(|r| r.parent_id.clone());
+        at = kernel
+            .resolve_target(a.as_str())
+            .and_then(|r| r.parent_id.clone());
     }
     false
 }
 
 /// The refusal of a start the rules do not allow.
 fn not_ruled(bundle: &str, why: &str) -> Value {
-    refusal::refusal(refusal::NOT_ALLOWED, format!("create: the registry starts no {}: {why}", quote_str(bundle)))
+    refusal::refusal(
+        refusal::NOT_ALLOWED,
+        format!(
+            "create: the registry starts no {}: {why}",
+            quote_str(bundle)
+        ),
+    )
 }
 
 /// May `asker` start `bundle`: its bundle's `rules.create` names it. The operator (no asker)
 /// starts any.
-fn may_start(kernel: &Kernel, rules: &RulesNow, asker: Option<&AgentId>, bundle: &str) -> Result<(), Value> {
+fn may_start(
+    kernel: &Kernel,
+    rules: &RulesNow,
+    asker: Option<&AgentId>,
+    bundle: &str,
+) -> Result<(), Value> {
     let Some(asker) = asker else { return Ok(()) };
-    let mine = kernel.resolve_target(asker.as_str()).and_then(|a| a.handler_module.clone()).unwrap_or_default();
+    let mine = kernel
+        .resolve_target(asker.as_str())
+        .and_then(|a| a.handler_module.clone())
+        .unwrap_or_default();
     let named = rules
         .create
         .get(&mine)
@@ -649,17 +751,151 @@ fn may_start(kernel: &Kernel, rules: &RulesNow, asker: Option<&AgentId>, bundle:
     if named {
         Ok(())
     } else {
-        Err(not_ruled(bundle, &format!("`rules.create.{mine}` does not name it")))
+        Err(not_ruled(
+            bundle,
+            &format!("`rules.create.{mine}` does not name it"),
+        ))
+    }
+}
+
+/// The prefix of a rules target naming a BUNDLE, not an agent: `bundle:<handler_module>`, the
+/// prefix of base's `bundle:` selector. Any other target is an agent's id or a `$`/`@` form.
+const BUNDLE_PICK: &str = "bundle:";
+
+/// The bundle a rules target names (`bundle:exec_bridge.tools` → `exec_bridge.tools`): a
+/// resource kind, whose lines the child copies from its asker ([`asker_lines`]).
+fn kind_of(target: &str) -> Option<&str> {
+    target.strip_prefix(BUNDLE_PICK)
+}
+
+/// THE ASKER'S LINES ON THE TEAM'S RESOURCES (team #491 U4): for each resource kind of the
+/// child's rules (a `bundle:<handler_module>` target, with the verbs the child may have there),
+/// each line the asker holds on an agent of that bundle, narrowed to those verbs. A verb the
+/// registry's own written line on that agent (its record's `can`) does not hold is not handed
+/// out: only the team's resources, never a stock agent of the same bundle that its create line
+/// on the root merely reaches (the stock `files`). An asker holding no such line gives none. So
+/// a second team's lead holding a line on `team2_exec` makes workers whose line is on
+/// `team2_exec`.
+fn asker_lines(
+    kernel: &Kernel,
+    reg: &AgentId,
+    asker: Option<&AgentId>,
+    lines: &Map<String, Value>,
+) -> Vec<(String, Value)> {
+    let can_of = |id: &str| {
+        kernel.resolve_target(id).and_then(|a| {
+            a.record()
+                .meta
+                .get("can")
+                .and_then(Value::as_object)
+                .cloned()
+        })
+    };
+    let Some(held) = asker.and_then(|a| can_of(a.as_str())) else {
+        return Vec::new();
+    };
+    let mine = can_of(reg.as_str()).unwrap_or_default();
+    let mut out = Vec::new();
+    for (kind, template) in lines.iter().filter_map(|(t, l)| Some((kind_of(t)?, l))) {
+        let Some(allowed) = template.get("call").and_then(Value::as_array) else {
+            continue;
+        };
+        let allowed = Verbs::of_call(allowed);
+        for (target, line) in &held {
+            let Some(agent) = kernel
+                .resolve_target(target)
+                .filter(|a| a.handler_module.as_deref() == Some(kind))
+            else {
+                continue;
+            };
+            let Some(theirs) = mine.get(agent.id.as_str()) else {
+                continue;
+            };
+            // the template's verbs, of those the asker holds, of those the registry holds
+            let verbs = allowed
+                .clone()
+                .meet(Verbs::of_line(line))
+                .meet(Verbs::of_line(theirs))
+                .into_list();
+            if !verbs.is_empty() {
+                out.push((target.clone(), json!({"call": verbs})));
+            }
+        }
+    }
+    out
+}
+
+/// The verbs a written line calls: every verb (an `update` line, or a `call` holding `*`), or
+/// the ones its `call` names.
+#[derive(Clone)]
+enum Verbs {
+    Every,
+    These(Vec<Value>),
+}
+
+impl Verbs {
+    /// A `call` list: `*` in it is every verb.
+    fn of_call(call: &[Value]) -> Self {
+        if call.contains(&json!("*")) {
+            Verbs::Every
+        } else {
+            Verbs::These(call.to_vec())
+        }
+    }
+
+    /// A written line: an `update` line calls every verb, a `call` line its own, any other none.
+    fn of_line(line: &Value) -> Self {
+        if line.get("update").is_some() {
+            return Verbs::Every;
+        }
+        match line.get("call").and_then(Value::as_array) {
+            Some(call) => Verbs::of_call(call),
+            None => Verbs::These(Vec::new()),
+        }
+    }
+
+    /// The verbs both hold, in this one's order (every verb meets any set as that set).
+    fn meet(self, other: Verbs) -> Verbs {
+        match (self, other) {
+            (Verbs::Every, o) => o,
+            (s, Verbs::Every) => s,
+            (Verbs::These(a), Verbs::These(b)) => {
+                Verbs::These(a.into_iter().filter(|v| b.contains(v)).collect())
+            }
+        }
+    }
+
+    /// As a `call` list: every verb is `*`.
+    fn into_list(self) -> Vec<Value> {
+        match self {
+            Verbs::Every => vec![json!("*")],
+            Verbs::These(v) => v,
+        }
     }
 }
 
 /// The child's `can`: its bundle's lines from the rules, `$provider` and `$store` made the
 /// child's provider and memory store (a line naming one the child has none of is left out),
-/// `$self` the child's own id, `@root` the kernel's root (as in a blueprint line), `$parent` kept for the kernel.
-fn resolve_lines(kernel: &Kernel, lines: Map<String, Value>, fields: &Map<String, Value>, child: &str) -> Map<String, Value> {
-    let field = |k: &str| fields.get(k).and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string);
-    lines
+/// `$self` the child's own id, `@root` the kernel's root (as in a blueprint line), `$parent`
+/// kept for the kernel; then `picked`, its asker's lines on the resource kinds
+/// ([`asker_lines`]), whose verbs join a line the rules give on the same agent.
+fn resolve_lines(
+    kernel: &Kernel,
+    lines: Map<String, Value>,
+    fields: &Map<String, Value>,
+    child: &str,
+    picked: Vec<(String, Value)>,
+) -> Map<String, Value> {
+    let field = |k: &str| {
+        fields
+            .get(k)
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+    };
+    let mut can: Map<String, Value> = lines
         .into_iter()
+        .filter(|(target, _)| kind_of(target).is_none())
         .filter_map(|(target, line)| {
             let target = match target.as_str() {
                 "$provider" => field(fantastic_ai::remote_provider::PROVIDER_FIELD)?,
@@ -671,19 +907,41 @@ fn resolve_lines(kernel: &Kernel, lines: Map<String, Value>, fields: &Map<String
             };
             Some((target, line))
         })
-        .collect()
+        .collect();
+    for (target, line) in picked {
+        let Some(have) = can.get_mut(&target) else {
+            can.insert(target, line);
+            continue;
+        };
+        if have.get("update").is_some() {
+            continue; // an update line already calls every verb
+        }
+        let verbs = line["call"].as_array().cloned().unwrap_or_default();
+        match have.get_mut("call").and_then(Value::as_array_mut) {
+            Some(calls) => {
+                for v in verbs {
+                    if !calls.contains(&v) {
+                        calls.push(v);
+                    }
+                }
+            }
+            None => {
+                have["call"] = Value::Array(verbs);
+            }
+        }
+    }
+    can
 }
 
 /// `create {from:{agent, at}}`: `subagent {fork, at}` of `src`, sent by the registry as itself, makes a CLONE
 /// of it — same bundle, same record, BESIDE it, under the source's parent (its conversation copied up to `at`). Its `can` is then the registry's `lines` for the bundle (resolved for the clone, its
-/// `$self` the clone's id), never the source's copy; whatever the fork or that write refuses
+/// `$self` the clone's id, with the asker's lines on the resource kinds), never the source's copy; whatever the fork or that write refuses
 /// passes through (a refused write with the clone's id).
 async fn create_from<F, Fut>(
     kernel: &Arc<Kernel>,
     bundle: String,
-    lines: Map<String, Value>,
-    src: String,
-    at: i64,
+    (lines, picked): (Map<String, Value>, Vec<(String, Value)>),
+    (src, at): (String, i64),
     done: F,
 ) where
     F: FnOnce(Value) -> Fut + Send + 'static,
@@ -706,9 +964,12 @@ async fn create_from<F, Fut>(
                 return done(out).await;
             };
             let copied = out.get("copied").cloned().unwrap_or(Value::Null);
-            let meta = k.resolve_target(&child).map(|f| f.record().meta).unwrap_or_default();
+            let meta = k
+                .resolve_target(&child)
+                .map(|f| f.record().meta)
+                .unwrap_or_default();
             let model = meta.get("model").cloned().unwrap_or(Value::Null);
-            let can = resolve_lines(&k, lines, &meta, &child);
+            let can = resolve_lines(&k, lines, &meta, &child, picked);
             let answer = json!({
                 "id": child, "bundle": bundle, "model": model,
                 "from": {"agent": src, "at": at}, "copied": copied,
@@ -732,7 +993,10 @@ async fn create_from<F, Fut>(
 /// Is `parent` an agent of the same kind as `bundle` (the same compiled bundle at the end of
 /// both bundle chains), so it can make `bundle` as its own subagent?
 fn is_chat_of_kind(kernel: &Kernel, parent: &AgentId, bundle: &str) -> bool {
-    let Some(mine) = kernel.resolve_target(parent.as_str()).and_then(|p| p.handler_module.clone()) else {
+    let Some(mine) = kernel
+        .resolve_target(parent.as_str())
+        .and_then(|p| p.handler_module.clone())
+    else {
         return false;
     };
     kernel.bundles.base_of(bundle) == kernel.bundles.base_of(&mine)
@@ -748,7 +1012,15 @@ async fn own_cards(
 ) -> Reply {
     let me = kernel.resolve_target(agent_id.as_str())?;
     let mut reply = json!({"id": agent_id.as_str(), "sentence": MAN});
-    match fantastic_kernel::reflect::apply_reflect_flags(kernel, Some(agent_id), &me, flags, &mut reply).await {
+    match fantastic_kernel::reflect::apply_reflect_flags(
+        kernel,
+        Some(agent_id),
+        &me,
+        flags,
+        &mut reply,
+    )
+    .await
+    {
         Ok(()) => Some(reply),
         Err(raised) => Some(raised),
     }

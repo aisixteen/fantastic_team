@@ -1,14 +1,15 @@
-//! single_lead: one lead solves the fixture, started two ways.
+//! single_lead: one lead solves the fixture.
 //!
 //! A: the lead laid as a record file (fixed id `lead`) before the first start of `--headless`.
-//! B: fantastic's recipe (`--headless ai anthropic …`, the root AI `ai`) waits for fantastic#518:
-//! the recipe still makes a provider as the root chat, and a provider holds no conversation now.
-//! The script plays twice in a row (the first half for A, the second for B).
+//! B, fantastic's recipe (`--headless ai anthropic …`), is gone with the recipe (base#1165); it
+//! waited for fantastic#518. The script plays twice in a row (the first half for A, the second
+//! was B's).
 //!
 //! THE FOLDS (team #323): after the commit the lead makes a thought and prints a large reply
 //! (message 1 ends with `done`); between the messages the probe finds the two rows in the lead's
 //! history and gives their ids to the plug; message 2 recalls both. `folds::check` reads the
-//! request bodies: whole, then an anchor, recalled whole, an anchor again.
+//! request bodies (fantastic #868): the large reply and the thought only as their anchors from
+//! their first send, each recall reply whole and never refolded.
 
 use fantastic_team_e2e::prelude::*;
 
@@ -30,7 +31,7 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     folds::check(t, v, "A: ", at, &found, &lead).await;
     folds::check_ledger(t, v, "A: ", &lead).await;
     t.team_mut().stop().await;
-    println!("  B: skipped until fantastic#518 (the recipe makes a provider-only root)");
+    println!("  B: none: fantastic's `ai` recipe is gone (base#1165)");
     let m = t.model();
     v.check("the scripted model played exactly A's turns, none past them", m.served() == per_run && m.overrun() == 0, format!("served {} of {per_run}", m.served()));
     Ok(())

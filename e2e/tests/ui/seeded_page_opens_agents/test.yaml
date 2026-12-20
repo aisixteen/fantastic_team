@@ -1,0 +1,9 @@
+id: seeded_page_opens_agents
+group: ui
+title: 'the page of a never-used folder, on the product''s own seed: the agent list holds the seeded lead, task registry, connector and bundles registry, and a click on each opens its own view'
+runner: probe.rs
+runtimes: [rust]
+costs: free
+timeout: 240
+plug: scripted
+hard_stop_minutes: 6

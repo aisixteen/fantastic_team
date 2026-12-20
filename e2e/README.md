@@ -49,7 +49,7 @@ sets `exclusive: true` in its `test.yaml`: it runs after the others, alone.
   http-backend`), the minted installation token only.
 - `team.rs`: the team binary as fantastic's CLI in a run folder, started on exactly the shipped
   tree (its own first-run seed), every call through the kernel's MCP channel as the `mcp` leg
-  (its lines are the shipped team blueprint's `mcp` entry). An agent's record
+  (its lines are the shipped team blueprint's `web_mcp.tools` entry). An agent's record
   is its own `reflect` over its file on disk; the list of agents is the root's id index.
 - `setup.rs`: a test's case set up by calls after the start, as a person does (`setup:` in
   `test.yaml` names the steps): the provider and its store, key refs, a git agent, a cadencer, the lead's provider and lines, a tree a test lays out. No record file is written.
@@ -97,6 +97,10 @@ it holds no key. `E2E_WORKER_MODEL` names the workers' model.
 ## The web wave
 
 The `app` group drives the app shell (`fantastic_team_app`, built beside the team binary; a Skip
-without it): `app/attach_remote` (a tunnel over the user's own ssh) and `app/window_per_platform` (the
-packaged window; a Skip without `E2E_APP_TAURI_BIN`, a display and xdotool). The team page in a browser
-is the Rust test `web/team_page_draws_its_views`.
+without it): `app/window_per_platform` (the
+packaged window, the kernel in the app's own process; a Skip without `E2E_APP_TAURI_BIN`, a display and xdotool). The team page in a
+real Chrome: `web/team_page_draws_its_views` (the page and its lists), `web/lead_create_shows_in_chat` (a click
+test: the lead's create in its chat), and the `ui` group, the four team views used (`tasks_view_counts_and_detail`,
+`tool_views_real_data`, `seeded_page_opens_agents`, `worker_view_opens`). They share `src/page.rs` (Chrome on the
+page, reads of a team view's own markup) over base's UI layer. Base's launcher caps browser tests by its own
+`CHROME_GROUPS`; `web` and `ui` are not in it and take ordinary lanes (six tests, under the Chrome lane ceiling).

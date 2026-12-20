@@ -22,6 +22,7 @@ mod calls;
 mod footer;
 mod push;
 pub mod record;
+mod repeat;
 pub mod verbs;
 
 /// The descriptions of this crate's verb and record schemas, by key (#760).
@@ -65,7 +66,10 @@ fn renderer_source() -> String {
         .map(|v| v.name)
         .filter(|n| !matches!(*n, "reflect" | "docs"))
         .collect();
-    team_agent_view::renderer(VIEW, &[("{{verbs}}", &serde_json::json!(verbs).to_string())])
+    team_agent_view::renderer(
+        VIEW,
+        &[("{{verbs}}", &serde_json::json!(verbs).to_string())],
+    )
 }
 
 /// The bundle name.

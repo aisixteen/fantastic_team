@@ -178,9 +178,9 @@ fn the_readme_shows_no_video_or_gif_and_nothing_links_media() {
     let mut links = Vec::new();
     for (path, text) in tracked_text(&[SELF, COVERAGE_DOC]) {
         for (n, line) in text.lines().enumerate() {
-            let linked = line.match_indices("media/").any(|(at, _)| {
-                !line[..at].chars().next_back().is_some_and(is_word_char)
-            });
+            let linked = line
+                .match_indices("media/")
+                .any(|(at, _)| !line[..at].chars().next_back().is_some_and(is_word_char));
             if linked {
                 links.push(format!("{path}:{}: {}", n + 1, line.trim()));
             }
@@ -240,7 +240,10 @@ fn ci_cleanup_input_is_a_boolean_off_by_default() {
         "cleanup",
     )
     .expect("input `cleanup` exists (#164)");
-    assert_eq!(key(cleanup, "type").and_then(Value::as_str), Some("boolean"));
+    assert_eq!(
+        key(cleanup, "type").and_then(Value::as_str),
+        Some("boolean")
+    );
     assert_eq!(
         key(cleanup, "default"),
         Some(&Value::Bool(false)),
@@ -254,7 +257,10 @@ fn ci_cleanup_input_is_a_boolean_off_by_default() {
                 .is_some_and(|u| u.starts_with("actions/cache/save@"))
         })
         .count();
-    assert!(saves > 0, "ci.yml has no cache save step for `-f cleanup=true`");
+    assert!(
+        saves > 0,
+        "ci.yml has no cache save step for `-f cleanup=true`"
+    );
 }
 
 #[test]
@@ -318,9 +324,16 @@ fn the_toolchain_pin_is_an_exact_rust_1_100_or_later() {
         .expect("rust-toolchain.toml has [toolchain] channel");
     let parts: Vec<u32> = channel
         .split('.')
-        .map(|p| p.parse().unwrap_or_else(|_| panic!("channel `{channel}` is not x.y.z")))
+        .map(|p| {
+            p.parse()
+                .unwrap_or_else(|_| panic!("channel `{channel}` is not x.y.z"))
+        })
         .collect();
-    assert_eq!(parts.len(), 3, "channel `{channel}` pins an exact x.y.z release");
+    assert_eq!(
+        parts.len(),
+        3,
+        "channel `{channel}` pins an exact x.y.z release"
+    );
     assert!(
         (parts[0], parts[1]) >= (1, 100),
         "channel `{channel}` is older than Rust 1.100.0 (#332)"

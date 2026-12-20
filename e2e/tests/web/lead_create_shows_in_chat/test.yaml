@@ -1,0 +1,10 @@
+id: lead_create_shows_in_chat
+group: web
+title: 'a click test in the team page: the person writes to the lead in its chat, the lead creates a worker through bundles, and the chat shows the create call, its running ack and the [bundles create done] message; the new worker is a row in the agent list'
+runner: probe.rs
+runtimes: [rust]
+costs: free
+timeout: 240
+plug: scripted
+setup: cli_base provider_{{provider_shape}} lead_create
+hard_stop_minutes: 6

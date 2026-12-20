@@ -105,7 +105,10 @@ mod tests {
         );
         assert_eq!(env["GIT_CONFIG_NOSYSTEM"], json!("1"));
         assert_eq!(env["GIT_TERMINAL_PROMPT"], json!("0"));
-        assert_eq!(env["GIT_CEILING_DIRECTORIES"], json!(dir.path().to_string_lossy()));
+        assert_eq!(
+            env["GIT_CEILING_DIRECTORIES"],
+            json!(dir.path().to_string_lossy())
+        );
         assert_eq!(
             rec["cwd"],
             json!(work_dir(dir.path()).to_string_lossy().into_owned())

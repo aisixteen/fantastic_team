@@ -12,8 +12,6 @@ pub const ROOT_ID: &str = DEFAULT_ROOT_ID;
 pub const CADENCER_ID: &str = "cadencer";
 /// The bundles registry's conventional agent id.
 pub const BUNDLES_ID: &str = "bundles";
-/// The task registry's conventional agent id (`task_registry`, crates/task_registry).
-pub const TASKS_ID: &str = "tasks";
 
 /// The bundles whose agents get a digest.
 pub const DIGEST_BUNDLES: [&str; 2] = ["project_lead", "lead"];

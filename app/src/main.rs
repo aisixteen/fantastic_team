@@ -1,87 +1,56 @@
 use std::path::PathBuf;
-use std::time::Duration;
 
-use fantastic_team_app::{launch, start_args, take_dir, target_from_args, Launched, Target};
-
-/// How long the headless binary gets to answer 200 before we give up.
-const READY_TIMEOUT: Duration = Duration::from_secs(30);
+use fantastic_team_app::{parse, serve, stop, Served};
 
 fn fail(msg: &str) -> ! {
     eprintln!("fantastic-team-app: {msg}");
     std::process::exit(1);
 }
 
-/// The command line: `--dir` plus the target flags; a bad one exits with 2.
-fn parse_args() -> (Option<PathBuf>, Target) {
+/// The command line: `--port` and `--dir`; a bad one exits with 2.
+fn parse_args() -> (PathBuf, u16) {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let (dir, args) = match take_dir(&args) {
-        Ok(v) => v,
+    let opts = match parse(&args) {
+        Ok(o) => o,
         Err(e) => {
             eprintln!("fantastic-team-app: {e}");
             std::process::exit(2);
         }
     };
-    let target = match target_from_args(&args) {
-        Ok(t) => t,
-        Err(e) => {
-            eprintln!("fantastic-team-app: {e}");
-            std::process::exit(2);
-        }
+    let dir = match opts.dir.map(Ok).unwrap_or_else(std::env::current_dir) {
+        Ok(d) => d,
+        Err(e) => fail(&format!("the current directory: {e}")),
     };
-    if let Target::Start { binary, port } = &target {
-        println!(
-            "fantastic-team-app: start {binary} {}",
-            start_args(*port).join(" ")
-        );
+    (dir, opts.port)
+}
+
+/// Stop the kernel: a stop that overruns is a failure.
+async fn stop_or_fail(served: Served) {
+    if let Err(e) = stop(served).await {
+        fail(&e);
     }
-    (dir, target)
-}
-
-/// Bring the target up: the headless binary, a tunnel, or an attach.
-async fn bring_up(dir: Option<PathBuf>, target: &Target) -> Result<Launched, String> {
-    launch(target, dir.as_deref(), READY_TIMEOUT).await
-}
-
-/// The headless child ended: that is a failure.
-fn ended(status: std::io::Result<std::process::ExitStatus>) -> ! {
-    fail(&format!("headless exited: {status:?}"));
 }
 
 #[cfg(not(feature = "tauri"))]
 #[tokio::main]
 async fn main() {
-    let (dir, target) = parse_args();
-    serve_and_wait(dir, target).await;
-}
-
-/// Without the window: print the URL and wait for Ctrl-C.
-#[cfg(not(feature = "tauri"))]
-async fn serve_and_wait(dir: Option<PathBuf>, target: Target) {
-    let mut launched = match bring_up(dir, &target).await {
-        Ok(l) => l,
+    let (dir, port) = parse_args();
+    let served = match serve(&dir, port).await {
+        Ok(s) => s,
         Err(e) => fail(&e),
     };
-    println!("fantastic-team-app: web UI at {}", launched.url);
-    tokio::select! {
-        _ = tokio::signal::ctrl_c() => {}
-        status = launched.exited() => {
-            let _ = launched.stop().await;
-            ended(status);
-        }
-    }
-    if let Err(e) = launched.stop().await {
-        fail(&e);
-    }
+    println!("fantastic-team-app: web UI at {}", served.url);
+    let _ = tokio::signal::ctrl_c().await;
+    stop_or_fail(served).await;
 }
 
-/// With the window: the runtime is shared with Tauri, the window runs on the
-/// main thread, and closing it stops the child. A child that exits first ends
-/// the app with code 1.
+/// With the window: the runtime is shared with Tauri, the window runs on the main thread, and
+/// closing it (or a signal) stops the kernel in this process.
 #[cfg(feature = "tauri")]
 fn main() {
     use fantastic_team_app::window::{display_error, run_window, termination, window_spec};
 
-    let (dir, target) = parse_args();
+    let (dir, port) = parse_args();
     let var = |k| std::env::var(k).ok();
     if let Some(e) = display_error(var("DISPLAY").as_deref(), var("WAYLAND_DISPLAY").as_deref()) {
         fail(&e);
@@ -94,62 +63,44 @@ fn main() {
         Err(e) => fail(&format!("the runtime: {e}")),
     };
     tauri::async_runtime::set(rt.handle().clone());
-    // Installed before the URL line, so a signal after that line is handled; the window's
-    // startup can take seconds, so a signal stops the child and exits without waiting for it.
+    // Installed before the URL line, so a signal after that line is handled.
     let terminated = match rt.block_on(async { termination() }) {
         Ok(t) => t,
         Err(e) => fail(&e),
     };
-    let mut launched = match rt.block_on(bring_up(dir, &target)) {
-        Ok(l) => l,
+    let served = match rt.block_on(serve(&dir, port)) {
+        Ok(s) => s,
         Err(e) => fail(&e),
     };
-    println!("fantastic-team-app: web UI at {}", launched.url);
-    let spec = match window_spec(&launched.url) {
+    println!("fantastic-team-app: web UI at {}", served.url);
+    let spec = match window_spec(&served.url) {
         Ok(s) => s,
         Err(e) => {
-            let _ = rt.block_on(launched.stop());
+            let _ = rt.block_on(stop(served));
             fail(&e);
         }
     };
-    let stop = std::sync::Arc::new(tokio::sync::Notify::new());
-    let signalled = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let watcher = rt.spawn({
-        let (stop, signalled) = (stop.clone(), signalled.clone());
-        async move {
-            tokio::select! {
-                _ = stop.notified() => {
-                    let stopped = launched.stop().await;
-                    if signalled.load(std::sync::atomic::Ordering::SeqCst) {
-                        match stopped {
-                            Ok(()) => std::process::exit(0),
-                            Err(e) => fail(&e),
-                        }
-                    }
-                    stopped
-                }
-                status = launched.exited() => {
-                    let _ = launched.stop().await;
-                    ended(status);
-                }
-            }
-        }
-    });
+    // The kernel is stopped once: by a signal (then the process exits 0), or when the window's
+    // run ends.
+    let held = std::sync::Arc::new(std::sync::Mutex::new(Some(served)));
     rt.spawn({
-        let stop = stop.clone();
+        let held = held.clone();
         async move {
             terminated.await;
-            signalled.store(true, std::sync::atomic::Ordering::SeqCst);
-            stop.notify_one();
+            let served = held.lock().ok().and_then(|mut h| h.take());
+            if let Some(s) = served {
+                stop_or_fail(s).await;
+            }
+            std::process::exit(0);
         }
     });
     let handle = rt.handle().clone();
     let run = run_window(spec, move || {
-        stop.notify_one();
-        match handle.block_on(watcher) {
-            Ok(Ok(())) => {}
-            Ok(Err(e)) => fail(&e),
-            Err(e) => fail(&format!("stop: {e}")),
+        let served = held.lock().ok().and_then(|mut h| h.take());
+        if let Some(s) = served {
+            if let Err(e) = handle.block_on(stop(s)) {
+                fail(&e);
+            }
         }
     });
     if let Err(e) = run {

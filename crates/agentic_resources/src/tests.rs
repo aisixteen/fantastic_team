@@ -123,7 +123,14 @@ impl Handler for ForkBundle {
         }
         let src = kernel.resolve_target(agent_id.as_str()).unwrap();
         let mut meta = src.record().meta;
-        for k in ["id", "parent_id", "handler_module", "display_name", "delete_lock", "type"] {
+        for k in [
+            "id",
+            "parent_id",
+            "handler_module",
+            "display_name",
+            "delete_lock",
+            "type",
+        ] {
             meta.remove(k);
         }
         if let Some(Value::Object(f)) = payload.get("fields") {
@@ -146,7 +153,10 @@ impl Handler for ForkBundle {
             .or_else(|| src.handler_module.clone())
             .unwrap_or_default();
         meta.insert("handler_module".into(), json!(hm));
-        let under = payload.get("parent_id").and_then(Value::as_str).unwrap_or(agent_id.as_str());
+        let under = payload
+            .get("parent_id")
+            .and_then(Value::as_str)
+            .unwrap_or(agent_id.as_str());
         meta.insert("parent_id".into(), json!(under));
         // the child is made for the asker, as ai_core's subagent makes it
         let d = kernel.defer().unwrap();
@@ -311,7 +321,10 @@ async fn rig(tmp: &TempDir, callers: &[&str], cards: &[(&str, &str)]) -> Rig {
     let reg = uid(tmp, "ar");
     let ids: Vec<String> = callers.iter().map(|c| uid(tmp, c)).collect();
     let lead = ids.first().cloned().unwrap_or_default();
-    let names: Vec<String> = cards.iter().map(|(f, _)| f.trim_end_matches(".md").to_string()).collect();
+    let names: Vec<String> = cards
+        .iter()
+        .map(|(f, _)| f.trim_end_matches(".md").to_string())
+        .collect();
     write_cards(&kernel, &[("$registry", &reg), ("$lead", &lead)], cards);
     for id in [PROV, NOTES] {
         create(&kernel, json!({"handler_module": "caller.tools", "id": id})).await;
@@ -331,10 +344,18 @@ async fn rig(tmp: &TempDir, callers: &[&str], cards: &[(&str, &str)]) -> Rig {
     for n in &names {
         let card = kernel.bundles.defaults(n);
         let mut l = Map::new();
-        for (target, line) in card.get("can").and_then(Value::as_object).cloned().unwrap_or_default() {
+        for (target, line) in card
+            .get("can")
+            .and_then(Value::as_object)
+            .cloned()
+            .unwrap_or_default()
+        {
             match line.get("create") {
                 Some(c) => {
-                    let kinds: Vec<String> = c["what"].as_object().map(|w| w.keys().cloned().collect()).unwrap_or_default();
+                    let kinds: Vec<String> = c["what"]
+                        .as_object()
+                        .map(|w| w.keys().cloned().collect())
+                        .unwrap_or_default();
                     starts.insert(n.clone(), json!(kinds));
                 }
                 None => {
@@ -343,8 +364,14 @@ async fn rig(tmp: &TempDir, callers: &[&str], cards: &[(&str, &str)]) -> Rig {
             }
         }
         l.insert("$parent".into(), json!({"call": ["send"]}));
-        l.insert("$provider".into(), json!({"call": ["complete", "watch", "models"]}));
-        l.insert("$store".into(), json!({"call": ["append", "read", "search"]}));
+        l.insert(
+            "$provider".into(),
+            json!({"call": ["complete", "watch", "models"]}),
+        );
+        l.insert(
+            "$store".into(),
+            json!({"call": ["append", "read", "search"]}),
+        );
         lines.insert(n.clone(), Value::Object(l));
     }
     let mut can = json!({PROV: {"call": ["complete", "watch", "models"]}, NOTES: {"call": ["*"]},
@@ -361,7 +388,11 @@ async fn rig(tmp: &TempDir, callers: &[&str], cards: &[(&str, &str)]) -> Rig {
     .await;
     let w = AgentId::from(format!("_t_ends_{reg}"));
     let ends = tokio::sync::Mutex::new(kernel.ensure_inbox(&w));
-    assert!(fantastic_kernel::send::as_operator(kernel.watch(&AgentId::from(reg.as_str()), w)).await.is_none());
+    assert!(
+        fantastic_kernel::send::as_operator(kernel.watch(&AgentId::from(reg.as_str()), w))
+            .await
+            .is_none()
+    );
     Rig {
         kernel,
         reg,
@@ -406,7 +437,8 @@ impl Rig {
         self.kernel.resolve_target(id).unwrap().record().meta
     }
     fn parent(&self, id: &str) -> Option<String> {
-        self.kernel.resolve_target(id)
+        self.kernel
+            .resolve_target(id)
             .unwrap()
             .parent_id
             .as_ref()
@@ -517,7 +549,10 @@ async fn reflect_lists_a_bundles_own_card_and_no_unknown_name() {
         c["record"].get("tier").is_none() && c["record"].get("model").is_none(),
         "a bundle names no model and no tier: {c}"
     );
-    assert_eq!(c["record"]["post_system_prompt"], "You write clearly and briefly.");
+    assert_eq!(
+        c["record"]["post_system_prompt"],
+        "You write clearly and briefly."
+    );
     assert_eq!(c["record"]["can"][NOTES], json!({"call": ["read"]}));
     assert_eq!(card(&r, "ghost").await, Value::Null);
     // the registry has no card verb of its own
@@ -613,7 +648,12 @@ async fn create_gives_the_child_a_line_on_the_askers_memory_store() {
     fantastic_kernel::test_support::update(&r.kernel, &AgentId::from(lead.as_str()), patch);
     // the registry hands the store line out (it holds it), within the lead's own (the cap)
     for who in [r.reg.as_str(), lead.as_str()] {
-        fantastic_kernel::test_support::grant(&r.kernel, who, &mem, json!({"call": ["append", "read", "search"]}));
+        fantastic_kernel::test_support::grant(
+            &r.kernel,
+            who,
+            &mem,
+            json!({"call": ["append", "read", "search"]}),
+        );
     }
     let id = id_of(&r.create_as(lead, json!({"bundle": "writer"})).await);
     assert_eq!(r.meta(&id)["memory_store_id"], json!(mem));
@@ -633,11 +673,7 @@ async fn create_runs_the_model_the_asker_names() {
     assert_eq!(out["model"], "m2", "{out}");
     let id = id_of(&out);
     assert_eq!(r.meta(&id)["model"], "m2");
-    assert_eq!(
-        r.meta(&id)["provider_id"],
-        PROV,
-        "on the asker's provider"
-    );
+    assert_eq!(r.meta(&id)["provider_id"], PROV, "on the asker's provider");
     let bad = r
         .create_as(&r.callers[0], json!({"bundle": "writer", "model": 5}))
         .await;
@@ -658,9 +694,19 @@ async fn a_created_lead_starts_what_the_rules_let_its_bundle_start() {
     let can = r.meta(&sub)["can"].clone();
     assert_eq!(can["$parent"], json!({"call": ["send"]}));
     // no create line anywhere: the registry makes its children
-    assert!(can.as_object().unwrap().values().all(|l| l.get("create").is_none()), "{can}");
+    assert!(
+        can.as_object()
+            .unwrap()
+            .values()
+            .all(|l| l.get("create").is_none()),
+        "{can}"
+    );
     let w = id_of(&r.create_as(&sub, json!({"bundle": "writer"})).await);
-    assert_eq!(r.parent(&w).as_deref(), Some(sub.as_str()), "a child of the sub-lead");
+    assert_eq!(
+        r.parent(&w).as_deref(),
+        Some(sub.as_str()),
+        "a child of the sub-lead"
+    );
     // the writer's bundle starts nothing
     let out = r.create_as(&w, json!({"bundle": "writer"})).await;
     assert_eq!(out["reason"], "not_allowed", "{out}");
@@ -673,15 +719,29 @@ async fn create_answers_at_once_and_messages_the_asker_the_end() {
     let tmp = TempDir::new().unwrap();
     let r = rig(&tmp, &["lead"], &[("writer.md", WRITER)]).await;
     let lead = &r.callers[0];
-    let ack = r.call(lead, &r.reg, json!({"type": "create", "bundle": "writer", "id": "w_ack"})).await;
-    assert_eq!(ack, json!({"id": "w_ack", "bundle": "writer", "status": "running"}));
+    let ack = r
+        .call(
+            lead,
+            &r.reg,
+            json!({"type": "create", "bundle": "writer", "id": "w_ack"}),
+        )
+        .await;
+    assert_eq!(
+        ack,
+        json!({"id": "w_ack", "bundle": "writer", "status": "running"})
+    );
     let end = r.next_end().await;
     assert_eq!(end["id"], "w_ack", "{end}");
     assert!(r.kernel.exists("w_ack"));
     // the asker's message: from the registry, the end in it
     let mut got = None;
     for _ in 0..50 {
-        got = SENT.lock().unwrap().iter().find(|(to, t)| to == lead && t.contains("w_ack")).cloned();
+        got = SENT
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|(to, t)| to == lead && t.contains("w_ack"))
+            .cloned();
         if got.is_some() {
             break;
         }
@@ -692,9 +752,20 @@ async fn create_answers_at_once_and_messages_the_asker_the_end() {
     // a make the kernel refuses ends as `error`, after its ack: a rule line its parent lacks
     let mut rules = r.meta(&r.reg)["rules"].clone();
     rules["lines"]["writer"]["kernel_state"] = json!({"call": ["reflect"]});
-    let up = send(&r.kernel, "kernel_state", json!({"type": "update_agent", "id": r.reg, "rules": rules})).await;
+    let up = send(
+        &r.kernel,
+        "kernel_state",
+        json!({"type": "update_agent", "id": r.reg, "rules": rules}),
+    )
+    .await;
     assert!(up.get("error").is_none(), "{up}");
-    let ack = r.call(lead, &r.reg, json!({"type": "create", "bundle": "writer", "id": "w_capped"})).await;
+    let ack = r
+        .call(
+            lead,
+            &r.reg,
+            json!({"type": "create", "bundle": "writer", "id": "w_capped"}),
+        )
+        .await;
     assert_eq!(ack["status"], "running", "{ack}");
     let end = r.next_end().await;
     assert!(end.get("error").is_some(), "over the parent's cap: {end}");
@@ -706,15 +777,29 @@ async fn create_answers_at_once_and_messages_the_asker_the_end() {
 #[tokio::test]
 async fn a_self_line_lets_a_sub_lead_admit_what_it_started() {
     let tmp = TempDir::new().unwrap();
-    let r = rig(&tmp, &["lead", "other"], &[("sublead.md", SUBLEAD), ("writer.md", WRITER)]).await;
+    let r = rig(
+        &tmp,
+        &["lead", "other"],
+        &[("sublead.md", SUBLEAD), ("writer.md", WRITER)],
+    )
+    .await;
     let (lead, other) = (&r.callers[0], &r.callers[1]);
     let mut rules = r.meta(&r.reg)["rules"].clone();
     rules["lines"]["sublead"]["$self"] = json!({"update": ["can"]});
-    let up = send(&r.kernel, "kernel_state", json!({"type": "update_agent", "id": r.reg, "rules": rules})).await;
+    let up = send(
+        &r.kernel,
+        "kernel_state",
+        json!({"type": "update_agent", "id": r.reg, "rules": rules}),
+    )
+    .await;
     assert!(up.get("error").is_none(), "{up}");
     let made = r.create_as(lead, json!({"bundle": "sublead"})).await;
     let sub = id_of(&made);
-    assert_eq!(r.meta(&sub)["can"][sub.as_str()], json!({"update": ["can"]}), "{made}");
+    assert_eq!(
+        r.meta(&sub)["can"][sub.as_str()],
+        json!({"update": ["can"]}),
+        "{made}"
+    );
     let w = id_of(&r.create_as(&sub, json!({"bundle": "writer"})).await);
     let can = r.meta(&w)["can"].clone();
     let admit = |id: &str| json!({"type": "update_agent", "id": id, "can": can.clone()});
@@ -723,6 +808,162 @@ async fn a_self_line_lets_a_sub_lead_admit_what_it_started() {
     let elsewhere = id_of(&r.create_as(other, json!({"bundle": "writer"})).await);
     let out = r.call(&sub, "kernel_state", admit(&elsewhere)).await;
     assert!(out.get("error").is_some(), "outside its tree: {out}");
+}
+
+/// A rig whose writer's rules name its exec by KIND, `bundle:exec_bridge.tools` (team #491 U4):
+/// `exec_bridge.tools` (a stand-in over `caller.tools`) runs `worker_exec` and `team2_exec`, the
+/// registry holds every exec verb on both (it hands out only what it holds), and a writer may
+/// have `allowed` on an exec. Callers: `lead`, `lead2` and `bare`, none holding an exec line yet.
+async fn exec_rig(tmp: &TempDir, allowed: &[&str]) -> (Rig, String, String) {
+    let r = rig(tmp, &["lead", "lead2", "bare"], &[("writer.md", WRITER)]).await;
+    r.kernel.bundles.register_meta(
+        "exec_bridge.tools",
+        json!({"name": "exec_bridge.tools", "handler_module": "exec_bridge.tools",
+               "base": "caller.tools", "record": {}}),
+    );
+    let (worker_exec, team2_exec) = (uid(tmp, "worker_exec"), uid(tmp, "team2_exec"));
+    for id in [&worker_exec, &team2_exec] {
+        create(
+            &r.kernel,
+            json!({"handler_module": "exec_bridge.tools", "id": id}),
+        )
+        .await;
+    }
+    let mut can = r.meta(&r.reg)["can"].clone();
+    let mut rules = r.meta(&r.reg)["rules"].clone();
+    for id in [&worker_exec, &team2_exec] {
+        can[id.as_str()] = json!({"call": ["run", "tail", "stop", "write"]});
+    }
+    rules["lines"]["writer"]["bundle:exec_bridge.tools"] = json!({"call": allowed});
+    let up = send(
+        &r.kernel,
+        "kernel_state",
+        json!({"type": "update_agent", "id": r.reg, "can": can, "rules": rules}),
+    )
+    .await;
+    assert!(up.get("error").is_none(), "{up}");
+    (r, worker_exec, team2_exec)
+}
+
+/// `who` holds `line` on `exec`, beside its other lines.
+async fn hold(r: &Rig, who: &str, exec: &str, line: Value) {
+    let mut can = r.meta(who)["can"].clone();
+    can[exec] = line;
+    let up = send(
+        &r.kernel,
+        "kernel_state",
+        json!({"type": "update_agent", "id": who, "can": can}),
+    )
+    .await;
+    assert!(up.get("error").is_none(), "{up}");
+}
+
+/// Team #491 U4, the owner's case: a second team's lead holding a line on `team2_exec` makes
+/// a worker whose line is on `team2_exec`, not on `worker_exec`; the first team's lead, on
+/// `worker_exec`. The child copies its asker's line; no record field names the exec.
+#[tokio::test]
+async fn a_second_leads_worker_gets_its_exec_not_the_first_teams() {
+    let tmp = TempDir::new().unwrap();
+    let (r, worker_exec, team2_exec) = exec_rig(&tmp, &["run", "tail", "stop"]).await;
+    let (lead, lead2) = (&r.callers[0], &r.callers[1]);
+    let line = json!({"call": ["run", "tail", "stop"]});
+    hold(&r, lead, &worker_exec, line.clone()).await;
+    hold(&r, lead2, &team2_exec, line.clone()).await;
+    for (who, mine, other) in [
+        (lead2, &team2_exec, &worker_exec),
+        (lead, &worker_exec, &team2_exec),
+    ] {
+        let w = id_of(&r.create_as(who, json!({"bundle": "writer"})).await);
+        let meta = r.meta(&w);
+        let can = &meta["can"];
+        assert_eq!(can[mine.as_str()], line, "{w}: {can}");
+        assert!(can.get(other.as_str()).is_none(), "{w}: {can}");
+        assert!(can.get("bundle:exec_bridge.tools").is_none(), "{w}: {can}");
+        assert!(meta.get("exec_id").is_none(), "no record field: {meta:?}");
+        let may = |t: &str| {
+            r.kernel
+                .may_call(&AgentId::from(w.as_str()), "run", &AgentId::from(t))
+        };
+        assert!(may(mine) && !may(other), "{w} runs on {mine} only");
+    }
+}
+
+/// The child's line is its asker's, narrowed to the verbs its rules allow there: an asker
+/// holding `[run, tail, stop, write]` and rules allowing `[run, tail, stop]` give exactly those.
+#[tokio::test]
+async fn the_copied_line_is_narrowed_to_the_verbs_the_rules_allow() {
+    let tmp = TempDir::new().unwrap();
+    let (r, worker_exec, _) = exec_rig(&tmp, &["run", "tail", "stop"]).await;
+    let lead = &r.callers[0];
+    hold(
+        &r,
+        lead,
+        &worker_exec,
+        json!({"call": ["run", "tail", "stop", "write"]}),
+    )
+    .await;
+    let w = id_of(&r.create_as(lead, json!({"bundle": "writer"})).await);
+    assert_eq!(
+        r.meta(&w)["can"][worker_exec.as_str()],
+        json!({"call": ["run", "tail", "stop"]})
+    );
+    assert!(!r.kernel.may_call(
+        &AgentId::from(w.as_str()),
+        "write",
+        &AgentId::from(worker_exec.as_str())
+    ));
+}
+
+/// A template `*` allows every verb: the child gets exactly the verbs its asker holds there.
+#[tokio::test]
+async fn a_star_template_gives_the_child_exactly_its_askers_verbs() {
+    let tmp = TempDir::new().unwrap();
+    let (r, worker_exec, _) = exec_rig(&tmp, &["*"]).await;
+    let lead = &r.callers[0];
+    let line = json!({"call": ["run", "tail"]});
+    hold(&r, lead, &worker_exec, line.clone()).await;
+    let w = id_of(&r.create_as(lead, json!({"bundle": "writer"})).await);
+    assert_eq!(r.meta(&w)["can"][worker_exec.as_str()], line);
+}
+
+/// An asker holding no line on any exec gives its child none: nothing is invented.
+#[tokio::test]
+async fn an_asker_with_no_exec_line_gives_its_child_none() {
+    let tmp = TempDir::new().unwrap();
+    let (r, worker_exec, team2_exec) = exec_rig(&tmp, &["run", "tail", "stop"]).await;
+    let bare = &r.callers[2];
+    let w = id_of(&r.create_as(bare, json!({"bundle": "writer"})).await);
+    let can = r.meta(&w)["can"].clone();
+    for id in [
+        worker_exec.as_str(),
+        team2_exec.as_str(),
+        "bundle:exec_bridge.tools",
+    ] {
+        assert!(can.get(id).is_none(), "{w}: {can}");
+    }
+}
+
+/// The registry hands out only a line its own written lines hold: an exec of the same bundle
+/// that its create line on the root merely reaches (a stock one) is not handed out, though the
+/// asker holds a line on it; its line on the team's exec is.
+#[tokio::test]
+async fn a_line_on_an_exec_the_registry_holds_no_line_on_is_not_handed_out() {
+    let tmp = TempDir::new().unwrap();
+    let (r, worker_exec, _) = exec_rig(&tmp, &["run", "tail", "stop"]).await;
+    let stock = uid(&tmp, "stock_exec");
+    create(
+        &r.kernel,
+        json!({"handler_module": "exec_bridge.tools", "id": stock}),
+    )
+    .await;
+    let lead = &r.callers[0];
+    let line = json!({"call": ["run", "tail", "stop"]});
+    hold(&r, lead, &worker_exec, line.clone()).await;
+    hold(&r, lead, &stock, line.clone()).await;
+    let w = id_of(&r.create_as(lead, json!({"bundle": "writer"})).await);
+    let can = r.meta(&w)["can"].clone();
+    assert_eq!(can[worker_exec.as_str()], line, "{w}: {can}");
+    assert!(can.get(stock.as_str()).is_none(), "{w}: {can}");
 }
 
 /// Two sub-leads of one lead: each makes, calls and deletes in its own subtree only.
@@ -746,26 +987,50 @@ async fn a_sub_lead_reaches_no_sibling_nor_its_children() {
     for target in [s2.as_str(), w2.as_str()] {
         assert!(!may("send", target), "s1 sends nothing to {target}");
         let upd = r
-            .call(&s1, "kernel_state", json!({"type": "update_agent", "id": target, "can": {}}))
+            .call(
+                &s1,
+                "kernel_state",
+                json!({"type": "update_agent", "id": target, "can": {}}),
+            )
             .await;
-        assert!(upd.get("error").is_some(), "s1 rewrites no can of {target}: {upd}");
+        assert!(
+            upd.get("error").is_some(),
+            "s1 rewrites no can of {target}: {upd}"
+        );
         let del = r
-            .call(&s1, "kernel_state", json!({"type": "delete_agent", "id": target}))
+            .call(
+                &s1,
+                "kernel_state",
+                json!({"type": "delete_agent", "id": target}),
+            )
             .await;
         assert!(del.get("error").is_some(), "s1 deletes no {target}: {del}");
-        assert!(k.resolve_target(target).is_some(), "{target} is still there");
+        assert!(
+            k.resolve_target(target).is_some(),
+            "{target} is still there"
+        );
     }
 }
 
 #[tokio::test]
 async fn create_refuses_a_bundle_the_rules_do_not_name_and_makes_nothing() {
     let tmp = TempDir::new().unwrap();
-    let r = rig(&tmp, &["lead"], &[("writer.md", WRITER), ("reviewer.md", REVIEWER)]).await;
+    let r = rig(
+        &tmp,
+        &["lead"],
+        &[("writer.md", WRITER), ("reviewer.md", REVIEWER)],
+    )
+    .await;
     let lead = &r.callers[0];
     let mut rules = r.meta(&r.reg)["rules"].clone();
     rules["create"]["caller.tools"] = json!(["writer"]);
     rules["lines"].as_object_mut().unwrap().remove("writer");
-    let up = send(&r.kernel, "kernel_state", json!({"type": "update_agent", "id": r.reg, "rules": rules})).await;
+    let up = send(
+        &r.kernel,
+        "kernel_state",
+        json!({"type": "update_agent", "id": r.reg, "rules": rules}),
+    )
+    .await;
     assert!(up.get("error").is_none(), "{up}");
     let before = r.kernel.agent_ids().len();
     for bundle in ["reviewer", "writer"] {
@@ -784,7 +1049,13 @@ async fn an_asker_starts_through_the_registry_only_what_the_rules_name() {
     let r = rig(&tmp, &["lead"], &[("writer.md", WRITER)]).await;
     let lead = &r.callers[0];
     let can = r.meta(lead)["can"].clone();
-    assert!(can.as_object().unwrap().values().all(|l| l.get("create").is_none()), "{can}");
+    assert!(
+        can.as_object()
+            .unwrap()
+            .values()
+            .all(|l| l.get("create").is_none()),
+        "{can}"
+    );
     let made = r.create_as(lead, json!({"bundle": "writer"})).await;
     assert!(made.get("error").is_none(), "{made}");
     assert_eq!(r.parent(&id_of(&made)).as_deref(), Some(lead.as_str()));
@@ -794,12 +1065,22 @@ async fn an_asker_starts_through_the_registry_only_what_the_rules_name() {
 #[tokio::test]
 async fn parent_id_places_the_child_in_the_askers_tree_only() {
     let tmp = TempDir::new().unwrap();
-    let r = rig(&tmp, &["lead", "other"], &[("sublead.md", SUBLEAD), ("writer.md", WRITER)]).await;
+    let r = rig(
+        &tmp,
+        &["lead", "other"],
+        &[("sublead.md", SUBLEAD), ("writer.md", WRITER)],
+    )
+    .await;
     let (lead, other) = (&r.callers[0], &r.callers[1]);
     let sub = id_of(&r.create_as(lead, json!({"bundle": "sublead"})).await);
-    let w = id_of(&r.create_as(lead, json!({"bundle": "writer", "parent_id": sub})).await);
+    let w = id_of(
+        &r.create_as(lead, json!({"bundle": "writer", "parent_id": sub}))
+            .await,
+    );
     assert_eq!(r.parent(&w).as_deref(), Some(sub.as_str()));
-    let out = r.create_as(other, json!({"bundle": "writer", "parent_id": sub})).await;
+    let out = r
+        .create_as(other, json!({"bundle": "writer", "parent_id": sub}))
+        .await;
     assert_eq!(out["reason"], "bad_arg", "{out}");
     assert_eq!(out["arg"], "parent_id", "{out}");
 }
@@ -810,13 +1091,21 @@ async fn fields_set_the_record_and_never_the_lines() {
     let tmp = TempDir::new().unwrap();
     let r = rig(&tmp, &["lead"], &[("writer.md", WRITER)]).await;
     let lead = &r.callers[0];
-    let w = id_of(&r.create_as(lead, json!({"bundle": "writer", "id": "w_named", "fields": {"temperature": 0.4}})).await);
+    let w = id_of(
+        &r.create_as(
+            lead,
+            json!({"bundle": "writer", "id": "w_named", "fields": {"temperature": 0.4}}),
+        )
+        .await,
+    );
     assert_eq!(w, "w_named");
     assert_eq!(r.meta(&w)["temperature"], json!(0.4));
     for k in ["can", "parent_id", "handler_module"] {
         let mut f = Map::new();
         f.insert(k.into(), json!({}));
-        let out = r.create_as(lead, json!({"bundle": "writer", "fields": f})).await;
+        let out = r
+            .create_as(lead, json!({"bundle": "writer", "fields": f}))
+            .await;
         assert_eq!(out["reason"], "bad_arg", "{k}: {out}");
     }
 }
@@ -825,13 +1114,22 @@ async fn fields_set_the_record_and_never_the_lines() {
 #[tokio::test]
 async fn reflect_counts_each_parents_agents_per_bundle() {
     let tmp = TempDir::new().unwrap();
-    let r = rig(&tmp, &["lead"], &[("writer.md", WRITER), ("reviewer.md", REVIEWER)]).await;
+    let r = rig(
+        &tmp,
+        &["lead"],
+        &[("writer.md", WRITER), ("reviewer.md", REVIEWER)],
+    )
+    .await;
     let lead = &r.callers[0];
     for b in ["writer", "writer", "reviewer"] {
         r.create_as(lead, json!({"bundle": b})).await;
     }
     let out = r.op(json!({"type": "reflect"})).await;
-    assert_eq!(out["ledger"][lead.as_str()], json!({"reviewer": 1, "writer": 2}), "{out}");
+    assert_eq!(
+        out["ledger"][lead.as_str()],
+        json!({"reviewer": 1, "writer": 2}),
+        "{out}"
+    );
 }
 
 #[tokio::test]
@@ -855,7 +1153,11 @@ async fn create_takes_no_task_creates_and_sends_nothing() {
     // the caller kick-starts it itself: its child, by position
     let text = format!("start {cid}");
     let out = r
-        .call(lead, &cid, json!({"type": "send", "client_id": lead, "text": text}))
+        .call(
+            lead,
+            &cid,
+            json!({"type": "send", "client_id": lead, "text": text}),
+        )
         .await;
     assert_eq!(out, json!({"ok": true, "verb": "send"}), "{out}");
     assert!(got_send(&cid, &text), "the child got the caller's send");
@@ -869,7 +1171,11 @@ async fn created_child_sends_its_parent_and_nobody_else() {
     let id = id_of(&r.create_as(lead, json!({"bundle": "writer"})).await);
     let text = format!("{id}: done, 120 words");
     let out = r
-        .call(&id, lead, json!({"type": "send", "client_id": id, "text": text}))
+        .call(
+            &id,
+            lead,
+            json!({"type": "send", "client_id": id, "text": text}),
+        )
         .await;
     assert_eq!(out, json!({"ok": true, "verb": "send"}), "{out}");
     assert!(got_send(lead, &text), "the parent got the message");
@@ -882,12 +1188,20 @@ async fn created_child_sends_its_parent_and_nobody_else() {
     // the line is the child's own: the child to a non-parent, and another agent with no
     // line on it, are refused
     assert!(r
-        .call(&id, other, json!({"type": "send", "client_id": id, "text": "x"}))
+        .call(
+            &id,
+            other,
+            json!({"type": "send", "client_id": id, "text": "x"})
+        )
         .await
         .get("error")
         .is_some());
     assert!(r
-        .call(other, &id, json!({"type": "send", "client_id": other, "text": "x"}))
+        .call(
+            other,
+            &id,
+            json!({"type": "send", "client_id": other, "text": "x"})
+        )
         .await
         .get("error")
         .is_some());
@@ -911,7 +1225,12 @@ async fn operator_create_makes_a_child_of_the_registry() {
 #[tokio::test]
 async fn who_runs_after_create_delete_restart() {
     let tmp = TempDir::new().unwrap();
-    let r = rig(&tmp, &["lead"], &[("writer.md", WRITER), ("reviewer.md", REVIEWER)]).await;
+    let r = rig(
+        &tmp,
+        &["lead"],
+        &[("writer.md", WRITER), ("reviewer.md", REVIEWER)],
+    )
+    .await;
     let lead = &r.callers[0];
     let a = id_of(&r.create_as(lead, json!({"bundle": "writer"})).await);
     let b = id_of(&r.create_as(lead, json!({"bundle": "writer"})).await);
@@ -919,9 +1238,17 @@ async fn who_runs_after_create_delete_restart() {
     both.sort();
     assert_eq!(r.running(&["writer"]).await, both);
     // a done message to the parent frees nothing; only delete_agent does
-    r.call(&a, lead, json!({"type": "send", "client_id": a, "text": "done"}))
-        .await;
-    assert_eq!(r.running(&["writer", "reviewer"]).await, both, "done frees nothing");
+    r.call(
+        &a,
+        lead,
+        json!({"type": "send", "client_id": a, "text": "done"}),
+    )
+    .await;
+    assert_eq!(
+        r.running(&["writer", "reviewer"]).await,
+        both,
+        "done frees nothing"
+    );
     let gone = send(
         &r.kernel,
         "kernel_state",
@@ -939,7 +1266,11 @@ async fn who_runs_after_create_delete_restart() {
         &[("writer.md", WRITER), ("reviewer.md", REVIEWER)],
     ); // the bundles load before the tree
     k2.load(state).unwrap();
-    assert_eq!(running_on(&k2, &["writer"]).await, vec![b], "rebuilt from the records");
+    assert_eq!(
+        running_on(&k2, &["writer"]).await,
+        vec![b],
+        "rebuilt from the records"
+    );
 }
 
 #[tokio::test]
@@ -962,12 +1293,24 @@ async fn who_runs_lists_each_bundles_agents_and_no_stray_one() {
     .await;
     let mut want = vec![w1, w2];
     want.sort();
-    assert_eq!(r.running(&["writer"]).await, want, "the stray agent is not listed");
+    assert_eq!(
+        r.running(&["writer"]).await,
+        want,
+        "the stray agent is not listed"
+    );
     assert_eq!(r.running(&["reviewer"]).await, vec![v1]);
     // the registry's own reflect names its kinds
     let own = send(&r.kernel, &r.reg, json!({"type": "reflect"})).await;
-    let names: Vec<&str> = own["bundles"].as_array().unwrap_or_else(|| panic!("{own}")).iter().filter_map(|b| b["name"].as_str()).collect();
-    assert!(names.contains(&"writer") && names.contains(&"reviewer"), "{own}");
+    let names: Vec<&str> = own["bundles"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{own}"))
+        .iter()
+        .filter_map(|b| b["name"].as_str())
+        .collect();
+    assert!(
+        names.contains(&"writer") && names.contains(&"reviewer"),
+        "{own}"
+    );
 }
 
 // ── create from a fork point ─────────────────────────────────────────
@@ -1034,7 +1377,10 @@ async fn create_from_makes_a_clone_of_its_source() {
     };
     assert_eq!(rest(&id), rest(&src), "the record is the source's");
     // its lines are the rules' for its bundle (no provider or store on this source), not a copy
-    let mut want = r.meta(&r.reg)["rules"]["lines"]["writer"].as_object().cloned().unwrap();
+    let mut want = r.meta(&r.reg)["rules"]["lines"]["writer"]
+        .as_object()
+        .cloned()
+        .unwrap();
     want.remove("$provider");
     want.remove("$store");
     assert_eq!(r.meta(&id)["can"], Value::Object(want));
@@ -1050,21 +1396,44 @@ async fn create_from_makes_a_clone_of_its_source() {
 #[tokio::test]
 async fn create_from_meets_the_rules_and_never_copies_the_sources_lines() {
     let tmp = TempDir::new().unwrap();
-    let (r, src) = fork_rig(&tmp, &["lead"], &[("writer.md", WRITER), ("reviewer.md", REVIEWER)]).await;
+    let (r, src) = fork_rig(
+        &tmp,
+        &["lead"],
+        &[("writer.md", WRITER), ("reviewer.md", REVIEWER)],
+    )
+    .await;
     let lead = &r.callers[0];
-    let up = send(&r.kernel, "kernel_state", json!({"type": "update_agent", "id": src, "can": {src.as_str(): {"update": ["can"]}}})).await;
+    let up = send(
+        &r.kernel,
+        "kernel_state",
+        json!({"type": "update_agent", "id": src, "can": {src.as_str(): {"update": ["can"]}}}),
+    )
+    .await;
     assert!(up.get("error").is_none(), "{up}");
     let mut rules = r.meta(&r.reg)["rules"].clone();
     rules["lines"]["writer"]["$self"] = json!({"update": ["can"]});
-    let up = send(&r.kernel, "kernel_state", json!({"type": "update_agent", "id": r.reg, "rules": rules.clone()})).await;
+    let up = send(
+        &r.kernel,
+        "kernel_state",
+        json!({"type": "update_agent", "id": r.reg, "rules": rules.clone()}),
+    )
+    .await;
     assert!(up.get("error").is_none(), "{up}");
     let id = id_of(&r.create_as(lead, json!({"from": from(&src, 5)})).await);
     let can = r.meta(&id)["can"].clone();
-    assert!(can.get(src.as_str()).is_none(), "no line on its source: {can}");
+    assert!(
+        can.get(src.as_str()).is_none(),
+        "no line on its source: {can}"
+    );
     assert_eq!(can[id.as_str()], json!({"update": ["can"]}), "{can}");
     // the rules no longer let the lead start a writer: no clone of one either
     rules["create"]["caller.tools"] = json!(["reviewer"]);
-    let up = send(&r.kernel, "kernel_state", json!({"type": "update_agent", "id": r.reg, "rules": rules})).await;
+    let up = send(
+        &r.kernel,
+        "kernel_state",
+        json!({"type": "update_agent", "id": r.reg, "rules": rules}),
+    )
+    .await;
     assert!(up.get("error").is_none(), "{up}");
     let before = forks_of(&r, &src).len();
     let out = r.create_as(lead, json!({"from": from(&src, 5)})).await;
@@ -1114,7 +1483,11 @@ async fn create_from_passes_fork_refusals_through() {
         assert_eq!(out["hint"], "a hint");
         assert!(out["error"].as_str().unwrap().starts_with("fork:"), "{out}");
         assert!(forks_of(&r, &src).is_empty());
-        assert_eq!(r.running(&["writer"]).await, vec![src.clone()], "only the source runs");
+        assert_eq!(
+            r.running(&["writer"]).await,
+            vec![src.clone()],
+            "only the source runs"
+        );
     }
 }
 
@@ -1147,9 +1520,21 @@ async fn the_registry_is_drawn_by_its_renderer_and_reads_its_cards() {
     let out = send(&r.kernel, &r.reg, json!({"type": "reflect"})).await;
     assert!(out.get("view").is_none(), "{out}");
     // its view reads the cards through base's reflect flags on the registry's own reflect
-    let cards = send(&r.kernel, &r.reg, json!({"type": "reflect", "bundles": "all", "bundle_names": ["writer"]})).await;
-    assert_eq!(cards["bundles"][0]["record"]["post_system_prompt"], "You write clearly and briefly.", "{cards}");
-    assert_eq!(cards["bundles"].as_array().map(Vec::len), Some(1), "{cards}");
+    let cards = send(
+        &r.kernel,
+        &r.reg,
+        json!({"type": "reflect", "bundles": "all", "bundle_names": ["writer"]}),
+    )
+    .await;
+    assert_eq!(
+        cards["bundles"][0]["record"]["post_system_prompt"], "You write clearly and briefly.",
+        "{cards}"
+    );
+    assert_eq!(
+        cards["bundles"].as_array().map(Vec::len),
+        Some(1),
+        "{cards}"
+    );
     let html = team_agent_view::renderer(crate::VIEW, &[]);
     assert!(html.contains("export function mount(ctx)"));
     assert!(!html.contains("{{"), "every placeholder is filled");
@@ -1243,7 +1628,10 @@ async fn an_agent_on_no_card_changes_no_fleet_and_the_tap_starts_once() {
     .await;
     assert_eq!(fleet_so_far(&mut rx).await, Vec::<Value>::new());
     // two calls, one tap: a create is published once
-    let id = id_of(&r.create_as(&r.callers[0], json!({"bundle": "writer"})).await);
+    let id = id_of(
+        &r.create_as(&r.callers[0], json!({"bundle": "writer"}))
+            .await,
+    );
     let got = fleet_so_far(&mut rx).await;
     assert_eq!(got.len(), 1, "{got:?}");
     assert_eq!(got[0]["agent"], json!(id));
@@ -1254,9 +1642,22 @@ async fn a_tool_bundle_the_rules_hand_lines_to_is_in_the_fleet() {
     let tmp = TempDir::new().unwrap();
     let r = rig(&tmp, &["lead"], &[("writer.md", WRITER)]).await;
     // the rules hand a tool bundle lines (a program agent, a scheduler): its agents are fleet
-    let mut cur = r.kernel.resolve_target(r.reg.as_str()).unwrap().record().meta.get("rules").cloned().unwrap();
+    let mut cur = r
+        .kernel
+        .resolve_target(r.reg.as_str())
+        .unwrap()
+        .record()
+        .meta
+        .get("rules")
+        .cloned()
+        .unwrap();
     cur["lines"]["caller.tools"] = json!({});
-    let rules = send(&r.kernel, "kernel_state", json!({"type": "update_agent", "id": r.reg, "rules": cur})).await;
+    let rules = send(
+        &r.kernel,
+        "kernel_state",
+        json!({"type": "update_agent", "id": r.reg, "rules": cur}),
+    )
+    .await;
     assert!(rules.get("error").is_none(), "{rules}");
     let w = AgentId::from("_t_view");
     let mut rx = r.kernel.ensure_inbox(&w);
@@ -1265,12 +1666,21 @@ async fn a_tool_bundle_the_rules_hand_lines_to_is_in_the_fleet() {
             .await
             .is_none()
     );
-    create(&r.kernel, json!({"handler_module": "caller.tools", "id": "prog"})).await;
+    create(
+        &r.kernel,
+        json!({"handler_module": "caller.tools", "id": "prog"}),
+    )
+    .await;
     assert_eq!(
         next_fleet(&mut rx).await,
         json!({"type": FLEET_CHANGED, "change": "added", "agent": "prog", "bundle": "caller.tools"})
     );
-    let gone = send(&r.kernel, "kernel_state", json!({"type": "delete_agent", "id": "prog"})).await;
+    let gone = send(
+        &r.kernel,
+        "kernel_state",
+        json!({"type": "delete_agent", "id": "prog"}),
+    )
+    .await;
     assert_eq!(gone["deleted"], true, "{gone}");
     assert_eq!(
         next_fleet(&mut rx).await,
@@ -1341,18 +1751,37 @@ async fn the_registrys_delete_removes_its_fleet_tap_from_the_kernel() {
 #[tokio::test]
 async fn reflect_lists_the_cards_the_asker_may_start() {
     let tmp = TempDir::new().unwrap();
-    let r = rig(&tmp, &["lead"], &[("writer.md", WRITER), ("reviewer.md", REVIEWER), ("sublead.md", SUBLEAD)]).await;
+    let r = rig(
+        &tmp,
+        &["lead"],
+        &[
+            ("writer.md", WRITER),
+            ("reviewer.md", REVIEWER),
+            ("sublead.md", SUBLEAD),
+        ],
+    )
+    .await;
     let lead = &r.callers[0];
     let sub = id_of(&r.create_as(lead, json!({"bundle": "sublead"})).await);
     let names = |v: &Value| -> Vec<String> {
-        v["bundles"].as_array().unwrap_or_else(|| panic!("{v}")).iter().filter_map(|b| b["name"].as_str().map(str::to_string)).collect()
+        v["bundles"]
+            .as_array()
+            .unwrap_or_else(|| panic!("{v}"))
+            .iter()
+            .filter_map(|b| b["name"].as_str().map(str::to_string))
+            .collect()
     };
     let all = r.op(json!({"type": "reflect"})).await;
     assert_eq!(names(&all), vec!["reviewer", "sublead", "writer"]);
     // the sub-lead's card starts writers and sub-leads only
     let mine = r.call(&sub, &r.reg, json!({"type": "reflect"})).await;
     assert_eq!(names(&mine), vec!["sublead", "writer"], "{mine}");
-    let w = mine["bundles"].as_array().unwrap().iter().find(|b| b["name"] == "writer").unwrap();
+    let w = mine["bundles"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|b| b["name"] == "writer")
+        .unwrap();
     assert_eq!(w["purpose"], "Writes the first draft of a text.");
     assert_eq!(w["directive"], "You write clearly and briefly.");
 }

@@ -666,7 +666,12 @@ async fn a_lock_and_a_gone_worktree_left_by_a_killed_run_are_repaired_before_a_w
     let lock = f.repo.join(".git").join("index.lock");
     std::fs::write(&lock, "").unwrap();
     let old = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
-    std::fs::File::options().write(true).open(&lock).unwrap().set_modified(old).unwrap();
+    std::fs::File::options()
+        .write(true)
+        .open(&lock)
+        .unwrap()
+        .set_modified(old)
+        .unwrap();
     let r = f
         .call(json!({"type": "worktree_add", "path": "w2", "branch": "work/two", "base": "origin/main"}))
         .await;

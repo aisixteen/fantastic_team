@@ -4,7 +4,6 @@
 //! (the shared script) in it; [`renderer`] makes the ES module the page's thin client mounts.
 #![deny(missing_docs)]
 
-
 /// The parts every view draws with, all on the skin's tokens.
 pub const COMPONENTS: &str = include_str!("components.css");
 /// The shared script: a `// pure` block (tested in node) and the small DOM helpers.
@@ -24,7 +23,10 @@ pub fn page(template: &str, agent: &str) -> String {
 /// body's own on the `.view` the renderer host draws in.
 fn shadow_css() -> String {
     COMPONENTS
-        .replace("html,body{height:100%;margin:0}", ":host{display:block;height:100%}")
+        .replace(
+            "html,body{height:100%;margin:0}",
+            ":host{display:block;height:100%}",
+        )
         .replace("body{overflow:auto;", ".view{overflow:auto;")
 }
 
@@ -35,7 +37,9 @@ fn shadow_css() -> String {
 /// `ctx.id`, and `fill` gives any other placeholder (`"{{name}}"` as written, its text).
 pub fn renderer(template: &str, fill: &[(&str, &str)]) -> String {
     let open = template.find("<script>").expect("a view has a script");
-    let close = template.rfind("</script>").expect("a view closes its script");
+    let close = template
+        .rfind("</script>")
+        .expect("a view closes its script");
     let markup = &template[..open];
     let mut script = template[open + "<script>".len()..close]
         .replace("{{helpers}}", HELPERS)

@@ -2,9 +2,12 @@
 # their lines (grant model v9). Compiled into the binary (like fantastic's own
 # `src/tui/blueprint.yaml`) and written ONCE, at the first run: `fantastic_tui::seed_dir_with`
 # writes it after fantastic's stock tree, ids as written. Disk position is the parent
-# (nesting under `agents:`); no entry carries `parent_id`. `user` and `cli_credentials` are
-# PARENT entries: the stock blueprint wrote them, so the team goes beneath them (`agents`)
-# and adds lines to them (`can`). `@root` in a line names the kernel's root. Every later run rehydrates from
+# (nesting under `agents:`); no entry carries `parent_id`. `'@root'` writes the main lead and the
+# provider at the top, beside the stock agents (the person is outside the kernel: no `user` agent,
+# base#1270), and everything else of the team under the lead (team #491).
+# A `bundle:` entry patches the stock agents of that bundle (base#1271): its `can`
+# lines are added to each, never naming a stock agent by its id. `@root` in a line names the
+# kernel's root. Every later run rehydrates from
 # disk (the fs loader is the root loader) and never reads this file again, exactly as for
 # fantastic's own: editing it does not touch a folder that already has its `.fantastic`.
 #
@@ -12,9 +15,9 @@
 # agent calls its own tree by position, with no line. A line on an agent reaches that agent's
 # whole tree, and every ancestor whose tree does not hold the target must allow the call too
 # (the cap). An agent hands out (to a child it makes) only what its own written lines hold.
-# Nothing in the team's code writes a line. A line a parent entry adds to a stock record is
+# Nothing in the team's code writes a line. A line a `bundle:` entry adds to a stock record is
 # checked by the seed writer as the kernel checks a line handed out: each ancestor of that
-# record whose tree does not hold the target holds the line too (the team's `web` entry adds
+# record whose tree does not hold the target holds the line too (the `web.tools` entry adds
 # the cap of the page leg's lines below).
 #
 # ONE PLACEHOLDER is filled by the first run: `@work` is the team folder's work dir (an
@@ -23,24 +26,24 @@
 # an absolute path); `allowed` is the entry's own value, any command, as in fantastic's
 # blueprint, and the user can change it.
 #
-#   <root>
-#   +-- user                 (stock; parent entry)
-#   |   +-- lead               the main lead (the `lead` bundle), the agent the person chats with
-#   |   |   +-- git_credentials  the git agent's key store, shipped empty (the person adds the ref)
-#   |   +-- provider           the model's provider, shipped unconfigured (the person fills it in)
-#   |   |   +-- provider_store   its settings store
-#   |   +-- github             the GitHub connector (beside the lead: the lead calls it only by its lines)
-#   |   +-- bundles            the bundles registry (the same)
+#   <root>                 (the kernel's own; `'@root'` writes beneath it)
+#   +-- lead                 the main lead (the `lead` bundle), the agent the person chats with;
+#   |   |                    everything of the team sits under it (team #491), and it reaches
+#   |   |                    each by position, with every verb
+#   |   +-- git_credentials    the git agent's key store, shipped empty (the person adds the ref)
+#   |   +-- github             the GitHub connector
+#   |   +-- bundles            the bundles registry (it makes every child under its asker)
 #   |   +-- tasks              the task registry: the tasks, pulled from the tracker (`github`)
-#   |   +-- worker_exec        the worker's restricted exec (under `user`, outside the lead's tree)
-#   |   +-- worker_files       the worker's file bridge on the work folder (the same)
-#   +-- user/cli_credentials (stock; parent entry)
-#   |   +-- github_credentials   the connector's GitHub credential (GH_TOKEN, env ref): a key
-#   |                            store stays out of the team's tree
+#   |   +-- worker_exec        the worker's restricted exec
+#   |   +-- worker_files       the worker's file bridge on the work folder
+#   |   +-- github_credentials the connector's GitHub credential (GH_TOKEN, env ref); a chat
+#   |                          the lead makes sits beside it and holds no line on it
+#   +-- provider             the model's provider, shipped unconfigured (the person fills it in)
+#       +-- provider_store     its settings store
 #
 # The page is fantastic's own canvas page (`web/canvas_page`, `kernels | agents | canvas`), served by the
 # stock `web` host and its stock leg `canvas_ws`; the team has no page agent and no leg of its own. The
-# leg's lines on the team's agents are the `canvas_ws` parent entry below.
+# leg's lines on the team's agents are the `web_ws.tools` entry below.
 #
 # THE ROOT'S FIELD (fantastic's `root:`): `position_creates: false`, so no agent makes an
 # agent by position, even under itself: a create needs a create line naming the bundle. Only
@@ -50,7 +53,7 @@ root:
   position_creates: false
 
 agents:
-- id: user
+- id: '@root'
   agents:
   - id: lead
     # the lead is an AI chat (the `lead` bundle, base `ai_chat.tools`) on the shipped `provider`
@@ -73,24 +76,26 @@ agents:
       # `can` from the lead's own lines); an update line includes every verb there, so the
       # `send`/`status`/`diff_stat` its children get on it stay under its cap
       lead: {update: [can]}
-      # it starts no AI agent itself: the registry (`bundles`) makes every one, under the lead,
-      # by the registry's rules. Its one create line names the git connector (a tool, not an AI
-      # agent): it makes one, and writes a git agent's `can` (its key store's line)
-      user:
-        create:
-          who: ['*']
-          what:
-            team_git.tools: {'*': '*'}
       # a chat's store verbs: its rows, `copy` of them to a fork it makes, `search` for its grep
       memory: {call: [append, read, copy, search]}
       files: {call: [read, read_stream, watch_path, unwatch_path, watch]}
       # the project's system block, as every chat reads it
       prompt_file: {call: [read, watch]}
-      # the root's reflect, the cap of a cadencer's tree read
-      '@root': {call: [reflect]}
-      # its tools, beside it under `user` (an agent calls its own tree by position, so a tool
-      # under the lead would be wholly the lead's): only these verbs. `merge` is the main lead's
-      # alone; the cards hand the agents it creates the rest.
+      # the root: its reflect, the cap of a cadencer's tree read. It starts no AI agent itself:
+      # the registry (`bundles`) makes every one, under the lead, by the registry's rules. Its one
+      # create line names the git and github connectors (tools, not AI agents): it makes one pair
+      # per repo a task needs (team #414), and writes their `can` (a git agent's key store's line;
+      # the GitHub key store's too, which sits in its tree: team #491)
+      '@root':
+        call: [reflect]
+        create:
+          who: ['*']
+          what:
+            team_git.tools: {'*': '*'}
+            team_github.tools: {'*': '*'}
+      # its tools, under it (it reaches them by position too): its written lines are what it
+      # hands out. `merge` is the main lead's alone; the cards hand the agents it creates the
+      # rest.
       bundles: {call: [create, reflect]}
       tasks: {call: [pull, list, get, add, assign, status, report]}
       github: {call: [issues, issue_view, issue_edit, issue_state, comment, label, project_field_set, pr_create, pr_status, staleness, push, merge]}
@@ -103,6 +108,158 @@ agents:
       # `update_agent`. A git agent names it in its `credentials` and holds the lead's line on it.
       handler_module: credential_store.tools
       backend: env
+    # THE TEAM'S TOOLS, under the lead (team #491): the lead reaches each by position, with every
+    # verb (the owner's choice); a chat it makes sits beside them, not above, and reaches each only
+    # by the lines the registry hands it. The lead's written lines on them stay: it hands them out.
+    - id: github
+      handler_module: team_github.tools
+      app:
+        credentials:
+          store: github_credentials
+          ref: github
+      repos:
+      - owner/name
+      directive: Push a work branch and open a draft pull request. Never the default branch, never a force.
+        Merge a pull request only for an agent granted `merge`; its checks do not stop the merge and the
+        reply names their state.
+      can:
+        github_credentials: {call: [get]}
+    - id: bundles
+      # THE ONE CREATOR (#1196): every agent the team starts is made by the registry, as itself,
+      # under its asker, by its `rules` below (who may start what, and the lines each child gets).
+      # So it holds the team's one create line, and every line it hands out (an agent hands out
+      # only what its own written lines hold). Its line on the root's reflect is its view's read
+      # of who runs.
+      handler_module: agentic_resources.tools
+      can:
+        # the root's reflect
+        '@root': {call: [reflect]}
+        # the lead's tree: `send` for every child's `$parent` line, the spec_reviewer's
+        # `status`/`diff_stat`, a cadencer's `status`, `fork` for a clone, and `subagent` on
+        # the lead itself for a chat child of the lead; and any bundle, made there (every asker
+        # sits in the lead's tree, team #491; a create line on the root would be over the
+        # lead's cap): its `rules` say which one each asker starts, so the person changes what
+        # the team makes there, in one place
+        lead: {call: [send, status, diff_stat, fork, subagent], create: {who: ['*'], what: '*'}}
+        provider: {call: [complete, watch, models]}
+        memory: {call: [append, read, search]}
+        prompt_file: {call: [read, watch]}
+        bundles: {call: [create, reflect]}
+        tasks: {call: [pull, list, get, add, assign, status, report]}
+        github: {call: [issues, issue_view, issue_edit, issue_state, comment, label, project_field_set, pr_create, pr_status, staleness, push]}
+        worker_exec: {call: [run, start, status, tail, grep, output, write, resize, interrupt, stop]}
+        worker_files: {call: [read, write]}
+      # THE RULES. `create`: by the asker's bundle, the bundles it may start. `lines`: by the
+      # child's bundle, its `can`; `$provider` and `$store` become the child's provider and memory
+      # store, `$parent` its parent (the kernel's own name). A `bundle:<handler_module>` target is
+      # a team resource by its kind (team #491 U4): the child copies its asker's lines on agents
+      # of that bundle (the worker's exec and file bridge, the task registry), narrowed to the
+      # verbs written here, and only the lines this registry holds (its `can` above). So a second
+      # team's lead holding a line on its own exec makes workers on that exec.
+      rules:
+        create:
+          lead: [lead, project_lead, worker, issue_keeper, issue_writer, spec_reviewer, team_cadencer.tools, scheduler.tools, py_agent.tools]
+          project_lead: [lead, project_lead, worker, issue_keeper, issue_writer, spec_reviewer, team_cadencer.tools, scheduler.tools, py_agent.tools]
+        lines:
+          lead:
+            $parent: {call: [send]}
+            # its own tree: it admits an agent it started (writes its `can` from its own lines)
+            $self: {update: [can]}
+            $provider: {call: [complete, watch, models]}
+            $store: {call: [append, read, search]}
+            lead: {call: [status, diff_stat]}
+            bundles: {call: [create, reflect]}
+            # the kernel's verbs (`delete_agent` of an agent it made): a refused reflect reads as no agent
+            '@root': {call: [reflect]}
+            'bundle:task_registry.tools': {call: [pull, list, get, add, assign, status, report]}
+            github: {call: [issues, issue_view, comment, label, issue_state]}
+            'bundle:exec_bridge.tools': {call: [run, start, status, tail, grep, output, write, resize, interrupt, stop]}
+            'bundle:file_bridge.tools': {call: [read, write]}
+            prompt_file: {call: [read, watch]}
+          project_lead:
+            $parent: {call: [send]}
+            # its own tree: it admits an agent it started (writes its `can` from its own lines)
+            $self: {update: [can]}
+            $provider: {call: [complete, watch, models]}
+            $store: {call: [append, read, search]}
+            lead: {call: [status, diff_stat]}
+            bundles: {call: [create, reflect]}
+            # the kernel's verbs (`delete_agent` of an agent it made): a refused reflect reads as no agent
+            '@root': {call: [reflect]}
+            'bundle:task_registry.tools': {call: [pull, list, get, add, assign, status, report]}
+            github: {call: [issues, issue_view, issue_edit, issue_state, comment, label, project_field_set, pr_create, pr_status, staleness, push]}
+            'bundle:exec_bridge.tools': {call: [run, start, status, tail, grep, output, write, resize, interrupt, stop]}
+            'bundle:file_bridge.tools': {call: [read, write]}
+            prompt_file: {call: [read, watch]}
+          worker:
+            $parent: {call: [send]}
+            $provider: {call: [complete, watch, models]}
+            $store: {call: [append, read, search]}
+            'bundle:exec_bridge.tools': {call: [run, start, status, tail, grep, output, write, resize, interrupt, stop]}
+            'bundle:file_bridge.tools': {call: [read, write]}
+            prompt_file: {call: [read, watch]}
+          issue_keeper:
+            $parent: {call: [send]}
+            $provider: {call: [complete, watch, models]}
+            $store: {call: [append, read, search]}
+            prompt_file: {call: [read, watch]}
+          issue_writer:
+            $parent: {call: [send]}
+            $provider: {call: [complete, watch, models]}
+            $store: {call: [append, read, search]}
+            prompt_file: {call: [read, watch]}
+          spec_reviewer:
+            $parent: {call: [send]}
+            $provider: {call: [complete, watch, models]}
+            $store: {call: [append, read, search]}
+            'bundle:file_bridge.tools': {call: [read]}
+            lead: {call: [status, diff_stat]}
+            prompt_file: {call: [read, watch]}
+          scheduler.tools:
+            $parent: {call: [send]}
+          team_cadencer.tools:
+            # its digest memory (team #450): its last digest row, in the store its create names
+            $store: {call: [append, read]}
+            lead: {call: [send, status]}
+            'bundle:task_registry.tools': {call: [list]}
+            '@root': {call: [reflect]}
+          # a program agent (custom code, run by `py_agent`): it is called, it calls nothing
+          py_agent.tools: {}
+    - id: tasks
+      # the team's one tasks agent: its tables in the stock `memory`, its tracker the github
+      # connector (`pull` reads the ready issues through it: its `reflect` for the repos, then
+      # `issues`)
+      handler_module: task_registry.tools
+      task_store_id: memory
+      task_tracker_id: github
+      can:
+        memory: {call: [append, read]}
+        github: {call: [reflect, issues]}
+    # the worker's tools: the page's leg holds its line on the lead's tree (the `web_ws.tools`
+    # entry), and none of its verbs runs or writes on them. The lead holds its own lines on them,
+    # and the bundles hand those down.
+    - id: worker_exec
+      handler_module: exec_bridge.tools
+      allowed: [".*"]
+    - id: worker_files
+      handler_module: file_bridge.tools
+      root: '@work'
+      allow:
+      - .
+    # THE CONNECTOR'S KEY STORE, under the lead beside the connector: the connector holds its `get`
+    # line on it; a worker or a sub-lead sits beside it and holds no line on it.
+    - id: github_credentials
+      # the github connector's credential by env ref (#303): a personal token read from GH_TOKEN
+      # at each call, no value at rest. GH_TOKEN unset = the connector works local only. An
+      # own GitHub App is set on this record (env: {app_id: VAR, private_key: VAR}). Shared by
+      # every team of this kernel.
+      handler_module: credential_store.tools
+      backend: env
+      refs:
+        github:
+          host: api.github.com
+          env:
+            token: GH_TOKEN
   - id: provider
     # the model's provider, a TEMPLATE shipped unconfigured: before the first start the person
     # edits its record: its bundle (`handler_module`, this one by default; no update changes
@@ -114,179 +271,24 @@ agents:
     agents:
     - id: provider_store
       handler_module: ram_store.tools
-  - id: github
-    handler_module: team_github.tools
-    app:
-      credentials:
-        store: github_credentials
-        ref: github
-    repos:
-    - owner/name
-    directive: Push a work branch and open a draft pull request. Never the default branch, never a force.
-      Merge a pull request only for an agent granted `merge`; its checks do not stop the merge and the
-      reply names their state.
-    can:
-      github_credentials: {call: [get]}
-  - id: bundles
-    # THE ONE CREATOR (#1196): every agent the team starts is made by the registry, as itself,
-    # under its asker, by its `rules` below (who may start what, and the lines each child gets).
-    # So it holds the team's one create line, and every line it hands out (an agent hands out
-    # only what its own written lines hold). Its line on the root's reflect is its view's read
-    # of who runs.
-    handler_module: agentic_resources.tools
-    can:
-      '@root': {call: [reflect]}
-      # any bundle: its `rules` say which one each asker starts, so the person changes what
-      # the team makes there, in one place
-      user: {create: {who: ['*'], what: '*'}}
-      # the lead's tree: `send` for every child's `$parent` line, the spec_reviewer's
-      # `status`/`diff_stat`, a cadencer's `status`, and `fork` for a clone
-      lead: {call: [send, status, diff_stat, fork]}
-      provider: {call: [complete, watch, models]}
-      memory: {call: [append, read, search]}
-      prompt_file: {call: [read, watch]}
-      bundles: {call: [create, reflect]}
-      tasks: {call: [pull, list, get, add, assign, status, report]}
-      github: {call: [issues, issue_view, issue_edit, issue_state, comment, label, project_field_set, pr_create, pr_status, staleness, push]}
-      worker_exec: {call: [run, start, status, tail, grep, output, write, resize, interrupt, stop]}
-      worker_files: {call: [read, write]}
-    # THE RULES. `create`: by the asker's bundle, the bundles it may start. `lines`: by the
-    # child's bundle, its `can`; `$provider` and `$store` become the child's provider and memory
-    # store, `$parent` its parent (the kernel's own name).
-    rules:
-      create:
-        lead: [lead, project_lead, worker, issue_keeper, issue_writer, spec_reviewer, team_cadencer.tools, scheduler.tools, py_agent.tools]
-        project_lead: [lead, project_lead, worker, issue_keeper, issue_writer, spec_reviewer, team_cadencer.tools, scheduler.tools, py_agent.tools]
-      lines:
-        lead:
-          $parent: {call: [send]}
-          # its own tree: it admits an agent it started (writes its `can` from its own lines)
-          $self: {update: [can]}
-          $provider: {call: [complete, watch, models]}
-          $store: {call: [append, read, search]}
-          lead: {call: [status, diff_stat]}
-          bundles: {call: [create, reflect]}
-          # the kernel's verbs (`delete_agent` of an agent it made): a refused reflect reads as no agent
-          '@root': {call: [reflect]}
-          tasks: {call: [pull, list, get, add, assign, status, report]}
-          github: {call: [issues, issue_view, comment, label, issue_state]}
-          worker_exec: {call: [run, start, status, tail, grep, output, write, resize, interrupt, stop]}
-          worker_files: {call: [read, write]}
-          prompt_file: {call: [read, watch]}
-        project_lead:
-          $parent: {call: [send]}
-          # its own tree: it admits an agent it started (writes its `can` from its own lines)
-          $self: {update: [can]}
-          $provider: {call: [complete, watch, models]}
-          $store: {call: [append, read, search]}
-          lead: {call: [status, diff_stat]}
-          bundles: {call: [create, reflect]}
-          # the kernel's verbs (`delete_agent` of an agent it made): a refused reflect reads as no agent
-          '@root': {call: [reflect]}
-          tasks: {call: [pull, list, get, add, assign, status, report]}
-          github: {call: [issues, issue_view, issue_edit, issue_state, comment, label, project_field_set, pr_create, pr_status, staleness, push]}
-          worker_exec: {call: [run, start, status, tail, grep, output, write, resize, interrupt, stop]}
-          worker_files: {call: [read, write]}
-          prompt_file: {call: [read, watch]}
-        worker:
-          $parent: {call: [send]}
-          $provider: {call: [complete, watch, models]}
-          $store: {call: [append, read, search]}
-          worker_exec: {call: [run, start, status, tail, grep, output, write, resize, interrupt, stop]}
-          worker_files: {call: [read, write]}
-          prompt_file: {call: [read, watch]}
-        issue_keeper:
-          $parent: {call: [send]}
-          $provider: {call: [complete, watch, models]}
-          $store: {call: [append, read, search]}
-          prompt_file: {call: [read, watch]}
-        issue_writer:
-          $parent: {call: [send]}
-          $provider: {call: [complete, watch, models]}
-          $store: {call: [append, read, search]}
-          prompt_file: {call: [read, watch]}
-        spec_reviewer:
-          $parent: {call: [send]}
-          $provider: {call: [complete, watch, models]}
-          $store: {call: [append, read, search]}
-          worker_files: {call: [read]}
-          lead: {call: [status, diff_stat]}
-          prompt_file: {call: [read, watch]}
-        scheduler.tools:
-          $parent: {call: [send]}
-        team_cadencer.tools:
-          lead: {call: [send, status]}
-          tasks: {call: [list]}
-          '@root': {call: [reflect]}
-        # a program agent (custom code, run by `py_agent`): it is called, it calls nothing
-        py_agent.tools: {}
-  - id: tasks
-    # the team's one tasks agent: its tables in the home's `memory`, its tracker the github
-    # connector (`pull` reads the ready issues through it: its `reflect` for the repos, then
-    # `issues`)
-    handler_module: task_registry.tools
-    task_store_id: memory
-    task_tracker_id: github
-    can:
-      memory: {call: [append, read]}
-      github: {call: [reflect, issues]}
-  # the worker's tools are children of `user`, like the stock `exec` and `files`: the page's leg
-  # holds its lines on the lead's tree and the lead's tools (the `canvas_ws` entry), which must
-  # not reach them. The lead holds its own lines on them, and the bundles hand those down.
-  - id: worker_exec
-    handler_module: exec_bridge.tools
-    allowed: [".*"]
-  - id: worker_files
-    handler_module: file_bridge.tools
-    root: '@work'
-    allow:
-    - .
-- id: cli_credentials
-  agents:
-  - id: github_credentials
-    # the github connector's credential by env ref (#303): a personal token read from GH_TOKEN
-    # at each call, no value at rest. GH_TOKEN unset = the connector works local only. An
-    # own GitHub App is set on this record (env: {app_id: VAR, private_key: VAR}). Shared by
-    # every team of this kernel.
-    handler_module: credential_store.tools
-    backend: env
-    refs:
-      github:
-        host: api.github.com
-        env:
-          token: GH_TOKEN
-# THE STOCK SIDEBAR'S agent list reads, as itself (the verbs its renderer calls: `tree`, `chats`,
-# `inquiries`, `list`, `watch_path`, `unwatch_path`): the root's reflect, the person's questions and
-# the files agent's listing and watches. The sidebar caps its child `agents`.
-- id: sidebar
-  can:
-    '@root': {call: [reflect]}
-    user: {call: [inquiries]}
-    files: {call: [list, watch_path, unwatch_path]}
-- id: agents
-  can:
-    '@root': {call: [reflect]}
-    user: {call: [inquiries]}
-    files: {call: [list, watch_path, unwatch_path]}
-# THE PAGE'S LEG: the stock `canvas_ws`, every socket of the canvas page runs as it. Its lines on the
-# lead (its tree: every chat it creates, and the cadencer and scheduler a lead makes under
-# itself) and the lead's tools beside it: `reflect` and `watch` (the kernel's `renderer {id}` needs a
+# THE PAGE'S LEG, by its bundle `web_ws.tools` (the stock `canvas_ws`): every socket of the canvas
+# page runs as it. Its lines on the lead (its tree: every chat it creates, the cadencer and
+# scheduler a lead makes under itself, and the team's tools) and on the tools by id: `reflect` and `watch` (the kernel's `renderer {id}` needs a
 # line on the agent) and the verbs each view calls on its own agent (#1125): a chat's (`history`,
 # `rows`, `status`, `send`, `stop`, `context_clear`, `inquiries`) and the cadencer's (`status`, `set`)
 # on the lead's tree, the task registry's `list` and `get`, the connector's `pr_status`.
-- id: canvas_ws
+- bundle: web_ws.tools
   can:
     lead: {call: [reflect, watch, history, rows, status, send, stop, context_clear, inquiries, set]}
     tasks: {call: [reflect, watch, list, get]}
     github: {call: [reflect, watch, pr_status]}
     bundles: {call: [reflect, watch]}
-# THE STOCK `web`, above `mcp` and `canvas_ws`, holds the cap of their lines (its tree holds
-# none of the targets): the CLI leg's, and on `user`'s tree (the lead, tasks, github, bundles) the
-# page leg's call lines. It calls nothing with them.
-- id: web
+# THE WEB HOST, by its bundle `web.tools` (the stock `web`), above both legs, holds the cap of
+# their lines (its tree holds none of the targets): the CLI leg's, and the page leg's call lines
+# (on the root's tree: the lead, tasks, github, bundles). It calls nothing with them.
+- bundle: web.tools
   can:
-    '@root': {call: [reflect]}
-    user:
+    '@root':
       call: [reflect, watch, history, rows, status, send, stop, context_clear, inquiries, set, list, get, pr_status]
       create:
         who: ['*']
@@ -299,13 +301,12 @@ agents:
           team_git.tools: {'*': '*'}
           team_cadencer.tools: {'*': '*'}
           ai_chat.tools: {'*': '*'}
-          setup.tools: {'*': '*'}
           worker: {'*': '*'}
           remote_worker: {'*': '*'}
           sublead: {'*': '*'}
           remote_sublead: {'*': '*'}
           scheduler.tools: {'*': '*'}
-    lead: {update: [provider_id, model, max_tokens, call_form, temperature, top_p, post_system_prompt, can]}
+    lead: {update: [provider_id, model, call_form, post_system_prompt, can]}
     github: {update: [api_url, git, repos, directive, can]}
     cli_credentials: {call: [set]}
     worker_exec: {update: [cwd, env, inherit_env]}
@@ -313,16 +314,16 @@ agents:
     bundles: {update: [rules]}
     tasks: {call: [pull, add, list, get, reflect, watch]}
     memory: {call: [append, read, search]}
-# THE CODING CLI'S LEG: the stock `mcp` (every `fantastic_team send` and every MCP client runs as
-# it) sets a team up by calls, as a person does: the shipped provider's fields and its key
-# store, the shipped git key store's refs, the git agent in the lead's tree (the lead and what it creates reach
+# THE CODING CLI'S LEG, by its bundle `web_mcp.tools` (the stock `mcp`; every `fantastic_team
+# send` and every MCP client runs as it) sets a team up by calls, as a person does: the shipped
+# provider's fields and its key store, the shipped git key store's refs, the git agent in the lead's tree (the lead and what it creates reach
 # it by position: a create line hands out no line on the agents it makes), a cadencer,
 # the lead's lines, the connector's forge, the worker's sandbox, the registry's
 # rules; and it reads and fills the tasks. Nothing on the stock `exec`, `files` or `store`.
-- id: mcp
+- bundle: web_mcp.tools
   can:
-    '@root': {call: [reflect]}
-    user:
+    '@root':
+      call: [reflect]
       create:
         who: ['*']
         what:
@@ -334,13 +335,12 @@ agents:
           team_git.tools: {'*': '*'}
           team_cadencer.tools: {'*': '*'}
           ai_chat.tools: {'*': '*'}
-          setup.tools: {'*': '*'}
           worker: {'*': '*'}
           remote_worker: {'*': '*'}
           sublead: {'*': '*'}
           remote_sublead: {'*': '*'}
           scheduler.tools: {'*': '*'}
-    lead: {update: [provider_id, model, max_tokens, call_form, temperature, top_p, post_system_prompt, can]}
+    lead: {update: [provider_id, model, call_form, post_system_prompt, can]}
     github: {update: [api_url, git, repos, directive, can]}
     cli_credentials: {call: [set]}
     worker_exec: {update: [cwd, env, inherit_env]}

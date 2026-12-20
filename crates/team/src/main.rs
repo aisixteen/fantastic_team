@@ -2,7 +2,7 @@
 //! bundles added to the registry (the `extras` of `fantastic_tui::main_with`).
 //! The team's bundles sit on top of fantastic: no config file of its own.
 //!
-//! The binary takes fantastic's words: `--headless`, `ai <backend> …`, `run …`,
+//! The binary takes fantastic's words: `--headless`, `run …`,
 //! `system`, `mcp`, `send`, `import`, `migrate-home` and `readme`. Fantastic runs in the directory it is started in.
 //! `fantastic_team readme` prints fantastic's readme followed by this repo's. One recipe word is the team's own, `webui [--port N] [--host ADDR]`: the team page from the binary (`webui.rs`), which passes its flags to fantastic's `--headless --port --host`.
 
@@ -38,17 +38,17 @@ fn main() -> ExitCode {
             return ExitCode::from(1);
         }
     }
-    // The port is known before the boot only when `--port` was given.
+    // The port is known before the boot only when `--port` was given; the page is the main
+    // canvas on the canvas page, found by bundle in the seeded state folder (`webui.rs`).
     if let Some(port) = page.as_ref().and_then(|w| w.port) {
         let host = page
             .as_ref()
             .and_then(|w| w.bind.as_deref())
             .unwrap_or(fantastic_web::DEFAULT_HOST);
-        match fantastic_team::webui::main_canvas() {
-            Ok(canvas) => println!(
-                "the team page: {}",
-                fantastic_team::webui::page_url(host, port, &canvas)
-            ),
+        match fantastic_tui::state_dir_of(&argv)
+            .and_then(|state| fantastic_team::webui::main_page(&state, host, port))
+        {
+            Ok(url) => println!("the team page: {url}"),
             Err(e) => eprintln!("fantastic_team: the team page: {e}"),
         }
     }

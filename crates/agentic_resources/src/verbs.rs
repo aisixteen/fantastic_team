@@ -89,7 +89,6 @@ impl JsonSchema for Create {
 #[serde(deny_unknown_fields)]
 pub struct Boot {}
 
-
 fantastic_kernel::verbs! {
     texts: crate::SCHEMA_TEXTS;
     "boot" => Boot,

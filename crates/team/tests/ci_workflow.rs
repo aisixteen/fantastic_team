@@ -354,3 +354,41 @@ fn ci_has_a_tauri_feature_build_job() {
     let whole = serde_yaml::to_string(tauri).expect("serializes");
     assert!(!whole.contains("secrets."), "tauri job must use no secrets");
 }
+
+#[test]
+fn ci_coverage_job_gates_every_crate_on_its_floor() {
+    let doc = doc();
+    let cov = job(&doc, "coverage");
+    let text = run_text(cov);
+    assert!(
+        text.contains("sh scripts/coverage.sh | sh scripts/coverage-check.sh"),
+        "the coverage job pipes the per-crate table into the gate: {text}"
+    );
+    assert!(text.contains("rustc -V"), "the coverage job guards the pin");
+    assert!(
+        needs(cov).is_empty() && !if_text(cov).contains("inputs.e2e"),
+        "the coverage gate runs with the units, not only on a full run"
+    );
+    for f in ["scripts/coverage-check.sh", "scripts/coverage-floor.txt"] {
+        assert!(repo_root().join(f).is_file(), "{f} exists");
+    }
+    assert!(
+        unit_legs_run_text(&doc).contains("tests/coverage_check.sh"),
+        "units shell tests must run tests/coverage_check.sh"
+    );
+}
+
+#[test]
+fn repro_job_runs_verify_on_the_build_and_on_one_changed_byte() {
+    let doc = doc();
+    let text = run_text(job(&doc, "repro"));
+    assert!(
+        text.contains("sh scripts/verify.sh \"$BIN\"")
+            && text.contains("sh scripts/verify.sh \"$T\""),
+        "repro runs verify.sh on the build and on the tampered copy: {text}"
+    );
+    assert!(
+        text.contains("conv=notrunc") && text.contains("\"$rc\" -ne 1"),
+        "the tampered copy has one byte changed and verify.sh must exit 1"
+    );
+}

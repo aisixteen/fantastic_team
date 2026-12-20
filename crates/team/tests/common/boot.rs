@@ -39,7 +39,9 @@ async fn setup() {
         let scratch = tempfile::tempdir().unwrap();
         let state = scratch.path().join(".fantastic");
         fantastic_tui::seed_dir(&state).unwrap();
-        let k = boot_kernel(&state, scratch.path(), &[], None).await.unwrap();
+        let k = boot_kernel(&state, scratch.path(), &[], None)
+            .await
+            .unwrap();
         fantastic_tui::stop_kernel(&k, fantastic_kernel::kernel::QUIET_TIMEOUT).await;
         home
     })
@@ -63,8 +65,12 @@ async fn boot_kernel(
         let _ = served_tx.send(());
     });
     fantastic_tui::boot_kernel(state, work, extras, web_port, None, started, served).await;
-    let kernel = started_rx.await.map_err(|_| "boot: no started answer".to_string())??;
-    served_rx.await.map_err(|_| "boot: no served answer".to_string())?;
+    let kernel = started_rx
+        .await
+        .map_err(|_| "boot: no started answer".to_string())??;
+    served_rx
+        .await
+        .map_err(|_| "boot: no served answer".to_string())?;
     Ok(kernel)
 }
 
@@ -144,10 +150,7 @@ pub async fn boot_at(dir: &Path, seed: Seed, extras: &[Extra], web_port: Option<
         }
     }
     .unwrap_or_else(|e| panic!("seed {}: {e}", dir.display()));
-    let web = if dir
-        .join(".fantastic/agents/user/agents/web/agent.yaml")
-        .exists()
-    {
+    let web = if dir.join(".fantastic/agents/web/agent.yaml").exists() {
         Some(WEB_LOCK.lock().await)
     } else {
         None

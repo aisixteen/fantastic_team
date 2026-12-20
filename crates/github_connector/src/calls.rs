@@ -88,6 +88,8 @@ async fn route(call: Call, id: &AgentId, kernel: &Arc<Kernel>, cfg: &Cfg) -> Val
         Call::Boot(_) => {
             // A fresh process or agent starts with an empty call log.
             crate::callog::reset(&id.to_string(), &cfg.api_url);
+            // the repeat check's start (#450): what was made before it was a killed run's
+            crate::repeat::started();
             Value::Null
         }
         Call::Directive(_) => json!({"directive": cfg.directive}),
@@ -318,9 +320,40 @@ async fn pr_create(id: &AgentId, kernel: &Arc<Kernel>, cfg: &Cfg, a: &verbs::PrC
         if branch == default {
             return Err(base_refusal(branch));
         }
+        // the repeat check (#450): an open pull request from this branch is the first try's
+        let owner = repo.split('/').next().unwrap_or("");
+        let open = ge(api
+            .call(
+                V,
+                Method::GET,
+                &format!("/repos/{repo}/pulls"),
+                &[
+                    ("state", "open".to_string()),
+                    ("head", format!("{owner}:{branch}")),
+                ],
+                &token,
+                None,
+            )
+            .await)?;
+        if let Some(pr) = open.as_array().and_then(|a| a.first()) {
+            return Ok(json!({
+                "repo": repo,
+                "number": pr["number"],
+                "url": pr["html_url"],
+                "draft": pr["draft"],
+                "base": pr["base"]["ref"],
+            }));
+        }
+        let usage = a.usage.clone().map(Value::Object);
+        // the binary's hash is read only for a footer (a body with usage)
+        let binary = match &usage {
+            Some(_) => crate::footer::binary_sha256().await,
+            None => None,
+        };
         let body_text = crate::footer::with_footer(
             a.body.as_deref().unwrap_or(""),
-            a.usage.clone().map(Value::Object).as_ref(),
+            usage.as_ref(),
+            binary.as_deref(),
         );
         let payload = json!({
             "title": title,
@@ -526,6 +559,33 @@ async fn comment(id: &AgentId, kernel: &Arc<Kernel>, cfg: &Cfg, a: &verbs::Comme
         Err(e) => return e,
     };
     let r: Result<Value, Value> = async {
+        // the repeat check (#450): the same body, by this credential, made before this
+        // process started
+        let me = crate::repeat::me(cfg, &api, V, &token).await?;
+        let start = crate::repeat::started();
+        let made = ge(api
+            .call(
+                V,
+                Method::GET,
+                &format!("/repos/{repo}/issues/{number}/comments"),
+                &[("per_page", "100".to_string())],
+                &token,
+                None,
+            )
+            .await)?;
+        let first = made.as_array().into_iter().flatten().find(|c| {
+            c["body"].as_str() == Some(body.as_str())
+                && crate::repeat::mine(c, &me)
+                && crate::repeat::before(c, start)
+        });
+        if let Some(c) = first {
+            return Ok(json!({
+                "repo": repo,
+                "number": number,
+                "comment_id": c["id"],
+                "url": c["html_url"],
+            }));
+        }
         let made = ge(api
             .call(
                 V,
@@ -1190,16 +1250,42 @@ async fn issue_create(
     };
     const ADD: &str = "mutation($project: ID!, $content: ID!) { addProjectV2ItemById(input: {projectId: $project, contentId: $content}) { item { id } } }";
     let r: Result<Value, Value> = async {
-        let issue = ge(api
+        // the repeat check (#450): the same title, by this credential, made before this
+        // process started (a pull request is an issue to this list too: it is passed over)
+        let me = crate::repeat::me(cfg, &api, V, &token).await?;
+        let start = crate::repeat::started();
+        let listed = ge(api
             .call(
                 V,
-                Method::POST,
+                Method::GET,
                 &format!("/repos/{repo}/issues"),
-                &[],
+                &[
+                    ("state", "all".to_string()),
+                    ("per_page", "100".to_string()),
+                ],
                 &token,
-                Some(&json!({"title": title, "body": body})),
+                None,
             )
             .await)?;
+        let first = listed.as_array().into_iter().flatten().find(|i| {
+            i.get("pull_request").is_none()
+                && i["title"].as_str() == Some(title.as_str())
+                && crate::repeat::mine(i, &me)
+                && crate::repeat::before(i, start)
+        });
+        let issue = match first {
+            Some(i) => i.clone(),
+            None => ge(api
+                .call(
+                    V,
+                    Method::POST,
+                    &format!("/repos/{repo}/issues"),
+                    &[],
+                    &token,
+                    Some(&json!({"title": title, "body": body})),
+                )
+                .await)?,
+        };
         let number = issue["number"].clone();
         let mut added = false;
         if let Some(proj) = &project {

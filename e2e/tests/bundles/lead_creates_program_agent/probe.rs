@@ -15,7 +15,8 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     let port = fantastic_e2e::host::free_port()?;
     cli::start(t, Start { registry: true, args: Some(cli::webui_args(port)), setup: Some("setup".into()), ..Start::default() }).await?;
     // the page's view of the registry: its own stream, through the web host
-    let page = ws::collect(port, "bundles");
+    // the port the team serves (the start picks another when this one was taken, #325)
+    let page = ws::collect(t.team().port.unwrap_or(port), "bundles");
     let ok = cli::hand_over(t, TASK, 120.0, Some(LEAD), None).await;
     let m = t.model().clone();
     v.check("the scripted model played every turn, none past the end", ok && m.consumed(), format!("served {} of {}", m.served(), m.turn_count()));

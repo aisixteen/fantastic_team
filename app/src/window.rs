@@ -111,16 +111,16 @@ pub fn run_window(spec: WindowSpec, on_exit: impl FnOnce() + Send + 'static) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{web_url, Target, DEFAULT_PORT};
+    use crate::{page_url, DEFAULT_PORT};
 
     #[test]
-    fn window_spec_opens_the_launchers_web_url() {
-        let url = web_url(&Target::Start {
-            binary: "x".into(),
-            port: 9123,
-        });
+    fn window_spec_opens_the_teams_page_url() {
+        let url = page_url(9123, "pg", "c");
         let spec = window_spec(&url).unwrap();
-        assert_eq!(spec.url, "http://127.0.0.1:9123/canvas_page/file/index.html");
+        assert_eq!(
+            spec.url,
+            "http://127.0.0.1:9123/pg/file/index.html?canvas=c"
+        );
         assert_eq!(spec.label, "main");
         assert_eq!(spec.title, TITLE);
     }
@@ -152,18 +152,14 @@ mod tests {
 
     #[test]
     fn window_spec_matches_tauri_conf() {
-        let path =
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tauri.conf.json");
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tauri.conf.json");
         let text = std::fs::read_to_string(&path).expect("read app/tauri.conf.json");
         let conf: serde_json::Value = serde_json::from_str(&text).expect("conf is JSON");
         let w = &conf["app"]["windows"][0];
         assert_eq!(w["title"].as_str(), Some(TITLE));
         assert_eq!(w["width"].as_f64(), Some(WIDTH));
         assert_eq!(w["height"].as_f64(), Some(HEIGHT));
-        let url = web_url(&Target::Start {
-            binary: "x".into(),
-            port: DEFAULT_PORT,
-        });
+        let url = page_url(DEFAULT_PORT, "pg", "c");
         let conf_url = w["url"].as_str().expect("window url");
         assert!(
             url.starts_with(conf_url.trim_end_matches('/')),

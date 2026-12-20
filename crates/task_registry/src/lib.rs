@@ -781,12 +781,16 @@ fn status(
 
 /// Is `who` strictly below `anc` in the tree?
 fn is_below(kernel: &Kernel, who: &AgentId, anc: &AgentId) -> bool {
-    let mut at = kernel.resolve_target(who.as_str()).and_then(|a| a.parent_id.clone());
+    let mut at = kernel
+        .resolve_target(who.as_str())
+        .and_then(|a| a.parent_id.clone());
     while let Some(p) = at {
         if &p == anc {
             return true;
         }
-        at = kernel.resolve_target(p.as_str()).and_then(|a| a.parent_id.clone());
+        at = kernel
+            .resolve_target(p.as_str())
+            .and_then(|a| a.parent_id.clone());
     }
     false
 }

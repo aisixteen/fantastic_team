@@ -199,7 +199,7 @@ else
 fi
 
 # 7. bundle_refuses_a_mac_app_without_the_sidecar
-# The launcher starts the headless binary beside its own executable: a .app without it fails.
+# Every installer ships the headless CLI beside the app (#377): a .app without it fails.
 fresh nosc
 run nosc-app app.sh --target aarch64-apple-darwin
 sed 's|cp "binaries/fantastic_team-$target" "$m/fantastic_team"|echo other >"$m/fantastic_team"|' \

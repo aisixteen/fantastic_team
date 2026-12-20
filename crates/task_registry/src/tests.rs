@@ -76,9 +76,7 @@ impl Handler for SpyBundle {
     }
 }
 
-const WRITE_VERBS: [&str; 7] = [
-    "add", "assign", "status", "report", "list", "get", "pull",
-];
+const WRITE_VERBS: [&str; 7] = ["add", "assign", "status", "report", "list", "get", "pull"];
 
 /// A complete call of `verb` (the entry refuses an incomplete one before the registry
 /// is asked anything).
@@ -1238,9 +1236,15 @@ async fn reflect_carries_the_html_view_with_its_two_read_calls() {
             .await;
         }
         let refl = send(&r.kernel, id, json!({"type": "reflect"})).await;
-        assert!(refl.get("view").is_none(), "the registry is drawn by its renderer: {refl}");
+        assert!(
+            refl.get("view").is_none(),
+            "the registry is drawn by its renderer: {refl}"
+        );
         let bytes = team_agent_view::renderer(VIEW, &[]);
-        assert!(bytes.contains("var ME = ctx.id;"), "the view knows its agent");
+        assert!(
+            bytes.contains("var ME = ctx.id;"),
+            "the view knows its agent"
+        );
         assert!(!bytes.contains("{{agent}}"), "the placeholder is filled");
     }
     // a disabled registry is drawn too: the view shows the refusal

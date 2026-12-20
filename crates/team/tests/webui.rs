@@ -243,10 +243,15 @@ fn webui_port_serves_the_canvas_page_and_its_socket() {
         serde_json::json!({"type": "renderer", "id": "sidebar"}),
     );
     assert!(head.starts_with("HTTP/1.1 101"), "{head}");
-    assert!(reply["id"].as_str().is_some_and(|i| i.starts_with('p')), "{reply}");
+    assert!(
+        reply["id"].as_str().is_some_and(|i| i.starts_with('p')),
+        "{reply}"
+    );
     assert_eq!(reply["type"], "reply", "{reply}");
     assert!(
-        reply["data"]["source"].as_str().is_some_and(|s| s.contains("export function mount")),
+        reply["data"]["source"]
+            .as_str()
+            .is_some_and(|s| s.contains("export function mount")),
         "{reply}"
     );
     // a team agent the canvas does not hold is served too, through the leg's line on it
@@ -266,11 +271,12 @@ fn webui_port_serves_the_canvas_page_and_its_socket() {
         let (_, r) = ws_call(port, "agents", payload.clone());
         assert!(r["data"]["error"].is_null(), "{payload}: {r}");
     }
-    // the base thin client the page imports is served beside it (the canvas page's own file)
-    let (client, _) = get(port, "/canvas_page/file/client.min.js").unwrap();
+    // the base thin client the page imports is served beside it (the canvas page's own file:
+    // `client/index.js` since base#1100, no bundle)
+    let (client, _) = get(port, "/canvas_page/file/client/index.js").unwrap();
     assert_eq!(client, 200);
     // the records the page needs are on disk: the host, its leg and its page (the stock tree's)
-    let web = dir.path().join(".fantastic/agents/user/agents/web");
+    let web = dir.path().join(".fantastic/agents/web");
     for rec in [
         "agent.yaml",
         "agents/canvas_page/agent.yaml",
@@ -302,7 +308,9 @@ fn webui_announces_the_page_it_serves() {
         }
     }
     assert!(
-        seen.contains(&format!("the team page: http://127.0.0.1:{port}{PAGE}?canvas=canvas_root")),
+        seen.contains(&format!(
+            "the team page: http://127.0.0.1:{port}{PAGE}?canvas=canvas_root"
+        )),
         "{seen}"
     );
 }
@@ -376,11 +384,7 @@ fn a_kernel_already_running_here_refuses_webui() {
     );
     // The refusal wrote nothing into the running team's records: its web host does not
     // name the refused command's port.
-    let rec = std::fs::read_to_string(
-        dir.path()
-            .join(".fantastic/agents/user/agents/web/agent.yaml"),
-    )
-    .unwrap();
+    let rec = std::fs::read_to_string(dir.path().join(".fantastic/agents/web/agent.yaml")).unwrap();
     assert!(!rec.contains(&format!("port: {other}")), "{rec}");
     // And the team still serves. The refused start is over; the question is whether the
     // running team answers, which `wait_page_within` asks until it does or the limit

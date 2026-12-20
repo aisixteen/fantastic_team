@@ -76,6 +76,34 @@ pub fn tmp_path(dir: &Path) -> PathBuf {
     ))
 }
 
+/// How one start went.
+enum Started {
+    Up,
+    /// The web host is not running on its port: the port was taken before the team bound it.
+    PortTaken(u16),
+}
+
+/// The `--port` of start words.
+#[must_use]
+pub fn port_of(args: &[String]) -> Option<u16> {
+    args.iter()
+        .position(|a| a == "--port")
+        .and_then(|i| args.get(i + 1))
+        .and_then(|p| p.parse().ok())
+}
+
+/// Start words with their `--port` set to `port`.
+#[must_use]
+pub fn with_port(args: &[String], port: u16) -> Vec<String> {
+    let mut out = args.to_vec();
+    if let Some(i) = out.iter().position(|a| a == "--port") {
+        if let Some(v) = out.get_mut(i + 1) {
+            *v = port.to_string();
+        }
+    }
+    out
+}
+
 /// One started team.
 pub struct Team {
     pub bin: PathBuf,
@@ -86,6 +114,8 @@ pub struct Team {
     child: Option<tokio::process::Child>,
     /// The web UI port of the last start that had one.
     pub port: Option<u16>,
+    /// The words of the last start (its `--port` the one the team serves).
+    pub args: Vec<String>,
     /// A RAM provider store starts empty: every start plants this default model again.
     pub plant_default: Option<String>,
 }
@@ -128,6 +158,7 @@ impl Team {
             log_path,
             child: None,
             port: None,
+            args: Vec::new(),
             plant_default: None,
         }
     }
@@ -139,16 +170,34 @@ impl Team {
     }
 
     /// Start with fantastic's own words (`--headless`, `webui --port N`, …) and wait for the
-    /// channel file.
+    /// channel file; with a `--port`, also for the web host to run on it.
+    ///
+    /// A PORT TAKEN MEANWHILE (#325): a port from [`fantastic_e2e::host::free_port`] is free
+    /// when picked and released before the team binds it, so another process may take it
+    /// first. The web host's `reflect` then says `running: false`; the start stops the team and
+    /// starts it again on a newly picked port, until the probe's own deadline ends it.
+    /// [`Team::port`] and [`Team::args`] name the port the team serves.
     ///
     /// # Errors
-    /// An early exit, or no channel file in time.
+    /// An early exit, or no channel file or web host in time.
     pub async fn start(&mut self, args: &[String]) -> Result<()> {
-        self.port = args
-            .iter()
-            .position(|a| a == "--port")
-            .and_then(|i| args.get(i + 1))
-            .and_then(|p| p.parse().ok());
+        let mut args = args.to_vec();
+        loop {
+            match self.start_once(&args).await? {
+                Started::Up => return Ok(()),
+                Started::PortTaken(port) => {
+                    println!("  team: port {port} was taken before the team bound it; starting on another");
+                    self.stop().await;
+                    args = with_port(&args, fantastic_e2e::host::free_port()?);
+                }
+            }
+        }
+    }
+
+    /// One start on `args`: up, or the web host is not running on its port.
+    async fn start_once(&mut self, args: &[String]) -> Result<Started> {
+        self.args = args.to_vec();
+        self.port = port_of(args);
         // a channel left by a stopped run is stale: the kernel's bind replaces it, so the wait
         // below reads a fresh one only
         let ep = channel(&self.dir);
@@ -165,8 +214,8 @@ impl Team {
             .kill_on_drop(true)
             .spawn()?;
         self.child = Some(child);
-        // no event: the channel is the team process's (base's `mcp::wait_for` reads it
-        // the same way); a short try, its exit ends the wait at once, 60 s a failure guard
+        // no event: the channel is the team process's file (base's `mcp::wait_for` reads it the
+        // same way); a short try, its exit ends the wait at once, 60 s a failure guard
         let end = crate::now() + 60.0;
         while crate::now() < end {
             if let Some(st) = self
@@ -184,7 +233,10 @@ impl Team {
                 if let Some(m) = self.plant_default.clone() {
                     crate::cli::plant_provider_default(self, &m).await?;
                 }
-                return Ok(());
+                let Some(port) = self.port else {
+                    return Ok(Started::Up);
+                };
+                return self.web_started(port).await;
             }
             crate::sleep(0.2).await;
         }
@@ -194,6 +246,43 @@ impl Team {
             crate::tail(&self.log(), 3000)
         )
         .into())
+    }
+
+    /// Is the web host running on `port`? Its `reflect`'s `running`; the web host is found by its
+    /// bundle (`web.tools`) in the root's reflect: no root field names it (base#920).
+    ///
+    /// # Errors
+    /// No web host in the tree, or a reflect with no `running`.
+    async fn web_started(&self, port: u16) -> Result<Started> {
+        // #325: needs base ci/batch-7 web bind settle. A failed web bind settles the web's boot
+        // with a refusal, so once the channel is up the web host's reflect says `running: false`
+        // for a port taken before the bind; on the current pin `running` is true until the
+        // bind fails.
+        let ids = self
+            .send_t(
+                ROOT,
+                json!({"type": "reflect", "tree": "ids", "handler_modules": ["web.tools"]}),
+                30.0,
+            )
+            .await;
+        let web = ids["result"]["tree"]
+            .as_array()
+            .and_then(|t| t.iter().find_map(Value::as_str))
+            .map(str::to_string)
+            .ok_or_else(|| format!("the tree holds no web host (`web.tools`): {ids}"))?;
+        let r = self.send_t(&web, json!({"type": "reflect"}), 30.0).await;
+        match r["result"]["running"].as_bool() {
+            Some(true) => Ok(Started::Up),
+            Some(false) => Ok(Started::PortTaken(port)),
+            None => Err(format!("the web host's reflect has no running: {r}").into()),
+        }
+    }
+
+    /// The root's record on disk.
+    fn root_record(&self) -> Option<Value> {
+        std::fs::read_to_string(self.state().join("agent.yaml"))
+            .ok()
+            .and_then(|t| serde_yaml::from_str::<Value>(&t).ok())
     }
 
     /// The headless start.
@@ -214,9 +303,8 @@ impl Team {
         // no event: the root record is the team process's file; a short try until it holds one
         let end = crate::now() + 30.0;
         loop {
-            let g = std::fs::read_to_string(self.state().join("agent.yaml"))
-                .ok()
-                .and_then(|t| serde_yaml::from_str::<Value>(&t).ok())
+            let g = self
+                .root_record()
                 .and_then(|v| v["guid"].as_str().map(str::to_string));
             if let Some(g) = g {
                 return Ok(g);
@@ -354,7 +442,10 @@ impl Team {
             bundles.iter().map(|b| json!(b)).collect()
         };
         let r = self
-            .result("kernel", json!({"type": "reflect", "tree": "ids", "handler_modules": names}))
+            .result(
+                "kernel",
+                json!({"type": "reflect", "tree": "ids", "handler_modules": names}),
+            )
             .await;
         let mut ids: Vec<String> = r["tree"]
             .as_array()
@@ -492,6 +583,17 @@ impl Team {
         }
     }
 
+    /// SIGKILL, no drain (a preemptible host gone at once, team #450): the exit code (the
+    /// signal as its negative number).
+    pub async fn kill(&mut self) -> Option<i32> {
+        let mut child = self.child.take()?;
+        if let Ok(Some(st)) = child.try_wait() {
+            return Some(exit_code(st));
+        }
+        let _ = child.kill().await;
+        child.wait().await.ok().map(exit_code)
+    }
+
     /// What the team printed so far.
     #[must_use]
     pub fn log(&self) -> String {
@@ -562,14 +664,24 @@ pub async fn merge_can(team: &Team, agent: &str, lines: Map<String, Value>) -> R
 ///
 /// # Errors
 /// The kernel refused it.
-pub async fn merge_rules(team: &Team, create: &[(&str, &[&str])], lines: &[(&str, Value)]) -> Result<Value> {
+pub async fn merge_rules(
+    team: &Team,
+    create: &[(&str, &[&str])],
+    lines: &[(&str, Value)],
+) -> Result<Value> {
     let have = team.agents().await;
-    let mut rules = have.get("bundles").map(|a| a["rules"].clone()).unwrap_or(Value::Null);
+    let mut rules = have
+        .get("bundles")
+        .map(|a| a["rules"].clone())
+        .unwrap_or(Value::Null);
     if !rules.is_object() {
         rules = json!({"create": {}, "lines": {}});
     }
     for (asker, kinds) in create {
-        let list = rules["create"][*asker].as_array().cloned().unwrap_or_default();
+        let list = rules["create"][*asker]
+            .as_array()
+            .cloned()
+            .unwrap_or_default();
         let mut list: Vec<Value> = list;
         for k in *kinds {
             if !list.iter().any(|v| v == k) {

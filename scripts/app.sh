@@ -1,7 +1,8 @@
 #!/bin/sh
 # sh scripts/app.sh [--target <triple>] [--profile debug|release] — builds the desktop app (#37)
 # the way aisixteen/fantastic's scripts/build/app.sh builds its app: a plain cargo build, no npm.
-#   1. the headless `fantastic_team` for the target, staged as the app's sidecar
+#   1. the headless `fantastic_team` CLI for the target, staged to ship beside the app (#377: the
+#      installers carry both; the app runs its kernel in its own process and never starts the CLI)
 #      app/binaries/fantastic_team-<triple>[.exe] (`bundle.externalBin` in app/tauri.bundle.json)
 #   2. `fantastic_team_app` with the `tauri` feature and `tauri/custom-protocol` (the feature
 #      `tauri build` adds for a production app), the version passed to tauri-build through

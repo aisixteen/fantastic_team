@@ -13,6 +13,7 @@ use fantastic_e2e::browser::host_proc::Proc as HostProc;
 use fantastic_e2e::cdp::chrome::{chrome_path, launch_argv, Chrome};
 use fantastic_e2e::cdp::page::attach;
 use fantastic_e2e::ui::Ui;
+use fantastic_team_e2e::page::PAGE;
 use fantastic_team_e2e::prelude::*;
 use fantastic_team_e2e::team::Team;
 use std::path::PathBuf;
@@ -20,9 +21,6 @@ use std::process::Stdio;
 use std::time::Duration;
 
 fantastic_team_e2e::probe!("team_page_draws_its_views", body);
-
-/// The page the team serves: fantastic's own canvas page.
-const PAGE: &str = "/canvas_page/file/index.html";
 
 /// The strip the view switch sits in, above a fit agent.
 const STRIP: f64 = 28.0;
@@ -105,6 +103,8 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     seed.stop().await;
     let port = fantastic_e2e::host::free_port()?;
     team.start(&["webui".to_string(), "--port".to_string(), port.to_string()]).await?;
+    // the port the team serves (the start picks another when this one was taken, #325)
+    let port = team.port.unwrap_or(port);
     // the cadencer is made by a lead under itself (the lead directive), not seeded: made there
     // here, as the operator; the page reaches it through its line on the lead's tree
     let made = team::create(&team, json!({"id": "cadencer", "parent_id": "lead", "handler_module": "team_cadencer.tools"})).await;
@@ -116,11 +116,11 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     // the team has no page of its own
     let own = fantastic_e2e::http::request(port, "GET", "/team_page/file/index.html", &[], b"", Duration::from_secs(3)).await.map(|r| r.status).unwrap_or(0);
     v.check("the team serves no page of its own (/team_page is gone)", own == 404, format!("status {own}"));
-    // the real browser
-    let cdp = fantastic_e2e::host::free_port()?;
+    // the real browser; Chrome picks its own debugging port (base#97), written in its user-data dir
     let exe = chrome_path()?;
-    let argv = launch_argv(&exe, false, 1400, 900, cdp, &t.run_dir.join("chrome"), &[]);
-    let mut chrome = Chrome::launch(argv, &t.run_dir.join("chrome.log"), cdp)?;
+    let user_data = t.run_dir.join("chrome");
+    let argv = launch_argv(&exe, false, 1400, 900, &user_data, &[]);
+    let mut chrome = Chrome::launch(argv, &t.run_dir.join("chrome.log"), &user_data)?;
     let pg = attach(&mut chrome, Duration::from_secs(30)).await?;
     pg.keep_ws_log();
     pg.open(&format!("http://127.0.0.1:{port}{PAGE}?canvas={}", fantastic_e2e::browser::canvas::CANVAS)).await?;
@@ -174,10 +174,11 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     ok &= (pane_w(ui).await? - pane0).abs() <= 1.0;
     v.check("both columns expand again; the canvas gives the width back", ok, "");
 
-    // 6: the light and the dark skin both draw (set on the canvas through the page's own socket route)
+    // 6: the light and the dark skin both draw (picked on the page's skin agent through the page's own socket route)
     for (name, light) in [("day", true), ("dark", false)] {
-        // the page's own socket route, as the page's leg: the canvas's `skin`
-        let set = fantastic_e2e::browser::canvas::page_call(port, "canvas_root", "canvas_root", json!({"type": "skin", "name": name}), 30.0).await.map_err(|e| e.to_string());
+        // the page's own socket route, as the page's leg: the skin agent's record names the skin
+        // shown (base#845: `update_agent skin skin=<name>`, the leg's `update` line on it)
+        let set = fantastic_e2e::browser::canvas::page_call(port, "canvas_root", "kernel", json!({"type": "update_agent", "id": "skin", "skin": name}), 30.0).await.map_err(|e| e.to_string());
         let skinned = ui.until(20.0, || async { Ok(ui.skin().await?.as_deref() == Some(name)) }).await?;
         let drawn = ui.until(20.0, || async { ui.cell("cadencer").drawn().await }).await?;
         let readable = ui.sidebar().readable("agents", light).await?;

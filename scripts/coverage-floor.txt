@@ -1,0 +1,12 @@
+# The unit line-coverage floor of each workspace crate (#147), in percent.
+# scripts/coverage-check.sh fails when a crate's measured line coverage is below its floor,
+# when a crate has no floor here, or when a floor names a crate that was not measured.
+# Raise a floor by hand after a coverage run (sh scripts/coverage.sh); never lower one to
+# make a run pass. One crate per line: <crate> <percent>.
+team 97.69
+app 92.74
+git_connector 92.34
+github_connector 94.43
+agentic_resources 93.25
+task_registry 97.25
+agent_view 76.79

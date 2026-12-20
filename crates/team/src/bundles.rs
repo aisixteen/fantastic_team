@@ -78,7 +78,11 @@ mod tests {
     fn rules() -> serde_json::Value {
         fn find(v: &serde_json::Value) -> Option<&serde_json::Value> {
             match v {
-                serde_json::Value::Object(o) if o.get("id").and_then(serde_json::Value::as_str) == Some("bundles") => Some(v),
+                serde_json::Value::Object(o)
+                    if o.get("id").and_then(serde_json::Value::as_str) == Some("bundles") =>
+                {
+                    Some(v)
+                }
                 serde_json::Value::Array(a) => a.iter().find_map(find),
                 serde_json::Value::Object(o) => o.values().find_map(find),
                 _ => None,
@@ -90,14 +94,21 @@ mod tests {
 
     /// The lines the registry's rules give a child of `bundle`.
     fn rule(bundle: &str) -> serde_json::Map<String, serde_json::Value> {
-        rules()["lines"][bundle].as_object().cloned().unwrap_or_else(|| panic!("no rule lines for {bundle}"))
+        rules()["lines"][bundle]
+            .as_object()
+            .cloned()
+            .unwrap_or_else(|| panic!("no rule lines for {bundle}"))
     }
 
     /// The bundles the registry's rules let an agent of `bundle` start.
     fn creates(bundle: &str) -> Vec<String> {
         rules()["create"][bundle]
             .as_array()
-            .map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect())
+            .map(|a| {
+                a.iter()
+                    .filter_map(|x| x.as_str().map(str::to_string))
+                    .collect()
+            })
             .unwrap_or_default()
     }
 
@@ -107,14 +118,14 @@ mod tests {
         parse_card(text, name).unwrap_or_else(|e| panic!("{e}"))
     }
 
-    /// Custom-code agents go through `bundles` `create`; delete is final, pause keeps,
+    /// Custom-code agents go through the registry's `create`; delete is final, pause keeps,
     /// a copy is made with `from`.
     #[test]
     fn lead_and_worker_cards_route_custom_code_through_bundles_create() {
         for file in ["lead", "worker"] {
             let d = card(file).directive;
             for want in [
-                "An agent of your own code (a tools bundle) is made with `bundles` `create`",
+                "An agent of your own code (a tools bundle) is made with BUNDLES `create`",
                 "`create_agent` creates only installed bundles",
                 "`delete_agent` is final and purges the agent's memory; a pause keeps it",
                 "`from: {agent, at}`",
@@ -182,7 +193,10 @@ mod tests {
             // the e2e's cli.rs escapes the quotes of its string: compare without the escapes
             let flat = c.replace("\"\n    \"", "").replace("\\\"", "\"");
             assert!(flat.contains(rule), "copy {i} lacks the check-in rule");
-            assert!(flat.contains(schedule), "copy {i} lacks the check-in schedule");
+            assert!(
+                flat.contains(schedule),
+                "copy {i} lacks the check-in schedule"
+            );
         }
         assert_eq!(check_in_tail(LEAD), check_in_tail(PROJECT_LEAD));
     }
@@ -326,7 +340,7 @@ mod tests {
         let g = rule("lead");
         for v in ["pull", "list", "get", "assign", "status", "report"] {
             assert!(
-                g["tasks"]["call"]
+                g["bundle:task_registry.tools"]["call"]
                     .as_array()
                     .unwrap()
                     .contains(&serde_json::json!(v)),
@@ -338,11 +352,12 @@ mod tests {
             .unwrap()
             .contains(&serde_json::json!("issue_view")));
         let wr = rule("worker");
-        assert!(!wr.contains_key("tasks") && !wr.contains_key("github"));
+        assert!(!wr.contains_key("bundle:task_registry.tools") && !wr.contains_key("github"));
     }
 
     /// Base #952, decision C: the lead's text says who the person is (the page leg
-    /// `canvas_ws` and the TUI are the person, `mcp` a tool acting for the person), and
+    /// `canvas_ws` and the TUI's channel `tui` are the person, base#1260; `mcp` a tool acting
+    /// for the person), and
     /// its merge lines say what team #411/#412 shipped (the main lead's `merge` line, a
     /// merge the checks do not stop).
     #[test]
@@ -357,7 +372,7 @@ mod tests {
         for s in [
             "`[from canvas_ws]` is the person's",
             "The terminal app (the TUI) is the person too",
-            "arrives with no `[from …]` line",
+            "comes through its channel `tui`, headed `[from tui]`",
             "`mcp` is the coding CLI's leg, a tool acting for the person",
             "never refuse one as another agent's",
             "through the page, the TUI or `mcp`",
@@ -409,7 +424,9 @@ mod tests {
         assert!(section.contains("\"text\": \"Your parent is YOUR_ID"));
         assert!(section.contains("Your task is TASK. Its instructions: INSTRUCTIONS."));
         assert!(!section.contains("\"task\""));
-        assert!(l.contains("Read the bundles you may start (`reflect` on `bundles`) before starting an agent"));
+        assert!(l.contains(
+            "Read the bundles you may start (`reflect` on BUNDLES) before starting an agent"
+        ));
         let g = rule("lead");
         assert_eq!(
             g["bundles"],
@@ -543,11 +560,15 @@ mod tests {
         for (file, _) in ALL {
             let d = card(file).directive;
             for span in d.split('`').skip(1).step_by(2) {
-                let Some(rest) = span.strip_prefix("send → ") else { continue };
+                let Some(rest) = span.strip_prefix("send → ") else {
+                    continue;
+                };
                 if span.contains('…') {
                     continue;
                 }
-                let (_, payload) = rest.split_once(": ").unwrap_or_else(|| panic!("{file}: {span}"));
+                let (_, payload) = rest
+                    .split_once(": ")
+                    .unwrap_or_else(|| panic!("{file}: {span}"));
                 let v: serde_json::Value =
                     serde_json::from_str(payload).unwrap_or_else(|e| panic!("{file}: {span}: {e}"));
                 assert!(v.get("type").is_some(), "{file}: {span}");
@@ -584,8 +605,9 @@ mod tests {
         kernel.stop().await;
     }
 
-    /// The "how the system works" brief: every card carries it, with the fixed ids of the
-    /// agents, what each tool agent is for, who creates and deletes, and who grants keys.
+    /// The "how the system works" brief: every card carries it, with the agents by their role
+    /// (their ids are in the agent's own `can`), what each tool agent is for, who creates and
+    /// deletes, and who grants keys.
     #[test]
     fn every_card_carries_the_how_the_system_works_brief() {
         for (file, text) in ALL {
@@ -595,16 +617,17 @@ mod tests {
                 .unwrap_or_else(|| panic!("{file} has no brief"));
             let rest = &d[at + 3..];
             let brief = &d[at..at + 3 + rest.find("\n## ").unwrap_or(rest.len())];
-            // the ids, and what each is for
+            // the roles, each one's placeholder, and what each is for; the ids are the `can`'s
             for id in [
-                "`lead`",
-                "`bundles`",
-                "`tasks`",
+                "The main lead",
+                "BUNDLES, the bundles registry",
+                "TASKS, the task registry",
                 "`pull`",
-                "`cadencer`",
-                "`worker_exec`",
-                "`worker_files`",
-                "`kernel_state`",
+                "The cadencer",
+                "EXEC, the worker's exec",
+                "FILES, the worker's file bridge",
+                "ROOT, the kernel's root",
+                "a role's id from your `can`",
             ] {
                 assert!(brief.contains(id), "{file}: the brief lacks {id}");
             }
@@ -620,7 +643,7 @@ mod tests {
                 "{file}: the brief says keys reach every agent"
             );
             assert!(
-                brief.contains("`cadencer` is not there at the start: a lead makes it, under that id, when it judges it useful."),
+                brief.contains("The cadencer is not there at the start: a lead makes it when it judges it useful."),
                 "{file}"
             );
             assert!(brief.len() < 2500, "{file}: the brief stays short");
@@ -628,12 +651,12 @@ mod tests {
         // the worker's card never names the connector (it has no git or github words)
         assert!(!card("worker.md").directive.contains("`github`"));
         for file in ["lead.md", "project_lead.md", "issue_keeper.md"] {
-            assert!(card(file).directive.contains("- `github`:"), "{file}");
+            assert!(card(file).directive.contains("- GITHUB, "), "{file}");
         }
     }
 
     /// The lead decides how to plan and track the work: its card names the agents it may
-    /// make for it, under the ids and bundles the team's code names.
+    /// make for it, by the bundles the team's code names.
     #[tokio::test(flavor = "multi_thread")]
     async fn the_lead_card_leaves_planning_and_tracking_to_the_lead() {
         let folder = tempfile::TempDir::new().unwrap();
@@ -646,11 +669,14 @@ mod tests {
         let section = &rest[..rest.find("\n## ").unwrap_or(rest.len())];
         assert!(section.contains("in your own context"));
         // the registry is there from the start; the cadencer it may make is named with its module
-        assert!(section.contains("`tasks`, the task registry, which is there from the start"));
+        assert!(section.contains("TASKS, the task registry, which is there from the start"));
         assert!(booted.bundles.get("task_registry.tools").is_some());
-        let (id, module) = ("cadencer", "team_cadencer.tools");
-        assert!(section.contains(&format!("\"id\": \"{id}\"")) && section.contains(module), "{id}");
-        assert!(booted.bundles.get(module).is_some(), "{module} is registered");
+        let module = "team_cadencer.tools";
+        assert!(section.contains(module), "{module}");
+        assert!(
+            booted.bundles.get(module).is_some(),
+            "{module} is registered"
+        );
         for v in ["pull", "list", "get", "assign", "status", "report"] {
             assert!(section.contains(&format!("`{v}`")), "the section names {v}");
         }
@@ -661,7 +687,9 @@ mod tests {
     /// One `## <title>` section of a directive, up to the next `## ` heading.
     fn section<'a>(d: &'a str, title: &str) -> &'a str {
         let head = format!("## {title}\n");
-        let at = d.find(&head).unwrap_or_else(|| panic!("no section {title}"));
+        let at = d
+            .find(&head)
+            .unwrap_or_else(|| panic!("no section {title}"));
         let rest = &d[at + head.len()..];
         &rest[..rest.find("\n## ").unwrap_or(rest.len())]
     }
@@ -674,7 +702,10 @@ mod tests {
         for (file, _) in ALL {
             let d = card(file).directive;
             let done = section(&d, "Done when");
-            assert!(done.trim().len() > 80, "{file}: its done-criteria are empty");
+            assert!(
+                done.trim().len() > 80,
+                "{file}: its done-criteria are empty"
+            );
         }
         for file in ["lead", "project_lead"] {
             let d = card(file).directive;
@@ -696,7 +727,10 @@ mod tests {
         assert!(why.contains("When a worker pays off") && why.contains("independent"));
         assert!(section(&lead, "Handing out tasks").contains("its goal, reasons and done-criteria"));
         let worker = section(&card("worker").directive, "Done when").to_string();
-        assert!(worker.contains("fails before your change passes after it"), "{worker}");
+        assert!(
+            worker.contains("fails before your change passes after it"),
+            "{worker}"
+        );
         assert!(worker.contains("`done TASK: RESULT`"), "{worker}");
     }
 
@@ -707,18 +741,29 @@ mod tests {
         const LINE: &str = "blocked: <what> — <why> — <what would unblock it>";
         let w = card("worker").directive;
         let b = section(&w, "Blockers");
-        assert!(b.contains(LINE) && b.contains("the moment you meet it"), "{b}");
-        assert!(b.contains("then\n- end your pass with the `done` call"), "{b}");
+        assert!(
+            b.contains(LINE) && b.contains("the moment you meet it"),
+            "{b}"
+        );
+        assert!(
+            b.contains("then\n- end your pass with the `done` call"),
+            "{b}"
+        );
         assert!(b.contains("a tool the task needs is missing"), "{b}");
         for file in ["lead", "project_lead"] {
             let d = card(file).directive;
             assert!(d.contains(LINE), "{file}: the blocker line");
-            assert!(d.contains("at once to whoever sent your first message"), "{file}");
+            assert!(
+                d.contains("at once to whoever sent your first message"),
+                "{file}"
+            );
             assert!(d.contains("keep going on the other tasks"), "{file}");
         }
         let lead = card("lead").directive;
-        assert!(section(&lead, "Blockers").contains("at the top of your answer's text, above your calls"));
-        assert!(section(&lead, "Handing out tasks").contains(&format!("the moment you meet a blocker, {LINE}")));
+        assert!(section(&lead, "Blockers")
+            .contains("at the top of your answer's text, above your calls"));
+        assert!(section(&lead, "Handing out tasks")
+            .contains(&format!("the moment you meet a blocker, {LINE}")));
     }
 
     #[test]
