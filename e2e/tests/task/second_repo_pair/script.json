@@ -1,0 +1,187 @@
+[
+ {
+  "say": "The task is on acme/gadgets, which has no pair yet: I make its git connector, then its github connector.",
+  "calls": [
+   {
+    "target": "kernel_state",
+    "type": "create_agent",
+    "args": {
+     "parent_id": "lead",
+     "id": "git_gadgets",
+     "handler_module": "team_git.tools",
+     "repo_dir": "{{run_dir}}/work/gadgets",
+     "workspace_root": "{{run_dir}}/work/wt/gadgets",
+     "remote": "{{forge_url}}/acme/gadgets.git",
+     "default_branch": "main"
+    }
+   }
+  ]
+ },
+ {
+  "calls": [
+   {
+    "target": "kernel_state",
+    "type": "create_agent",
+    "args": {
+     "parent_id": "lead",
+     "id": "github_gadgets",
+     "handler_module": "team_github.tools",
+     "repos": [
+      "acme/gadgets"
+     ],
+     "git": "git_gadgets",
+     "api_url": "{{forge_url}}",
+     "app": {
+      "credentials": {
+       "store": "github_credentials",
+       "ref": "github"
+      }
+     },
+     "directive": "Push a work branch and open a draft pull request. Never the default branch, never a force.",
+     "can": {
+      "github_credentials": {
+       "call": [
+        "get"
+       ]
+      }
+     }
+    }
+   }
+  ]
+ },
+ {
+  "calls": [
+   {
+    "target": "git_gadgets",
+    "type": "worktree_add",
+    "args": {
+     "path": "{{run_dir}}/work/wt/gadgets/issue-1",
+     "branch": "team/gadgets-1",
+     "base": "main"
+    }
+   }
+  ]
+ },
+ {
+  "calls": [
+   {
+    "target": "bundles",
+    "type": "create",
+    "args": {
+     "bundle": "worker",
+     "id": "w_gadgets"
+    }
+   }
+  ]
+ },
+ {
+  "calls": [
+   {
+    "target": "w_gadgets",
+    "type": "send",
+    "args": {
+     "text": "[lane:w1] Your id is w_gadgets. Your parent is lead. Your task is acme/gadgets#1: add NOTES.md saying \"notes for gadgets\". Work only inside wt/gadgets/issue-1: run every command there, commit on team/gadgets-1 there, never push. Send me done when it is committed."
+    }
+   }
+  ]
+ },
+ {
+  "after": [
+   "w1"
+  ],
+  "calls": [
+   {
+    "target": "github_gadgets",
+    "type": "push",
+    "args": {
+     "branch": "team/gadgets-1",
+     "path": "{{run_dir}}/work/wt/gadgets/issue-1"
+    }
+   }
+  ]
+ },
+ {
+  "calls": [
+   {
+    "target": "github_gadgets",
+    "type": "pr_create",
+    "args": {
+     "repo": "acme/gadgets",
+     "branch": "team/gadgets-1",
+     "title": "Add notes",
+     "body": "Adds NOTES.md, made by a worker on the acme/gadgets pair."
+    }
+   }
+  ]
+ },
+ {
+  "calls": [
+   {
+    "target": "git_gadgets",
+    "type": "worktree_remove",
+    "args": {
+     "path": "{{run_dir}}/work/wt/gadgets/issue-1"
+    }
+   }
+  ]
+ },
+ {
+  "calls": [
+   {
+    "target": "kernel_state",
+    "type": "delete_agent",
+    "args": {
+     "id": "w_gadgets"
+    }
+   }
+  ]
+ },
+ {
+  "calls": [
+   {
+    "name": "done"
+   }
+  ]
+ },
+ {
+  "lane": "w1",
+  "calls": [
+   {
+    "target": "worker_files",
+    "type": "write",
+    "args": {
+     "path": "wt/gadgets/issue-1/NOTES.md",
+     "bytes": "notes for gadgets\n"
+    }
+   }
+  ]
+ },
+ {
+  "lane": "w1",
+  "calls": [
+   {
+    "target": "worker_exec",
+    "type": "run",
+    "args": {
+     "command": "sh",
+     "args": [
+      "-c",
+      "cd wt/gadgets/issue-1 && git add NOTES.md && git -c user.name=Worker -c user.email=worker@example.invalid commit -q -m 'Add NOTES.md (acme/gadgets#1)'"
+     ]
+    }
+   }
+  ]
+ },
+ {
+  "lane": "w1",
+  "calls": [
+   {
+    "target": "lead",
+    "type": "send",
+    "args": {
+     "text": "done acme/gadgets#1: NOTES.md is committed on team/gadgets-1"
+    }
+   }
+  ]
+ }
+]

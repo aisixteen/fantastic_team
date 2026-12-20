@@ -37,7 +37,11 @@
      "path": "hello_tool/agent.py",
      "bytes": "import fantastic_agent as fa\n\n\ndef echo(p):\n    return {\"echo\": p.get(\"text\") or \"\"}\n\n\nfa.serve({\"echo\": echo})\n"
     }
-   },
+   }
+  ]
+ },
+ {
+  "calls": [
    {
     "target": "kernel",
     "type": "delete_agent",

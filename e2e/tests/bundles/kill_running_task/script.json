@@ -1,0 +1,87 @@
+[
+ {
+  "say": "Starting a worker.",
+  "calls": [
+   {
+    "target": "bundles",
+    "type": "create",
+    "args": {
+     "bundle": "worker"
+    }
+   }
+  ]
+ },
+ {
+  "say": "The worker is started.",
+  "calls": [
+   {
+    "name": "done"
+   }
+  ]
+ },
+ {
+  "say": "Taking the task for the worker.",
+  "calls": [
+   {
+    "target": "tasks",
+    "type": "assign",
+    "args": {
+     "id": "acme/widgets#1",
+     "holder": "{{w1}}"
+    }
+   }
+  ]
+ },
+ {
+  "calls": [
+   {
+    "target": "tasks",
+    "type": "status",
+    "args": {
+     "id": "acme/widgets#1",
+     "status": "running"
+    }
+   }
+  ]
+ },
+ {
+  "say": "Handing the task out.",
+  "calls": [
+   {
+    "target": "{{w1}}",
+    "type": "send",
+    "args": {
+     "text": "Your task is acme/widgets#1: add a greeting file. [lane:w1]"
+    }
+   }
+  ]
+ },
+ {
+  "say": "The task is handed out.",
+  "calls": [
+   {
+    "name": "done"
+   }
+  ]
+ },
+ {
+  "lane": "w1",
+  "delay": 120,
+  "say": "Working on the task.",
+  "calls": [
+   {
+    "name": "done"
+   }
+  ]
+ },
+ {
+  "lane": "w1",
+  "digest": "wake: you hold acme/widgets#1",
+  "say": "I still hold the task: going on.",
+  "calls": [
+   {
+    "name": "done"
+   }
+  ]
+ }
+]

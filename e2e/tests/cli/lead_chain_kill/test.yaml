@@ -1,0 +1,10 @@
+id: lead_chain_kill
+group: cli
+title: 'A kill -9 during a worker''s task: after the restart the lead gets the [restart] notice, and its tree and the cadencer''s timer come back from their records'
+runner: probe.rs
+runtimes: [rust]
+costs: free
+timeout: 300
+plug: scripted
+setup: provider_{{provider_shape}} team_forge team_bundles
+hard_stop_minutes: 7

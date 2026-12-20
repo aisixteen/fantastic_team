@@ -1,0 +1,91 @@
+[
+ {
+  "calls": [
+   {
+    "target": "github",
+    "type": "issue_create",
+    "args": {
+     "repo": "acme/widgets",
+     "title": "Docs pass",
+     "body": "# Docs\n- [ ] guide\n- [ ] faq\n",
+     "project": "PVT_1"
+    }
+   }
+  ]
+ },
+ {
+  "calls": [
+   {
+    "target": "github",
+    "type": "issue_state",
+    "args": {
+     "repo": "acme/widgets",
+     "number": 100,
+     "state": "closed"
+    }
+   }
+  ]
+ },
+ {
+  "calls": [
+   {
+    "target": "github",
+    "type": "issue_state",
+    "args": {
+     "repo": "acme/widgets",
+     "number": 100,
+     "state": "open"
+    }
+   }
+  ]
+ },
+ {
+  "calls": [
+   {
+    "target": "github",
+    "type": "issue_edit",
+    "args": {
+     "repo": "acme/widgets",
+     "number": 100,
+     "old": "- [ ] faq",
+     "new": "- [x] faq"
+    }
+   }
+  ]
+ },
+ {
+  "calls": [
+   {
+    "target": "github",
+    "type": "project_field_set",
+    "args": {
+     "repo": "acme/widgets",
+     "project": "PVT_1",
+     "item": "PVTI_1",
+     "field": "PVTF_9",
+     "value": "Done"
+    }
+   }
+  ]
+ },
+ {
+  "calls": [
+   {
+    "target": "github",
+    "type": "issue_state",
+    "args": {
+     "repo": "acme/widgets",
+     "number": 47,
+     "state": "closed"
+    }
+   }
+  ]
+ },
+ {
+  "calls": [
+   {
+    "name": "done"
+   }
+  ]
+ }
+]

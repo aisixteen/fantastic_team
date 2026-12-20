@@ -32,9 +32,14 @@
 //! It records every request body and every `x-api-key`; a request past the end of the script
 //! gets a 500.
 //!
+//! A REFUSED KEY. [`Scripted::accept_only`] names the one key the plug takes from then on: a
+//! request carrying any other `x-api-key` is answered 401 `authentication_error`, as Messages
+//! answers a revoked key, takes no turn and is recorded apart ([`Scripted::refused`]).
+//!
 //! TEAM NOTICES, REBUILDS, LATE WAKES, CHECK-INS are answered `done` (the agent's wait: it
 //! ends its pass and a message wakes it; or a rebuild's word) OUTSIDE the script and counted,
-//! so a script stays the test's own steps.
+//! so a script stays the test's own steps. The kernel's `[restart]` notice (the calls a kill
+//! cut, team #450) is one of them: whether a kill cuts a call depends on where it lands.
 
 use crate::Result;
 use fantastic_e2e::mocks::httpd::{Conn, Handled, Request, Server};
@@ -270,7 +275,7 @@ pub fn parse_stream(raw: &str) -> String {
 
 // ---- reading a request the way the scripted plug does --------------------------------
 
-const NOTICE_HEADS: [&str; 7] = [
+const NOTICE_HEADS: [&str; 9] = [
     "[from cadencer]",
     "[team] The team of",
     "Members:",
@@ -278,6 +283,11 @@ const NOTICE_HEADS: [&str; 7] = [
     "[await: nothing to wait for]",
     "[recall ",
     "heartbeat: ",
+    // the kernel's own notice to an agent whose calls a kill cut (base #726): whether a kill
+    // cuts a call depends on where it lands, so a script never holds a turn for it
+    "[restart]",
+    // fantastic's note of a pass that failed (a refused key): the next message carries it
+    "[pass failed]",
 ];
 
 /// A tick of a lead's own scheduler: `[from <scheduler> …] [check-in <name>] …`.
@@ -608,6 +618,10 @@ struct State {
     late_turns: usize,
     /// `DONE` in the run model's call form: the answer to a notice or a late wake
     done: String,
+    /// The one key the plug takes ([`Scripted::accept_only`]); `None`: any key.
+    accept: Option<String>,
+    /// The bodies of the requests refused for their key, in order.
+    refused: Vec<String>,
     agent_lanes: HashMap<String, String>,
 }
 
@@ -922,6 +936,26 @@ impl Scripted {
     pub fn keys(&self) -> Vec<Option<String>> {
         self.st().keys.clone()
     }
+    /// From now on take only `key` (`None`: any key again): a request with another `x-api-key`
+    /// is refused 401, takes no turn and is recorded in [`Scripted::refused`].
+    pub fn accept_only(&self, key: Option<&str>) {
+        self.st().accept = key.map(str::to_string);
+        self.event();
+    }
+    /// The bodies of the requests refused for their key, in order.
+    #[must_use]
+    pub fn refused(&self) -> Vec<String> {
+        self.st().refused.clone()
+    }
+    /// Whether a request carrying `key` is refused; a refused one is recorded.
+    fn refuses(&self, raw: &str, key: Option<&str>) -> bool {
+        let mut st = self.st();
+        let refused = st.accept.as_deref().is_some_and(|want| key != Some(want));
+        if refused {
+            st.refused.push(raw.to_string());
+        }
+        refused
+    }
     /// The notices answered outside the script.
     #[must_use]
     pub fn notice_bodies(&self) -> Vec<String> {
@@ -1159,6 +1193,12 @@ impl Scripted {
         }
         let raw = String::from_utf8_lossy(&req.body).to_string();
         let key = req.header("x-api-key").map(str::to_string);
+        if self.refuses(&raw, key.as_deref()) {
+            let refused = json!({"type": "error", "error": {"type": "authentication_error", "message": "invalid x-api-key"}});
+            let _ = conn.json(401, &refused, &[]).await;
+            self.event();
+            return;
+        }
         self.st().in_flight += 1;
         match self.take(&raw, key) {
             Taken::Answer(a) => {
@@ -1435,6 +1475,34 @@ mod tests {
         m.stop();
     }
 
+    #[tokio::test]
+    async fn a_key_the_plug_does_not_take_is_refused_and_takes_no_turn() {
+        let m = Scripted::start(vec![json!({"text": "first"})], Map::new())
+            .await
+            .unwrap();
+        let body = convo("main", "go", None);
+        // any key by default
+        assert!(!m.refuses(&body, Some("old")));
+        m.accept_only(Some("new"));
+        assert!(m.refuses(&body, Some("old")));
+        assert!(m.refuses(&body, None));
+        assert_eq!(m.refused().len(), 2);
+        assert_eq!(m.served(), 0, "a refused request takes no turn");
+        assert!(!m.refuses(&body, Some("new")));
+        m.accept_only(None);
+        assert!(!m.refuses(&body, Some("old")));
+        assert_eq!(m.refused().len(), 2);
+        m.stop();
+    }
+
+    #[test]
+    fn the_kernels_restart_notice_takes_no_turn() {
+        let cut = json!({"messages": [{"role": "user", "content": "[restart] The kernel stopped while this work was in flight, and a new kernel started on the same records. What was in flight cannot finish; each is a dead letter now:\n[reply to 12 · worker_exec run] outcome unknown\nGo on from here."}]}).to_string();
+        assert!(notice_only(&cut));
+        let unread = json!({"messages": [{"role": "user", "content": "[restart] The kernel stopped and a new kernel started on the same records. 1 message(s) to you had arrived and were not read yet; they are in your history, and your next pass reads them. Go on from here."}]}).to_string();
+        assert!(notice_only(&unread));
+    }
+
     #[test]
     fn notices_are_told_apart() {
         let notice =
@@ -1443,6 +1511,9 @@ mod tests {
         assert!(notice_only(&notice));
         let task = json!({"messages": [{"role": "user", "content": "[2026-01-01 10:00 +00:00]\nFix it [lane:w1]"}]}).to_string();
         assert!(!notice_only(&task));
+        // a digest carrying fantastic's note of the pass that failed is still a notice
+        let failed = json!({"messages": [{"role": "user", "content": "[from cadencer]\nw1: idle\nload: busy 0 idle 1 stalled 0\n\n[pass failed] backend: answered HTTP 401"}]}).to_string();
+        assert!(notice_only(&failed));
         assert!(check_in(
             &json!({"messages": [{"role": "user", "content": "[from s] [check-in agents] look"}]})
                 .to_string()

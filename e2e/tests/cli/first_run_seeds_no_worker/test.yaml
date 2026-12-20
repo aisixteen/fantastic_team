@@ -1,0 +1,9 @@
+id: first_run_seeds_no_worker
+group: cli
+title: 'a first run, CLI or app, seeds only the lead and its tool agents: no worker or other AI agent until one is created'
+runner: probe.rs
+runtimes: [rust]
+costs: free
+timeout: 180
+plug: scripted
+hard_stop_minutes: 4
