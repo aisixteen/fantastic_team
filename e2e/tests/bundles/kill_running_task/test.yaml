@@ -1,0 +1,10 @@
+id: kill_running_task
+group: bundles
+title: 'A kill -9 with a task running: the task row is intact, pull makes no duplicate, and the first beat after the restart wakes the worker that holds it'
+runner: probe.rs
+runtimes: [rust]
+costs: free
+timeout: 300
+plug: scripted
+setup: provider_{{provider_shape}} team_forge team_bundles
+hard_stop_minutes: 7

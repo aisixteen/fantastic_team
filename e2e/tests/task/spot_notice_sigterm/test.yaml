@@ -1,0 +1,10 @@
+id: spot_notice_sigterm
+group: task
+title: 'A SIGTERM (a spot host''s notice) with a worker pass in flight: exit 0 within the window, the lock gone, memory.db with no WAL left, and a cold start rehydrates every agent'
+runner: probe.rs
+runtimes: [rust]
+costs: free
+timeout: 240
+plug: scripted
+setup: provider_{{provider_shape}} team_forge team_bundles
+hard_stop_minutes: 6

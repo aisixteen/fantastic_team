@@ -1,0 +1,290 @@
+[
+ {
+  "say": "Taking the issue, opening its draft pull request and telling the issue.",
+  "calls": [
+   {
+    "target": "tasks",
+    "type": "pull",
+    "args": {}
+   },
+   {
+    "target": "github",
+    "type": "pr_create",
+    "args": {
+     "repo": "acme/widgets",
+     "branch": "team/issue-1",
+     "title": "Add a greeting file",
+     "body": "Adds greeting.txt."
+    }
+   },
+   {
+    "target": "github",
+    "type": "comment",
+    "args": {
+     "repo": "acme/widgets",
+     "number": 1,
+     "body": "Working on it: the draft pull request is open."
+    }
+   }
+  ]
+ },
+ {
+  "calls": [
+   {
+    "name": "done"
+   }
+  ]
+ },
+ {
+  "say": "Taking the issue, opening its draft pull request and telling the issue.",
+  "calls": [
+   {
+    "target": "tasks",
+    "type": "pull",
+    "args": {}
+   },
+   {
+    "target": "github",
+    "type": "pr_create",
+    "args": {
+     "repo": "acme/widgets",
+     "branch": "team/issue-1",
+     "title": "Add a greeting file",
+     "body": "Adds greeting.txt."
+    }
+   },
+   {
+    "target": "github",
+    "type": "comment",
+    "args": {
+     "repo": "acme/widgets",
+     "number": 1,
+     "body": "Working on it: the draft pull request is open."
+    }
+   }
+  ]
+ },
+ {
+  "calls": [
+   {
+    "name": "done"
+   }
+  ]
+ },
+ {
+  "say": "Taking the issue, opening its draft pull request and telling the issue.",
+  "calls": [
+   {
+    "target": "tasks",
+    "type": "pull",
+    "args": {}
+   },
+   {
+    "target": "github",
+    "type": "pr_create",
+    "args": {
+     "repo": "acme/widgets",
+     "branch": "team/issue-1",
+     "title": "Add a greeting file",
+     "body": "Adds greeting.txt."
+    }
+   },
+   {
+    "target": "github",
+    "type": "comment",
+    "args": {
+     "repo": "acme/widgets",
+     "number": 1,
+     "body": "Working on it: the draft pull request is open."
+    }
+   }
+  ]
+ },
+ {
+  "calls": [
+   {
+    "name": "done"
+   }
+  ]
+ },
+ {
+  "say": "Taking the issue, opening its draft pull request and telling the issue.",
+  "calls": [
+   {
+    "target": "tasks",
+    "type": "pull",
+    "args": {}
+   },
+   {
+    "target": "github",
+    "type": "pr_create",
+    "args": {
+     "repo": "acme/widgets",
+     "branch": "team/issue-1",
+     "title": "Add a greeting file",
+     "body": "Adds greeting.txt."
+    }
+   },
+   {
+    "target": "github",
+    "type": "comment",
+    "args": {
+     "repo": "acme/widgets",
+     "number": 1,
+     "body": "Working on it: the draft pull request is open."
+    }
+   }
+  ]
+ },
+ {
+  "calls": [
+   {
+    "name": "done"
+   }
+  ]
+ },
+ {
+  "say": "Taking the issue, opening its draft pull request and telling the issue.",
+  "calls": [
+   {
+    "target": "tasks",
+    "type": "pull",
+    "args": {}
+   },
+   {
+    "target": "github",
+    "type": "pr_create",
+    "args": {
+     "repo": "acme/widgets",
+     "branch": "team/issue-1",
+     "title": "Add a greeting file",
+     "body": "Adds greeting.txt."
+    }
+   },
+   {
+    "target": "github",
+    "type": "comment",
+    "args": {
+     "repo": "acme/widgets",
+     "number": 1,
+     "body": "Working on it: the draft pull request is open."
+    }
+   }
+  ]
+ },
+ {
+  "calls": [
+   {
+    "name": "done"
+   }
+  ]
+ },
+ {
+  "say": "Taking the issue, opening its draft pull request and telling the issue.",
+  "calls": [
+   {
+    "target": "tasks",
+    "type": "pull",
+    "args": {}
+   },
+   {
+    "target": "github",
+    "type": "pr_create",
+    "args": {
+     "repo": "acme/widgets",
+     "branch": "team/issue-1",
+     "title": "Add a greeting file",
+     "body": "Adds greeting.txt."
+    }
+   },
+   {
+    "target": "github",
+    "type": "comment",
+    "args": {
+     "repo": "acme/widgets",
+     "number": 1,
+     "body": "Working on it: the draft pull request is open."
+    }
+   }
+  ]
+ },
+ {
+  "calls": [
+   {
+    "name": "done"
+   }
+  ]
+ },
+ {
+  "say": "Taking the issue, opening its draft pull request and telling the issue.",
+  "calls": [
+   {
+    "target": "tasks",
+    "type": "pull",
+    "args": {}
+   },
+   {
+    "target": "github",
+    "type": "pr_create",
+    "args": {
+     "repo": "acme/widgets",
+     "branch": "team/issue-1",
+     "title": "Add a greeting file",
+     "body": "Adds greeting.txt."
+    }
+   },
+   {
+    "target": "github",
+    "type": "comment",
+    "args": {
+     "repo": "acme/widgets",
+     "number": 1,
+     "body": "Working on it: the draft pull request is open."
+    }
+   }
+  ]
+ },
+ {
+  "calls": [
+   {
+    "name": "done"
+   }
+  ]
+ },
+ {
+  "say": "Taking the issue, opening its draft pull request and telling the issue.",
+  "calls": [
+   {
+    "target": "tasks",
+    "type": "pull",
+    "args": {}
+   },
+   {
+    "target": "github",
+    "type": "pr_create",
+    "args": {
+     "repo": "acme/widgets",
+     "branch": "team/issue-1",
+     "title": "Add a greeting file",
+     "body": "Adds greeting.txt."
+    }
+   },
+   {
+    "target": "github",
+    "type": "comment",
+    "args": {
+     "repo": "acme/widgets",
+     "number": 1,
+     "body": "Working on it: the draft pull request is open."
+    }
+   }
+  ]
+ },
+ {
+  "calls": [
+   {
+    "name": "done"
+   }
+  ]
+ }
+]
