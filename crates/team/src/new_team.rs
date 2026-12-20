@@ -1029,15 +1029,28 @@ mod tests {
         kernel.stop().await;
     }
 
-    /// The cadencer, made with `create_agent` and its lines, under the root (its scope the
-    /// whole tree): a beat reaches a created project_lead through the real gate.
+    /// The cadencer, made with `create_agent` and its lines, under the lead (its scope the team,
+    /// team #491): a beat reaches a created project_lead through the real gate. A digest goes to
+    /// an agent with an AI, so the leads here are the real AI chats, their model scripted on
+    /// 127.0.0.1: the digest about the worker is in the project_lead's request.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn the_cadencer_made_with_create_agent_delivers_a_digest() {
-        let (_dir, kernel, sent) = build(None).await;
+        use wiremock::matchers::{method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+        let srv = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/v1/messages"))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_raw(answer("ready"), "text/event-stream"),
+            )
+            .mount(&srv)
+            .await;
+        let _turn = REAL_LEAD.lock().await;
+        let (_dir, kernel, _) = build(Some(&format!("{}/v1/messages", srv.uri()))).await;
         let o = ask(
             &kernel,
             ROOT_ID,
-            json!({"type": "create_agent", "id": "cadencer", "parent_id": ROOT_ID,
+            json!({"type": "create_agent", "id": "cadencer", "parent_id": LEAD,
                    "handler_module": "team_cadencer.tools", "bundles": "bundles",
                    "can": {"tasks": {"call": ["list"]},
                            (ROOT_ID): {"call": ["reflect"]}, "lead": {"call": ["send", "status"]}}}),
@@ -1046,18 +1059,34 @@ mod tests {
         assert!(o.get("error").is_none(), "{o}");
         let st = ask(&kernel, "cadencer", json!({"type": "status"})).await;
         assert_eq!(st["settings"]["enabled"], true, "{st}");
-        // a project_lead the main lead creates, and the worker it creates: a beat digests the branch
-        let pl = create_as(&kernel, LEAD, "project_lead").await;
-        let w = create_as(&kernel, &pl, "worker").await;
+        // a project_lead the main lead creates, and the worker it creates (each its own call on
+        // the registry): a beat digests the branch
+        let made_by = |caller: String, bundle: &'static str| {
+            let k = Arc::clone(&kernel);
+            async move {
+                let ask_it = fantastic_kernel::test_support::as_agent(
+                    caller.as_str(),
+                    ask(&k, BUNDLES, json!({"type": "create", "bundle": bundle})),
+                );
+                let r = create_done(&k, ask_it).await;
+                r["id"]
+                    .as_str()
+                    .unwrap_or_else(|| panic!("{caller} creates {bundle}: {r}"))
+                    .to_string()
+            }
+        };
+        let pl = made_by(LEAD.to_string(), "project_lead").await;
+        let w = made_by(pl.clone(), "worker").await;
         let set = ask(&kernel, "cadencer", json!({"type": "set", "cadence": 1})).await;
         assert!(set.get("error").is_none(), "{set}");
+        // the project_lead's digest names its worker and carries the load line; the lead's
+        // rolls the branch up under the project_lead's id, and the registry's end of the create
+        // (which names `w` too) carries no load line
         let mut got = false;
         for _ in 0..40 {
-            got = sent.lock().unwrap().iter().any(|(to, p)| {
-                // the cadencer's digest, not the registry's end of the create (which names `w` too)
-                to == &pl
-                    && p["client_id"] != BUNDLES
-                    && p["text"].as_str().is_some_and(|t| t.contains(w.as_str()))
+            got = chats(&srv).await.iter().any(|q| {
+                let body = String::from_utf8_lossy(&q.body);
+                body.contains(w.as_str()) && body.contains("load: ")
             });
             if got {
                 break;
@@ -1065,11 +1094,7 @@ mod tests {
             tokio::time::sleep(std::time::Duration::from_millis(250)).await;
         }
         let st = ask(&kernel, "cadencer", json!({"type": "status"})).await;
-        assert!(
-            got,
-            "no digest about {w} reached {pl}: {st} {:?}",
-            sent.lock().unwrap()
-        );
+        assert!(got, "no digest about {w} reached {pl}: {st}");
         assert!(st["digests_sent"].as_u64().unwrap_or(0) >= 1, "{st}");
         kernel.stop().await;
     }
