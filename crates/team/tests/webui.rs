@@ -271,8 +271,9 @@ fn webui_port_serves_the_canvas_page_and_its_socket() {
         let (_, r) = ws_call(port, "agents", payload.clone());
         assert!(r["data"]["error"].is_null(), "{payload}: {r}");
     }
-    // the base thin client the page imports is served beside it (the canvas page's own file)
-    let (client, _) = get(port, "/canvas_page/file/client.min.js").unwrap();
+    // the base thin client the page imports is served beside it (the canvas page's own file:
+    // `client/index.js` since base#1100, no bundle)
+    let (client, _) = get(port, "/canvas_page/file/client/index.js").unwrap();
     assert_eq!(client, 200);
     // the records the page needs are on disk: the host, its leg and its page (the stock tree's)
     let web = dir.path().join(".fantastic/agents/web");
