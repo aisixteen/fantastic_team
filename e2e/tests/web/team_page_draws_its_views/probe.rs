@@ -174,10 +174,11 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     ok &= (pane_w(ui).await? - pane0).abs() <= 1.0;
     v.check("both columns expand again; the canvas gives the width back", ok, "");
 
-    // 6: the light and the dark skin both draw (set on the canvas through the page's own socket route)
+    // 6: the light and the dark skin both draw (picked on the page's skin agent through the page's own socket route)
     for (name, light) in [("day", true), ("dark", false)] {
-        // the page's own socket route, as the page's leg: the canvas's `skin`
-        let set = fantastic_e2e::browser::canvas::page_call(port, "canvas_root", "canvas_root", json!({"type": "skin", "name": name}), 30.0).await.map_err(|e| e.to_string());
+        // the page's own socket route, as the page's leg: the skin agent's record names the skin
+        // shown (base#845: `update_agent skin skin=<name>`, the leg's `update` line on it)
+        let set = fantastic_e2e::browser::canvas::page_call(port, "canvas_root", "kernel", json!({"type": "update_agent", "id": "skin", "skin": name}), 30.0).await.map_err(|e| e.to_string());
         let skinned = ui.until(20.0, || async { Ok(ui.skin().await?.as_deref() == Some(name)) }).await?;
         let drawn = ui.until(20.0, || async { ui.cell("cadencer").drawn().await }).await?;
         let readable = ui.sidebar().readable("agents", light).await?;
