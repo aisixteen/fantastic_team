@@ -8,7 +8,7 @@ use crate::Result;
 use fantastic_e2e::cdp::chrome::{chrome_path, launch_argv, Chrome};
 use fantastic_e2e::cdp::page::{attach, Page};
 use fantastic_e2e::ui::Ui;
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::path::Path;
 use std::time::Duration;
 
@@ -216,6 +216,62 @@ pub async fn set_value(ui: &Ui<'_>, id: &str, sel: &str, value: &str) -> Result<
         )))
         .await?;
     Ok(v.as_bool() == Some(true))
+}
+
+/// Pick `value` in the select part `part` of agent `id`'s view (the semantic driver: a part the view
+/// declares), as a person's choice reaches the view: the part takes the page's focus, the option is
+/// chosen and the `input` and `change` of a choice fire, and the part then reads back `value`.
+///
+/// # Errors
+/// The part is absent or takes no focus, it has no option `value`, or it does not read back.
+pub async fn choose(ui: &Ui<'_>, id: &str, part: &str, value: &str) -> Result<()> {
+    let p = ui.cell(id).part(part);
+    p.focus().await?;
+    let v = serde_json::to_string(value)?;
+    let picked = p
+        .eval(&format!(
+            "(e) => {{ if (![...e.options].some((o) => o.value === {v})) return false; e.value = {v}; e.dispatchEvent(new Event('input', {{bubbles: true}})); e.dispatchEvent(new Event('change', {{bubbles: true}})); return true; }}"
+        ))
+        .await?;
+    if picked.as_bool() != Some(true) {
+        return Err(format!(
+            "ui step `choose {value:?} in {id} {part}` failed: it has no such option"
+        )
+        .into());
+    }
+    let got = p.value().await?;
+    if got.as_deref() != Some(value) {
+        return Err(format!(
+            "ui step `choose {value:?} in {id} {part}` failed: it reads back {got:?}"
+        )
+        .into());
+    }
+    Ok(())
+}
+
+/// Type `text` into the field part `part` of agent `id`'s view in place of what it holds, as a person
+/// does: the field focused and its text selected, `text` typed (the driver's `type_text`, which must
+/// read back), then the field left with Tab (its `change` fires as it is left; a field that still
+/// holds the focus after the Tab is blurred).
+///
+/// # Errors
+/// The part is absent or takes no focus, or the typed text does not read back.
+pub async fn retype(ui: &Ui<'_>, id: &str, part: &str, text: &str) -> Result<()> {
+    let p = ui.cell(id).part(part);
+    p.focus().await?;
+    p.eval("(e) => (e.select(), true)").await?;
+    p.type_text(text).await?;
+    for typ in ["rawKeyDown", "keyUp"] {
+        ui.page()
+            .cdp(
+                "Input.dispatchKeyEvent",
+                json!({"type": typ, "key": "Tab", "code": "Tab", "windowsVirtualKeyCode": 9}),
+            )
+            .await?;
+    }
+    p.eval("(e) => { if (e.getRootNode().activeElement === e) e.blur(); return true; }")
+        .await?;
+    Ok(())
 }
 
 /// The `value` of the first `input` or `select` matching `sel` in agent `id`'s view.

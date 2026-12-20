@@ -1,43 +1,11 @@
 <div class="pg" id="pg"></div>
 <script>
 {{helpers}}
-// pure (agentic_resources)
-// a kind as the registry's reflect lists it (`bundles`: name, purpose, directive); its lines are
-// the registry's rules for it (`rules.lines[name]`)
-function cardOf(entry, rules) {
-  var name = txt(entry && entry.name);
-  var lines = rules && rules.lines && typeof rules.lines === "object" ? rules.lines[name] : undefined;
-  return { name: name, purpose: txt(entry && entry.purpose), grants: lines, directive: txt(entry && entry.directive) };
-}
-// the rows of the kinds table: a kind {name, purpose}
-function kindRows(bundles) {
-  return (Array.isArray(bundles) ? bundles : []).filter(function (b) { return b && typeof b.name === "string"; }).map(function (b) {
-    return { name: b.name, purpose: txt(b.purpose) };
-  });
-}
-// "1 error" / "3 errors", or "" for none
-function errorsText(errors) {
-  var n = Array.isArray(errors) ? errors.length : 0;
-  return n === 0 ? "" : n + (n === 1 ? " error" : " errors");
-}
-// the text of one error: a string as it is, an object by its message
-function errorLine(e) {
-  if (typeof e === "string") return e;
-  if (e && typeof e === "object") return txt(e.error || e.message || JSON.stringify(e));
-  return txt(e);
-}
-// the grants of a kind: the names of the agents it grants
-function grantNames(grants) { return grants && typeof grants === "object" ? Object.keys(grants) : []; }
-// the kind shown: the chosen one while it still exists, else the first
-function chosen(rows, name) {
-  for (var i = 0; i < rows.length; i++) if (rows[i].name === name) return rows[i];
-  return rows.length ? rows[0] : null;
-}
-// end pure
+// THE VIEW of the registry's view-model (`BundlesVM`, `view_vm.js`): drawn whole in `view()` on each
+// change of what it reads; a row's click only calls its command.
 var AGENT = "{{agent}}";
 var pg = document.getElementById("pg");
-var pick = "";
-var last = null;
+var vm = new BundlesVM({ agent: ctx.agent, page: ctx.page });
 
 function kindDetail(row, card) {
   var sec = section(row.name, "reflect {bundles: all, bundle_names}");
@@ -51,9 +19,11 @@ function kindDetail(row, card) {
   put(inn, dl, h("div", "sub", "directive"), put(h("div", "code"), h("pre", null, txt(card.directive))));
   return put(sec, inn);
 }
-function render(bundles) {
-  var rows = kindRows(bundles && bundles.bundles);
-  var sel = chosen(rows, pick);
+function render() {
+  if (vm.loading.value) return;
+  if (!vm.answered.value) { pg.textContent = ""; put(pg, h("div", "err", "The registry does not answer.")); return; }
+  var rows = vm.rows.value;
+  var sel = vm.selected.value;
   pg.textContent = "";
   // the chip sits at the end of the name row (the page's title bar says the path)
   put(pg, put(h("div", "ttl"), h("h1", null, AGENT), pillOf("tool"), h("span", "gap")));
@@ -66,14 +36,15 @@ function render(bundles) {
     var b = h("button", "tr" + (sel && sel.name === r.name ? " on" : ""));
     b.setAttribute("aria-label", "kind " + r.name);
     put(b, put(h("span", "m"), h("b", null, r.name)), h("span", "t2 ell", r.purpose));
-    b.addEventListener("click", function () { pick = r.name; paint(); });
+    b.addEventListener("click", function () { vm.pick(r.name); });
     put(tbl, b);
   });
   if (rows.length === 0) put(tbl, h("div", "empty", "No cards."));
   put(kinds, tbl);
-  var et = errorsText(bundles && bundles.errors);
+  var errors = vm.errors.value;
+  var et = errorsText(errors);
   if (et) {
-    var er = put(h("div", "row2"), pillOf(et, "warn"), h("span", "m t2", errorLine(bundles.errors[0])));
+    var er = put(h("div", "row2"), pillOf(et, "warn"), h("span", "m t2", errorLine(errors[0])));
     er.style.padding = "10px 14px 14px";
     put(kinds, er);
   }
@@ -82,24 +53,10 @@ function render(bundles) {
   if (sel) {
     var slot = h("div", "col");
     put(right, slot);
-    slot.appendChild(kindDetail(sel, last && last.cards[sel.name]));
+    slot.appendChild(kindDetail(sel, vm.card.value));
   }
   put(pg, put(h("div", "two"), left, right));
 }
-function paint() { if (last) render(last.bundles); }
-function refresh() {
-  // the kinds and their cards are the registry's reflect (`bundles`), their lines its `rules`
-  return call(AGENT, { type: "reflect" }).then(function (r) {
-    if (!r || r.error) { pg.textContent = ""; put(pg, h("div", "err", "The registry does not answer.")); return; }
-    var byName = {};
-    (Array.isArray(r.bundles) ? r.bundles : []).forEach(function (b) { var c = cardOf(b, r.rules); if (c.name) byName[c.name] = c; });
-    var list = Object.keys(byName).map(function (n) { return { name: n, purpose: byName[n].purpose }; });
-    last = { bundles: { bundles: list, errors: [] }, cards: byName };
-    paint();
-  });
-}
-refresh();
-// the registry publishes `fleet_changed` on its own id when an agent on a card is
-// added or removed: re-read then, never on a timer
-follow(AGENT, ["fleet_changed"], refresh);
+var off = view(pg, vm, render);
+return function () { off(); vm.dispose(); };
 </script>

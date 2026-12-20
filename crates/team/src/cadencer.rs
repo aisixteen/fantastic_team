@@ -70,6 +70,8 @@ pub mod verbs;
 /// The cadencer's own view (the design mock's cadencer page, `view.html`): [`team_agent_view::renderer`]
 /// makes the module the page mounts.
 const VIEW: &str = include_str!("cadencer/view.html");
+/// The view's view-model (`cadencer/view_vm.js`, base's MVVM): the renderer module carries it.
+const VIEW_MODEL: &str = include_str!("cadencer/view_vm.js");
 
 /// The event a `set` or `configure` that took emits on the cadencer's own id.
 pub const SETTINGS_CHANGED: &str = "settings_changed";
@@ -1053,7 +1055,7 @@ impl Handler for CadencerBundle {
 
     /// The agent drawn (`view.html` as a renderer, an ES module the page mounts).
     fn renderer(&self, _record: &serde_json::Map<String, Value>) -> Option<String> {
-        Some(team_agent_view::renderer(VIEW, &[]))
+        Some(team_agent_view::renderer(VIEW, VIEW_MODEL, &[]))
     }
 
     async fn handle(

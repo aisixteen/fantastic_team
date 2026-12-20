@@ -1535,7 +1535,7 @@ async fn the_registry_is_drawn_by_its_renderer_and_reads_its_cards() {
         Some(1),
         "{cards}"
     );
-    let html = team_agent_view::renderer(crate::VIEW, &[]);
+    let html = team_agent_view::renderer(crate::VIEW, crate::VIEW_MODEL, &[]);
     assert!(html.contains("export function mount(ctx)"));
     assert!(!html.contains("{{"), "every placeholder is filled");
 }

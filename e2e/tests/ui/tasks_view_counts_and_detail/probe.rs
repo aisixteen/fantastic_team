@@ -91,6 +91,17 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     page::set_value(ui, TASKS, "#f-holder", "").await?;
     let cleared = ui.until(10.0, || async { Ok(page::texts(ui, TASKS, "#tbl button.tr").await?.len() == 12) }).await?;
     v.check("the cleared filters show every task again", cleared, "");
+    // each filter as a person picks it, on the parts the view declares (the semantic driver): the first row says what the table keeps
+    page::choose(ui, TASKS, "filter.status", "failed").await?;
+    let failed = ui.until(10.0, || async { Ok(first_row(ui).await? == "t06") }).await?;
+    v.check("filter.status: failed picked in the status filter keeps the failed task, t06, first", failed, first_row(ui).await?);
+    page::choose(ui, TASKS, "filter.status", "").await?;
+    page::choose(ui, TASKS, "filter.holder", "s:lead").await?;
+    let held = ui.until(10.0, || async { Ok(first_row(ui).await? == "t04") }).await?;
+    v.check("filter.holder: subtree lead picked in the holder filter keeps its task, t04, first", held, first_row(ui).await?);
+    page::choose(ui, TASKS, "filter.holder", "").await?;
+    let any = ui.until(10.0, || async { Ok(first_row(ui).await? == "t05") }).await?;
+    v.check("filter.status, filter.holder: both back on any, the blocked task t05 is first again", any, first_row(ui).await?);
 
     // a task's detail
     page::click(ui, TASKS, "#tbl button.tr", "t03").await?;
@@ -112,4 +123,9 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     v.check("the page logged no error", errs.is_empty(), errs.join("\n"));
     b.close().await;
     Ok(())
+}
+
+/// The id of the first task row the view's table shows (its `task.id` part; `""` when there is none).
+async fn first_row(ui: &Ui<'_>) -> Result<String> {
+    Ok(ui.cell(TASKS).part("task.id").text().await?.unwrap_or_default())
 }

@@ -1,15 +1,41 @@
 // A team agent's view, run WHOLE as the renderer the page mounts: the module `team_agent_view::renderer`
-// makes of the view's template (printed by the `renderer` example), mounted with a `ctx` of the
+// makes of the view's template and its view-model (printed by the `renderer` example), mounted with a `ctx` of the
 // renderer API (`ctx.id`, `ctx.root`, `ctx.body`, `ctx.agent.call` / `on`). The harness records every
 // call and watch, mirrors each call to the agent's watchers as the kernel does (a watcher receives a COPY
 // OF EVERY CALL made to the agent it watches), keeps the view's timers, and gives it a text DOM (elements
-// that keep their text, which the tests read). Nothing of fantastic is imported: the harness is the team's.
+// that keep their text, which the tests read).
+//
+// BASE'S PAGE MODULES, FOR NODE: a view-model imports base's MVVM module by the bare name the page's
+// import map gives it (`@fantastic/client/vm.js`). The fantastic commit the team's Cargo.lock pins is
+// checked out by cargo; its canvas page's own node loader (`tests/import_map.js`, reading the page's
+// `import_map.json`) and its view-models' test kit (`tests/testkit.js`) are used from there as they are:
+// nothing of base is copied here.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import vm from "node:vm";
 
 const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
+
+/** Base's canvas page folder (`src/tui/web/canvas/`) in the fantastic checkout Cargo.lock pins. */
+function baseCanvas() {
+  const meta = JSON.parse(execFileSync("cargo", ["metadata", "--format-version", "1", "--locked"], {
+    cwd: ROOT, encoding: "utf8", maxBuffer: 1 << 28,
+  }));
+  const page = meta.packages.find((p) => p.name === "fantastic-canvas-page");
+  assert.ok(page, "the team's lock pins fantastic's canvas page");
+  return new URL("../../web/canvas/", pathToFileURL(page.manifest_path));
+}
+/** Base's canvas page folder, as a file URL. */
+export const CANVAS = baseCanvas();
+await import(new URL("tests/import_map.js", CANVAS).href);
+/** Base's view-model test kit: `fakeKernel`, `fakeAgent`, `fakePage`, `fakeClock`, `flush`. */
+export const kit = await import(new URL("tests/testkit.js", CANVAS).href);
+/** The base modules a renderer imports, by the bare name it imports them by. */
+const BASE = { "@fantastic/client/vm.js": await import("@fantastic/client/vm.js") };
 
 /** A stand-in DOM element that keeps its children, text, attributes and listeners. */
 class TextNode {
@@ -91,12 +117,50 @@ class TextDocument {
 
 const copy = (v) => JSON.parse(JSON.stringify(v));
 
-/** The renderer module of the view `file`, as the product makes it (`fill`: `{{name}}` -> text). */
+/** A view's view-model: the `view_vm.js` beside its `view.html` (each crate includes the two together). */
+const modelBeside = (file) => join(dirname(file), "view_vm.js");
+
+const built = new Map();
+/** The renderer module of the view `file` and its view-model, as the product makes it (`fill`: `{{name}}` -> text). */
 function moduleOf(file, fill) {
   const pairs = Object.entries(fill).map(([k, v]) => `{{${k}}}=${v}`);
-  return execFileSync("cargo", ["run", "-q", "-p", "team-agent-view", "--example", "renderer", "--", file, ...pairs], {
-    cwd: ROOT, encoding: "utf8", maxBuffer: 1 << 26,
-  });
+  const key = JSON.stringify([file, pairs]);
+  if (!built.has(key)) {
+    built.set(key, execFileSync("cargo", ["run", "-q", "-p", "team-agent-view", "--example", "renderer", "--", file, modelBeside(file), ...pairs], {
+      cwd: ROOT, encoding: "utf8", maxBuffer: 1 << 26,
+    }));
+  }
+  return built.get(key);
+}
+
+/** The module as a script for the harness's sandbox: each `import { a, b as c } from "x"` takes the base
+ *  module `x` the harness loaded, each `export` keyword goes, and the exports are gathered on `this.exports`. */
+function asScript(source) {
+  const names = [];
+  const body = source
+    .replace(/^import \{([^}]*)\} from "([^"]+)";$/gm, (_, list, spec) => {
+      assert.ok(Object.hasOwn(BASE, spec), `the harness loads no ${spec}`);
+      return `const {${list.replace(/\bas\b/g, ":")}} = __base[${JSON.stringify(spec)}];`;
+    })
+    .replace(/^export (function|class|const|let|var) ([A-Za-z_$][\w$]*)/gm, (_, kind, name) => {
+      names.push(name);
+      return `${kind} ${name}`;
+    });
+  assert.doesNotMatch(body, /^(import|export)\s/m, "a renderer imports and exports only what the harness reads");
+  return `${body}\nthis.exports = { ${names.join(", ")} };`;
+}
+
+/** The renderer module of the view `file` imported as the page imports it (base's modules by the page's
+ *  import map): its exports, the view-model and its pure shaping among them. */
+export async function modelOf(file, fill = {}) {
+  const dir = mkdtempSync(join(tmpdir(), "team-view-"));
+  const at = join(dir, "renderer.mjs");
+  writeFileSync(at, moduleOf(file, fill));
+  try {
+    return await import(pathToFileURL(at).href);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 }
 
 /**
@@ -105,7 +169,7 @@ function moduleOf(file, fill) {
  * `since`, and `document`, the text DOM.
  */
 export function runView(file, agent, reply, fill = {}) {
-  const source = moduleOf(file, fill).replace(/^export function mount/m, "function mount");
+  const source = asScript(moduleOf(file, fill));
   const sends = [];
   const watches = new Map();
   const intervals = [];
@@ -151,11 +215,12 @@ export function runView(file, agent, reply, fill = {}) {
     setInterval: (fn, ms) => (intervals.push({ fn, ms }), intervals.length),
     setTimeout: (fn) => (timeouts.push(fn), timeouts.length),
     clearTimeout: () => {},
+    __base: BASE,
   });
   win.globalThis = win;
-  vm.runInContext(`${source}\nthis.mount = mount;`, win);
-  // the module imports nothing; `real.importNode` is never reached (no node is parsed)
-  win.mount(ctx);
+  vm.runInContext(source, win);
+  // `real.importNode` is never reached (no node is parsed)
+  win.exports.mount(ctx);
   const turn = () => new Promise((r) => setImmediate(r));
   const settle = async () => {
     for (let i = 0; i < 20; i++) {

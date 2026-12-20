@@ -54,6 +54,8 @@ pub const HANDLER_MODULE: &str = "team_github.tools";
 /// The connector's own view (the design mock's github page, `view.html`): its renderer fills
 /// `{{verbs}}` with the connector's own verbs.
 const VIEW: &str = include_str!("view.html");
+/// The view's view-model (`view_vm.js`, base's MVVM): the renderer module carries it.
+const VIEW_MODEL: &str = include_str!("view_vm.js");
 
 /// The event every logged call emits on the connector's own id once it is served: the
 /// recent calls (and the rate and auth state the call read) changed.
@@ -68,6 +70,7 @@ fn renderer_source() -> String {
         .collect();
     team_agent_view::renderer(
         VIEW,
+        VIEW_MODEL,
         &[("{{verbs}}", &serde_json::json!(verbs).to_string())],
     )
 }

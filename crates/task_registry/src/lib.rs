@@ -79,6 +79,8 @@ const PAGE: u64 = 500;
 /// The registry's own view (`view.html`), a template on the team's shared view look
 /// (`team_agent_view`): [`team_agent_view::renderer`] makes the module the page mounts.
 const VIEW: &str = include_str!("view.html");
+/// The view's view-model (`view_vm.js`, base's MVVM): the renderer module carries it.
+const VIEW_MODEL: &str = include_str!("view_vm.js");
 
 /// The event a write that changed a task emits on the registry's own id.
 pub const CHANGED: &str = "task_changed";
@@ -405,7 +407,7 @@ impl Handler for TaskRegistryBundle {
 
     /// The agent drawn (`view.html` as a renderer, an ES module the page mounts).
     fn renderer(&self, _record: &serde_json::Map<String, Value>) -> Option<String> {
-        Some(team_agent_view::renderer(VIEW, &[]))
+        Some(team_agent_view::renderer(VIEW, VIEW_MODEL, &[]))
     }
 
     async fn handle(

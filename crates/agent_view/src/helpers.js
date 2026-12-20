@@ -68,9 +68,3 @@ function bar(parts) {
   });
   return b;
 }
-function call(target, p) { return fantastic.send(target, p).then(function (r) { return r; }, function () { return null; }); }
-// follow the agent: `fn(ev)` on each event of `names` it publishes (the kernel's emit on its id),
-// never on a timer. The view's `calls` name `watch` on its agent.
-function follow(agent, names, fn) {
-  return fantastic.watch(agent, function (ev) { if (isEvent(ev, names)) fn(ev); });
-}
