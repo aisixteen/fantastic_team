@@ -167,8 +167,9 @@ mod tests {
         walk(&doc["agents"], DEFAULT_ROOT_ID, &mut out);
         let got: Vec<(&str, &str)> = out.iter().map(|(i, p, _)| (*i, *p)).collect();
         assert_eq!(got, TREE);
-        // disk position is the parent; the top entries: the root (the team's agents), and the
-        // stock bundles it adds the team's lines to, selected by bundle (base#1271), never by id
+        // disk position is the parent; the top entries: the root (the team's agents), the stock
+        // skin and background it picks the page's look on (#490), and the stock bundles it adds
+        // the team's lines to, each selected by bundle (base#1271), never by id
         assert!(out.iter().all(|(_, _, r)| !r.contains_key("parent_id")));
         let parents: Vec<String> = doc["agents"]
             .as_array()
@@ -184,6 +185,8 @@ mod tests {
             parents,
             [
                 "@root",
+                "bundle: skin.tools",
+                "bundle: background.tools",
                 "bundle: web_ws.tools",
                 "bundle: web.tools",
                 "bundle: web_mcp.tools"
@@ -192,8 +195,11 @@ mod tests {
         for e in doc["agents"].as_array().unwrap() {
             let keys: Vec<&String> = e.as_object().unwrap().keys().collect();
             assert!(
-                keys == ["id", "agents"] || keys == ["bundle", "can"],
-                "a parent entry carries its id and its agents, a bundle entry its bundle and its lines: {keys:?}"
+                keys == ["id", "agents"]
+                    || keys == ["bundle", "can"]
+                    || keys == ["bundle", "skin"]
+                    || keys == ["bundle", "background"],
+                "a parent entry carries its id and its agents, a bundle entry its bundle and its lines or its bundle's own record field: {keys:?}"
             );
         }
     }
