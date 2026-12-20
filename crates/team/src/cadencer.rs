@@ -641,6 +641,27 @@ fn timer_alive(inner: &Inner) -> bool {
     inner.timer.as_ref().is_some_and(|h| !h.is_finished())
 }
 
+/// The load of ONE digest (team #491): its workers are the agents with an AI among that
+/// digest's own rows, the members of `lead` (busy, idle and stalled, as the plan counts them);
+/// its task counts are the registry's, from the last read.
+fn digest_load(inner: &Inner, lead: &str, s: &Settings) -> Value {
+    let mut load = inner.load.clone();
+    if !load.is_object() {
+        return load;
+    }
+    let members: Vec<&Node> = children_of(&inner.tree, lead)
+        .into_iter()
+        .filter(|n| n.has_ai)
+        .collect();
+    let count = |f: &dyn Fn(&Node) -> bool| members.iter().filter(|n| f(n)).count();
+    load["workers"] = json!({
+        "busy": count(&|n| n.state == "busy"),
+        "idle": count(&|n| n.state == "idle"),
+        "stalled": count(&|n| crate::plan::is_stalled(!n.task.is_empty(), n.idle_s, s.stall_after_s)),
+    });
+    load
+}
+
 /// One beat: build digests from the stored tree, then remember it.
 fn beat(inner: &mut Inner) -> Vec<Digest> {
     let now = inner.clock();
@@ -669,11 +690,12 @@ fn beat(inner: &mut Inner) -> Vec<Digest> {
         inner.last_digest_s.insert(lead.clone(), now);
     }
     inner.last_leads = got.iter().map(|(l, _)| l.clone()).collect();
-    let mut digests: Vec<Digest> = got.into_iter().map(|(_, d)| d).collect();
-    if let Some(line) = cadence_feed::load_line(&inner.load) {
-        for d in digests.iter_mut() {
-            d.lines.push(line.clone());
+    let mut digests: Vec<Digest> = Vec::new();
+    for (lead, mut d) in got {
+        if let Some(line) = cadence_feed::load_line(&digest_load(inner, &lead, &s)) {
+            d.lines.push(line);
         }
+        digests.push(d);
     }
     inner.prev = inner.tree.clone();
     inner.ticks += 1;
@@ -1926,6 +1948,44 @@ mod tests {
             &nested(&plain, Some("me")),
         );
         assert!(ds.iter().any(|(l, _)| l == "A"));
+    }
+
+    /// Owner on team #491: each digest's load line counts the agents with an AI among THAT
+    /// digest's own rows, not the whole scope: `pl`'s digest counts its two workers (idle 2),
+    /// the lead's its one AI member `pl` (a key store beside it is no worker).
+    #[test]
+    fn each_digests_load_line_counts_its_own_ai_members() {
+        let mut r = n("R", None, true, "busy", 0);
+        r.driver = "drvR".into();
+        let mut keys = n("keys", Some("R"), false, "idle", 0);
+        keys.task = String::new();
+        let mut pl = n("pl", Some("R"), true, "idle", 0);
+        pl.task = String::new();
+        let mut i = Inner::default();
+        i.tree = vec![r, keys, pl];
+        for w in ["w1", "w2"] {
+            let mut x = n(w, Some("pl"), true, "idle", 0);
+            x.task = String::new();
+            i.tree.push(x);
+        }
+        i.load = json!({"tasks": {"queued": 0}, "workers": {"busy": 0, "idle": 5, "stalled": 0}});
+        let ds = beat(&mut i);
+        let line = |to: &str| {
+            ds.iter()
+                .find(|d| d.to == to)
+                .and_then(|d| d.lines.iter().find(|l| l.starts_with("load: ")).cloned())
+                .unwrap_or_else(|| panic!("no load line to {to}: {ds:?}"))
+        };
+        assert!(
+            line("pl").starts_with("load: busy 0 idle 2 stalled 0"),
+            "{}",
+            line("pl")
+        );
+        assert!(
+            line("drvR").starts_with("load: busy 0 idle 1 stalled 0"),
+            "{}",
+            line("drvR")
+        );
     }
 
     /// A cadencer beside this one, under the same scope root, and this one itself take
