@@ -404,8 +404,9 @@ pub async fn add_provider(t: &mut TeamCtx) -> Result<()> {
     {
         return Ok(());
     }
-    // the plug's whole record: the request knobs are the provider's (fantastic#632)
-    let mut rec = t.plug.ai_record();
+    // the plug's provider fields, split as base splits them: the request knobs are the
+    // provider's (fantastic#632), a chat's own fields (`call_form`, fantastic#1149) are not
+    let (mut rec, _) = fantastic_e2e::ai::connect::split_record(&t.plug.ai_record(), &Map::new());
     let kind = rec.remove("handler_module");
     let shipped = have.get(PROVIDER).map(|a| a["handler_module"].clone());
     if kind != shipped {
