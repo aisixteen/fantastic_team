@@ -1,0 +1,10 @@
+id: kill_loop_fake_forge
+group: task
+title: 'A kill -9 at each point of a round, in a loop against the fake forge: after every kill and restart no pull request, comment or task is lost or made twice, every boot is clean, and the work completes'
+runner: probe.rs
+runtimes: [rust]
+costs: free
+timeout: 420
+plug: scripted
+setup: provider_{{provider_shape}} team_forge
+hard_stop_minutes: 9

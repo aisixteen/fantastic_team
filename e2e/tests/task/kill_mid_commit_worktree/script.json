@@ -1,0 +1,86 @@
+[
+ {
+  "calls": [
+   {
+    "target": "git",
+    "type": "worktree_add",
+    "args": {
+     "path": "{{run_dir}}/work/wt/one",
+     "branch": "team/issue-1",
+     "base": "main"
+    }
+   }
+  ]
+ },
+ {
+  "calls": [
+   {
+    "name": "done"
+   }
+  ]
+ },
+ {
+  "calls": [
+   {
+    "target": "git",
+    "type": "commit",
+    "args": {
+     "path": "{{run_dir}}/work/wt/one",
+     "message": "Add greeting.txt (#1)"
+    }
+   }
+  ]
+ },
+ {
+  "calls": [
+   {
+    "target": "git",
+    "type": "worktree_add",
+    "args": {
+     "path": "{{run_dir}}/work/wt/one",
+     "branch": "team/issue-1",
+     "base": "main"
+    }
+   }
+  ]
+ },
+ {
+  "calls": [
+   {
+    "target": "git",
+    "type": "worktree_add",
+    "args": {
+     "path": "{{run_dir}}/work/wt/half",
+     "branch": "team/half",
+     "base": "main"
+    }
+   }
+  ]
+ },
+ {
+  "calls": [
+   {
+    "name": "done"
+   }
+  ]
+ },
+ {
+  "calls": [
+   {
+    "target": "git",
+    "type": "commit",
+    "args": {
+     "path": "{{run_dir}}/work/wt/one",
+     "message": "Add a second line (#1)"
+    }
+   }
+  ]
+ },
+ {
+  "calls": [
+   {
+    "name": "done"
+   }
+  ]
+ }
+]

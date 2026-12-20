@@ -1,0 +1,56 @@
+[
+ {
+  "say": "Starting a worker.",
+  "calls": [
+   {
+    "target": "bundles",
+    "type": "create",
+    "args": {
+     "bundle": "worker"
+    }
+   }
+  ]
+ },
+ {
+  "say": "The worker is started.",
+  "calls": [
+   {
+    "name": "done"
+   }
+  ]
+ },
+ {
+  "say": "Handing the task out.",
+  "calls": [
+   {
+    "target": "{{w1}}",
+    "type": "send",
+    "args": {
+     "text": "Your task: add a greeting file. Tell me when it is done. [lane:w1]"
+    }
+   }
+  ]
+ },
+ {
+  "say": "The task is handed out.",
+  "calls": [
+   {
+    "name": "done"
+   }
+  ]
+ },
+ {
+  "lane": "w1",
+  "delay": 120,
+  "say": "Working on the greeting file.",
+  "calls": [
+   {
+    "target": "{{parent}}",
+    "type": "send",
+    "args": {
+     "text": "The greeting file is done."
+    }
+   }
+  ]
+ }
+]

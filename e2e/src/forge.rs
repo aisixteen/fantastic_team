@@ -279,6 +279,37 @@ fn bare_of(root: &Path) -> PathBuf {
     root.join(OWNER).join(format!("{NAME}.git"))
 }
 
+/// The fake App's id (its `/app`, and the app every comment is made through).
+const APP_ID: u64 = 123;
+
+/// Now, as GitHub writes a time: `2026-01-02T03:04:05Z` (UTC).
+fn iso_now() -> String {
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    iso(secs)
+}
+
+/// Epoch seconds as GitHub writes a time (the civil date of the days since 1970-01-01).
+fn iso(secs: u64) -> String {
+    let (days, rem) = (secs / 86_400, secs % 86_400);
+    let z = days + 719_468;
+    let era = z / 146_097;
+    let doe = z % 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + u64::from(month <= 2);
+    format!(
+        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}Z",
+        rem / 3600,
+        rem % 3600 / 60,
+        rem % 60
+    )
+}
+
 fn git_out(bare: &Path, args: &[&str]) -> String {
     Command::new("git")
         .arg("-C")
@@ -582,7 +613,7 @@ fn api(root: &Path, st: &Arc<Mutex<State>>, token: &str, r: &Req) -> (u16, Value
     if m == "GET" && p == "/app" {
         return (
             200,
-            json!({"id": 123, "slug": "team-bot", "name": "Team Bot"}),
+            json!({"id": APP_ID, "slug": "team-bot", "name": "Team Bot"}),
         );
     }
     if m == "GET" && p == format!("{base}/installation") {
@@ -630,8 +661,11 @@ fn api(root: &Path, st: &Arc<Mutex<State>>, token: &str, r: &Req) -> (u16, Value
             "html_url": format!("https://forge.invalid/{REPO}/issues/{ISSUE_NUMBER}#issuecomment-{id}"),
             "issue_url": format!("https://forge.invalid/repos/{REPO}/issues/{ISSUE_NUMBER}"),
             "user": {"login": "team-bot[bot]", "type": "Bot"},
-            "created_at": "2026-01-02T00:00:00Z",
-            "updated_at": "2026-01-02T00:00:00Z",
+            // as GitHub writes a comment made with an installation token: the app it was made
+            // through, and the time it was made (the connector's repeat check reads both, #450)
+            "performed_via_github_app": {"id": APP_ID, "slug": "team-bot"},
+            "created_at": iso_now(),
+            "updated_at": iso_now(),
             "author_association": "NONE",
             "body": body["body"].as_str().unwrap_or(""),
         });
@@ -882,6 +916,35 @@ mod tests {
         assert_eq!(all.len(), 2);
         assert_eq!(all[0]["body"], SPEC);
         assert_eq!(all[1]["body"], "result: done");
+    }
+
+    #[test]
+    fn a_github_time_is_written_as_github_writes_it() {
+        assert_eq!(iso(0), "1970-01-01T00:00:00Z");
+        assert_eq!(iso(951_782_400), "2000-02-29T00:00:00Z");
+        assert_eq!(iso(1_767_323_045), "2026-01-02T03:04:05Z");
+        assert_eq!(iso(4_102_444_799), "2099-12-31T23:59:59Z");
+    }
+
+    #[test]
+    fn a_posted_comment_names_the_app_it_was_made_through_and_when() {
+        let st = Arc::new(Mutex::new(State::default()));
+        let root = Path::new("/nonexistent");
+        let path = format!("/repos/{REPO}/issues/{ISSUE_NUMBER}/comments");
+        let (_, c) = api(
+            root,
+            &st,
+            "tok",
+            &req("POST", &path, r#"{"body":"result: done"}"#),
+        );
+        assert_eq!(c["performed_via_github_app"]["id"], APP_ID);
+        let (_, app) = api(root, &st, "tok", &req("GET", "/app", ""));
+        assert_eq!(app["id"], c["performed_via_github_app"]["id"]);
+        let at = c["created_at"].as_str().unwrap_or_default();
+        assert!(
+            at.len() == 20 && at.ends_with('Z') && at > "2026-01-01T00:00:00Z",
+            "{at}"
+        );
     }
 
     #[test]
