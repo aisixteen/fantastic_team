@@ -391,7 +391,7 @@ async fn bundles_cadencer(t: &mut TeamCtx) -> Result<()> {
     team::create(
         t.team(),
         json!({"id": "cadencer", "parent_id": team::ROOT, "handler_module": "team_cadencer.tools",
-               "group_settings": {}, "bundles": "bundles", "task_registry_id": "tasks",
+               "bundles": "bundles", "task_registry_id": "tasks",
                "can": {LEAD: {"call": ["send", "status"]},
                        "tasks": {"call": ["list"]}, team::ROOT: {"call": ["reflect"]}}}),
     )
