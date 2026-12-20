@@ -248,20 +248,28 @@ impl Team {
         .into())
     }
 
-    /// Is the web host running on `port`? Its `reflect`'s `running` (the root's `web_id` names
-    /// the web host).
+    /// Is the web host running on `port`? Its `reflect`'s `running`; the web host is found by its
+    /// bundle (`web.tools`) in the root's reflect: no root field names it (base#920).
     ///
     /// # Errors
-    /// No `web_id` on the root, or a reflect with no `running`.
+    /// No web host in the tree, or a reflect with no `running`.
     async fn web_started(&self, port: u16) -> Result<Started> {
         // #325: needs base ci/batch-7 web bind settle. A failed web bind settles the web's boot
         // with a refusal, so once the channel is up the web host's reflect says `running: false`
         // for a port taken before the bind; on the current pin `running` is true until the
         // bind fails.
-        let web = self
-            .root_record()
-            .and_then(|r| r["web_id"].as_str().map(str::to_string))
-            .ok_or("the root names no web_id")?;
+        let ids = self
+            .send_t(
+                ROOT,
+                json!({"type": "reflect", "tree": "ids", "handler_modules": ["web.tools"]}),
+                30.0,
+            )
+            .await;
+        let web = ids["result"]["tree"]
+            .as_array()
+            .and_then(|t| t.iter().find_map(Value::as_str))
+            .map(str::to_string)
+            .ok_or_else(|| format!("the tree holds no web host (`web.tools`): {ids}"))?;
         let r = self.send_t(&web, json!({"type": "reflect"}), 30.0).await;
         match r["result"]["running"].as_bool() {
             Some(true) => Ok(Started::Up),
