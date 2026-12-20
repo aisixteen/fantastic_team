@@ -600,6 +600,9 @@ struct Inner {
     kernel: Option<Arc<Kernel>>,
     /// The cadencer's own id (set with the peers): where its events are emitted.
     self_id: Option<AgentId>,
+    /// Which bundles have an AI (set with the peers): an AI chat, by its bundle's base. The
+    /// load counts only the agents that have one.
+    has_ai: Option<crate::plan::HasAi>,
     /// Consecutive quiet beats with idle members and queued work, per lead.
     quiet_beats: BTreeMap<String, u64>,
     /// The clock second of each lead's last digest.
@@ -693,6 +696,7 @@ fn read_bundles(
     peers: Arc<dyn Peers>,
     me: String,
     task_registry: Option<String>,
+    has_ai: crate::plan::HasAi,
     stall_after_s: u64,
     next: Then<Option<(Vec<Node>, Value)>>,
 ) -> Fut {
@@ -702,6 +706,7 @@ fn read_bundles(
         peers,
         me,
         task_registry,
+        has_ai,
         now,
         stall_after_s,
         then(move |(rows, load): (Vec<Value>, Value)| async move {
@@ -834,10 +839,11 @@ fn deliver(
 /// them, then publish [`TICKED`]. Steps; `next` runs at the end.
 fn beat_once(shared: Arc<Mutex<Inner>>, next: Then<()>) -> Fut {
     Box::pin(async move {
-        let (peers, bundles, me, task_registry, stall_after_s) = {
+        let (peers, has_ai, bundles, me, task_registry, stall_after_s) = {
             let g = shared.lock().expect("cadencer state");
             (
                 g.peers.clone(),
+                g.has_ai.clone(),
                 g.bundles.clone(),
                 g.self_id.as_ref().map(|i| i.as_str().to_string()),
                 g.task_registry.clone(),
@@ -889,10 +895,10 @@ fn beat_once(shared: Arc<Mutex<Inner>>, next: Then<()>) -> Fut {
                 })
             }
         };
-        match (peers, bundles) {
-            (Some(p), Some(_)) => {
+        match (peers, has_ai, bundles) {
+            (Some(p), Some(ai), Some(_)) => {
                 let me = me.unwrap_or_default();
-                read_bundles(p, me, task_registry, stall_after_s, Box::new(rest)).await
+                read_bundles(p, me, task_registry, ai, stall_after_s, Box::new(rest)).await
             }
             _ => rest(None).await,
         }
@@ -1039,6 +1045,10 @@ impl Handler for CadencerBundle {
             g.peers = Some(Arc::new(KernelPeers(kernel.clone())));
             g.kernel = Some(kernel.clone());
             g.self_id = Some(agent_id.clone());
+            let k = kernel.clone();
+            g.has_ai = Some(Arc::new(move |b: &str| {
+                crate::team_notice::is_chat(&k, Some(b))
+            }));
         }
         match call {
             verbs::Call::Boot(_) => {
@@ -2130,8 +2140,15 @@ mod tests {
             g.bundles = Some("bundles".into());
             g.task_registry = Some("tasks".into());
             g.self_id = Some(AgentId::from("cad"));
+            // every agent of the fake tree has an AI
+            g.has_ai = Some(every_ai());
         }
         b
+    }
+
+    /// Every agent has an AI (the fake trees' agents are all chats).
+    fn every_ai() -> crate::plan::HasAi {
+        Arc::new(|_: &str| true)
     }
 
     fn running(id: &str, holder: &str, age_s: f64) -> Value {
@@ -2198,10 +2215,11 @@ mod tests {
             .unwrap()
             .insert("sub".into(), json!({"inquiry_from": ["operator"]}));
         let p: Arc<dyn Peers> = peers.clone();
-        let (nodes, _) =
-            crate::peers::run(|n| read_bundles(p, "cad".into(), Some("tasks".into()), 300, n))
-                .await
-                .expect("the tree");
+        let (nodes, _) = crate::peers::run(|n| {
+            read_bundles(p, "cad".into(), Some("tasks".into()), every_ai(), 300, n)
+        })
+        .await
+        .expect("the tree");
         let open = |id: &str| nodes.iter().find(|n| n.id == id).unwrap().open_inquiry;
         assert!(open("sub"));
         for id in ["pl", "w1", "w2", "w3"] {
@@ -2225,10 +2243,11 @@ mod tests {
             st.insert("sub".into(), json!({}));
         }
         let p: Arc<dyn Peers> = peers.clone();
-        let (nodes, _) =
-            crate::peers::run(|n| read_bundles(p, "cad".into(), Some("tasks".into()), 300, n))
-                .await
-                .expect("the tree");
+        let (nodes, _) = crate::peers::run(|n| {
+            read_bundles(p, "cad".into(), Some("tasks".into()), every_ai(), 300, n)
+        })
+        .await
+        .expect("the tree");
         for id in ["pl", "sub"] {
             assert!(!nodes.iter().find(|n| n.id == id).unwrap().open_inquiry);
         }
@@ -2389,10 +2408,11 @@ mod tests {
             json!({"generating": true, "inquiry_from": ["x"]}),
         );
         let p: Arc<dyn Peers> = peers.clone();
-        let (nodes, _) =
-            crate::peers::run(|n| read_bundles(p, "cad".into(), Some("tasks".into()), 300, n))
-                .await
-                .expect("the tree");
+        let (nodes, _) = crate::peers::run(|n| {
+            read_bundles(p, "cad".into(), Some("tasks".into()), every_ai(), 300, n)
+        })
+        .await
+        .expect("the tree");
         let get = |id: &str| nodes.iter().find(|n| n.id == id).unwrap().clone();
         assert!(get("w1").generating && !get("w1").lead);
         assert!(!get("w1").open_inquiry, "an inquiry counts on a lead only");

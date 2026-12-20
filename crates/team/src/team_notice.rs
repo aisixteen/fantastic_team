@@ -29,7 +29,7 @@ pub(crate) enum Change {
 
 /// Whether a handler is an AI chat: the handler, or the base its bundle resolves to, is
 /// `ai_chat.tools`. A provider is another bundle and takes no message.
-fn is_chat(kernel: &Kernel, handler: Option<&str>) -> bool {
+pub(crate) fn is_chat(kernel: &Kernel, handler: Option<&str>) -> bool {
     handler.is_some_and(|h| {
         kernel.bundles.base_of(h) == fantastic_ai_core::chat_bundle::HANDLER_MODULE
     })

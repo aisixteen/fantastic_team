@@ -219,22 +219,35 @@ fn task_since(t: &Value) -> Option<f64> {
         .fold(None, |m: Option<f64>, a| Some(m.map_or(a, |m| m.min(a))))
 }
 
+/// Whether an agent of a bundle (its `handler_module`) has an AI: the reader's test, by the
+/// bundle (the cadencer's: the bundle's base is the AI chat), never by an id.
+pub type HasAi = Arc<dyn Fn(&str) -> bool + Send + Sync>;
+
 /// One row per agent of the created tree, in the shape `cadencer` reads (`id`, `parent`,
 /// `has_ai`, `driver`, `state`, `task`, `idle_s`, `time_on_task_s`, `cost`, `cache_hit`,
 /// `new_results`, `bundle`): the tree's top node is the root (`parent` null), every other
-/// agent has its asker as parent. From the registries' replies and the clock in seconds.
+/// agent has its asker as parent; `has_ai` is `has_ai` of its bundle. From the registries'
+/// replies and the clock in seconds.
 /// An agent holding a running, waiting or blocked task (itself, or by `{subtree}` of an
 /// ancestor) is `busy` with that task, and idles for `now` minus the newest `at` of the
 /// task's history and report; one holding a paused task is `paused`; one whose tasks
 /// are all done is `done`; the rest are `idle`. No tree, no rows.
-pub fn rows(tree: &Value, tasks: &Value, now: u64) -> Vec<Value> {
+pub fn rows(tree: &Value, tasks: &Value, now: u64, has_ai: &dyn Fn(&str) -> bool) -> Vec<Value> {
     let rows: &[Value] = tasks
         .get("tasks")
         .and_then(Value::as_array)
         .map_or(&[], Vec::as_slice);
     let mut out = Vec::new();
     if tree.get("id").is_some() {
-        rows_of(tree, None, &mut Vec::new(), rows, now as f64, &mut out);
+        rows_of(
+            tree,
+            None,
+            &mut Vec::new(),
+            rows,
+            now as f64,
+            has_ai,
+            &mut out,
+        );
     }
     out
 }
@@ -245,9 +258,11 @@ fn rows_of(
     ancestors: &mut Vec<String>,
     tasks: &[Value],
     now: f64,
+    has_ai: &dyn Fn(&str) -> bool,
     out: &mut Vec<Value>,
 ) {
     let id = node["id"].as_str().unwrap_or("").to_string();
+    let bundle = node["handler_module"].as_str().unwrap_or("");
     let held: Vec<&Value> = tasks
         .iter()
         .filter(|t| holds(&t["holder"], &id, ancestors))
@@ -283,7 +298,7 @@ fn rows_of(
     out.push(json!({
         "id": id,
         "parent": parent,
-        "has_ai": true,
+        "has_ai": has_ai(bundle),
         "driver": "",
         "state": state,
         "task": current.and_then(|t| t["id"].as_str()).unwrap_or(""),
@@ -292,20 +307,23 @@ fn rows_of(
         "cost": 0,
         "cache_hit": 0,
         "new_results": 0,
-        "bundle": node["handler_module"].as_str().unwrap_or(""),
+        "bundle": bundle,
     }));
     ancestors.push(id.clone());
     for k in node["children"].as_array().into_iter().flatten() {
-        rows_of(k, Some(&id), ancestors, tasks, now, out);
+        rows_of(k, Some(&id), ancestors, tasks, now, has_ai, out);
     }
     ancestors.pop();
 }
 
-/// The `load` object: the agents below the project_lead busy, idle and stalled, and the
-/// registry's tasks by status, with `queued` the waiting ones, so the quiet heartbeat
-/// can fire.
+/// The `load` object: the agents with an AI below the scope's root (workers and sub-leads;
+/// a tool or a store is no worker) busy, idle and stalled, and the registry's tasks by
+/// status, with `queued` the waiting ones, so the quiet heartbeat can fire.
 pub fn load(rows: &[Value], tasks: &Value, stall_after_s: u64) -> Value {
-    let workers: Vec<&Value> = rows.iter().filter(|r| !r["parent"].is_null()).collect();
+    let workers: Vec<&Value> = rows
+        .iter()
+        .filter(|r| !r["parent"].is_null() && r["has_ai"] == true)
+        .collect();
     let busy = workers.iter().filter(|r| r["state"] == "busy").count();
     let idle = workers.iter().filter(|r| r["state"] == "idle").count();
     let stalled = workers
@@ -357,12 +375,13 @@ pub fn scope_of(tree: &Value, me: &str) -> Option<Value> {
 /// ([`load`]) of its parent's subtree, the parent the root (`parent` null). Two public reads,
 /// one after the other: the root's `reflect` of the whole tree with the wiring detail (each
 /// node names its `handler_module`), where it finds itself (`me`), then the `list` of the task
-/// registry `task_registry` (none, no tasks). A peer that errors, or a tree without `me`,
-/// gives no rows. `next` gets `(rows, load)`.
+/// registry `task_registry` (none, no tasks). `has_ai` says which bundles have an AI. A peer
+/// that errors, or a tree without `me`, gives no rows. `next` gets `(rows, load)`.
 pub fn tree_rows(
     peers: Arc<dyn Peers>,
     me: String,
     task_registry: Option<String>,
+    has_ai: HasAi,
     now: u64,
     stall_after_s: u64,
     next: Then<(Vec<Value>, Value)>,
@@ -376,7 +395,7 @@ pub fn tree_rows(
                 then(move |r: Value| async move {
                     let scope = scope_of(&r["tree"], &me).unwrap_or(Value::Null);
                     let shape = move |tasks: Value| {
-                        let rows = rows(&scope, &tasks, now);
+                        let rows = rows(&scope, &tasks, now, &*has_ai);
                         let load = load(&rows, &tasks, stall_after_s);
                         (rows, load)
                     };
@@ -432,6 +451,17 @@ mod tests {
             ]}),
             calls: Mutex::new(Vec::new()),
         }
+    }
+
+    /// Every agent of these trees has an AI.
+    fn every(_: &str) -> bool {
+        true
+    }
+
+    /// The AI test of these trees, by bundle (the cadencer's reads its bundle's base): the
+    /// project lead and the workers have an AI; a tool, a store or the cadencer has none.
+    fn ai() -> HasAi {
+        Arc::new(|b: &str| matches!(b, "project_lead" | "worker"))
     }
 
     /// The task registry the reads name (the consumer's `task_registry_id`).
@@ -625,7 +655,7 @@ mod tests {
              "history": history(900.0), "report": {"from": "w1", "at": 940.0}},
             {"id": "t2", "source": "s", "holder": "w2", "status": "waiting", "history": history(990.0)}
         ]});
-        let rows = rows(&tree, &tasks, 1000);
+        let rows = rows(&tree, &tasks, 1000, &every);
         assert_eq!(rows.len(), 4);
         let pl = row_of(&rows, "pl");
         assert!(pl["parent"].is_null());
@@ -652,7 +682,7 @@ mod tests {
         let tasks = json!({"tasks": [
             {"id": "a", "source": "s", "holder": {"subtree": "sub"}, "status": "running", "history": history(500.0)}
         ]});
-        let rows = rows(&tree, &tasks, 600);
+        let rows = rows(&tree, &tasks, 600, &every);
         assert_eq!(row_of(&rows, "sub")["state"], "busy");
         assert_eq!(row_of(&rows, "kid")["state"], "busy");
         assert_eq!(row_of(&rows, "kid")["task"], "a");
@@ -667,7 +697,7 @@ mod tests {
         let tasks = json!({"tasks": [
             {"id": "a", "source": "s", "holder": "w2", "status": "done", "history": history(1.0)}
         ]});
-        let rows = rows(&tree, &tasks, 100_000);
+        let rows = rows(&tree, &tasks, 100_000, &every);
         let w1 = row_of(&rows, "w1");
         assert_eq!(
             (w1["state"].as_str(), w1["task"].as_str()),
@@ -681,6 +711,27 @@ mod tests {
         assert_eq!(load["workers"]["idle"], 1);
     }
 
+    /// Owner on team #491: the load counts the agents with an AI only (workers and sub-leads);
+    /// a tool or a store in the scope is no worker, though it is a row.
+    #[test]
+    fn the_load_counts_no_tool_or_store_in_scope() {
+        let tree = json!({"id": "pl", "handler_module": "project_lead", "children": [
+            {"id": "w1", "handler_module": "worker", "children": []},
+            {"id": "keys", "handler_module": "credential_store.tools", "children": []},
+            {"id": "w2", "handler_module": "worker", "children": []},
+            {"id": "shell", "handler_module": "exec_bridge.tools", "children": []}]});
+        let tasks = json!({"tasks": []});
+        let rows = rows(&tree, &tasks, 1000, &*ai());
+        assert_eq!(rows.len(), 5);
+        assert_eq!(row_of(&rows, "w1")["has_ai"], true);
+        for tool in ["keys", "shell"] {
+            assert_eq!(row_of(&rows, tool)["has_ai"], false, "{tool}");
+        }
+        let load = load(&rows, &tasks, 300);
+        assert_eq!(load["workers"]["idle"], 2, "{load}");
+        assert_eq!(load["workers"]["busy"], 0);
+    }
+
     #[test]
     fn load_counts_queued_and_stalled() {
         let tree = json!({"id": "pl", "children": [{"id": "w1", "children": []}]});
@@ -689,7 +740,7 @@ mod tests {
             {"id": "b", "source": "s", "holder": null, "status": "waiting", "history": []},
             {"id": "c", "source": "s", "holder": null, "status": "waiting", "history": []}
         ]});
-        let rows = rows(&tree, &tasks, 1000);
+        let rows = rows(&tree, &tasks, 1000, &every);
         let load = load(&rows, &tasks, 300);
         assert_eq!(load["tasks"]["queued"], 2);
         assert_eq!(load["tasks"]["held"], 1);
@@ -709,7 +760,7 @@ mod tests {
         let peers = Arc::new(scoped_peers());
         let p: Arc<dyn Peers> = peers.clone();
         let (rows, load) =
-            crate::peers::run(|n| tree_rows(p, "cad".into(), tasks(), 1000, 300, n)).await;
+            crate::peers::run(|n| tree_rows(p, "cad".into(), tasks(), ai(), 1000, 300, n)).await;
         assert_eq!(rows.len(), 3);
         assert_eq!(load["workers"]["busy"], 1);
         let calls: Vec<String> = peers
@@ -728,7 +779,7 @@ mod tests {
         let calls = |registry: Option<String>| async move {
             let peers = Arc::new(scoped_peers());
             let p: Arc<dyn Peers> = peers.clone();
-            crate::peers::run(|n| tree_rows(p, "cad".into(), registry, 1000, 300, n)).await;
+            crate::peers::run(|n| tree_rows(p, "cad".into(), registry, ai(), 1000, 300, n)).await;
             let c: Vec<String> = peers
                 .calls
                 .lock()
@@ -752,7 +803,7 @@ mod tests {
         let tree = scoped_peers().reflect["tree"].clone();
         let scope = scope_of(&tree, "cad").expect("a scope");
         assert_eq!(scope["id"], "pl");
-        let rows = rows(&scope, &json!({"tasks": []}), 0);
+        let rows = rows(&scope, &json!({"tasks": []}), 0, &*ai());
         let ids: Vec<&str> = rows.iter().filter_map(|r| r["id"].as_str()).collect();
         assert_eq!(ids, ["pl", "w1", "w2"]);
         assert!(rows[0]["parent"].is_null());
@@ -764,7 +815,15 @@ mod tests {
     #[tokio::test]
     async fn tree_rows_survives_peer_errors() {
         let (rows, load) = crate::peers::run(|n| {
-            tree_rows(Arc::new(down_peers()), "cad".into(), tasks(), 1000, 300, n)
+            tree_rows(
+                Arc::new(down_peers()),
+                "cad".into(),
+                tasks(),
+                ai(),
+                1000,
+                300,
+                n,
+            )
         })
         .await;
         assert!(rows.is_empty());
