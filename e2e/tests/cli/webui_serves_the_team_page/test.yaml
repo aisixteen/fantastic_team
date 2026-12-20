@@ -1,0 +1,9 @@
+id: webui_serves_the_team_page
+group: cli
+title: 'the `webui` word serves the team page from the binary; `webui` with `canvas` is refused before anything is written'
+runner: probe.rs
+runtimes: [rust]
+costs: free
+timeout: 180
+plug: scripted
+hard_stop_minutes: 4

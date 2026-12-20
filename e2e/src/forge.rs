@@ -4,7 +4,9 @@
 //! one open issue with a task comment, `POST /repos/acme/widgets/pulls` (recorded verbatim),
 //! merges (squash or merge into the bare repo's main), check runs, the ready-for-review mutation,
 //! and `/acme/widgets.git/...` served by `git http-backend` from a bare repo, only for the minted
-//! installation token. Base's loopback server keeps no query string and reads no chunked body,
+//! installation token. Issues the connector creates (`POST .../issues`) are kept, read, closed,
+//! reopened and edited (`GET`/`PATCH .../issues/N`); issue 47 is a canned `epic`; the GraphQL
+//! board mutations (add an item, set a field) are recorded. Base's loopback server keeps no query string and reads no chunked body,
 //! both of which git's smart HTTP needs, so the forge parses its own requests.
 //!
 //! The token is built at run time from pieces: no token-shaped literal is in source.
@@ -27,6 +29,10 @@ pub const ISSUE_NUMBER: u64 = 1;
 pub const PR_SHA: &str = "abc123def456";
 pub const ISSUE_TITLE: &str = "Add a greeting file";
 pub const SPEC: &str = "Add a file greeting.txt that says hello, and check it with cat.\n";
+/// A canned open issue labelled `epic` (only the maintainer closes it).
+pub const EPIC_NUMBER: u64 = 47;
+/// The number of the first issue `POST .../issues` creates.
+pub const FIRST_MADE_ISSUE: u64 = 100;
 
 /// An installation token the fake mints, new every run.
 #[must_use]
@@ -110,6 +116,10 @@ struct State {
     comments: Vec<Value>,
     /// check runs by head branch: (name, status, conclusion); a branch not named is green
     checks: HashMap<String, Vec<(String, String, Option<String>)>>,
+    /// issues made with `POST .../issues`, by number (their last state and body)
+    issues: BTreeMap<u64, Value>,
+    /// the GraphQL board mutations, in order: (mutation name, its variables)
+    board: Vec<(String, Value)>,
 }
 
 /// A running fake forge.
@@ -243,6 +253,16 @@ impl Forge {
                 .map(|(a, b, c)| (a.to_string(), b.to_string(), c.map(str::to_string)))
                 .collect(),
         );
+    }
+    /// The issues made with `POST .../issues`, by number, as they stand now.
+    #[must_use]
+    pub fn made_issues(&self) -> BTreeMap<u64, Value> {
+        self.st.lock().expect("forge").issues.clone()
+    }
+    /// The GraphQL board mutations, in order: (mutation name, its variables).
+    #[must_use]
+    pub fn board(&self) -> Vec<(String, Value)> {
+        self.st.lock().expect("forge").board.clone()
     }
     /// The opened pull requests.
     #[must_use]
@@ -780,9 +800,102 @@ fn api(root: &Path, st: &Arc<Mutex<State>>, token: &str, r: &Req) -> (u16, Value
                 }
             }
         }
+        if let Some(r) = board_mutation(st, &body) {
+            return r;
+        }
         return (200, json!({"errors": [{"message": "unknown"}]}));
     }
+    if let Some(r) = made_issue(st, &base, m, p, &body) {
+        return r;
+    }
     (404, json!({"message": "Not Found"}))
+}
+
+/// The routes of the issues the connector makes, and of the canned epic: create
+/// (`POST {base}/issues`), read (`GET {base}/issues/N`), close, reopen or edit (`PATCH
+/// {base}/issues/N`, its `state` or `body`). None for another route.
+fn made_issue(
+    st: &Arc<Mutex<State>>,
+    base: &str,
+    m: &str,
+    p: &str,
+    body: &Value,
+) -> Option<(u16, Value)> {
+    let view = |i: &Value| {
+        let n = i["number"].as_u64().unwrap_or(0);
+        let mut v = i.clone();
+        v["html_url"] = json!(format!("https://forge.invalid/{REPO}/issues/{n}"));
+        v["node_id"] = json!(format!("I_{n}"));
+        v
+    };
+    if m == "POST" && p == format!("{base}/issues") {
+        let mut s = st.lock().expect("forge");
+        let n = FIRST_MADE_ISSUE + s.issues.len() as u64;
+        let issue = json!({"number": n, "title": body["title"], "body": body["body"],
+                           "state": "open", "labels": [],
+                           "user": {"login": "team-bot[bot]", "type": "Bot"},
+                           "created_at": "2026-01-02T00:00:00Z"});
+        s.issues.insert(n, issue.clone());
+        return Some((201, view(&issue)));
+    }
+    let n = p
+        .strip_prefix(&format!("{base}/issues/"))
+        .and_then(|x| x.parse::<u64>().ok())?;
+    if n == EPIC_NUMBER {
+        let epic = json!({"number": n, "title": "An epic", "state": "open", "body": "",
+                          "labels": [{"name": "epic"}]});
+        return match m {
+            "GET" => Some((200, view(&epic))),
+            // a close that got past the connector's check: recorded, so a probe sees it
+            "PATCH" => {
+                st.lock()
+                    .expect("forge")
+                    .issues
+                    .insert(n, json!({"number": n, "patched": body}));
+                Some((200, view(&epic)))
+            }
+            _ => None,
+        };
+    }
+    let mut s = st.lock().expect("forge");
+    let issue = s.issues.get_mut(&n)?;
+    match m {
+        "GET" => Some((200, view(issue))),
+        "PATCH" => {
+            for k in ["state", "body", "title"] {
+                if let Some(v) = body.get(k) {
+                    issue[k] = v.clone();
+                }
+            }
+            Some((200, view(issue)))
+        }
+        _ => None,
+    }
+}
+
+/// A GraphQL board mutation (add an item to a board, set an item's field): recorded, and
+/// answered as GitHub does. None for another query.
+fn board_mutation(st: &Arc<Mutex<State>>, body: &Value) -> Option<(u16, Value)> {
+    let q = body["query"].as_str().unwrap_or("");
+    let vars = body["variables"].clone();
+    let mut s = st.lock().expect("forge");
+    if q.contains("addProjectV2ItemById") {
+        let id = format!("PVTI_{}", s.board.len() + 1);
+        s.board.push(("addProjectV2ItemById".into(), vars));
+        return Some((
+            200,
+            json!({"data": {"addProjectV2ItemById": {"item": {"id": id}}}}),
+        ));
+    }
+    if q.contains("updateProjectV2ItemFieldValue") {
+        let item = vars["i"].clone();
+        s.board.push(("updateProjectV2ItemFieldValue".into(), vars));
+        return Some((
+            200,
+            json!({"data": {"updateProjectV2ItemFieldValue": {"projectV2Item": {"id": item}}}}),
+        ));
+    }
+    None
 }
 
 fn run_git(args: &[&str], cwd: Option<&Path>, env: &[(&str, &str)]) -> Result<()> {
@@ -882,6 +995,78 @@ mod tests {
         assert_eq!(all.len(), 2);
         assert_eq!(all[0]["body"], SPEC);
         assert_eq!(all[1]["body"], "result: done");
+    }
+
+    #[test]
+    fn a_made_issue_is_kept_closed_reopened_and_edited() {
+        let st = Arc::new(Mutex::new(State::default()));
+        let root = Path::new("/nonexistent");
+        let base = format!("/repos/{REPO}/issues");
+        let (code, made) = api(
+            root,
+            &st,
+            "tok",
+            &req("POST", &base, r##"{"title":"T","body":"- [ ] a"}"##),
+        );
+        assert_eq!(code, 201);
+        assert_eq!(made["number"], FIRST_MADE_ISSUE);
+        assert!(made["node_id"].is_string() && made["html_url"].is_string());
+        let one = format!("{base}/{FIRST_MADE_ISSUE}");
+        let (_, _) = api(
+            root,
+            &st,
+            "tok",
+            &req("PATCH", &one, r#"{"state":"closed"}"#),
+        );
+        let (_, got) = api(root, &st, "tok", &req("GET", &one, ""));
+        assert_eq!(got["state"], "closed");
+        let (_, _) = api(
+            root,
+            &st,
+            "tok",
+            &req("PATCH", &one, r##"{"body":"- [x] a"}"##),
+        );
+        let (_, got) = api(root, &st, "tok", &req("GET", &one, ""));
+        assert_eq!(
+            (got["state"].clone(), got["body"].clone()),
+            (json!("closed"), json!("- [x] a"))
+        );
+        let (code, epic) = api(
+            root,
+            &st,
+            "tok",
+            &req("GET", &format!("{base}/{EPIC_NUMBER}"), ""),
+        );
+        assert_eq!(code, 200);
+        assert_eq!(epic["labels"][0]["name"], "epic");
+        let (code, _) = api(root, &st, "tok", &req("GET", &format!("{base}/99"), ""));
+        assert_eq!(code, 404, "an issue nobody made is not found");
+    }
+
+    #[test]
+    fn board_mutations_are_recorded_and_answered() {
+        let st = Arc::new(Mutex::new(State::default()));
+        let root = Path::new("/nonexistent");
+        let add = r#"{"query":"mutation { addProjectV2ItemById(input: {}) { item { id } } }","variables":{"project":"PVT_1","content":"I_100"}}"#;
+        let (_, a) = api(root, &st, "tok", &req("POST", "/graphql", add));
+        assert_eq!(a["data"]["addProjectV2ItemById"]["item"]["id"], "PVTI_1");
+        let set = r#"{"query":"mutation { updateProjectV2ItemFieldValue(input: {}) { projectV2Item { id } } }","variables":{"p":"PVT_1","i":"PVTI_1","f":"PVTF_9","v":"Done"}}"#;
+        let (_, b) = api(root, &st, "tok", &req("POST", "/graphql", set));
+        assert_eq!(
+            b["data"]["updateProjectV2ItemFieldValue"]["projectV2Item"]["id"],
+            "PVTI_1"
+        );
+        let board = st.lock().expect("forge").board.clone();
+        assert_eq!(board.len(), 2);
+        assert_eq!(board[0].1["content"], "I_100");
+        assert_eq!(board[1].1["v"], "Done");
+        let (_, other) = api(
+            root,
+            &st,
+            "tok",
+            &req("POST", "/graphql", r#"{"query":"query { x }"}"#),
+        );
+        assert!(other["errors"].is_array(), "{other}");
     }
 
     #[test]

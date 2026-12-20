@@ -1,0 +1,9 @@
+id: removed_flags_refused
+group: cli
+title: 'the first agent''s instructions flags are gone: the binary refuses them as unknown words and writes nothing'
+runner: probe.rs
+runtimes: [rust]
+costs: free
+timeout: 120
+plug: scripted
+hard_stop_minutes: 3

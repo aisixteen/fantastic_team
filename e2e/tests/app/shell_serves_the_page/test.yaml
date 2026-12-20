@@ -1,0 +1,9 @@
+id: shell_serves_the_page
+group: app
+title: 'the app shell boots the team kernel in its own process, prints the page address once the page answers, and its stop closes the port (#180)'
+runner: probe.rs
+runtimes: [rust]
+costs: free
+timeout: 150
+plug: scripted
+hard_stop_minutes: 4
