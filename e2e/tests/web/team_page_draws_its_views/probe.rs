@@ -116,11 +116,11 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     // the team has no page of its own
     let own = fantastic_e2e::http::request(port, "GET", "/team_page/file/index.html", &[], b"", Duration::from_secs(3)).await.map(|r| r.status).unwrap_or(0);
     v.check("the team serves no page of its own (/team_page is gone)", own == 404, format!("status {own}"));
-    // the real browser
-    let cdp = fantastic_e2e::host::free_port()?;
+    // the real browser; Chrome picks its own debugging port (base#97), written in its user-data dir
     let exe = chrome_path()?;
-    let argv = launch_argv(&exe, false, 1400, 900, cdp, &t.run_dir.join("chrome"), &[]);
-    let mut chrome = Chrome::launch(argv, &t.run_dir.join("chrome.log"), cdp)?;
+    let user_data = t.run_dir.join("chrome");
+    let argv = launch_argv(&exe, false, 1400, 900, &user_data, &[]);
+    let mut chrome = Chrome::launch(argv, &t.run_dir.join("chrome.log"), &user_data)?;
     let pg = attach(&mut chrome, Duration::from_secs(30)).await?;
     pg.keep_ws_log();
     pg.open(&format!("http://127.0.0.1:{port}{PAGE}?canvas={}", fantastic_e2e::browser::canvas::CANVAS)).await?;
