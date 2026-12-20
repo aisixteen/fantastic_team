@@ -621,7 +621,8 @@ struct Inner {
     /// Which bundles have an AI (set with the peers): an AI chat, by its bundle's base. The
     /// load counts only the agents that have one.
     has_ai: Option<crate::plan::HasAi>,
-    /// Consecutive quiet beats with idle members and queued work, per lead.
+    /// Consecutive quiet beats with idle members and queued work, per lead; a lone lead's wake
+    /// count sits beside them under its own key ([`wake_key`]).
     quiet_beats: BTreeMap<String, u64>,
     /// The clock second of each lead's last digest.
     last_digest_s: BTreeMap<String, u64>,
