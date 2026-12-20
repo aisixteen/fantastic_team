@@ -10,6 +10,14 @@ fn taken(m: &fantastic_team_e2e::scripted::Scripted, lane: &str) -> usize {
     m.request_lanes().iter().filter(|l| *l == lane).count()
 }
 
+/// The newest message of a request body (its content as JSON text). The lead's card names the
+/// `[restart]` note itself (its "After a restart or a refused key" section), so every request of
+/// the lead holds the word in its system text: only the newest message tells the notice.
+fn newest(body: &str) -> String {
+    let v: Value = serde_json::from_str(body).unwrap_or_default();
+    v["messages"].as_array().and_then(|x| x.last()).map(|x| x["content"].to_string()).unwrap_or_default()
+}
+
 /// Whether the cadencer's cadence (a `set` persists it in its record, written behind the reply)
 /// and the worker's record are on disk.
 fn on_disk(t: &TeamCtx, worker: &str) -> bool {
@@ -53,12 +61,10 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
         // the notice takes no scripted turn: the plug answers it outside the script
         let mut all = m.notice_bodies();
         all.extend(m.raw_bodies());
-        all.into_iter().find(|b| b.contains("[restart]") && b.contains("You are `lead`"))
+        all.into_iter().find(|b| b.contains("You are `lead`") && newest(b).contains("[restart]"))
     };
     m.until(|m| lead_notice(m).is_some(), 60.0).await;
-    let got = lead_notice(&m).unwrap_or_default();
-    let last: Value = serde_json::from_str(&got).unwrap_or_default();
-    let said: String = last["messages"].as_array().and_then(|x| x.last()).map(|x| x["content"].to_string()).unwrap_or_default();
+    let said = newest(&lead_notice(&m).unwrap_or_default());
     v.check("after the restart the lead's model gets the [restart] notice", said.contains("[restart]"), cut(&said, 600));
     v.check("the notice names the lead's cut call to worker_exec", said.contains("worker_exec") && said.contains("run"), cut(&said, 600));
     let tree_after = cli::tree(t.team()).await;
@@ -83,7 +89,7 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     v.check("the cadencer's timer came back from its record: cadence 2, it ticks by itself", ticked["settings"]["cadence"] == 2 && ticked["ticks"].as_u64().unwrap_or(0) >= 1, ticked.to_string());
     let calls = log_calls(&t.team().log());
     v.check("the probe never sent a tick", !calls.iter().any(|(a, b)| a == "cadencer" && b == "tick"), "");
-    v.check("the notice took no scripted turn (answered outside the script)", m.notice_bodies().iter().any(|b| b.contains("[restart]")), "");
+    v.check("the notice took no scripted turn (answered outside the script)", m.notice_bodies().iter().any(|b| newest(b).contains("[restart]")), "");
     v.check("the scripted model played every turn, none past the end", m.consumed() && m.overrun() == 0, format!("served {} of {} · overrun {}", m.served(), m.turn_count(), m.overrun()));
     t.team_mut().stop().await;
     Ok(())
