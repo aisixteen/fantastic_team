@@ -34,7 +34,8 @@
 //!
 //! TEAM NOTICES, REBUILDS, LATE WAKES, CHECK-INS are answered `done` (the agent's wait: it
 //! ends its pass and a message wakes it; or a rebuild's word) OUTSIDE the script and counted,
-//! so a script stays the test's own steps.
+//! so a script stays the test's own steps. The kernel's `[restart]` notice (the calls a kill
+//! cut, team #450) is one of them: whether a kill cuts a call depends on where it lands.
 
 use crate::Result;
 use fantastic_e2e::mocks::httpd::{Conn, Handled, Request, Server};
@@ -270,7 +271,7 @@ pub fn parse_stream(raw: &str) -> String {
 
 // ---- reading a request the way the scripted plug does --------------------------------
 
-const NOTICE_HEADS: [&str; 7] = [
+const NOTICE_HEADS: [&str; 8] = [
     "[from cadencer]",
     "[team] The team of",
     "Members:",
@@ -278,6 +279,9 @@ const NOTICE_HEADS: [&str; 7] = [
     "[await: nothing to wait for]",
     "[recall ",
     "heartbeat: ",
+    // the kernel's own notice to an agent whose calls a kill cut (base #726): whether a kill
+    // cuts a call depends on where it lands, so a script never holds a turn for it
+    "[restart]",
 ];
 
 /// A tick of a lead's own scheduler: `[from <scheduler> …] [check-in <name>] …`.
@@ -1433,6 +1437,14 @@ mod tests {
         assert_eq!(again.map(|p| p.0), Some(m.st().done.clone()));
         assert!(m.consumed());
         m.stop();
+    }
+
+    #[test]
+    fn the_kernels_restart_notice_takes_no_turn() {
+        let cut = json!({"messages": [{"role": "user", "content": "[restart] The kernel stopped while this work was in flight, and a new kernel started on the same records. What was in flight cannot finish; each is a dead letter now:\n[reply to 12 · worker_exec run] outcome unknown\nGo on from here."}]}).to_string();
+        assert!(notice_only(&cut));
+        let unread = json!({"messages": [{"role": "user", "content": "[restart] The kernel stopped and a new kernel started on the same records. 1 message(s) to you had arrived and were not read yet; they are in your history, and your next pass reads them. Go on from here."}]}).to_string();
+        assert!(notice_only(&unread));
     }
 
     #[test]
