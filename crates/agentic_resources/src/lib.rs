@@ -770,28 +770,31 @@ fn kind_of(target: &str) -> Option<&str> {
 
 /// THE ASKER'S LINES ON THE TEAM'S RESOURCES (team #491 U4): for each resource kind of the
 /// child's rules (a `bundle:<handler_module>` target, with the verbs the child may have there),
-/// each line the asker holds on an agent of that bundle, narrowed to those verbs. A line the
-/// registry does not hold is not handed out (only the team's resources: the registry holds
-/// every line it gives), and an asker holding no such line gives none. So a second team's
-/// lead holding a line on `team2_exec` makes workers whose line is on `team2_exec`.
+/// each line the asker holds on an agent of that bundle, narrowed to those verbs. A verb the
+/// registry's own written line on that agent (its record's `can`) does not hold is not handed
+/// out: only the team's resources, never a stock agent of the same bundle that its create line
+/// on the root merely reaches (the stock `files`). An asker holding no such line gives none. So
+/// a second team's lead holding a line on `team2_exec` makes workers whose line is on
+/// `team2_exec`.
 fn asker_lines(
     kernel: &Kernel,
     reg: &AgentId,
     asker: Option<&AgentId>,
     lines: &Map<String, Value>,
 ) -> Vec<(String, Value)> {
-    let Some(held) = asker
-        .and_then(|a| kernel.resolve_target(a.as_str()))
-        .and_then(|a| {
+    let can_of = |id: &str| {
+        kernel.resolve_target(id).and_then(|a| {
             a.record()
                 .meta
                 .get("can")
                 .and_then(Value::as_object)
                 .cloned()
         })
-    else {
+    };
+    let Some(held) = asker.and_then(|a| can_of(a.as_str())) else {
         return Vec::new();
     };
+    let mine = can_of(reg.as_str()).unwrap_or_default();
     let mut out = Vec::new();
     for (kind, template) in lines.iter().filter_map(|(t, l)| Some((kind_of(t)?, l))) {
         let Some(allowed) = template.get("call").and_then(Value::as_array) else {
@@ -804,21 +807,10 @@ fn asker_lines(
             else {
                 continue;
             };
-            // an `update` line calls every verb; a `call` line its own (or `*`)
-            let holds = |v: &Value| {
-                line.get("update").is_some()
-                    || line
-                        .get("call")
-                        .and_then(Value::as_array)
-                        .is_some_and(|c| c.contains(v) || c.contains(&json!("*")))
-            };
+            let theirs = mine.get(agent.id.as_str());
             let verbs: Vec<Value> = allowed
                 .iter()
-                .filter(|v| holds(v))
-                .filter(|v| {
-                    v.as_str()
-                        .is_some_and(|verb| kernel.may_call(reg, verb, &agent.id))
-                })
+                .filter(|v| line_holds(line, v) && theirs.is_some_and(|l| line_holds(l, v)))
                 .cloned()
                 .collect();
             if !verbs.is_empty() {
@@ -827,6 +819,16 @@ fn asker_lines(
         }
     }
     out
+}
+
+/// Does a written `line` hold the verb `v`: an `update` line calls every verb, a `call` line
+/// its own (or `*`).
+fn line_holds(line: &Value, v: &Value) -> bool {
+    line.get("update").is_some()
+        || line
+            .get("call")
+            .and_then(Value::as_array)
+            .is_some_and(|c| c.contains(v) || c.contains(&json!("*")))
 }
 
 /// The child's `can`: its bundle's lines from the rules, `$provider` and `$store` made the

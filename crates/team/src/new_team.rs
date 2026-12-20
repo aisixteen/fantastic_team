@@ -752,6 +752,8 @@ mod tests {
             json!({"call": ["run", "start", "status", "tail", "grep", "output", "write", "resize", "interrupt", "stop"]})
         );
         assert_eq!(wm["can"][WORKER_FILES], json!({"call": ["read", "write"]}));
+        // the lead's line on the stock file bridge is not the team's: the registry holds none
+        assert!(wm["can"].get(FILES).is_none(), "{wm:?}");
         assert_eq!(
             wm["can"][MEMORY],
             json!({"call": ["append", "read", "search"]})

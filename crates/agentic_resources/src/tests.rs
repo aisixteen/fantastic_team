@@ -931,6 +931,29 @@ async fn an_asker_with_no_exec_line_gives_its_child_none() {
     }
 }
 
+/// The registry hands out only a line its own written lines hold: an exec of the same bundle
+/// that its create line on the root merely reaches (a stock one) is not handed out, though the
+/// asker holds a line on it; its line on the team's exec is.
+#[tokio::test]
+async fn a_line_on_an_exec_the_registry_holds_no_line_on_is_not_handed_out() {
+    let tmp = TempDir::new().unwrap();
+    let (r, worker_exec, _) = exec_rig(&tmp, &["run", "tail", "stop"]).await;
+    let stock = uid(&tmp, "stock_exec");
+    create(
+        &r.kernel,
+        json!({"handler_module": "exec_bridge.tools", "id": stock}),
+    )
+    .await;
+    let lead = &r.callers[0];
+    let line = json!({"call": ["run", "tail", "stop"]});
+    hold(&r, lead, &worker_exec, line.clone()).await;
+    hold(&r, lead, &stock, line.clone()).await;
+    let w = id_of(&r.create_as(lead, json!({"bundle": "writer"})).await);
+    let can = r.meta(&w)["can"].clone();
+    assert_eq!(can[worker_exec.as_str()], line, "{w}: {can}");
+    assert!(can.get(stock.as_str()).is_none(), "{w}: {can}");
+}
+
 /// Two sub-leads of one lead: each makes, calls and deletes in its own subtree only.
 #[tokio::test]
 async fn a_sub_lead_reaches_no_sibling_nor_its_children() {
