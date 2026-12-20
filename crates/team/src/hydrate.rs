@@ -119,7 +119,7 @@ mod tests {
         (TASKS, DEFAULT_ROOT_ID),
         (WORKER_EXEC, DEFAULT_ROOT_ID),
         (WORKER_FILES, DEFAULT_ROOT_ID),
-        ("github_credentials", "cli_credentials"),
+        ("github_credentials", DEFAULT_ROOT_ID),
     ];
 
     /// The agents of `doc` with their parents and records, parents first.
@@ -166,9 +166,9 @@ mod tests {
         walk(&doc["agents"], DEFAULT_ROOT_ID, &mut out);
         let got: Vec<(&str, &str)> = out.iter().map(|(i, p, _)| (*i, *p)).collect();
         assert_eq!(got, TREE);
-        // disk position is the parent; the top entries: the root (the team's agents beneath it),
-        // a stock agent it places the team's agents beneath (`cli_credentials`), and the stock
-        // bundles it adds the team's lines to, selected by bundle (base#1271), never by id
+        // disk position is the parent; the top entries: the root, twice (the team's agents, then
+        // the connector's key store beside the stock ones), and the stock bundles it adds the
+        // team's lines to, selected by bundle (base#1271), never by id
         assert!(out.iter().all(|(_, _, r)| !r.contains_key("parent_id")));
         let parents: Vec<String> = doc["agents"]
             .as_array()
@@ -184,7 +184,7 @@ mod tests {
             parents,
             [
                 "@root",
-                "cli_credentials",
+                "@root",
                 "bundle: web_ws.tools",
                 "bundle: web.tools",
                 "bundle: web_mcp.tools"

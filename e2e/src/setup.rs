@@ -15,7 +15,7 @@ use serde_json::{json, Map, Value};
 
 /// The CLI's key store (the stock tree's): the model's and the forge's refs.
 pub const KEYS: &str = "cli_credentials";
-/// The connector's own key store (the team's), under [`KEYS`].
+/// The connector's own key store (the team's), at the top beside [`KEYS`].
 pub const GITHUB_KEYS: &str = "github_credentials";
 /// The ref of the connector's forge key on [`GITHUB_KEYS`].
 pub const GITHUB_REF: &str = "github";

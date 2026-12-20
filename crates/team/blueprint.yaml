@@ -3,9 +3,8 @@
 # `src/tui/blueprint.yaml`) and written ONCE, at the first run: `fantastic_tui::seed_dir_with`
 # writes it after fantastic's stock tree, ids as written. Disk position is the parent
 # (nesting under `agents:`); no entry carries `parent_id`. `'@root'` writes the team's agents at
-# the top, beside the stock ones (the person is outside the kernel: no `user` agent, base#1270);
-# `cli_credentials` is a PARENT entry: the stock blueprint wrote it, so the team goes beneath it
-# (`agents`). A `bundle:` entry patches the stock agents of that bundle (base#1271): its `can`
+# the top, beside the stock ones (the person is outside the kernel: no `user` agent, base#1270).
+# A `bundle:` entry patches the stock agents of that bundle (base#1271): its `can`
 # lines are added to each, never naming a stock agent by its id. `@root` in a line names the
 # kernel's root. Every later run rehydrates from
 # disk (the fs loader is the root loader) and never reads this file again, exactly as for
@@ -36,9 +35,8 @@
 #   +-- tasks                the task registry: the tasks, pulled from the tracker (`github`)
 #   +-- worker_exec          the worker's restricted exec (at the top, outside the lead's tree)
 #   +-- worker_files         the worker's file bridge on the work folder (the same)
-#   +-- cli_credentials      (stock; parent entry)
-#       +-- github_credentials the connector's GitHub credential (GH_TOKEN, env ref): a key
-#                              store stays out of the team's tree
+#   +-- github_credentials   the connector's GitHub credential (GH_TOKEN, env ref), beside the
+#                            stock key stores: a key store stays out of the team's tree
 #
 # The page is fantastic's own canvas page (`web/canvas_page`, `kernels | agents | canvas`), served by the
 # stock `web` host and its stock leg `canvas_ws`; the team has no page agent and no leg of its own. The
@@ -246,7 +244,9 @@ agents:
     root: '@work'
     allow:
     - .
-- id: cli_credentials
+# THE CONNECTOR'S KEY STORE, at the top beside the stock key stores (`page_credentials`,
+# `cli_credentials`), outside the team's tree: the connector holds its `get` line on it.
+- id: '@root'
   agents:
   - id: github_credentials
     # the github connector's credential by env ref (#303): a personal token read from GH_TOKEN

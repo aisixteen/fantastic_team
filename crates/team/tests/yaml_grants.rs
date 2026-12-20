@@ -195,9 +195,9 @@ fn assert_the_declared_lines(site: &Site) {
         github["can"]["github_credentials"],
         json!({"call": ["get"]})
     );
-    // the key store sits under the stock credential store, out of the team's tree
+    // the key store sits at the top beside the stock key stores, out of the team's tree
     assert_eq!(
-        site.record("cli_credentials/agents/github_credentials")["handler_module"],
+        site.record("github_credentials")["handler_module"],
         "credential_store.tools"
     );
 }
