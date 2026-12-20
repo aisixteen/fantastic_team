@@ -9,7 +9,6 @@
 
 use fantastic_team_e2e::prelude::*;
 use std::path::Path;
-use std::process::Command;
 
 const BRANCH: &str = "team/gadgets-1";
 const TITLE: &str = "Add notes";
@@ -18,21 +17,10 @@ const WORKER: &str = "w_gadgets";
 
 fantastic_team_e2e::probe!("second_repo_pair", body);
 
-/// `git <args>` in `cwd` with no user config; None when `cwd` is not there.
+/// The trimmed output of the lib's `git <args>` in `cwd`; None when `cwd` is not there.
 fn git(args: &[&str], cwd: &Path) -> Option<String> {
-    if !cwd.is_dir() {
-        return None;
-    }
-    let o = Command::new("git")
-        .args(args)
-        .current_dir(cwd)
-        .env_clear()
-        .env("PATH", fantastic_team_e2e::path_var())
-        .env("HOME", "/nonexistent")
-        .env("GIT_CONFIG_NOSYSTEM", "1")
-        .output()
-        .ok()?;
-    Some(String::from_utf8_lossy(&o.stdout).trim().to_string())
+    cwd.is_dir()
+        .then(|| cli::git(cwd, args).1.trim().to_string())
 }
 
 async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
