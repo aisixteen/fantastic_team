@@ -18,11 +18,34 @@ async fn pr_numbers(t: &TeamCtx) -> Vec<u64> {
         .collect()
 }
 
+/// Whether the records the setup wrote are on disk: the provider's endpoint, the forge
+/// connector's forge and repo, and the lead's model. The kernel writes a record BEHIND its reply
+/// to the update (its writer drains a moment later), so a kill -9 under load can land first and
+/// the restart reads the shipped record (the connector's repos without the run's repo).
+fn set_up_on_disk(t: &TeamCtx) -> bool {
+    let disk = t.team().disk_records();
+    let rec = |id: &str| disk.get(id).cloned().unwrap_or_default();
+    let var = |k: &str| t.vars.get(k).cloned().unwrap_or_default();
+    let endpoint = t.plug.ai_record().get("endpoint").cloned().unwrap_or_default();
+    let (provider, github, lead) = (rec(PROVIDER), rec("github"), rec(LEAD));
+    !endpoint.is_null()
+        && provider["endpoint"] == endpoint
+        && github["api_url"] == var("forge_url").as_str()
+        && github["repos"].as_array().is_some_and(|r| r.iter().any(|x| x == REPO))
+        && lead["model"] == var("model_name").as_str()
+}
+
 async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     cli::boot(t, Boot::default()).await?;
     let played = cli::hand_over(t, "Open the draft pull request of team/issue-1.", 120.0, None, Some(2)).await;
     v.check("the first message played its pr_create and its done", played, format!("served {}", t.model().served()));
     v.check("the forge recorded one POST /pulls", t.forge.pulls().len() == 1, format!("{}", t.forge.pulls().len()));
+    // the kill lands once the setup's records are on disk: a file event resumes the wait
+    let state = t.team().state();
+    let landed = fantastic_e2e::fswatch::until(&state, || set_up_on_disk(t), 60.0).await;
+    let disk = t.team().disk_records();
+    let field = |id: &str, k: &str| disk.get(id).map_or(Value::Null, |r| r[k].clone());
+    v.check("the records the setup wrote are on disk before the kill", landed, format!("provider endpoint {} · github api_url {} repos {} · lead model {}", field(PROVIDER, "endpoint"), field("github", "api_url"), field("github", "repos"), field(LEAD, "model")));
     let code = t.team_mut().kill().await;
     v.check("the team was killed (SIGKILL, no drain)", code == Some(-9), format!("{code:?}"));
     t.team_mut().start_headless().await?;
