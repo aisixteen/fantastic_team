@@ -6,7 +6,8 @@
 //! tree; on start fit shows the stock canvas first cell (the garage), highlighted in the list; a click on another
 //! agent shows it on the right in fit, each of the team's four views (the task registry, the cadencer,
 //! the github connector, the bundles registry) as the base renderer of its agent; each left column
-//! collapses and expands and the canvas takes the freed width; the light and the dark skin both draw;
+//! collapses and expands and the canvas takes the freed width; the page opens on the team's own skin and
+//! background (#490); the light and the dark skin both draw;
 //! the page logs no error. Every wait is a state of the page (a DOM fact), never a beat.
 
 use fantastic_e2e::browser::host_proc::Proc as HostProc;
@@ -129,6 +130,13 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     // 1: the kernel list draws and shows the current kernel (its row keyed `here`)
     let kernel = ui.until(30.0, || async { Ok(ui.kernels_list().rows().await?.iter().any(|k| k == "here")) }).await?;
     v.check("the kernel list draws and shows the current kernel", kernel, "");
+    // the team's look (#490): the page opens on the blueprint's picks, the `ember` skin and the
+    // `halftone` background (the background agent's pick, drawn on the page's background canvas)
+    let skinned = ui.until(30.0, || async { Ok(ui.skin().await?.as_deref() == Some("ember")) }).await?;
+    let bg = fantastic_e2e::browser::canvas::page_call(port, "canvas_root", "background", json!({"type": "reflect"}), 30.0).await.map_err(|e| e.to_string());
+    let picked = bg.as_ref().is_ok_and(|r| r["background"] == "halftone");
+    let drawn = ui.until(30.0, || async { Ok(ui.bg_drawn().await?.as_str() == Some("drawn")) }).await?;
+    v.check("the page opens on the team's look: the ember skin and the halftone background, drawn", skinned && picked && drawn, format!("{bg:?}"));
     // 2: the agent list draws the team tree
     let rows = ui.until(30.0, || async { ui.agents_list().row("lead").present().await }).await?;
     v.check("the agent list draws the team tree (the lead is a row)", rows, "");
