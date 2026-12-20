@@ -1,0 +1,10 @@
+id: issues_through_connector
+group: task
+title: 'The github connector creates an issue on the board, closes, reopens and edits it, and sets a board field, as the app; an epic stays open'
+runner: probe.rs
+runtimes: [rust]
+costs: free
+timeout: 180
+plug: scripted
+setup: provider_{{provider_shape}} team_forge
+hard_stop_minutes: 4
