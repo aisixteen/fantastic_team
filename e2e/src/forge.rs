@@ -877,7 +877,8 @@ fn api(root: &Path, st: &Arc<Mutex<State>>, token: &str, r: &Req) -> (u16, Value
         }
         return (200, json!({"errors": [{"message": "unknown"}]}));
     }
-    if let Some(r) = made_issue(st, &base, m, p, &body) {
+    // the made issues and the epic are the first repo's only: the second has no issue
+    if let Some(r) = first.then(|| made_issue(st, &base, m, p, &body)).flatten() {
         return r;
     }
     (404, json!({"message": "Not Found"}))
@@ -1269,5 +1270,27 @@ mod tests {
             ),
         );
         assert_eq!(code, 404, "the second repo has no issue");
+        let (code, _) = api(
+            root,
+            &st,
+            "tok",
+            &req(
+                "POST",
+                &format!("/repos/{SECOND_REPO}/issues"),
+                r#"{"title":"T","body":"b"}"#,
+            ),
+        );
+        assert_eq!(code, 404, "nor does it make one");
+        let (code, _) = api(
+            root,
+            &st,
+            "tok",
+            &req(
+                "GET",
+                &format!("/repos/{SECOND_REPO}/issues/{EPIC_NUMBER}"),
+                "",
+            ),
+        );
+        assert_eq!(code, 404, "the epic is the first repo's");
     }
 }
