@@ -1,13 +1,25 @@
 //! The look the team's own agents' views share: the parts of the design mock (header, chip,
 //! pill, section, key figure, table, bar), drawn with the base's skin tokens only, and a few pure
 //! helpers. A view is a template (`view.html`) with `{{agent}}` (the agent's id) and `{{helpers}}`
-//! (the shared script) in it; [`renderer`] makes the ES module the page's thin client mounts.
+//! (the shared script) in it, and its view-model (`view_vm.js` beside it: base's MVVM, its
+//! `@fantastic/client/vm.js` imported by the bare name the page's import map gives it); [`renderer`]
+//! makes the ES module the page's thin client mounts.
 #![deny(missing_docs)]
 
 /// The parts every view draws with, all on the skin's tokens.
 pub const COMPONENTS: &str = include_str!("components.css");
 /// The shared script: a `// pure` block (tested in node) and the small DOM helpers.
 pub const HELPERS: &str = include_str!("helpers.js");
+
+/// [`HELPERS`] cut after its pure block: (the pure helpers, the DOM helpers).
+fn helpers_split() -> (&'static str, &'static str) {
+    const END: &str = "// end pure\n";
+    let at = HELPERS
+        .find(END)
+        .expect("the helpers mark the end of their pure block")
+        + END.len();
+    HELPERS.split_at(at)
+}
 
 /// The page of a view: the style, then the template with its placeholders filled.
 pub fn page(template: &str, agent: &str) -> String {
@@ -30,19 +42,22 @@ fn shadow_css() -> String {
         .replace("body{overflow:auto;", ".view{overflow:auto;")
 }
 
-/// The renderer of an agent whose view is `template` (an ES module, `export function mount(ctx)`,
-/// what the page's thin client mounts): the template's markup is parsed into the host's body, its
-/// script runs inside `mount` on a `document` that reads the shadow root and a `fantastic` that
-/// is the agent's own `ctx.agent` (`send` calls its own verb `payload.type`, `watch` its events), `{{agent}}` is
-/// `ctx.id`, and `fill` gives any other placeholder (`"{{name}}"` as written, its text).
-pub fn renderer(template: &str, fill: &[(&str, &str)]) -> String {
+/// The renderer of an agent whose view is `template` and whose view-model is the module `model` (an
+/// ES module, `export function mount(ctx)`, what the page's thin client mounts). At its top level:
+/// the shared pure helpers, then `model` (its imports and exports as written: the view-model, its
+/// pure shaping). The template's markup is parsed into the host's body, its script runs inside
+/// `mount` (where `{{helpers}}` is the DOM helpers) on a `document` that reads the shadow root, and
+/// it hands `ctx.agent` to its view-model; `{{agent}}` is `ctx.id`, and `fill` gives any other
+/// placeholder of the script (`"{{name}}"` as written, its text).
+pub fn renderer(template: &str, model: &str, fill: &[(&str, &str)]) -> String {
     let open = template.find("<script>").expect("a view has a script");
     let close = template
         .rfind("</script>")
         .expect("a view closes its script");
     let markup = &template[..open];
+    let (pure, dom) = helpers_split();
     let mut script = template[open + "<script>".len()..close]
-        .replace("{{helpers}}", HELPERS)
+        .replace("{{helpers}}", dom)
         .replace("\"{{agent}}\"", "ctx.id");
     for (k, v) in fill {
         script = script.replace(k, v);
@@ -50,7 +65,8 @@ pub fn renderer(template: &str, fill: &[(&str, &str)]) -> String {
     let css = serde_json::to_string(&shadow_css()).expect("css is text");
     let markup = serde_json::to_string(markup).expect("markup is text");
     format!(
-        "// A team agent's view as a renderer: the markup and the script of its view.html, mounted in the host's shadow root.\n\
+        "// A team agent's view as a renderer: the shared pure helpers, its view-model, then the markup and the script of its view.html, mounted in the host's shadow root.\n\
+{pure}{model}\n\
 const CSS = {css};\n\
 const MARKUP = {markup};\n\
 export function mount(ctx) {{\n\
@@ -66,10 +82,6 @@ export function mount(ctx) {{\n\
     createElement: function (t) {{ return real.createElement(t); }},\n\
     createElementNS: function (n, t) {{ return real.createElementNS(n, t); }},\n\
     createTextNode: function (t) {{ return real.createTextNode(t); }}\n\
-  }};\n\
-  var fantastic = {{\n\
-    send: function (target, payload) {{ return ctx.agent.call(payload); }},\n\
-    watch: function (agent, cb) {{ return ctx.agent.on(cb); }}\n\
   }};\n\
 {script}\n\
 }}\n"
@@ -92,11 +104,22 @@ mod tests {
 
     #[test]
     fn the_renderer_mounts_the_markup_and_runs_the_script_on_the_agents_own_calls() {
-        let r = renderer("<b id=\"x\"></b><script>{{helpers}}\nvar AGENT = \"{{agent}}\"; var V = {{verbs}};</script>", &[("{{verbs}}", "[1]")]);
-        assert!(r.contains("export function mount(ctx)"));
+        let model = "import { ViewModel } from \"@fantastic/client/vm.js\";\nexport class XVM extends ViewModel {}\n";
+        let r = renderer(
+            "<b id=\"x\"></b><script>{{helpers}}\nvar AGENT = \"{{agent}}\"; var V = {{verbs}}; var vm = new XVM({ agent: ctx.agent });</script>",
+            model,
+            &[("{{verbs}}", "[1]")],
+        );
+        let mount = r.find("export function mount(ctx)").expect("a mount");
+        // the model and the pure helpers are the module's own, before mount; the DOM helpers are mount's
+        let at = |needle: &str| r.find(needle).unwrap_or_else(|| panic!("{needle} in {r}"));
+        assert!(at(model) < mount && at("function resultClass") < mount);
+        assert!(at("function h(tag, cls, text)") > mount);
         assert!(r.contains("var AGENT = ctx.id; var V = [1];"));
-        assert!(r.contains("function resultClass") && !r.contains("{{"));
-        assert!(r.contains("ctx.agent.call(payload)") && r.contains("ctx.agent.on(cb)"));
+        // the script runs in mount, its view-model on the agent's own calls (`ctx.agent`)
+        assert!(at("new XVM({ agent: ctx.agent })") > mount);
+        assert!(!r.contains("{{"));
+        assert!(!r.contains("fantastic.") && !r.contains("var fantastic"));
         assert!(!r.contains(":root") && !r.contains("html,body"));
     }
 }

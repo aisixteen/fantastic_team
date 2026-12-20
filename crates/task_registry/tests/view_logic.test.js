@@ -1,27 +1,15 @@
 // THE TASK REGISTRY VIEW'S PURE DATA SHAPING (team#351): the counts by state, the holders,
 // the grouped table rows with the done fold, the filters, the history and the last report
-// as texts. The view (`src/view.html`) keeps it in one `// pure` script block: it is read
-// here and run in a bare vm context, no DOM. Run: `node --test crates/task_registry/tests`.
+// as texts. They are the view-model module's (`src/view_vm.js`, beside `src/view.html`): read here
+// from the renderer module the registry serves, no DOM. Run: `node --test crates/task_registry/tests`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import vm from "node:vm";
+import { modelOf } from "../../agent_view/tests/views.mjs";
 
 const HTML = fileURLToPath(new URL("../src/view.html", import.meta.url));
-const src = readFileSync(HTML, "utf8");
-const from = src.indexOf("// pure\n");
-const to = src.indexOf("// end pure");
-assert.ok(from >= 0 && to > from, "the view marks its pure block");
-
-const ctx = vm.createContext({});
-vm.runInContext(
-  `${src.slice(from, to)}\nthis.api = { STATES, GROUP_ORDER, LEGEND_ORDER, DONE_SHOWN, stateOf, holderText, holderKey, taskList, countsOf, holdersOf,
-  subline, kpiTasks, kpiHolders, legendRows, filterTasks, holderOptions, groupedRows, clockText, historyRows, reportOf, versionRows, errorText };`,
-  ctx,
-);
-const api = ctx.api;
-// the vm's objects are of another realm: compare them as plain JSON
+const api = await modelOf(HTML);
+// compare the shaping as plain JSON
 const plain = (x) => JSON.parse(JSON.stringify(x));
 
 const task = (id, status, holder, extra = {}) => Object.assign({ id, source: "gh:o/r#" + id, status, holder }, extra);

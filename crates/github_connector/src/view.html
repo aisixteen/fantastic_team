@@ -2,103 +2,63 @@
 <div class="pg" id="pg"></div>
 <script>
 {{helpers}}
-// pure (github)
-// the chip of an auth mode: its text and class (an unusable credential stops the team)
-function authChip(auth) {
-  var m = auth && typeof auth.mode === "string" ? auth.mode : "";
-  if (m === "app" || m === "personal") return { text: "auth: " + m, cls: "ok" };
-  if (m === "local") return { text: "auth: local", cls: "warn" };
-  if (m === "invalid") return { text: "auth: invalid", cls: "bad" };
-  return { text: "auth: unknown", cls: "" };
-}
-// the kept calls come oldest first; the table shows the newest first
-function newestFirst(calls) {
-  return (Array.isArray(calls) ? calls : []).filter(function (c) { return c && typeof c === "object"; }).slice().reverse();
-}
-// "5 passed, 1 pending, 1 failed" from the check runs a pr_status reply lists
-function checksText(checks) {
-  var list = Array.isArray(checks) ? checks : [];
-  if (list.length === 0) return "none";
-  var failed = 0, pending = 0, passed = 0;
-  list.forEach(function (c) {
-    var con = c && c.conclusion;
-    if (c && c.status !== "completed") pending++;
-    else if (con === "success" || con === "neutral" || con === "skipped") passed++;
-    else failed++;
-  });
-  var out = [];
-  if (passed) out.push(passed + " passed");
-  if (pending) out.push(pending + " pending");
-  if (failed) out.push(failed + " failed");
-  return out.join(", ");
-}
-// the credentials line: what the connector's auth read says (its note, else its mode); the
-// credential's value is never in a reply, so never shown
-function credentialsText(auth) {
-  var note = auth && typeof auth.note === "string" ? auth.note : "";
-  if (note) return note;
-  var m = auth && typeof auth.mode === "string" ? auth.mode : "";
-  if (m === "app") return "an app id and key (the value is never shown)";
-  if (m === "personal") return "a personal token (the value is never shown)";
-  return "-";
-}
-function reviewText(state) { var s = txt(state).replace(/_/g, " "); return s === "" ? "-" : s; }
-function shortSha(sha) { return txt(sha).slice(0, 7) || "-"; }
-// the number an input holds, or null
-function prNumber(text) {
-  var t = String(text).trim();
-  var n = Number(t);
-  return t !== "" && isFinite(n) && n >= 1 && Math.floor(n) === n ? n : null;
-}
-// end pure
+// THE VIEW of the connector's view-model (`GithubVM`, `view_vm.js`): drawn whole in `view()` on each
+// change of what it reads, the lookup's answer in a `view()` of its own; the handlers only call its
+// commands. The parts the e2e driver reaches: the lookup's fields and button, each recent call's target.
+var PARTS = ["field.repo", "field.number", "button.look_up", "call.target"];
 // the connector's own verbs, filled when `reflect` is answered
 var VERBS = {{verbs}};
 var AGENT = "{{agent}}";
 var pg = document.getElementById("pg");
 var authChipEl = document.getElementById("auth");
-var lookup = { out: null, repo: "", number: "" };
+// a field of the view being typed in (the page's focus on an input)
+var vm = new GithubVM({ agent: ctx.agent, page: ctx.page, typing: function () { var a = document.activeElement; return !!a && a.tagName === "INPUT"; } });
+var boxOff = null;
 
 function kvRow(dl, k, valueNode) { put(dl, h("dt", null, k), put(h("dd"), valueNode)); }
 function renderLookup(box) {
   box.textContent = "";
-  var o = lookup.out;
+  var o = vm.lookup.value;
   if (!o) return;
-  if (o.error) { put(box, h("div", "err", "No answer: " + txt(o.error))); return; }
+  if (o.error) { put(box, h("div", "err", o.error)); return; }
   var dl = h("dl", "kv");
-  var st = put(h("span"), pillOf(txt(o.state) || "-"));
-  if (o.draft === true) put(st, document.createTextNode(" "), pillOf("draft"));
+  var st = put(h("span"), pillOf(o.state));
+  if (o.draft) put(st, document.createTextNode(" "), pillOf("draft"));
   kvRow(dl, "state", st);
-  kvRow(dl, "head", h("span", "m", shortSha(o.head_sha)));
-  kvRow(dl, "checks", h("span", null, checksText(o.checks)));
-  kvRow(dl, "review", h("span", null, reviewText(o.review_state)));
+  kvRow(dl, "head", h("span", "m", o.head));
+  kvRow(dl, "checks", h("span", null, o.checks));
+  kvRow(dl, "review", h("span", null, o.review));
   put(box, dl);
 }
 function prSection() {
   var sec = section("Pull request", "pr_status");
   var inn = h("div", "in");
   var row = h("div", "row2");
+  // the fields show what was typed (a redraw keeps it); typing redraws nothing
   var rf = h("label", "fld"), ri = h("input", "wide");
-  ri.setAttribute("aria-label", "repo"); ri.value = lookup.repo; ri.placeholder = "owner/name";
+  ri.setAttribute("aria-label", "repo"); ri.value = untracked(function () { return vm.repo.value; }); ri.placeholder = "owner/name";
+  ri.dataset.part = "field.repo";
   var nf = h("label", "fld"), ni = h("input");
-  ni.setAttribute("aria-label", "pull request number"); ni.value = lookup.number; ni.inputMode = "numeric";
-  var go = h("button", "btn", "Look up");
-  var box = h("div", "col");
-  go.addEventListener("click", function () {
-    lookup.repo = ri.value.trim(); lookup.number = ni.value;
-    var n = prNumber(ni.value);
-    if (lookup.repo === "" || n === null) { lookup.out = { error: "give a repo and a pull request number" }; renderLookup(box); return; }
-    call(AGENT, { type: "pr_status", repo: lookup.repo, number: n }).then(function (r) {
-      lookup.out = r || { error: "the connector does not answer" };
-      renderLookup(box);
-    });
+  ni.setAttribute("aria-label", "pull request number"); ni.value = untracked(function () { return vm.number.value; }); ni.inputMode = "numeric";
+  ni.dataset.part = "field.number";
+  ["input", "change"].forEach(function (type) {
+    ri.addEventListener(type, function () { vm.setRepo(ri.value); });
+    ni.addEventListener(type, function () { vm.setNumber(ni.value); });
   });
+  var go = h("button", "btn", "Look up");
+  go.dataset.part = "button.look_up";
+  go.addEventListener("click", function () { vm.lookUp(); });
+  var box = h("div", "col");
   put(row, put(rf, h("small", null, "repo"), ri), put(nf, h("small", null, "#"), ni), go);
   put(inn, row, box);
-  renderLookup(box);
+  if (boxOff) boxOff();
+  boxOff = view(box, vm, renderLookup);
   return put(sec, inn);
 }
-function render(r) {
-  var chip = authChip(r.auth);
+function render() {
+  if (vm.loading.value) return;
+  if (!vm.answered.value) { pg.textContent = ""; put(pg, h("div", "err", "The connector does not answer.")); return; }
+  var chip = vm.chip.value;
   authChipEl.textContent = chip.text;
   authChipEl.className = "chip " + chip.cls;
   var focus = document.activeElement && document.activeElement.getAttribute ? document.activeElement.getAttribute("aria-label") : null;
@@ -110,19 +70,21 @@ function render(r) {
   var idn = section("Identity and auth", "reflect.auth · repos · api_url");
   var dl = h("dl", "kv");
   var allow = h("span");
-  (Array.isArray(r.repos) ? r.repos : []).forEach(function (x) { put(allow, pillOf(txt(x)), document.createTextNode(" ")); });
+  vm.allowlist.value.forEach(function (x) { put(allow, pillOf(x), document.createTextNode(" ")); });
   kvRow(dl, "allowlist", allow);
-  kvRow(dl, "api url", h("span", "m", txt(r.api_url) || "-"));
-  kvRow(dl, "credentials", h("span", "t2", credentialsText(r.auth)));
+  kvRow(dl, "api url", h("span", "m", vm.apiUrl.value));
+  kvRow(dl, "credentials", h("span", "t2", vm.credentials.value));
   put(idn, put(h("div", "in"), dl));
 
-  var calls = newestFirst(r.recent_calls);
+  var calls = vm.calls.value;
   var rc = section("Recent calls", "reflect.recent_calls (last 50)", "newest first");
   var tbl = h("div", "tbl");
   tbl.style.setProperty("--c", "1fr 1.7fr 74px");
   put(tbl, put(h("div", "tr th"), h("span", null, "verb"), h("span", null, "target"), h("span", null, "result")));
   calls.forEach(function (c) {
-    put(tbl, put(h("div", "tr"), h("span", "m ell", txt(c.verb)), h("span", "m t2 ell", txt(c.target) || "-"), pillOf(txt(c.result), resultClass(c.result))));
+    var target = h("span", "m t2 ell", c.target);
+    target.dataset.part = "call.target";
+    put(tbl, put(h("div", "tr"), h("span", "m ell", c.verb), target, pillOf(c.result, c.cls)));
   });
   if (calls.length === 0) put(tbl, h("div", "empty", "No calls yet."));
   put(rc, tbl);
@@ -138,23 +100,8 @@ function render(r) {
   put(pg, put(h("div", "two"), left, right));
   if (focus) { var again = pg.querySelector('[aria-label="' + focus + '"]'); if (again) again.focus(); }
 }
-function refresh() {
-  return call(AGENT, { type: "reflect" }).then(function (r) {
-    if (!r || r.error) { pg.textContent = ""; put(pg, h("div", "err", "The connector does not answer.")); return; }
-    render(r);
-  });
-}
-refresh();
-// the connector publishes `call_served` on its own id after each call it serves (the recent calls,
-// the rate and the auth it read): re-read then, never on a timer. A field being typed is not
-// redrawn under the cursor: the read waits until it is left.
-// This view's own pr_status lookup is a served call too: it brings one `call_served` and one
-// reflect after it; reflect publishes nothing, so it ends there (one repeat, no loop).
-var stale = false;
-follow(AGENT, ["call_served"], function () {
-  var a = document.activeElement;
-  if (a && a.tagName === "INPUT") { stale = true; return; }
-  refresh();
-});
-pg.addEventListener("focusout", function () { if (stale) { stale = false; refresh(); } });
+var off = view(pg, vm, render);
+// a read that waited while a field was typed in is made once the field is left
+pg.addEventListener("focusout", function () { vm.left(); });
+return function () { off(); if (boxOff) boxOff(); vm.dispose(); };
 </script>

@@ -58,6 +58,20 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
         .until(15.0, || async { Ok(page::attr(ui, CAD, FIELD, "data-e2e-old").await?.is_none() && page::value(ui, CAD, FIELD).await?.as_deref() == Some("45")) })
         .await?;
     v.check("a typed cadence sets it on the cadencer: the redrawn field reads 45", typed, "");
+    // each control as a person uses it, on the parts the view declares (the semantic driver): a field is marked first, so the
+    // cadencer's answer shows as the new field the redraw makes
+    for (part, text, what) in [("field.cadence", "90", "cadence"), ("field.stall_after", "120", "stall after")] {
+        let field = ui.cell(CAD).part(part);
+        field.eval("(e) => (e.setAttribute('data-e2e-old', '1'), true)").await?;
+        page::retype(ui, CAD, part, text).await?;
+        let redrawn = ui.until(15.0, || async { Ok(field.attr("data-e2e-old").await?.is_none() && field.value().await?.as_deref() == Some(text)) }).await?;
+        v.check(format!("{part}: {text} typed in the {what} field and left sets it on the cadencer: the redrawn field reads {text}"), redrawn, format!("{:?}", field.value().await?));
+    }
+    let digests = ui.cell(CAD).part("switch.enabled");
+    let was_on = digests.attr("aria-checked").await?.as_deref() == Some("true");
+    digests.click().await?;
+    let off = ui.until(15.0, || async { Ok(digests.attr("aria-checked").await?.as_deref() == Some("false")) }).await?;
+    v.check("switch.enabled: a click on Digests on sets it off on the cadencer: the redrawn switch reads off", was_on && off, format!("was on: {was_on}"));
 
     // ---- the GitHub connector ----
     let opened = page::open_agent(ui, GH).await?;
@@ -77,6 +91,17 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
         })
         .await?;
     v.check("the lookup shows as the newest of the connector's recent calls, without a reload", newest, format!("{:?}", page::texts(ui, GH, ".tbl .tr:not(.th)").await?));
+    // the lookup's two fields as a person types them, on the parts the view declares (the semantic driver): both differ from the
+    // lookup above, and the call the connector serves (its newest recent call) names the typed repo and number
+    page::retype(ui, GH, "field.repo", "o/gadgets").await?;
+    page::retype(ui, GH, "field.number", "8").await?;
+    ui.cell(GH).part("button.look_up").click().await?;
+    let target = ui.cell(GH).part("call.target");
+    ui.until(15.0, || async { Ok(target.text().await?.as_deref() == Some("o/gadgets#8")) }).await?;
+    let t = target.text().await?.unwrap_or_default();
+    let (repo, number) = t.split_once('#').unwrap_or((t.as_str(), ""));
+    v.check("field.repo: the repo typed in the lookup is the one the connector's newest call names (o/gadgets)", repo == "o/gadgets", &t);
+    v.check("field.number: the number typed in the lookup is the one the connector's newest call names (#8)", number == "8", &t);
 
     // ---- the bundles registry ----
     let opened = page::open_agent(ui, REG).await?;

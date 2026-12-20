@@ -1240,7 +1240,7 @@ async fn reflect_carries_the_html_view_with_its_two_read_calls() {
             refl.get("view").is_none(),
             "the registry is drawn by its renderer: {refl}"
         );
-        let bytes = team_agent_view::renderer(VIEW, &[]);
+        let bytes = team_agent_view::renderer(VIEW, VIEW_MODEL, &[]);
         assert!(
             bytes.contains("var ME = ctx.id;"),
             "the view knows its agent"
@@ -1376,7 +1376,7 @@ async fn a_pull_that_creates_tasks_publishes_them_once_and_an_empty_one_nothing(
 fn every_colour_of_the_view_is_a_token() {
     // the page passes the skin: the renderer carries no token block, and the
     // registry's own stylesheet names only tokens, never a colour
-    let page = team_agent_view::renderer(VIEW, &[]);
+    let page = team_agent_view::renderer(VIEW, VIEW_MODEL, &[]);
     assert!(!page.contains(":root"), "the page carries no token block");
     let own_end = VIEW.find("</style>").expect("the view has a stylesheet");
     let own = &VIEW[..own_end];
@@ -1386,9 +1386,14 @@ fn every_colour_of_the_view_is_a_token() {
             "a literal colour ({literal}) in the view's own rules: {own}"
         );
     }
-    // the javascript's swatches are tokens too, and the shared helpers are in the page
+    // the javascript's swatches are tokens too (the view-model holds them), and the shared helpers
+    // are in the page
     let script = &VIEW[own_end..];
     assert!(!script.contains("rgb("), "a literal colour in the script");
+    assert!(
+        !VIEW_MODEL.contains("rgb(") && VIEW_MODEL.contains("var(--fc-color-status-ok)"),
+        "the view-model's swatches are tokens"
+    );
     assert!(page.contains("function resultClass") && !page.contains("{{helpers}}"));
 }
 

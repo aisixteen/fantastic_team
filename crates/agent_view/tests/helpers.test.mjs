@@ -1,10 +1,12 @@
-// The shared view helpers' pure block and the pure block of each view that uses them,
-// run in a bare vm context (no DOM). `node --test crates/agent_view/tests`.
+// The shared view helpers' pure block, run in a bare vm context (no DOM), and the pure shaping of each
+// view that uses them, read from the view-model module its renderer carries (`view_vm.js`).
+// `node --test crates/agent_view/tests`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
+import { modelOf } from "./views.mjs";
 
 const at = (rel) => fileURLToPath(new URL(rel, import.meta.url));
 const pureOf = (file, mark) => {
@@ -16,15 +18,14 @@ const pureOf = (file, mark) => {
 };
 const plain = (x) => JSON.parse(JSON.stringify(x));
 
-function load(file, mark, names) {
+function load(names) {
   const ctx = vm.createContext({});
   const shared = pureOf(at("../src/helpers.js"), "// pure\n");
-  const own = file ? pureOf(file, mark) : "";
-  vm.runInContext(`${shared}\n${own}\nthis.api = { ${names.join(", ")} };`, ctx);
+  vm.runInContext(`${shared}\nthis.api = { ${names.join(", ")} };`, ctx);
   return ctx.api;
 }
 
-const shared = load(null, "", ["txt", "count", "secText", "bytesText", "resultClass", "barParts", "isEvent"]);
+const shared = load(["txt", "count", "secText", "bytesText", "resultClass", "barParts", "isEvent"]);
 
 test("isEvent takes only the named events an agent publishes: a mirrored call or a refusal is none", () => {
   assert.equal(shared.isEvent({ type: "task_changed", task: "a" }, ["task_changed"]), true);
@@ -65,7 +66,7 @@ test("a bar keeps only the non-zero parts", () => {
   assert.deepEqual(plain(shared.barParts(undefined)), []);
 });
 
-const cad = load(at("../../team/src/cadencer/view.html"), "// pure (cadencer)", ["loadParts", "settingsOf", "wholeSeconds"]);
+const cad = await modelOf(at("../../team/src/cadencer/view.html"));
 
 test("cadencer load: a stalled worker is counted once, not as busy too", () => {
   const p = plain(cad.loadParts({ busy: 6, idle: 2, stalled: 1 }));
@@ -86,7 +87,7 @@ test("cadencer seconds fields take positive whole numbers only", () => {
   for (const bad of ["", "0", "-3", "1.5", "abc"]) assert.equal(cad.wholeSeconds(bad), null, bad);
 });
 
-const gh = load(at("../../github_connector/src/view.html"), "// pure (github)", ["authChip", "newestFirst", "checksText", "reviewText", "shortSha", "prNumber"]);
+const gh = await modelOf(at("../../github_connector/src/view.html"), { verbs: "[]" });
 
 test("github auth chip: a usable credential is ok, local amber, invalid red", () => {
   assert.deepEqual(plain(gh.authChip({ mode: "app" })), { text: "auth: app", cls: "ok" });
@@ -121,7 +122,7 @@ test("github review text, short sha and the number field", () => {
   for (const bad of ["", "0", "x", "1.5"]) assert.equal(gh.prNumber(bad), null, bad);
 });
 
-const res = load(at("../../agentic_resources/src/view.html"), "// pure (agentic_resources)", ["cardOf", "kindRows", "errorsText", "errorLine", "grantNames", "chosen"]);
+const res = await modelOf(at("../../agentic_resources/src/view.html"));
 
 test("resources: a kind's card is the registry's reflect of it, its lines the registry's rules", () => {
   const rules = { lines: { worker: { files: { call: ["read"] } } } };
