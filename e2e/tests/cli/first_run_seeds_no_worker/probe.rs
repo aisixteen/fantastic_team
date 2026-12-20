@@ -127,17 +127,13 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     .stdout(f.try_clone()?)
     .stderr(f);
     let mut proc = HostProc::spawn(&mut cmd)?;
-    // no event the probe can hold: the app makes the team in its own process and writes its
-    // channel; a short try, 60 s a failure guard
-    let end = fantastic_team_e2e::now() + 60.0;
-    let mut up = false;
-    while fantastic_team_e2e::now() < end && proc.exited().is_none() {
-        if team::channel(&folder).exists() && probe.agent_ids().await.iter().any(|i| i == "lead") {
-            up = true;
-            break;
-        }
-        fantastic_team_e2e::sleep(0.3).await;
-    }
+    // the app makes the team in its own process and opens its channel: a file event in the
+    // channel folder (base's `channel_watch`) resumes the wait, its exit ends it, 60 s a guard
+    let channel = team::channel(&folder);
+    let watch = fantastic_e2e::mcp::session::channel_watch(&folder.join(".fantastic"))?;
+    fantastic_e2e::fswatch::until(&watch, || proc.exited().is_some() || channel.exists(), 60.0)
+        .await;
+    let up = channel.exists() && probe.agent_ids().await.iter().any(|i| i == "lead");
     v.check(
         "the app's first run makes the team in an empty folder",
         up,
