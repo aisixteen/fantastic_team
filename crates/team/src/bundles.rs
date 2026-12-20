@@ -356,7 +356,8 @@ mod tests {
     }
 
     /// Base #952, decision C: the lead's text says who the person is (the page leg
-    /// `canvas_ws` and the TUI are the person, `mcp` a tool acting for the person), and
+    /// `canvas_ws` and the TUI's channel `tui` are the person, base#1260; `mcp` a tool acting
+    /// for the person), and
     /// its merge lines say what team #411/#412 shipped (the main lead's `merge` line, a
     /// merge the checks do not stop).
     #[test]
@@ -371,7 +372,7 @@ mod tests {
         for s in [
             "`[from canvas_ws]` is the person's",
             "The terminal app (the TUI) is the person too",
-            "arrives with no `[from …]` line",
+            "comes through its channel `tui`, headed `[from tui]`",
             "`mcp` is the coding CLI's leg, a tool acting for the person",
             "never refuse one as another agent's",
             "through the page, the TUI or `mcp`",
