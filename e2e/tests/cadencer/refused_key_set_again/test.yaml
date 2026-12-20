@@ -1,0 +1,10 @@
+id: refused_key_set_again
+group: cadencer
+title: 'A refused key, then the key set again on the running team: every agent, a lone lead included, resumes'
+runner: probe.rs
+runtimes: [rust]
+costs: free
+timeout: 240
+plug: scripted
+setup: provider_{{provider_shape}} team_forge team_bundles
+hard_stop_minutes: 6

@@ -76,6 +76,18 @@ One field is optional: the cadencer's `task_registry_id`, the task registry its 
 
 **GitHub auth.** With `GH_TOKEN` set, the blueprint's `github_credentials` store under the lead (`env: {token: GH_TOKEN}`) gives the connector a personal token, with no setup. For your own GitHub App, set the connector's credential record to `env: {app_id: VAR, private_key: VAR}` (PEM text or a .pem path). Without a credential the team works local only (worktrees, branches, commits) and every GitHub verb says so. Nothing pastes or stores a token.
 
+**A refused key, set again while the team runs (#450).** An agent reads its key from its store at every request, so a key set again reaches the running team with no restart, and the cadencer wakes the agents that stopped on it: a lead with no member under it (the team's tools beside it do not count) once every third beat while it holds a task, a stalled member through its lead's digest. A store that keeps the key (the `file` or `keychain` backend) takes the new one with `set`, on the ref the agent's `credentials` name:
+
+```sh
+fantastic_team send '{"target": "provider_keys", "payload": {"type": "set", "ref": "REF", "fields": {"api_key": "NEW_KEY"}}}'
+```
+
+A ref that names an environment variable (the `env` backend) takes no `set`, and a running team never sees a variable changed after its start. Move the ref to a store first, with its host, then `set` it as above (the value then sits in the OS keychain, or with `"backend": "file"` in a file only your user can read):
+
+```sh
+fantastic_team send '{"target": "kernel_state", "payload": {"type": "update_agent", "id": "provider_keys", "backend": "keychain", "refs": {"REF": {"host": "HOST"}}}}'
+```
+
 ## Lanes
 
 A lane is one worker template a team may start. Lanes differ in model, price, and the tools granted to them. Run several lanes at once, mix models, and compare them on the same tasks.
