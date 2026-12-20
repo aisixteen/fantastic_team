@@ -20,10 +20,11 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
         return Err(format!("the page is not served\n{}", tail(&t.team().log(), 800)).into());
     }
     // a lead makes its cadencer under itself: the CLI leg makes it there, with its settings
+    // (its own, for its whole scope: no per-lead list, team #491 E9)
     let made = team::create(
         t.team(),
         json!({"id": CAD, "parent_id": LEAD, "handler_module": "team_cadencer.tools",
-               "enabled": true, "cadence": 60, "stall_after": 300, "quiet": false, "off": ["m_ads"]}),
+               "enabled": true, "cadence": 60, "stall_after": 300, "quiet": false}),
     )
     .await;
     v.check("the cadencer is made under the lead, with its settings", made.is_ok(), format!("{made:?}"));
@@ -43,17 +44,12 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     let switches = page::texts(ui, CAD, "button[role=switch]").await?;
     let quiet_off = quiet_checked(ui).await? == Some("false".into());
     v.check("its two switches are drawn, quiet off as the record says", switches.len() == 2 && quiet_off, format!("{switches:?}"));
-    let off = page::texts(ui, CAD, "button[aria-label^=\"switch digests on for \"]").await?;
-    v.check("it lists the lead whose digests the record switches off (m_ads)", off == ["m_ads ×"], format!("{off:?}"));
     let stalled = page::texts(ui, CAD, ".leg > span").await?;
     v.check("its load legend names the stalled count, from the cadencer's own status", stalled.iter().any(|s| s.ends_with("stalled")), format!("{stalled:?}"));
 
     page::click(ui, CAD, "button[role=switch]", "Quiet").await?;
     let q = ui.until(15.0, || async { Ok(quiet_checked(ui).await? == Some("true".into())) }).await?;
     v.check("a click on Quiet sets it on the cadencer: the redrawn switch reads on", q, "");
-    page::click(ui, CAD, "button[aria-label^=\"switch digests on for \"]", "m_ads").await?;
-    let gone = ui.until(15.0, || async { Ok(page::texts(ui, CAD, "button[aria-label^=\"switch digests on for \"]").await?.is_empty()) }).await?;
-    v.check("a click on 'm_ads ×' switches m_ads's digests back on in the cadencer", gone, "");
     // the field is marked first: the cadencer's answer redraws the view, a new field holding 45
     const FIELD: &str = "input[aria-label=\"cadence\"]";
     page::mark(ui, CAD, FIELD).await?;
