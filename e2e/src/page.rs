@@ -44,10 +44,11 @@ impl Browser {
     /// # Errors
     /// No Chrome, or it did not attach.
     pub async fn open(run_dir: &Path, port: u16, w: u32, h: u32) -> Result<Self> {
-        let cdp = fantastic_e2e::host::free_port()?;
+        // Chrome picks its own debugging port (base#97): it writes it in its user-data dir
         let exe = chrome_path()?;
-        let argv = launch_argv(&exe, false, w, h, cdp, &run_dir.join("chrome"), &[]);
-        let mut chrome = Chrome::launch(argv, &run_dir.join("chrome.log"), cdp)?;
+        let user_data = run_dir.join("chrome");
+        let argv = launch_argv(&exe, false, w, h, &user_data, &[]);
+        let mut chrome = Chrome::launch(argv, &run_dir.join("chrome.log"), &user_data)?;
         let page = attach(&mut chrome, Duration::from_secs(30)).await?;
         page.keep_ws_log();
         page.open(&format!(
