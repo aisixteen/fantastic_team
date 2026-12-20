@@ -20,8 +20,6 @@ pub const GITHUB_KEYS: &str = "github_credentials";
 /// The ref of the connector's forge key on [`GITHUB_KEYS`].
 pub const GITHUB_REF: &str = "github";
 
-/// The create set a test lead holds on `user`: the test cards, a lead's scheduler and, as the
-/// shipped lead, the git agent (whose `can` it writes by this line).
 /// The test cards a lead may start, beside the shipped ones (the registry's `rules.create`).
 const LEAD_KINDS: [&str; 3] = ["remote_worker", "sublead", "remote_sublead"];
 
@@ -126,11 +124,11 @@ async fn cli_base(t: &mut TeamCtx) -> Result<()> {
     Ok(())
 }
 
-/// A cadencer beside the lead, with its line on the lead's tree.
+/// A cadencer beside the lead (at the top, under the root), with its line on the lead's tree.
 async fn cadencer(t: &mut TeamCtx) -> Result<()> {
     team::create(
         t.team(),
-        json!({"id": "cadencer", "parent_id": "user", "handler_module": "team_cadencer.tools",
+        json!({"id": "cadencer", "parent_id": team::ROOT, "handler_module": "team_cadencer.tools",
                "can": {LEAD: {"call": ["send", "status"]}}}),
     )
     .await?;
@@ -396,11 +394,12 @@ async fn by_lead(t: &TeamCtx, what: &str, turns: usize, made: &[(&str, &str)]) -
     }
 }
 
-/// A cadencer beside the lead that reads the registry and the tasks for its digests.
+/// A cadencer beside the lead (at the top, under the root) that reads the registry and the
+/// tasks for its digests.
 async fn bundles_cadencer(t: &mut TeamCtx) -> Result<()> {
     team::create(
         t.team(),
-        json!({"id": "cadencer", "parent_id": "user", "handler_module": "team_cadencer.tools",
+        json!({"id": "cadencer", "parent_id": team::ROOT, "handler_module": "team_cadencer.tools",
                "group_settings": {}, "bundles": "bundles", "task_registry_id": "tasks",
                "can": {LEAD: {"call": ["send", "status"]},
                        "tasks": {"call": ["list"]}, team::ROOT: {"call": ["reflect"]}}}),

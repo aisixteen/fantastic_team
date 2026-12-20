@@ -150,10 +150,7 @@ pub async fn boot_at(dir: &Path, seed: Seed, extras: &[Extra], web_port: Option<
         }
     }
     .unwrap_or_else(|e| panic!("seed {}: {e}", dir.display()));
-    let web = if dir
-        .join(".fantastic/agents/user/agents/web/agent.yaml")
-        .exists()
-    {
+    let web = if dir.join(".fantastic/agents/web/agent.yaml").exists() {
         Some(WEB_LOCK.lock().await)
     } else {
         None

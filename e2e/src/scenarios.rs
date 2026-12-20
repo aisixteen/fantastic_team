@@ -14,9 +14,14 @@ use regex::Regex;
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
 
-/// The precreated trees: (id, parent), parents first.
-pub const ONE_TWO: [(&str, &str); 3] = [("lead", "user"), ("w1", "lead"), ("w2", "lead")];
-pub const TREE: [(&str, &str); 4] = [("lead", "user"), ("s1", "lead"), ("w1", "s1"), ("w2", "s1")];
+/// The precreated trees: (id, parent), parents first; the lead sits at the top, under the root.
+pub const ONE_TWO: [(&str, &str); 3] = [("lead", team::ROOT), ("w1", "lead"), ("w2", "lead")];
+pub const TREE: [(&str, &str); 4] = [
+    ("lead", team::ROOT),
+    ("s1", "lead"),
+    ("w1", "s1"),
+    ("w2", "s1"),
+];
 
 /// A shape: id → (handler, parent).
 pub type Shape = BTreeMap<String, (String, String)>;
@@ -49,7 +54,7 @@ pub fn provider_there(t: &TeamCtx) -> Shape {
         PROVIDER.into(),
         hp(
             t.plug.ai_record()["handler_module"].as_str().unwrap_or(""),
-            "user",
+            team::ROOT,
         ),
     );
     m.insert(PROVIDER_STORE.into(), hp("ram_store.tools", PROVIDER));
@@ -97,8 +102,8 @@ pub async fn single_by_hand(
     )
     .await?;
     let mut expect = provider_there(t);
-    expect.insert(LEAD.into(), hp(LEAD_BUNDLE, "user"));
-    expect.insert("cadencer".into(), hp("team_cadencer.tools", "user"));
+    expect.insert(LEAD.into(), hp(LEAD_BUNDLE, team::ROOT));
+    expect.insert("cadencer".into(), hp("team_cadencer.tools", team::ROOT));
     fleet_there(
         v,
         t,
@@ -177,8 +182,8 @@ async fn registry_lead(
     t.vars
         .insert(RUNNING_AT_START.into(), start.len().to_string());
     let mut expect = provider_there(t);
-    expect.insert(LEAD.into(), hp(LEAD_BUNDLE, "user"));
-    expect.insert("bundles".into(), hp("agentic_resources.tools", "user"));
+    expect.insert(LEAD.into(), hp(LEAD_BUNDLE, team::ROOT));
+    expect.insert("bundles".into(), hp("agentic_resources.tools", team::ROOT));
     fleet_there(
         v,
         t,
@@ -367,7 +372,7 @@ pub async fn precreate(t: &mut TeamCtx, v: &mut V, expect: &[(&str, &str)]) -> R
         };
         shape.insert((*i).into(), hp(h, p));
     }
-    shape.insert("cadencer".into(), hp("team_cadencer.tools", "user"));
+    shape.insert("cadencer".into(), hp("team_cadencer.tools", team::ROOT));
     fleet_there(
         v,
         t,

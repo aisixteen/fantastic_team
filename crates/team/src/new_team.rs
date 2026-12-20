@@ -4,7 +4,7 @@
 //! name the tool agents by id in their grants (fantastic's import would give every agent a
 //! fresh id: `github` becomes `github_1`).
 //!
-//! The ids: the main lead [`LEAD`]; beside it, under `user`, the bundles registry [`BUNDLES`], the GitHub
+//! The ids: the main lead [`LEAD`]; beside it, at the top, the bundles registry [`BUNDLES`], the GitHub
 //! connector [`GITHUB`], the task registry [`TASKS`] (its tracker is the connector) and the
 //! worker's tools [`WORKER_EXEC`] and [`WORKER_FILES`]. The cards (the
 //! stock bundles, embedded meta bundles in [`crate::bundles`]) are the kernel's own: registered
@@ -28,18 +28,16 @@ pub const WORKER_EXEC: &str = "worker_exec";
 /// The worker's file bridge on the work folder.
 pub const WORKER_FILES: &str = "worker_files";
 
-/// The home agent the lead is made under.
-pub const PARENT: &str = "user";
-/// The home's AI store.
+/// The stock AI store.
 pub const MEMORY: &str = "memory";
-/// The home's file bridge.
+/// The stock file bridge on the work folder.
 pub const FILES: &str = "files";
 
 /// What the lead may call on the bundles registry (`create`, and `reflect`: the cards it may
 /// start). Who runs is base's `reflect {tree: "ids", handler_modules}`.
 pub const LEAD_BUNDLES_VERBS: [&str; 2] = ["create", "reflect"];
 
-/// What the lead may call on the home's `files`: `read`,
+/// What the lead may call on the stock `files`: `read`,
 /// and the verbs its `system_prompt_file` is read and followed with through its
 /// `file_bridge_id` (fantastic's ai_core `prompt_file.rs`: `read_stream` at :290, `watch_path`
 /// at :232 and :253, `unwatch_path` at :340, and the bridge `watch` at :239).
@@ -577,7 +575,7 @@ mod tests {
 
     /// Bundles mode: the lead holds the registry's verbs and no create line (the registry holds
     /// the team's one, and the root says position creates nothing), the registry reads the
-    /// cards, and the tasks agent's lines reach the home's store and the connector.
+    /// cards, and the tasks agent's lines reach the stock store and the connector.
     #[tokio::test(flavor = "multi_thread")]
     async fn bundles_mode_the_lead_holds_the_registry_and_no_create_line() {
         let (_dir, kernel) = team().await;
@@ -623,8 +621,9 @@ mod tests {
         // the root: no agent creates by position
         assert_eq!(shipped["root"]["position_creates"], json!(false));
         // and writes a git agent's `can`, its key store's line among them, by its create line
+        // (on the root: the team's agents sit at the top, base#1270)
         assert!(
-            shipped_lead["can"]["user"]["create"]["what"]
+            shipped_lead["can"]["@root"]["create"]["what"]
                 .get("team_git.tools")
                 .is_some(),
             "{shipped_lead}"
@@ -649,7 +648,7 @@ mod tests {
         };
         // the lead's one create line names the git and github connectors only: no AI agent
         assert_eq!(
-            lead["can"]["user"]["create"]["what"],
+            lead["can"][ROOT_ID]["create"]["what"],
             json!({"team_git.tools": {"*": "*"}, "team_github.tools": {"*": "*"}}),
             "{lead:?}"
         );

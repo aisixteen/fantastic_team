@@ -2032,7 +2032,7 @@ mod tests {
             .as_secs_f64()
     }
 
-    /// The registries of a created team, scripted: under `user`, project_lead `pl` with a
+    /// The registries of a created team, scripted: under the root, project_lead `pl` with a
     /// sub-lead `sub` (child `w1`) and workers `w2`, `w3`, and the cadencer `cad` under
     /// `cad_under` (`pl` unless a test moves it); it records every `send`.
     struct BundlesPeers {
@@ -2080,7 +2080,7 @@ mod tests {
                     json!({"tree": ["pl"]})
                 }
                 ("kernel", "reflect") => {
-                    let mut tree = json!({"id": "user", "children": [{"id": "pl", "children": [
+                    let mut tree = json!({"id": crate::tree::ROOT_ID, "children": [{"id": "pl", "children": [
                         {"id": "sub", "children": [{"id": "w1", "children": []}]},
                         {"id": "w2", "children": []},
                         {"id": "w3", "children": []}]}]});
@@ -2176,15 +2176,15 @@ mod tests {
             "the cadencer is not in its own digest: {sub}"
         );
         assert!(peers.sent_to("pl").is_empty(), "pl is above the scope");
-        // under `user` it serves both leads
+        // under the root it serves both leads
         let peers = BundlesPeers::new(json!({"tasks": [running("t1", "w1", 5.0)]}));
-        *peers.cad_under.lock().unwrap() = "user".into();
+        *peers.cad_under.lock().unwrap() = crate::tree::ROOT_ID.into();
         let b = bundles_inner(peers.clone());
         crate::peers::run(|n| beat_once(Arc::clone(&b), n)).await;
         assert!(peers.sent_to("pl").join("\n").contains("sub:"));
         assert!(peers.sent_to("sub").join("\n").contains("w1:"));
         assert!(
-            peers.sent_to("user").is_empty(),
+            peers.sent_to(crate::tree::ROOT_ID).is_empty(),
             "a digest goes to a lead only"
         );
     }

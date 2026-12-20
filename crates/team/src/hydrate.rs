@@ -107,17 +107,17 @@ mod tests {
     use serde_json::{json, Map};
     use std::collections::BTreeMap;
 
-    /// The blueprint's ids with their parents, in order.
+    /// The blueprint's ids with their parents, in order: the team's at the top, under the root.
     const TREE: [(&str, &str); 10] = [
-        (LEAD, "user"),
+        (LEAD, DEFAULT_ROOT_ID),
         ("git_credentials", LEAD),
-        ("provider", "user"),
+        ("provider", DEFAULT_ROOT_ID),
         ("provider_store", "provider"),
-        (GITHUB, "user"),
-        (BUNDLES, "user"),
-        (TASKS, "user"),
-        (WORKER_EXEC, "user"),
-        (WORKER_FILES, "user"),
+        (GITHUB, DEFAULT_ROOT_ID),
+        (BUNDLES, DEFAULT_ROOT_ID),
+        (TASKS, DEFAULT_ROOT_ID),
+        (WORKER_EXEC, DEFAULT_ROOT_ID),
+        (WORKER_FILES, DEFAULT_ROOT_ID),
         ("github_credentials", "cli_credentials"),
     ];
 
@@ -129,7 +129,11 @@ mod tests {
     ) {
         for e in list.as_array().into_iter().flatten() {
             let o = e.as_object().unwrap();
-            let id = o["id"].as_str().unwrap();
+            // `'@root'` writes its agents at the top, under the kernel's root
+            let id = match o["id"].as_str().unwrap() {
+                "@root" => DEFAULT_ROOT_ID,
+                id => id,
+            };
             // a parent entry (`id` and `agents`, no `handler_module`) names an agent the stock
             // tree wrote
             if o.contains_key("handler_module") {
@@ -157,8 +161,9 @@ mod tests {
         walk(&doc["agents"], DEFAULT_ROOT_ID, &mut out);
         let got: Vec<(&str, &str)> = out.iter().map(|(i, p, _)| (*i, *p)).collect();
         assert_eq!(got, TREE);
-        // disk position is the parent; every top entry names a stock agent: it places the team's
-        // agents beneath it (`user`, `cli_credentials`) or adds the team's lines to it
+        // disk position is the parent; the top entries: the root (the team's agents beneath it),
+        // and stock agents it places the team's agents beneath (`cli_credentials`) or adds the
+        // team's lines to
         assert!(out.iter().all(|(_, _, r)| !r.contains_key("parent_id")));
         let parents: Vec<&str> = doc["agents"]
             .as_array()
@@ -168,15 +173,7 @@ mod tests {
             .collect();
         assert_eq!(
             parents,
-            [
-                "user",
-                "cli_credentials",
-                "sidebar",
-                "agents",
-                "canvas_ws",
-                "web",
-                "mcp"
-            ]
+            ["@root", "cli_credentials", "canvas_ws", "web", "mcp"]
         );
         for e in doc["agents"].as_array().unwrap() {
             let keys: Vec<&String> = e.as_object().unwrap().keys().collect();
@@ -266,7 +263,6 @@ mod tests {
                 // `$self`) or the root, or an id the trees declare
                 let known = ids.contains(&target.as_str())
                     || [
-                        "user",
                         "prompt_file",
                         "memory",
                         "@root",
@@ -288,13 +284,9 @@ mod tests {
         if id == WS_ID {
             path.push(WEB_ID.to_string());
         }
-        while let Some((_, parent)) = TREE.iter().find(|(i, _)| *i == at) {
+        while let Some((_, parent)) = TREE.iter().find(|(i, p)| *i == at && *p != DEFAULT_ROOT_ID) {
             path.push(parent.to_string());
             at = parent;
-        }
-        // every top parent is the stock `user` or under it
-        if at != "user" {
-            path.push("user".into());
         }
         let mut p = dir.join(".fantastic/agents");
         for seg in path.iter().rev() {
@@ -358,8 +350,8 @@ mod tests {
     }
 
     /// FIRST RUN: a fresh directory gets every blueprint id on disk, under its parent, as
-    /// written, with the lines and the config the yaml says; the stock `user` and `web` get
-    /// the cap of the team's lines; a directory that has a kernel is not seeded again.
+    /// written, with the lines and the config the yaml says; the stock `web` gets the cap of
+    /// the team's lines; a directory that has a kernel is not seeded again.
     #[tokio::test(flavor = "multi_thread")]
     async fn the_first_run_seeds_the_fixed_ids_with_their_lines_and_config_from_the_yaml() {
         let dir = tempfile::TempDir::new().unwrap();
@@ -387,7 +379,7 @@ mod tests {
         // the lines and the config, by name
         let lead = disk_record(dir.path(), LEAD);
         assert_eq!(lead["memory_store_id"], "memory");
-        assert_eq!(lead["can"][DEFAULT_ROOT_ID], json!({"call": ["reflect"]}));
+        assert_eq!(lead["can"][DEFAULT_ROOT_ID]["call"], json!(["reflect"]));
         assert_eq!(
             lead["can"]["bundles"],
             json!({"call": crate::new_team::LEAD_BUNDLES_VERBS})
@@ -400,10 +392,6 @@ mod tests {
             disk_record(dir.path(), GITHUB)["can"]["github_credentials"],
             json!({"call": ["get"]})
         );
-        // the stock records, with the cap of the team's lines
-        let user = disk_record(dir.path(), "user");
-        assert_eq!(user["handler_module"], "user.tools");
-        assert_eq!(user["can"][DEFAULT_ROOT_ID], json!({"call": ["reflect"]}));
         // the page leg (the stock `canvas_ws`) holds the team's lines on the lead and its tools
         let leg = disk_record(dir.path(), WS_ID);
         assert_eq!(
@@ -501,7 +489,7 @@ mod tests {
         seed(dir.path()).unwrap();
         let port = free_port();
         boot_and_stop_on(dir.path(), port).await;
-        let stock = dir.path().join(".fantastic/agents/user/agents/exec");
+        let stock = dir.path().join(".fantastic/agents/exec");
         assert!(stock.is_dir());
         // deleted by the operator (the lines on a deleted id go with it)
         let k = boot_at(dir.path(), Seed::Team, &[], Some(port)).await;
@@ -554,9 +542,7 @@ mod tests {
         edit(on_disk(dir.path(), GITHUB), &|r| {
             r["repos"] = json!(["me/mine"])
         });
-        let files = dir
-            .path()
-            .join(".fantastic/agents/user/agents/files/agent.yaml");
+        let files = dir.path().join(".fantastic/agents/files/agent.yaml");
         edit(files, &|r| r["allow"] = json!(["docs"]));
         boot_and_stop_on(dir.path(), port).await;
         let live = boot_and_stop(dir.path()).await;
@@ -576,8 +562,7 @@ mod tests {
     }
 
     /// The lines on stock agents work from the records alone: the task registry's store
-    /// line, the page leg's inquiry line on `user` and the connector's key line (through
-    /// `user`, whose tree holds the store). An agent with no line is refused.
+    /// line and the connector's key line. An agent with no line is refused.
     #[tokio::test(flavor = "multi_thread")]
     async fn the_records_lines_on_stock_agents_are_admitted_and_nothing_else() {
         let dir = tempfile::TempDir::new().unwrap();
@@ -591,11 +576,7 @@ mod tests {
         )
         .await;
         assert!(r.get("error").is_none(), "tasks -> memory read: {r}");
-        for (who, target, verb) in [
-            (WORKER_EXEC, "memory", "read"),
-            (WS_ID, "memory", "read"),
-            (WS_ID, "user", "forward"),
-        ] {
+        for (who, target, verb) in [(WORKER_EXEC, "memory", "read"), (WS_ID, "memory", "read")] {
             let r = as_caller(&k, who, target, json!({"type": verb})).await;
             assert!(r.get("error").is_some(), "{who} -> {target} {verb}: {r}");
         }
@@ -614,10 +595,10 @@ mod tests {
         assert!(d.contains("its checks do not stop the merge"), "{d}");
     }
 
-    /// The lead's tools sit beside it under `user`, not under it: the lead reaches them only by
+    /// The lead's tools sit beside it at the top, not under it: the lead reaches them only by
     /// its written lines (never the connector's `merge`), holds no line on the connector's key
-    /// store, and the connector still reads its key (the cap is `user`'s tree). The page's leg
-    /// reaches each tool's renderer.
+    /// store, and the connector still reads its key (its own line; the root's tree holds the
+    /// store). The page's leg reaches each tool's renderer.
     #[tokio::test(flavor = "multi_thread")]
     async fn the_lead_calls_its_tools_by_its_lines_only() {
         let dir = tempfile::TempDir::new().unwrap();
@@ -730,7 +711,7 @@ mod tests {
             &k,
             "mcp",
             DEFAULT_ROOT_ID,
-            json!({"type": "create_agent", "parent_id": "user",
+            json!({"type": "create_agent", "parent_id": DEFAULT_ROOT_ID,
             "id": "shell", "handler_module": "exec_bridge.tools"}),
         )
         .await;
@@ -748,10 +729,9 @@ mod tests {
         k.stop().await;
     }
 
-    /// The worker's tools are children of `user`, outside the lead's tree: the page's leg holds
-    /// lines on the lead (and so its whole tree), and it may call none of their verbs (its stock
-    /// `answer_inquiry` line on `user` lets it read them, as base's reflect does). The lead holds
-    /// its own lines on them.
+    /// The worker's tools sit at the top, outside the lead's tree: the page's leg holds lines on
+    /// the lead (and so its whole tree), and it may call none of their verbs. The lead holds its
+    /// own lines on them.
     #[tokio::test(flavor = "multi_thread")]
     async fn the_page_leg_is_refused_on_the_workers_tools() {
         let dir = tempfile::TempDir::new().unwrap();

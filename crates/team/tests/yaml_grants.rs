@@ -127,15 +127,13 @@ impl Kernel {
 }
 
 impl Site {
-    /// The record at `rel` (under `.fantastic/agents/user/agents`, `""` for `user` itself), as
-    /// the stopped kernel left it on disk.
+    /// The record at `rel` (under `.fantastic/agents`), as the stopped kernel left it on disk.
     fn record(&self, rel: &str) -> Value {
-        let base = self.dir.join(".fantastic/agents/user");
-        let path = if rel.is_empty() {
-            base.join("agent.yaml")
-        } else {
-            base.join("agents").join(rel).join("agent.yaml")
-        };
+        let path = self
+            .dir
+            .join(".fantastic/agents")
+            .join(rel)
+            .join("agent.yaml");
         let text =
             std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
         serde_yaml::from_str(&text).unwrap()
@@ -179,22 +177,17 @@ fn assert_the_declared_lines(site: &Site) {
             "set"
         ])
     );
-    // the stock `web` above it holds the cap of each of the page leg's team lines, on `user`'s
+    // the stock `web` above it holds the cap of each of the page leg's team lines, on the root's
     // tree (the lead, tasks, github and bundles are in it)
     let web = site.record("web");
     for id in ["lead", "tasks", "github", "bundles"] {
         for v in leg["can"][id]["call"].as_array().unwrap() {
             assert!(
-                web["can"]["user"]["call"].as_array().unwrap().contains(v),
-                "web user {v} (for {id}): {web}"
+                web["can"][ROOT_ID]["call"].as_array().unwrap().contains(v),
+                "web {ROOT_ID} {v} (for {id}): {web}"
             );
         }
     }
-    // the stock `user` holds the root's reflect (the root is outside its tree)
-    assert_eq!(
-        site.record("")["can"][ROOT_ID],
-        json!({"call": ["reflect"]})
-    );
     let tasks = site.record("tasks");
     assert_eq!(tasks["can"]["memory"], json!({"call": ["append", "read"]}));
     let github = site.record("github");

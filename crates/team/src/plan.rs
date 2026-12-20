@@ -443,7 +443,7 @@ mod tests {
     /// its scope.
     fn scoped_peers() -> BundlesPeers {
         let mut p = bundles_peers();
-        p.reflect = json!({"tree": [{"id": "user", "children": [
+        p.reflect = json!({"tree": [{"id": crate::tree::ROOT_ID, "children": [
             {"id": "pl", "handler_module": "project_lead", "children": [
                 {"id": "w1", "handler_module": "worker", "children": []},
                 {"id": "cad", "handler_module": "team_cadencer.tools", "children": []},
@@ -757,7 +757,7 @@ mod tests {
         assert_eq!(ids, ["pl", "w1", "w2"]);
         assert!(rows[0]["parent"].is_null());
         assert_eq!(scope_of(&tree, "w1").unwrap()["id"], "pl");
-        assert_eq!(scope_of(&tree, "pl").unwrap()["id"], "user");
+        assert_eq!(scope_of(&tree, "pl").unwrap()["id"], crate::tree::ROOT_ID);
         assert!(scope_of(&tree, "nobody").is_none());
     }
 

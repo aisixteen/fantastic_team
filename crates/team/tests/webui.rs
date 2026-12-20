@@ -275,7 +275,7 @@ fn webui_port_serves_the_canvas_page_and_its_socket() {
     let (client, _) = get(port, "/canvas_page/file/client.min.js").unwrap();
     assert_eq!(client, 200);
     // the records the page needs are on disk: the host, its leg and its page (the stock tree's)
-    let web = dir.path().join(".fantastic/agents/user/agents/web");
+    let web = dir.path().join(".fantastic/agents/web");
     for rec in [
         "agent.yaml",
         "agents/canvas_page/agent.yaml",
@@ -383,11 +383,7 @@ fn a_kernel_already_running_here_refuses_webui() {
     );
     // The refusal wrote nothing into the running team's records: its web host does not
     // name the refused command's port.
-    let rec = std::fs::read_to_string(
-        dir.path()
-            .join(".fantastic/agents/user/agents/web/agent.yaml"),
-    )
-    .unwrap();
+    let rec = std::fs::read_to_string(dir.path().join(".fantastic/agents/web/agent.yaml")).unwrap();
     assert!(!rec.contains(&format!("port: {other}")), "{rec}");
     // And the team still serves. The refused start is over; the question is whether the
     // running team answers, which `wait_page_within` asks until it does or the limit
