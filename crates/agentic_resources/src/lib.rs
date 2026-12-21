@@ -606,7 +606,8 @@ const CHAT_FIELDS: [&str; 4] = [
 /// The child's chat record: an AI chat (its bundle's base, `ai_chat.tools`) that
 /// completes through `provider_id` on `model`. `provider` and `model` in the create name
 /// them; absent, the asker's own (an AI asker is a chat with a `provider_id`); no
-/// `model` anywhere, the provider's default. A caller that is no chat (the operator, a
+/// `model` anywhere, the provider's default. On the asker's model it writes its calls in the
+/// asker's `call_form`. A caller that is no chat (the operator, a
 /// tool) names the `provider`.
 fn chat_of(
     kernel: &Kernel,
@@ -647,7 +648,14 @@ fn chat_of(
         fantastic_ai::remote_provider::PROVIDER_FIELD.into(),
         json!(provider),
     );
-    if let Some(m) = a.model.clone().or_else(|| own("model")) {
+    let model = a.model.clone().or_else(|| own("model"));
+    // the form the asker's model writes its calls in goes with that model, and only with it
+    if model == own("model") {
+        if let Some(form) = own(fantastic_ai::dialect::CALL_FORM) {
+            out.insert(fantastic_ai::dialect::CALL_FORM.into(), json!(form));
+        }
+    }
+    if let Some(m) = model {
         out.insert("model".into(), json!(m));
     }
     Ok(out)

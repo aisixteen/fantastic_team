@@ -680,6 +680,40 @@ async fn create_runs_the_model_the_asker_names() {
     assert_eq!(bad["reason"], "bad_arg", "{bad}");
 }
 
+/// The form a chat's model writes its calls in goes with the model: a child on its asker's model
+/// takes the asker's form, and so does that child's own child; one on another model does not.
+#[tokio::test]
+async fn a_child_on_its_askers_model_writes_its_calls_in_the_askers_form() {
+    let tmp = TempDir::new().unwrap();
+    let r = rig(
+        &tmp,
+        &["lead"],
+        &[("sublead.md", SUBLEAD), ("writer.md", WRITER)],
+    )
+    .await;
+    let lead = &r.callers[0];
+    let form = |id: &str| r.meta(id).get(fantastic_ai::dialect::CALL_FORM).cloned();
+    let plain = id_of(&r.create_as(lead, json!({"bundle": "writer"})).await);
+    assert_eq!(form(&plain), None, "the asker names none");
+    let mut patch = Map::new();
+    patch.insert(fantastic_ai::dialect::CALL_FORM.into(), json!("xml"));
+    fantastic_kernel::test_support::update(&r.kernel, &AgentId::from(lead.as_str()), patch);
+    let sub = id_of(&r.create_as(lead, json!({"bundle": "sublead"})).await);
+    assert_eq!(form(&sub), Some(json!("xml")));
+    let under = id_of(&r.create_as(&sub, json!({"bundle": "writer"})).await);
+    assert_eq!(form(&under), Some(json!("xml")), "a child's child too");
+    let named = id_of(
+        &r.create_as(lead, json!({"bundle": "writer", "model": "m1"}))
+            .await,
+    );
+    assert_eq!(form(&named), Some(json!("xml")), "the asker's model, named");
+    let other = id_of(
+        &r.create_as(lead, json!({"bundle": "writer", "model": "m2"}))
+            .await,
+    );
+    assert_eq!(form(&other), None, "another model's form is not known here");
+}
+
 #[tokio::test]
 async fn a_created_lead_starts_what_the_rules_let_its_bundle_start() {
     let tmp = TempDir::new().unwrap();
