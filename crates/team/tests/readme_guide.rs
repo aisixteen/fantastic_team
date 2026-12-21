@@ -222,6 +222,34 @@ fn install_guide_names_the_gh_token_env_ref() {
     );
 }
 
+/// The lead the team ships holds the connector's `merge`, which reads no review: each guide that
+/// speaks of merging says so, and names what does hold a merge back.
+#[test]
+fn the_guides_say_the_main_lead_can_merge() {
+    let blueprint = fs::read_to_string(root().join("crates/team/blueprint.yaml")).unwrap();
+    assert!(blueprint
+        .lines()
+        .any(|l| l.trim_start().starts_with("github: {call: [") && l.contains("merge]")));
+    for doc in [
+        "README.md",
+        "SECURITY.md",
+        "CONTRIBUTING.md",
+        "docs/install.md",
+        "docs/ai-readme.md",
+        "docs/security-review.md",
+    ] {
+        let text = fs::read_to_string(root().join(doc)).unwrap();
+        // a paragraph, however its lines are wrapped
+        assert!(
+            text.split("\n\n").flat_map(|p| p.split("\n- ")).any(|p| {
+                let p = p.split_whitespace().collect::<Vec<_>>().join(" ");
+                p.contains("main lead") && p.contains("`merge`") && p.contains("branch protection")
+            }),
+            "{doc} does not say that the main lead can merge and that branch protection is what requires an approval"
+        );
+    }
+}
+
 /// The shell test scripts CI's units job runs: the `sh tests/*.sh` lines of ci.yml.
 fn ci_shell_tests() -> Vec<String> {
     let ci = fs::read_to_string(root().join(".github/workflows/ci.yml")).expect("ci.yml");

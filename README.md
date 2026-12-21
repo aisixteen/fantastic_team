@@ -2,11 +2,11 @@
 
 Program: `fantastic_team`. The long install guide is docs/install.md.
 
-**A software factory on [fantastic](https://github.com/aisixteen/fantastic).** Work comes in as a queue of tasks (an issue, a bug, a feature request). A lead plans and splits each task, workers do the parts in parallel on isolated branches and worktrees, checks and tests run, and the result goes to git or GitHub as a pull request. A human reviews and merges. Any model, self-hosted. You come back to done work, not to a chat.
+**A software factory on [fantastic](https://github.com/aisixteen/fantastic).** Work comes in as a queue of tasks (an issue, a bug, a feature request). A lead plans and splits each task, workers do the parts in parallel on isolated branches and worktrees, checks and tests run, and the result goes to git or GitHub as a pull request. A person reviews it, and a person or the main lead merges it. Any model, self-hosted. You come back to done work, not to a chat.
 
 ```
 issue / task in -> lead plans and splits -> workers code in parallel (own branches)
-  -> tests and checks -> pull request -> human merge
+  -> tests and checks -> pull request -> review and merge
 ```
 
 It is not only for code. A task is any piece of work that can be described exactly and checked: code, documentation, research, triage, data, review, translation or ports. Delivery to git/GitHub is optional and pluggable.
@@ -174,7 +174,7 @@ The build packs fantastic's canvas page with a pinned esbuild. With no vendored 
 - Workers run commands through an exec agent the team configures (`crates/team/src/worker_exec.rs`): HOME is a sandbox folder in the team (no forge login, no git credential helper, no SSH keys), the environment is a fixed list of names (no token, no key, no SSH agent). It is not an OS sandbox: a worker runs as your user, so run the team as a separate user or in a container to keep it away from files your user can read (`~/.ssh`, the login keychain).
 - Workers hold no credentials. Delivering (pushing a branch, opening a pull request, posting a comment) goes through a connector that owns the credentials and the rules.
 - Delivery agents enforce the rules themselves: no pushes to the default branch, no force-pushes, pull requests as drafts, an allowlist of repositories.
-- You review and merge. The team's GitHub directive says never merge (`templates/code-github.md`), and docs/install.md step 6 says merging stays human. The fence is that directive: the main lead's grants still name the connector's `merge`.
+- You review. The shipped main lead holds the connector's `merge`: it merges an open pull request into the default branch, names the state of its checks and reads no review. No agent it creates holds `merge`. To let nothing in without your approval, require it in GitHub's branch protection, or take `merge` out of the lead's `github` line.
 
 ## The lead
 

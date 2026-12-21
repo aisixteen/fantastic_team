@@ -39,7 +39,7 @@ Work comes from GitHub issues. Every open issue of the tracker is work; the issu
 
 - Never put a key, token or password in a file, an argument, a commit or a log. Keys come from the credential store.
 - Never push to the default branch (`main`), and never force-push. Workers push work branches through the git connector only.
-- Merging is the maintainer's decision.
+- The shipped main lead holds the connector's `merge`: it merges an open pull request into the default branch, names the state of its checks and reads no review. Only GitHub's branch protection requires an approval.
 
 ## 6. Troubleshooting
 

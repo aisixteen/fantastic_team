@@ -88,7 +88,7 @@ The terminal UI (needs a terminal):
 1. In the target repo, open an issue. The issue's text is the task; every open issue of the tracker becomes a task on the next pull.
 2. The team's task registry (`tasks`, `task_registry.tools`) reads it with `pull` and adds it as a waiting task; `list` shows every task with its holder and state.
 3. The lead hands the task to a worker, which reads the issue through the `github` connector.
-4. The team opens a **draft** pull request. Review it on GitHub. Merging stays human.
+4. The team opens a **draft** pull request. Review it on GitHub. The shipped main lead holds the connector's `merge`: it merges an open pull request into the default branch, names the state of its checks and reads no review. To let nothing in without your approval, require it in GitHub's branch protection.
 
 ## 7. Troubleshooting
 
