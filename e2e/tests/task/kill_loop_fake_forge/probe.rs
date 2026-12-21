@@ -95,11 +95,13 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     let first_life = cli::ids(t.team()).await;
     let m = t.model().clone();
     for (round, point) in POINTS.iter().enumerate() {
+        // read before the ask: the lead is woken before the send is acked, so its work
+        // turn may reach the model before `ask` returns
+        let at = m.served();
         let sent = match point {
             Point::AtBoot => true,
             _ => ask(t, round).await,
         };
-        let at = m.served();
         let reached = match point {
             Point::AfterPull => t.forge.until(|f| !f.pulls().is_empty(), 60.0).await,
             Point::AfterComment => t.forge.until(|f| f.comments().iter().any(|(_, j)| j["body"] == BODY), 60.0).await,
