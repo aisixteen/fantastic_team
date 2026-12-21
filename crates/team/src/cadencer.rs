@@ -96,6 +96,8 @@ pub(crate) struct Node {
     pub(crate) has_ai: bool,
     pub(crate) state: String,
     pub(crate) task: String,
+    /// It holds `task` itself: false for one of a subtree it is in, which the subtree's root holds.
+    pub(crate) own_task: bool,
     pub(crate) open_inquiry: bool,
     pub(crate) time_on_task_s: u64,
     pub(crate) cost: f64,
@@ -376,7 +378,7 @@ fn wakes(
     let mut out = Vec::new();
     for n in tree {
         let lone = is_lone(tree, n);
-        let idle_holder = !n.task.is_empty() && !n.generating;
+        let idle_holder = n.own_task && !n.task.is_empty() && !n.generating;
         let off = skip.contains(&n.id);
         let to = target_of(n).filter(|to| !got.iter().any(|(_, d)| &d.to == to));
         let (Some(to), true, false) = (to, idle_holder, off) else {
@@ -445,6 +447,7 @@ fn node_from(v: &Value) -> Option<Node> {
         driver: str_of(v, "driver"),
         state: str_of(v, "state"),
         task: str_of(v, "task"),
+        own_task: v["own_task"] == true,
         open_inquiry: false,
         time_on_task_s: u64_of(v, "time_on_task_s"),
         cost: v.get("cost").and_then(|x| x.as_f64()).unwrap_or(0.0),
@@ -465,6 +468,8 @@ impl From<verbs::TreeNode> for Node {
             has_ai: n.has_ai,
             driver: n.driver,
             state: n.state,
+            // a tree given by `tick` names each agent's own task
+            own_task: !n.task.is_empty(),
             task: n.task,
             open_inquiry: false,
             time_on_task_s: n.time_on_task_s,
@@ -1173,6 +1178,7 @@ mod tests {
             has_ai,
             state: state.into(),
             task: "t".into(),
+            own_task: true,
             open_inquiry: false,
             time_on_task_s: 10,
             cost: 0.5,
@@ -2418,6 +2424,36 @@ mod tests {
                 "once"
             );
         }
+    }
+
+    /// A task held by a whole subtree is its root's to continue: after a restart the agents below
+    /// are not told they hold it, and one with a task of its own shows and gets that one,
+    /// whatever order the registry lists them in.
+    #[test]
+    fn a_subtrees_task_wakes_its_root_and_an_agents_own_task_comes_first() {
+        let tree = json!({"id": "lead", "handler_module": "lead", "children": [
+            {"id": "sub", "handler_module": "lead", "children": [
+                {"id": "w1", "handler_module": "worker", "children": []},
+                {"id": "w2", "handler_module": "worker", "children": []}]}]});
+        let task = |id: &str, holder: Value| json!({"id": id, "source": "s", "holder": holder, "status": "running", "history": []});
+        let tasks = json!({"tasks": [
+            task("o/r#12", json!({"subtree": "sub"})), task("o/r#9", json!("w1"))]});
+        let rows = crate::plan::rows(&tree, &tasks, 100, &|_| true);
+        let nodes: Vec<Node> = rows.iter().filter_map(node_from).collect();
+        let woken: Vec<(String, String)> =
+            wakes(&nodes, &[], &BTreeSet::new(), &mut BTreeMap::new(), true)
+                .into_iter()
+                .map(|(id, d)| (id, d.lines.join("\n")))
+                .collect();
+        assert_eq!(
+            woken,
+            [
+                ("sub".to_string(), wake_line("o/r#12")),
+                ("w1".to_string(), wake_line("o/r#9"))
+            ]
+        );
+        // the digest still says what a member below works on
+        assert_eq!(nodes[3].task, "o/r#12");
     }
 
     #[test]
