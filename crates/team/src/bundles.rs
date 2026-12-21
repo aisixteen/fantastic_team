@@ -516,6 +516,26 @@ mod tests {
         }
     }
 
+    /// A project lead opens no worktree (its rules give it no git agent), so its card says who
+    /// does, and hands each worker the worktree `push` needs the path of.
+    #[test]
+    fn a_project_lead_gets_its_workers_worktrees_from_its_parent() {
+        let d = card("project_lead.md").directive;
+        let s = section(&d, "The flow");
+        for want in [
+            "ask your parent for them",
+            "hand each worker the PATH and BRANCH",
+            "Work only inside PATH",
+            "`push` the branch (`path` PATH, `branch` BRANCH)",
+        ] {
+            assert!(s.contains(want), "project_lead card lacks {want}");
+        }
+        let lead = card("lead").directive;
+        assert!(
+            section(&lead, "Worktrees (the main lead)").contains("a project lead one per issue")
+        );
+    }
+
     #[test]
     fn project_lead_card_records_versions_and_checks_staleness() {
         let c = card("project_lead.md");
