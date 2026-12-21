@@ -126,8 +126,8 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     );
     let author = git(&["log", "-1", "--format=%an %s", BRANCH], &clone).unwrap_or_default();
     v.check(
-        "the commit is the worker's",
-        author == "Worker Add NOTES.md (acme/gadgets#1)",
+        "the worker's plain git commit carries the author on the lead's git connector",
+        author == "Team Bot Add NOTES.md (acme/gadgets#1)",
         &author,
     );
     let on_forge = git(&["rev-parse", BRANCH], &second).unwrap_or_default();

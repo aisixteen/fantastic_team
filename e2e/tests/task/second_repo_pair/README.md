@@ -16,7 +16,7 @@ the worker's `create`, write and `run`, `push`, `pr_create`, `worktree_remove` a
 `delete_agent` in order; both new connectors sit under the lead with the second repo's clone,
 remote, repo and git agent, and the first pair is unchanged; the worker is deleted and the
 worktree removed; the work branch of the second clone holds the worker's file on the second
-repo's own main and its commit is the worker's; the branch reached the second repo on the forge,
+repo's own main, and the worker's plain `git commit` carries the author set on `git_gadgets`; the branch reached the second repo on the forge,
 whose `main` is untouched, and the first repo got no branch; every git request to the second
 repo that got through carried the minted token; no pull request went to the first repo and the
 second got exactly one `POST /pulls`: a draft, head the work branch, base `main`, the lead's

@@ -12,7 +12,9 @@
      "repo_dir": "{{run_dir}}/work/gadgets",
      "workspace_root": "{{run_dir}}/work/wt/gadgets",
      "remote": "{{forge_url}}/acme/gadgets.git",
-     "default_branch": "main"
+     "default_branch": "main",
+     "author_name": "Team Bot",
+     "author_email": "team-bot@example.invalid"
     }
    }
   ]
@@ -166,7 +168,7 @@
      "command": "sh",
      "args": [
       "-c",
-      "cd wt/gadgets/issue-1 && git add NOTES.md && git -c user.name=Worker -c user.email=worker@example.invalid commit -q -m 'Add NOTES.md (acme/gadgets#1)'"
+      "cd wt/gadgets/issue-1 && git add NOTES.md && git commit -q -m 'Add NOTES.md (acme/gadgets#1)'"
      ]
     }
    }
