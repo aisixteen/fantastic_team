@@ -775,69 +775,36 @@ mod tests {
         kernel.stop().await;
     }
 
-    /// Team #508: each agent the registry starts reads its directive with the ids of its own
-    /// `can`: a worker its exec and file bridge by id (in its brief and in its calls), never a
-    /// role's name, and no role it holds no line on; a sub-lead every tool by id. The main
-    /// lead's own card keeps its role line (the ids it holds are the team's as first laid).
+    /// Team #508: every id a card names is one its agent's `can` holds: a worker the lead
+    /// starts reaches `worker_exec` and `worker_files`, a sub-lead every tool its card names
+    /// (the cards name them, `bundles::tests::every_card_carries_the_how_the_system_works_brief`).
     #[tokio::test(flavor = "multi_thread")]
-    async fn a_created_agents_directive_names_the_ids_it_reaches() {
+    async fn a_created_agent_holds_every_id_its_card_names() {
         let (_dir, kernel) = team().await;
-        let head = team_agentic_resources::ROLE_LINE.trim();
-        let w = create_as(&kernel, LEAD, "worker").await;
-        let d = meta(&kernel, &w)["post_system_prompt"]
-            .as_str()
-            .unwrap_or_else(|| panic!("{w}: no directive"))
-            .to_string();
-        assert!(!d.contains(head), "{w}: the role line stays: {d}");
-        assert!(
-            d.contains(&format!("- {WORKER_EXEC}, the worker's exec"))
-                && d.contains(&format!("{WORKER_FILES}, the worker's file bridge")),
-            "{w}: {d}"
-        );
-        assert!(
-            d.contains(&format!(
-                "`send → {WORKER_EXEC}: {{\"type\": \"start\", …}}`"
-            )),
-            "{w}: {d}"
-        );
-        let word = |text: &str, w: &str| {
-            text.split(|c: char| !(c.is_alphanumeric() || c == '_'))
-                .any(|x| x == w)
-        };
-        for role in ["EXEC", "FILES", "BUNDLES", "TASKS", "ROOT", "GITHUB"] {
-            assert!(!word(&d, role), "{w}: names the role {role}: {d}");
-        }
-        let sub = create_as(&kernel, LEAD, "lead").await;
-        let s = meta(&kernel, &sub)["post_system_prompt"]
-            .as_str()
-            .unwrap_or_default()
-            .to_string();
         let root = kernel.root().expect("a root").id.as_str().to_string();
-        for id in [
-            BUNDLES,
-            TASKS,
-            GITHUB,
-            WORKER_EXEC,
-            WORKER_FILES,
-            root.as_str(),
+        for (bundle, ids) in [
+            ("worker", vec![WORKER_EXEC, WORKER_FILES]),
+            (
+                "lead",
+                vec![
+                    BUNDLES,
+                    TASKS,
+                    GITHUB,
+                    WORKER_EXEC,
+                    WORKER_FILES,
+                    root.as_str(),
+                ],
+            ),
         ] {
-            assert!(s.contains(&format!("{id}, ")), "{sub}: lacks {id}: {s}");
+            let a = create_as(&kernel, LEAD, bundle).await;
+            let can = meta(&kernel, &a)["can"].clone();
+            for id in ids {
+                assert!(
+                    can.get(id).is_some(),
+                    "{a} ({bundle}): no line on {id}: {can}"
+                );
+            }
         }
-        assert!(
-            s.contains(&format!("`send → {BUNDLES}: {{\"type\": \"reflect\"}}`")),
-            "{sub}: {s}"
-        );
-        assert!(!s.contains(head), "{sub}: {s}");
-        // the main lead (laid by the blueprint, not by the registry) has no copy of its own: it
-        // reads its card, role line and all
-        let main = meta(&kernel, LEAD);
-        assert!(
-            main.get("post_system_prompt")
-                .and_then(Value::as_str)
-                .is_none_or(|own| own.contains(head)),
-            "{main:?}"
-        );
-        assert!(bundles::LEAD.contains(head));
         kernel.stop().await;
     }
 

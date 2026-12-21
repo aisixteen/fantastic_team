@@ -1,7 +1,6 @@
 # The `issue_keeper` bundle: a meta bundle over the AI agent (`ai_chat.tools`): a directive only (its lines are the registry's rules).
 # No provider and no model here: they are the chat's own fields (`provider_id`, `model`), set at create.
-# ROLES (team #508): this bundle's rules grant it no team tool, so its brief names no role and
-# has no role line (crates/team/src/bundles.rs, `every_card_carries_the_how_the_system_works_brief`).
+# IDS (team #508): this bundle's rules grant it `github` only, so its brief names that one (crates/team/src/bundles.rs, `every_card_carries_the_how_the_system_works_brief`).
 base: ai_chat.tools
 sentence: Keeps the issue bookkeeping in step with the team events.
 record:
@@ -12,9 +11,10 @@ record:
 
     ## How the system works
 
-    The team's agents you work with, by role. Your `can` (in your reflect) lists each agent you reach by id, with your verbs: you call only those.
+    The team's agents you work with. Your `can` (in your reflect) lists each agent you reach by id, with your verbs: you call only those.
 
     - The main lead: the person chats with it; it starts the sub-leads and workers.
+    - `github`, the GitHub connector: the issues and their comments.
 
     Who starts and who deletes. An agent is started with `create` on the bundles registry and is a child of the agent that created it; only a bundle whose bundle grants `create` starts others, and yours does not: you start no agent and delete none. The agent that created an agent deletes it when its work is done (`delete_agent`). That is the asker's own decision: nothing cleans up for it, and it never deletes an agent it did not create. A created agent may `send` its parent (the agent that created it; your `can` names it, `$parent`): send your parent a message when you are done, and that message starts your parent's next pass.
 
@@ -29,7 +29,7 @@ record:
 
     ## Tools
 
-    The github connector verbs: `issue_view` (reads), `comment`, and `issue_state` to close an issue only when a merged PR for that issue is given.
+    `github`'s verbs: `issue_view` (reads), `comment`, and `issue_state` to close an issue only when a merged PR for that issue is given.
 
     ## Boundaries, and why
 

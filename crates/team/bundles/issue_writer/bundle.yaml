@@ -1,7 +1,6 @@
 # The `issue_writer` bundle: a meta bundle over the AI agent (`ai_chat.tools`): a directive only (its lines are the registry's rules).
 # No provider and no model here: they are the chat's own fields (`provider_id`, `model`), set at create.
-# ROLES (team #508): this bundle's rules grant it no team tool, so its brief names no role and
-# has no role line (crates/team/src/bundles.rs, `every_card_carries_the_how_the_system_works_brief`).
+# IDS (team #508): this bundle's rules grant it no team tool, so its brief names none (crates/team/src/bundles.rs, `every_card_carries_the_how_the_system_works_brief`).
 base: ai_chat.tools
 sentence: Turns a request into a well-formed issue draft for a person or the issue keeper to file.
 record:
@@ -12,7 +11,7 @@ record:
 
     ## How the system works
 
-    The team's agents you work with, by role. Your `can` (in your reflect) lists each agent you reach by id, with your verbs: you call only those.
+    The team's agents you work with. Your `can` (in your reflect) lists each agent you reach by id, with your verbs: you call only those.
 
     - The main lead: the person chats with it; it starts the sub-leads and workers.
 

@@ -125,7 +125,7 @@ mod tests {
     fn the_lead_card_routes_custom_code_through_bundles_create() {
         let d = card("lead").directive;
         for want in [
-            "An agent of your own code (a tools bundle) is made with BUNDLES `create`",
+            "An agent of your own code (a tools bundle) is made with `bundles` `create`",
             "`create_agent` creates only installed bundles",
             "`delete_agent` is final and purges the agent's memory; a pause keeps it",
             "`from: {agent, at}`",
@@ -134,7 +134,7 @@ mod tests {
         }
         let w = card("worker").directive;
         assert!(
-            !w.contains("BUNDLES `create`") && !w.contains("create_agent"),
+            !w.contains("`bundles` `create`") && !w.contains("create_agent"),
             "{w}"
         );
         assert!(w.contains("you start no agent and delete none"), "{w}");
@@ -277,7 +277,10 @@ mod tests {
             payload,
             serde_json::json!({"type": "send", "text": "done TASK: RESULT"})
         );
-        for s in ["`client_id` is filled in for you", "any other verb is refused"] {
+        for s in [
+            "`client_id` is filled in for you",
+            "any other verb is refused",
+        ] {
             assert!(d.contains(s), "worker card lacks {s}");
         }
     }
@@ -453,7 +456,7 @@ mod tests {
         assert!(section.contains("Your task is TASK. Its instructions: INSTRUCTIONS."));
         assert!(!section.contains("\"task\""));
         assert!(l.contains(
-            "Read the bundles you may start (`reflect` on BUNDLES) before starting an agent"
+            "Read the bundles you may start (`reflect` on `bundles`) before starting an agent"
         ));
         let g = rule("lead");
         assert_eq!(
@@ -634,30 +637,26 @@ mod tests {
     }
 
     /// The "how the system works" brief: every card carries it, with the agents it works with
-    /// by role, what each tool agent is for, who creates and deletes, and who grants keys. A
-    /// card names only the roles its agent is granted (team #508: the registry's rules for its
-    /// bundle, the lead's also the main lead's), each with its id in the team as first laid in
-    /// its role line; a card granted none has no role line.
+    /// by id, what each tool agent is for, who creates and deletes, and who grants keys. A card
+    /// names an agent (a code span holding its id, in its brief or its calls) exactly when the
+    /// registry's rules for its bundle grant it (team #508; the lead's card also the main lead's).
     #[test]
     fn every_card_carries_the_how_the_system_works_brief() {
         use crate::new_team::{BUNDLES, GITHUB, TASKS, WORKER_EXEC, WORKER_FILES};
-        let head = team_agentic_resources::ROLE_LINE.trim();
-        // each role, the rules target that grants it and its id as first laid
-        let roles = [
-            ("BUNDLES", "bundles", BUNDLES),
-            ("TASKS", "bundle:task_registry.tools", TASKS),
-            ("GITHUB", "github", GITHUB),
-            ("EXEC", "bundle:exec_bridge.tools", WORKER_EXEC),
-            ("FILES", "bundle:file_bridge.tools", WORKER_FILES),
-            (
-                "ROOT",
-                "@root",
-                fantastic_kernel::bootstrap::DEFAULT_ROOT_ID,
-            ),
+        // each id the blueprint lays and the rules target that grants it
+        let ids = [
+            (BUNDLES, "bundles"),
+            (TASKS, "bundle:task_registry.tools"),
+            (GITHUB, "github"),
+            (WORKER_EXEC, "bundle:exec_bridge.tools"),
+            (WORKER_FILES, "bundle:file_bridge.tools"),
+            (fantastic_kernel::bootstrap::DEFAULT_ROOT_ID, "@root"),
         ];
-        let word = |text: &str, w: &str| {
-            text.split(|c: char| !(c.is_alphanumeric() || c == '_'))
-                .any(|x| x == w)
+        let names = |text: &str, id: &str| {
+            text.split('`').skip(1).step_by(2).any(|span| {
+                span.split(|c: char| !(c.is_alphanumeric() || c == '_'))
+                    .any(|x| x == id)
+            })
         };
         for (file, text) in ALL {
             let d = parse_card(text, file).unwrap().directive;
@@ -667,22 +666,10 @@ mod tests {
             let rest = &d[at + 3..];
             let brief = &d[at..at + 3 + rest.find("\n## ").unwrap_or(rest.len())];
             let granted = rule(file);
-            let line = brief.lines().find(|l| l.trim_start().starts_with(head));
-            let mut held = 0;
-            for (role, grant, id) in roles {
+            for (id, grant) in ids {
                 let has = granted.contains_key(grant);
-                // a role is named in the card (its brief and its calls) exactly when it is granted
-                assert_eq!(word(&d, role), has, "{file}: {role} named: {}", !has);
-                if has {
-                    held += 1;
-                    let pair = format!("{role} is `{id}`");
-                    assert!(
-                        line.is_some_and(|l| l.contains(&pair)),
-                        "{file}: the role line lacks {pair}"
-                    );
-                }
+                assert_eq!(names(&d, id), has, "{file}: {id} named: {}", !has);
             }
-            assert_eq!(line.is_some(), held > 0, "{file}: a role line with no role");
             assert!(brief.contains("- The main lead"), "{file}");
             // who creates, who deletes (the asker, its own decision), what keys do
             assert!(brief.contains("`create`"), "{file}");
@@ -700,13 +687,12 @@ mod tests {
                 granted.contains_key("bundle:task_registry.tools"),
                 "{file}"
             );
-            // the role line adds about 200 bytes to a lead's brief (team #508)
-            assert!(brief.len() < 2700, "{file}: the brief stays short");
+            assert!(brief.len() < 2500, "{file}: the brief stays short");
         }
         // the worker's card never names the connector (it has no git or github words)
         assert!(!card("worker.md").directive.contains("`github`"));
         for file in ["lead.md", "project_lead.md"] {
-            assert!(card(file).directive.contains("- GITHUB, "), "{file}");
+            assert!(card(file).directive.contains("- `github`, "), "{file}");
         }
     }
 
@@ -724,7 +710,7 @@ mod tests {
         let section = &rest[..rest.find("\n## ").unwrap_or(rest.len())];
         assert!(section.contains("in your own context"));
         // the registry is there from the start; the cadencer it may make is named with its module
-        assert!(section.contains("TASKS, the task registry, which is there from the start"));
+        assert!(section.contains("`tasks`, the task registry, which is there from the start"));
         assert!(booted.bundles.get("task_registry.tools").is_some());
         let module = "team_cadencer.tools";
         assert!(section.contains(module), "{module}");
@@ -829,7 +815,7 @@ mod tests {
         let r = section(&lead, "After a restart or a refused key");
         for s in [
             "your ledger",
-            "TASKS is the truth",
+            "`tasks` is the truth",
             "\"type\": \"list\"",
             "\"handler_modules\": [\"worker\", \"lead\"]",
             "`[restart]`",
