@@ -51,7 +51,7 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
         .unwrap_or_default();
     v.check(
         "the worker's directive names its exec and its file bridge by id, in its list and in its calls",
-        system.contains("- `worker_exec`, the worker's exec") && system.contains("`worker_files`, the worker's file bridge") && system.contains("`send` to `worker_exec`, payload `{\"type\": \"start\", …}`"),
+        system.contains("- `worker_exec`, the worker's exec") && system.contains("`worker_files`, the worker's file bridge") && system.contains("`send` `worker_exec` the verb `start`"),
         cut(&system, 400),
     );
     // the card alone (the base block names `bundles` as a `reflect` argument)
@@ -68,8 +68,8 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
         format!("{others:?}"),
     );
     v.check(
-        "the worker's directive shows its report's payload form",
-        system.contains("{\"type\": \"send\", \"text\": \"done TASK: RESULT\"}"),
+        "the worker's directive shows its report as a whole call",
+        ["with the verb `send` and your report as `text`:", "PARENT", "done TASK: RESULT"].iter().all(|s| system.contains(s)),
         cut(&system, 300),
     );
     // every request the worker made, the ones answered outside the script too (a late reply wake)

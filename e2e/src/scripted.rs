@@ -362,6 +362,97 @@ fn messages(raw: &str) -> Option<(Value, Vec<Value>)> {
     Some((body, msgs))
 }
 
+/// The request body with the calls and the replies of a run in our `xml` form written in our JSON
+/// one, so what reads a request reads one form. A form that marks no types gives a number, a yes
+/// or a no as its text: it is read as what it looks like. A body in JSON is untouched.
+#[must_use]
+pub fn as_json(raw: &str, form: Option<&str>) -> String {
+    let Some(dialect) = form
+        .filter(|f| *f == "xml")
+        .map(|f| fantastic_ai::dialect::for_model(MODEL, Some(f)))
+    else {
+        return raw.to_string();
+    };
+    let Ok(mut body) = serde_json::from_str::<Value>(raw) else {
+        return raw.to_string();
+    };
+    for m in body["messages"].as_array_mut().into_iter().flatten() {
+        let mine = m["role"] == "assistant";
+        let write = |t: &str| {
+            if mine {
+                calls_as_json(dialect, t)
+            } else {
+                replies_as_json(dialect, t)
+            }
+        };
+        match &mut m["content"] {
+            Value::String(s) => *s = write(s),
+            Value::Array(a) => {
+                for b in a {
+                    if let Some(t) = b["text"].as_str().map(&write) {
+                        b["text"] = json!(t);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    body.to_string()
+}
+
+/// An answer with each of its calls in our JSON form.
+fn calls_as_json(d: &fantastic_ai::dialect::Dialect, text: &str) -> String {
+    use fantastic_ai::dialect::What;
+    d.read(text)
+        .into_iter()
+        .map(|p| match p.what {
+            What::Calls(calls) => calls
+                .iter()
+                .map(|c| json!({"name": c.name, "arguments": typed(&c.arguments)}).to_string())
+                .collect::<Vec<_>>()
+                .join("\n"),
+            _ => text[p.start..p.end].to_string(),
+        })
+        .collect()
+}
+
+/// A message with the body of each reply in it (what stands under a `[…]` line) as JSON.
+fn replies_as_json(d: &fantastic_ai::dialect::Dialect, text: &str) -> String {
+    static HEAD: OnceLock<Regex> = OnceLock::new();
+    static NEXT: OnceLock<Regex> = OnceLock::new();
+    let head = re(
+        r#"(?m)^\[[^\n]*\]\n(?:\[[^\n]*\]\n)?(<parameter name=")"#,
+        &HEAD,
+    );
+    let next = re(r"\n+\[(?:reply to|from) ", &NEXT);
+    let (mut out, mut at) = (String::with_capacity(text.len()), 0);
+    while let Some(c) = head.captures_at(text, at) {
+        let start = c.get(1).expect("the body's start").start();
+        let end = next.find_at(text, start).map_or(text.len(), |m| m.start());
+        out.push_str(&text[at..start]);
+        match d.value_in(&text[start..end]) {
+            Some(v) => out.push_str(&typed(&Value::Object(v)).to_string()),
+            None => out.push_str(&text[start..end]),
+        }
+        at = end;
+    }
+    out.push_str(&text[at..]);
+    out
+}
+
+/// `v` with every text that is a number, `true` or `false` as that value.
+fn typed(v: &Value) -> Value {
+    match v {
+        Value::String(s) => match serde_json::from_str::<Value>(s) {
+            Ok(n) if (n.is_number() || n.is_boolean()) && n.to_string() == *s => n,
+            _ => v.clone(),
+        },
+        Value::Array(a) => a.iter().map(typed).collect(),
+        Value::Object(m) => m.iter().map(|(k, v)| (k.clone(), typed(v))).collect(),
+        other => other.clone(),
+    }
+}
+
 /// Does this request's conversation hold a scheduler's check-in?
 #[must_use]
 pub fn check_in(raw: &str) -> bool {
@@ -1063,6 +1154,7 @@ impl Scripted {
     /// Serve one request body: record it, pick the turn of its lane, wait for the lanes the
     /// turn is `after`, and return (text, thinking), or `None` past the script's end.
     pub async fn play(&self, raw: &str, key: Option<String>) -> Option<(String, Option<String>)> {
+        let raw = &as_json(raw, crate::env("CALL_FORM").as_deref());
         match self.take(raw, key) {
             Taken::Answer(a) => a,
             Taken::Turn(turn) => {
@@ -1263,6 +1355,7 @@ impl Scripted {
             return;
         }
         self.st().in_flight += 1;
+        let raw = as_json(&raw, crate::env("CALL_FORM").as_deref());
         match self.take(&raw, key) {
             Taken::Answer(a) => {
                 self.event();
@@ -1401,6 +1494,28 @@ mod tests {
             parse_stream(&stream_frames("hello there", MODEL, Some("hm"))),
             "hello there"
         );
+    }
+
+    #[test]
+    fn a_request_in_the_xml_form_reads_as_the_json_one() {
+        let d = fantastic_ai::dialect::for_model(MODEL, Some("xml"));
+        let call = r#"{"name":"send","arguments":{"routing":{"target_id":"ex"},"payload":{"type":"start","pty":true}}}"#;
+        let reply = json!({"job_id": 7, "pty": true, "line": "a <b>\n\n[x]", "none": null});
+        let said = format!("Go.\n{}", d.render_text(call).unwrap());
+        let read = format!(
+            "[reply to 5 · ex start · ↑4]\n{}\n\n[from lead · msg 3]\nhi",
+            d.value(&reply)
+        );
+        let raw = json!({"messages": [{"role": "assistant", "content": said},
+            {"role": "user", "content": [{"type": "text", "text": read}]}]})
+        .to_string();
+        let got: Value = serde_json::from_str(&as_json(&raw, Some("xml"))).unwrap();
+        assert_eq!(got["messages"][0]["content"], format!("Go.\n{call}"));
+        assert_eq!(
+            got["messages"][1]["content"][0]["text"],
+            format!("[reply to 5 · ex start · ↑4]\n{reply}\n\n[from lead · msg 3]\nhi")
+        );
+        assert_eq!(as_json(&raw, None), raw);
     }
 
     /// One request of `who`'s conversation: its first message, then (when given) the newest.

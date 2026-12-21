@@ -2,7 +2,7 @@
 //! list the agent's own entry checks every call against and `reflect` and `docs` render.
 
 use schemars::JsonSchema;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 /// Start with an empty call log (a fresh process or agent has made no calls).
@@ -34,6 +34,38 @@ pub struct Push {
     pub force: Option<bool>,
 }
 
+/// A lane's usage record; more fields than these may stand in it.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct Usage {
+    /// The lane's name.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lane: Option<String>,
+    /// The model it ran on.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    /// Seconds it took.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub wall_secs: Option<u64>,
+    /// Model requests.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub requests: Option<u64>,
+    /// Input tokens.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub input_tokens: Option<u64>,
+    /// Output tokens.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub output_tokens: Option<u64>,
+    /// Cache-read tokens.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cache_read_tokens: Option<u64>,
+    /// Its cost in dollars.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cost_usd: Option<f64>,
+    /// Any other field.
+    #[serde(flatten)]
+    pub more: Map<String, Value>,
+}
+
 /// Open a pull request, as a draft only; an open pull request from the same branch is answered instead of a second one. Returns {repo, number, url, draft, base}.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -50,7 +82,7 @@ pub struct PrCreate {
     /// The pull request's body.
     pub body: Option<String>,
     /// A lane's usage record, rendered as a footer under the body.
-    pub usage: Option<Map<String, Value>>,
+    pub usage: Option<Usage>,
     /// Must be `true` when given: a person marks a pull request ready.
     pub draft: Option<bool>,
 }

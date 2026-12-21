@@ -344,7 +344,7 @@ async fn pr_create(id: &AgentId, kernel: &Arc<Kernel>, cfg: &Cfg, a: &verbs::PrC
                 "base": pr["base"]["ref"],
             }));
         }
-        let usage = a.usage.clone().map(Value::Object);
+        let usage = a.usage.as_ref().map(|u| json!(u));
         // the binary's hash is read only for a footer (a body with usage)
         let binary = match &usage {
             Some(_) => crate::footer::binary_sha256().await,
