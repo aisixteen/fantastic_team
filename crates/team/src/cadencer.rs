@@ -51,12 +51,12 @@
 //! call, or the timer's beat once its digests went out). Its view watches the agent and
 //! re-reads `status` on each one.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use fantastic_kernel::bundle::{BundleError, Handler, Reply};
-use fantastic_kernel::{AgentId, Kernel};
+use fantastic_kernel::{AgentId, Kernel, SubscriberToken};
 use serde_json::{json, Value};
 use tokio::task::JoinHandle;
 
@@ -640,7 +640,7 @@ struct Inner {
     next_beat_s: Option<u64>,
     timer: Option<JoinHandle<()>>,
     /// The team-notice tap ([`crate::team_notice`]), started once at boot.
-    notice: Option<JoinHandle<()>>,
+    notice: Option<(SubscriberToken, JoinHandle<()>)>,
 }
 
 impl Inner {
@@ -1012,21 +1012,27 @@ fn dispatch(shared: &Arc<Mutex<Inner>>, call: verbs::Call) -> Value {
     }
 }
 
-/// The cadencer bundle.
+/// The cadencer bundle: one state (settings, tree, timer) per cadencer agent.
 #[derive(Default)]
 pub struct CadencerBundle {
-    inner: Arc<Mutex<Inner>>,
+    cadencers: Mutex<HashMap<AgentId, Arc<Mutex<Inner>>>>,
 }
 
 impl CadencerBundle {
+    /// The state of the cadencer `id`, made at its first call.
+    fn state_of(&self, id: &AgentId) -> Arc<Mutex<Inner>> {
+        let mut all = self.cadencers.lock().expect("cadencers");
+        Arc::clone(all.entry(id.clone()).or_default())
+    }
+
     /// Boot: load the saved keys from the agent record, then restart the timer
     /// when it is enabled and has bundles.
-    fn restore(&self, agent_id: &AgentId, kernel: &Arc<Kernel>) -> Value {
+    fn restore(shared: &Arc<Mutex<Inner>>, agent_id: &AgentId, kernel: &Arc<Kernel>) -> Value {
         let meta = kernel
             .resolve_target(agent_id.as_str())
             .map(|a| a.record().meta)
             .unwrap_or_default();
-        json!({"loaded": boot_from_meta(&self.inner, &meta)})
+        json!({"loaded": boot_from_meta(shared, &meta)})
     }
 }
 
@@ -1073,8 +1079,9 @@ impl Handler for CadencerBundle {
         call: Self::Call,
         kernel: &Arc<Kernel>,
     ) -> Result<Reply, BundleError> {
+        let inner = self.state_of(agent_id);
         {
-            let mut g = self.inner.lock().expect("cadencer state");
+            let mut g = inner.lock().expect("cadencer state");
             g.peers = Some(Arc::new(KernelPeers(kernel.clone())));
             g.kernel = Some(kernel.clone());
             g.self_id = Some(agent_id.clone());
@@ -1086,16 +1093,16 @@ impl Handler for CadencerBundle {
         match call {
             verbs::Call::Boot(_) => {
                 {
-                    let mut g = self.inner.lock().expect("cadencer state");
-                    if g.notice.as_ref().is_none_or(|h| h.is_finished()) {
+                    let mut g = inner.lock().expect("cadencer state");
+                    if g.notice.as_ref().is_none_or(|(_, h)| h.is_finished()) {
                         g.notice = Some(crate::team_notice::start(kernel, agent_id.as_str()));
                     }
                 }
-                let reply = self.restore(agent_id, kernel);
-                let store = self.inner.lock().expect("cadencer state").store.clone();
+                let reply = Self::restore(&inner, agent_id, kernel);
+                let store = inner.lock().expect("cadencer state").store.clone();
                 if let Some(store) = store {
                     // the digest memory comes back as its own step: nothing waits for it
-                    let shared = Arc::clone(&self.inner);
+                    let shared = Arc::clone(&inner);
                     let p: Arc<dyn Peers> = Arc::new(KernelPeers(kernel.clone()));
                     let q =
                         json!({"type": "read", "kinds": ["digest"], "order": "desc", "limit": 1});
@@ -1117,11 +1124,11 @@ impl Handler for CadencerBundle {
             call => {
                 let persists = matches!(call, verbs::Call::Configure(_) | verbs::Call::Set(_));
                 let ticks = matches!(call, verbs::Call::Tick(_));
-                let reply = dispatch(&self.inner, call);
+                let reply = dispatch(&inner, call);
                 if persists && reply.get("error").is_none() {
                     // The lock is dropped before the record write.
                     let (patch, settings) = {
-                        let g = self.inner.lock().expect("cadencer state");
+                        let g = inner.lock().expect("cadencer state");
                         (record_patch(&g), settings_json(&g.settings))
                     };
                     kernel.write_own(agent_id, patch, |_| async {}).await;
@@ -1134,12 +1141,28 @@ impl Handler for CadencerBundle {
                 }
                 if ticks {
                     let sent = reply["sent"].as_u64().unwrap_or(0) as usize;
-                    let ev = ticked(&self.inner.lock().expect("cadencer state"), sent);
+                    let ev = ticked(&inner.lock().expect("cadencer state"), sent);
                     kernel.emit(agent_id, ev).await;
                 }
                 Ok(Some(reply))
             }
         }
+    }
+
+    /// The state, the timer and the team-notice tap go with the agent.
+    async fn on_delete(&self, agent_id: &AgentId, kernel: &Arc<Kernel>) -> Result<(), BundleError> {
+        let gone = self.cadencers.lock().expect("cadencers").remove(agent_id);
+        if let Some(inner) = gone {
+            let mut g = inner.lock().expect("cadencer state");
+            if let Some(timer) = g.timer.take() {
+                timer.abort();
+            }
+            if let Some((token, tap)) = g.notice.take() {
+                kernel.remove_state_subscriber(token);
+                tap.abort();
+            }
+        }
+        Ok(())
     }
 }
 
@@ -1375,6 +1398,79 @@ mod tests {
             }
         }
         ask(json!({"type": "set", "enabled": false})).await;
+        kernel.stop().await;
+    }
+
+    /// Two cadencers in one kernel: each keeps its own settings and its own timer, and the
+    /// first beats on when the second is set, asked and deleted.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_second_cadencer_leaves_the_first_its_settings_and_its_timer() {
+        use fantastic_kernel::bootstrap::DEFAULT_ROOT_ID;
+        use fantastic_kernel::Item;
+        let dir = tempfile::tempdir().unwrap();
+        let kernel =
+            crate::test_boot::boot_at(dir.path(), crate::test_boot::Seed::Stock, &[], None).await;
+        let ask = |to: &'static str, p: Value| {
+            let k = kernel.kernel();
+            async move {
+                let r = fantastic_kernel::test_support::send_settled(&k, vec![Item::new(to, p)])
+                    .await
+                    .remove(0)
+                    .result;
+                assert!(r.get("error").is_none(), "{to}: {r}");
+                r
+            }
+        };
+        let make = |id: &str, parent: &str, module: &str| json!({"type": "create_agent", "id": id, "parent_id": parent, "handler_module": module});
+        ask(
+            DEFAULT_ROOT_ID,
+            make("cad", DEFAULT_ROOT_ID, HANDLER_MODULE),
+        )
+        .await;
+        ask("cad", json!({"type": "set", "cadence": 1})).await;
+        ask(
+            DEFAULT_ROOT_ID,
+            make("sub", DEFAULT_ROOT_ID, "ram_store.tools"),
+        )
+        .await;
+        ask(DEFAULT_ROOT_ID, make("cad2", "sub", HANDLER_MODULE)).await;
+        ask(
+            "cad2",
+            json!({"type": "set", "cadence": 500, "quiet": false}),
+        )
+        .await;
+        let first = ask("cad", json!({"type": "status"})).await;
+        assert_eq!(
+            first["settings"],
+            json!({"enabled": true, "cadence": 1, "quiet": true})
+        );
+        let second = ask("cad2", json!({"type": "status"})).await;
+        assert_eq!(
+            second["settings"],
+            json!({"enabled": true, "cadence": 500, "quiet": false})
+        );
+        let w = AgentId::from("_t_beats");
+        let mut rx = kernel.ensure_inbox(&w);
+        fantastic_kernel::send::as_operator(kernel.watch(&AgentId::from("cad"), w)).await;
+        let mut beat = async || {
+            tokio::time::timeout(Duration::from_secs(10), async {
+                while rx.recv().await.expect("inbox open").payload["type"] != TICKED {}
+            })
+            .await
+            .expect("the first cadencer beats on");
+        };
+        beat().await;
+        ask(
+            DEFAULT_ROOT_ID,
+            json!({"type": "delete_agent", "id": "cad2"}),
+        )
+        .await;
+        beat().await;
+        beat().await;
+        // made again under the same id: nothing of the deleted one is left
+        ask(DEFAULT_ROOT_ID, make("cad2", "sub", HANDLER_MODULE)).await;
+        let again = ask("cad2", json!({"type": "status"})).await;
+        assert_eq!(again["settings"], settings_json(&Settings::default()));
         kernel.stop().await;
     }
 

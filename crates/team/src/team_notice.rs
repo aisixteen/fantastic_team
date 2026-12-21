@@ -12,7 +12,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::time::Duration;
 
-use fantastic_kernel::{AgentId, Item, Kernel};
+use fantastic_kernel::{AgentId, Item, Kernel, SubscriberToken};
 use serde_json::{json, Value};
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
@@ -145,6 +145,30 @@ pub(crate) fn plan(kernel: &Kernel, lead: &str, why: &str) -> (Vec<String>, Stri
     (to, message(lead, &ms, why))
 }
 
+/// Whether the cadencer `me` tells `lead`'s team: `lead` is in its scope (its parent's subtree)
+/// and no cadencer sits nearer to it, as with the digests.
+fn serves(kernel: &Kernel, me: &str, lead: &str) -> bool {
+    let mut at = kernel.resolve_target(lead);
+    while let Some(a) = at {
+        let below = a.child_ids();
+        if below.iter().any(|c| c.as_str() == me) {
+            return true;
+        }
+        if below.iter().any(|c| {
+            kernel.resolve_target(c.as_str()).is_some_and(|c| {
+                c.handler_module.as_deref() == Some(crate::cadencer::HANDLER_MODULE)
+            })
+        }) {
+            return false;
+        }
+        at = a
+            .parent_id
+            .as_ref()
+            .and_then(|p| kernel.resolve_target(p.as_str()));
+    }
+    false
+}
+
 async fn notify(kernel: &Arc<Kernel>, me: &str, lead: &str, why: &str) {
     let (to, text) = plan(kernel, lead, why);
     if to.is_empty() {
@@ -164,14 +188,15 @@ async fn notify(kernel: &Arc<Kernel>, me: &str, lead: &str, why: &str) {
 }
 
 /// Tap the state stream and send each changed team its notice, debounced. Returns the
-/// task; the caller keeps it so the tap is started once per cadencer. It runs as the code
+/// tap and its task; the caller keeps them so the tap is started once per cadencer and ends
+/// with it. It runs as the code
 /// that starts it (the cadencer's boot): its notices are the cadencer's calls, and name the
 /// cadencer `me` as their client.
-pub fn start(kernel: &Arc<Kernel>, me: &str) -> JoinHandle<()> {
+pub fn start(kernel: &Arc<Kernel>, me: &str) -> (SubscriberToken, JoinHandle<()>) {
     let me = me.to_string();
     let (tx, mut rx) = mpsc::unbounded_channel::<Change>();
     // The tap only queues: the kernel is not touched from inside its own publish.
-    kernel.add_state_subscriber(Arc::new(move |ev: &Value, _body| {
+    let token = kernel.add_state_subscriber(Arc::new(move |ev: &Value, _body| {
         let id = ev
             .get("agent_id")
             .and_then(Value::as_str)
@@ -193,7 +218,7 @@ pub fn start(kernel: &Arc<Kernel>, me: &str) -> JoinHandle<()> {
         }
     }));
     let weak = Arc::downgrade(kernel);
-    fantastic_kernel::spawn_inherit(async move {
+    let task = fantastic_kernel::spawn_inherit(async move {
         // the AI members that exist already, so their removal is seen too
         let mut parents: BTreeMap<String, String> = match weak.upgrade() {
             Some(k) => k
@@ -209,7 +234,10 @@ pub fn start(kernel: &Arc<Kernel>, me: &str) -> JoinHandle<()> {
         // before the cadencer (or a restart) knows whom it reports to
         if let Some(k) = weak.upgrade() {
             let leads: BTreeSet<String> = parents.values().cloned().collect();
-            for lead in leads.into_iter().filter(|l| is_ai(&k, l)) {
+            for lead in leads
+                .into_iter()
+                .filter(|l| is_ai(&k, l) && serves(&k, &me, l))
+            {
                 notify(&k, &me, &lead, "booted up").await;
             }
         }
@@ -228,11 +256,15 @@ pub fn start(kernel: &Arc<Kernel>, me: &str) -> JoinHandle<()> {
             }
             let Some(k) = weak.upgrade() else { return };
             // a team is an AI lead and its subtree: a change under a non-AI agent (the user) tells nobody
-            for lead in leads.into_iter().filter(|l| is_ai(&k, l)) {
+            for lead in leads
+                .into_iter()
+                .filter(|l| is_ai(&k, l) && serves(&k, &me, l))
+            {
                 notify(&k, &me, &lead, "changed").await;
             }
         }
-    })
+    });
+    (token, task)
 }
 
 #[cfg(test)]
@@ -515,6 +547,31 @@ mod tests {
                 .collect::<Vec<_>>()
         );
         assert!(!told("t"), "a tool is told nothing");
+        k.stop().await;
+    }
+
+    /// A cadencer tells the teams of its scope: a lead with a cadencer of its own is told by
+    /// that one alone, so nobody is told twice.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_nested_cadencer_tells_its_leads_team_and_the_outer_one_does_not() {
+        let (_dir, k) = tree().await;
+        for (id, parent) in [("cad", "L"), ("cad_a", "a")] {
+            let mk = json!({"type": "create_agent", "id": id, "parent_id": parent,
+                "handler_module": crate::cadencer::HANDLER_MODULE});
+            fantastic_kernel::test_support::send_settled(&k, vec![Item::new(DEFAULT_ROOT_ID, mk)])
+                .await;
+        }
+        for (me, lead, want) in [
+            ("cad", "L", true),
+            ("cad", "a", false),
+            ("cad", "c", false),
+            ("cad_a", "a", true),
+            ("cad_a", "c", true),
+            ("cad_a", "L", false),
+            ("cad", "M", false),
+        ] {
+            assert_eq!(serves(&k, me, lead), want, "{me} tells {lead}'s team");
+        }
         k.stop().await;
     }
 
