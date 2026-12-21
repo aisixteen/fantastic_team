@@ -9,6 +9,8 @@ worker card (no test card is laid) reads its directive with the ids of its own `
 - it shows the report's payload form once: `{"type": "send", "text": "done TASK: RESULT"}`.
 
 The scripted worker then calls its exec (`run true`) and its file bridge (`write note.txt`) by
-exactly those ids: the run answers exit code 0 and the file is in the work folder. Its report,
-in the form the card shows, reaches the lead in one call: one `send`, no refusal, and the lead
-reads it and deletes the worker.
+exactly those ids: the run answers exit code 0 and the file is in the work folder. It sends a
+report in another form (`message`) with the `done` that ends its pass, as a hosted model did: the
+lead refuses it, and the refusal wakes the worker at once (base: a refusal wakes, an ack does
+not), naming the verb to use. Its report in the form the card shows then reaches the lead in one
+call, and the lead reads it and deletes the worker.

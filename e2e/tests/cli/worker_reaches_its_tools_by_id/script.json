@@ -54,7 +54,12 @@
     "args": {
      "command": "true"
     }
-   },
+   }
+  ]
+ },
+ {
+  "lane": "w1",
+  "calls": [
    {
     "target": "worker_files",
     "type": "write",
@@ -62,6 +67,21 @@
      "path": "note.txt",
      "bytes": "TOOLS-OK"
     }
+   }
+  ]
+ },
+ {
+  "lane": "w1",
+  "calls": [
+   {
+    "target": "{{parent}}",
+    "type": "message",
+    "args": {
+     "text": "done T1: WRONG-FORM report"
+    }
+   },
+   {
+    "name": "done"
    }
   ]
  },

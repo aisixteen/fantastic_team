@@ -1,5 +1,6 @@
 //! worker_reaches_its_tools_by_id (team #508, #509): a fresh worker on the stock card reads its
-//! exec and file bridge by the ids of its own `can`, reaches both by those ids, and its report in
+//! exec and file bridge by the ids of its own `can`, reaches both by those ids; a report in
+//! another form sent with its `done` is refused and the refusal wakes it at once; its report in
 //! the form its card shows reaches the lead in one call.
 
 use fantastic_team_e2e::prelude::*;
@@ -45,11 +46,16 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     v.check("the worker's exec answered its `run` by id (exit code 0)", ran, format!("{} worker requests", all.len()));
     let note = std::fs::read_to_string(t.work.join("work").join("note.txt")).unwrap_or_default();
     v.check("the worker's file bridge wrote note.txt by id", note == "TOOLS-OK", note);
-    let refused = all.iter().any(|b| b.contains("unknown verb") || b.contains("unknown_agent") || b.contains("no agent '"));
-    v.check("no call of the worker was refused (verb or agent)", !refused, "");
+    let unknown = all.iter().any(|b| b.contains("unknown_agent") || b.contains("no agent '"));
+    v.check("no call of the worker named an agent it does not reach", !unknown, "");
+    // a report in another form, sent with the `done` that ends the pass: its refusal wakes the
+    // worker at once, and the worker's next pass reads it
+    let woke = w.last().is_some_and(|b| b.contains("unknown verb 'message'") && b.contains("lead answers: send"));
+    v.check("a refused report sent with the `done` woke the worker at once, with the form to use", woke, cut(&w.last().cloned().unwrap_or_default(), 300));
+    v.check("the refused report never reached the lead", !lane("main").iter().any(|b| b.contains("WRONG-FORM")), "");
     let mains = lane("main");
     let reads = mains.iter().filter(|b| b.contains(REPORT)).count();
-    v.check("the report reached the lead in one call", reads >= 1 && w.iter().filter(|b| b.contains(REPORT)).count() <= 1, format!("the lead read it in {reads} request(s)"));
+    v.check("the report in the documented form reached the lead in one call", reads >= 1 && w.iter().filter(|b| b.contains(REPORT)).count() <= 1, format!("the lead read it in {reads} request(s)"));
     cli::reports_reached(t, v, &[REPORT], "main");
     t.team_mut().stop().await;
     Ok(())
