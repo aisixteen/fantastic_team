@@ -51,17 +51,18 @@ impl Api {
         if let Some(b) = body {
             req = req.json(b);
         }
+        let unreachable = |e: String| {
+            (
+                0,
+                json!({
+                    "error": redact_all(&format!("team_github {verb}: GitHub unreachable: {e}"), &[bearer]),
+                    "transport": true,
+                }),
+            )
+        };
         let resp = match req.send().await {
             Ok(r) => r,
-            Err(e) => {
-                return Err((
-                    0,
-                    json!({
-                        "error": redact_all(&format!("team_github {verb}: GitHub unreachable: {e}"), &[bearer]),
-                        "transport": true,
-                    }),
-                ))
-            }
+            Err(e) => return Err(unreachable(e.to_string())),
         };
         let status = resp.status();
         let hdr = |n: &str| {
@@ -77,15 +78,16 @@ impl Api {
         ) {
             crate::callog::set_rate(&self.base, l, r, t);
         }
-        let text = resp.text().await.unwrap_or_default();
-        let parsed: Value = if text.trim().is_empty() {
-            Value::Null
-        } else {
-            serde_json::from_str(&text).unwrap_or(Value::Null)
-        };
+        let text = resp.text().await.map_err(|e| e.to_string());
+        let parsed = text.and_then(|t| match t.trim() {
+            "" => Ok(Value::Null),
+            t => serde_json::from_str(t).map_err(|e| format!("the answer is not JSON: {e}")),
+        });
+        // a success cut off in the middle is no empty answer: nothing is known of what GitHub did
         if status.is_success() {
-            return Ok(parsed);
+            return parsed.map_err(unreachable);
         }
+        let parsed = parsed.unwrap_or(Value::Null);
         let code = status.as_u16();
         let message: String = parsed
             .get("message")

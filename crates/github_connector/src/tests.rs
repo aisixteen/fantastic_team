@@ -2105,3 +2105,31 @@ async fn push_refuses_a_remote_git_would_rewrite_before_a_token_is_made() {
         "a token was made"
     );
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_success_whose_body_is_cut_or_not_json_is_an_error() {
+    use std::io::{Read, Write};
+    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", l.local_addr().unwrap());
+    let served = std::thread::spawn(move || {
+        // the first answer ends before its length, the second is whole and not JSON
+        for body in [
+            "Content-Length: 50\r\n\r\n[{\"number\"",
+            "Content-Length: 6\r\n\r\n<html>",
+        ] {
+            let (mut s, _) = l.accept().unwrap();
+            let _ = s.read(&mut [0u8; 4096]).unwrap();
+            write!(s, "HTTP/1.1 200 OK\r\nConnection: close\r\n{body}").unwrap();
+        }
+    });
+    let cfg = GithubConnectorBundle::cfg(json!({"api_url": base}).as_object().unwrap());
+    let api = crate::api::Api::new(&cfg);
+    for what in ["cut", "not JSON"] {
+        let r = api
+            .call("issues", reqwest::Method::GET, "/x", &[], "tok", None)
+            .await;
+        let (_, e) = r.expect_err(what);
+        assert_eq!(e["transport"], true, "{what}: {e}");
+    }
+    served.join().unwrap();
+}
