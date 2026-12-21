@@ -194,7 +194,7 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     let code = t.team_mut().stop().await;
     v.check(
         "the team stopped on SIGTERM and drained",
-        matches!(code, Some(0 | -15)),
+        code == Some(0),
         format!("exit {code:?}"),
     );
     Ok(())

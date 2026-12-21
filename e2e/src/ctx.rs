@@ -407,7 +407,7 @@ impl TeamCtx {
 
     /// Close everything this probe started: the team (the real plug reads its usage first),
     /// the plug, the forge.
-    pub async fn close(&mut self, ok: bool) {
+    pub async fn close(&mut self, v: &mut V) {
         if let Plug::Scripted(m) = &self.plug {
             // the plug's requests (lane, body), to read a failed run by
             let rows: Vec<Value> = m
@@ -432,7 +432,12 @@ impl TeamCtx {
             }
             let code = team.stop().await;
             println!("  team stopped (exit {code:?})");
-            if !ok {
+            v.check(
+                "every stop of the team drained and ended with exit 0",
+                team.stops.iter().all(|c| *c == Some(0)),
+                format!("exits {:?}", team.stops),
+            );
+            if !v.ok() {
                 println!(
                     "  --- team log (tail) ---\n{}",
                     crate::tail(&team.log(), 3000)
@@ -466,7 +471,7 @@ pub async fn run(ctx: Ctx, body: Body) -> Result<Outcome> {
         Ok(Ok(())) => {}
         // a resource this machine lacks (no podman): the probe's SKIP, never a failure
         Ok(Err(e)) if e.to_string().starts_with("SKIP: ") => {
-            t.close(true).await;
+            t.close(&mut v).await;
             return Ok(Outcome::Skip(
                 e.to_string().trim_start_matches("SKIP: ").to_string(),
             ));
@@ -474,7 +479,7 @@ pub async fn run(ctx: Ctx, body: Body) -> Result<Outcome> {
         Ok(Err(e)) => v.fail(format!("the probe raised: {e}")),
         Err(_) => v.fail(format!("{} ran past its {end}s timeout", t.name)),
     }
-    t.close(v.ok()).await;
+    t.close(&mut v).await;
     Ok(v.finish())
 }
 
