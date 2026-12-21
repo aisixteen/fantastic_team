@@ -110,6 +110,7 @@ test("github checks read as passed, pending and failed", () => {
   assert.equal(gh.checksText([run("completed", "failure"), run("completed", "skipped")]), "1 passed, 1 failed");
   assert.equal(gh.checksText([]), "none");
   assert.equal(gh.checksText(undefined), "none");
+  assert.equal(gh.checksText(null), "not readable");
 });
 
 test("github review text, short sha and the number field", () => {

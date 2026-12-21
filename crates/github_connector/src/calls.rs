@@ -671,6 +671,41 @@ async fn label(id: &AgentId, kernel: &Arc<Kernel>, cfg: &Cfg, a: &verbs::Label) 
     finish(r, &token)
 }
 
+/// The check runs on commit `sha`, each `{name, status, conclusion}`. `None` when GitHub
+/// refuses the read: a fine-grained personal token has no permission for it on a private
+/// repository, and the rest of a pull request is still told and merged without it.
+async fn checks_of(
+    api: &Api,
+    verb: &str,
+    repo: &str,
+    sha: &str,
+    token: &str,
+) -> Result<Option<Vec<Value>>, Value> {
+    let runs = match api
+        .call(
+            verb,
+            Method::GET,
+            &format!("/repos/{repo}/commits/{sha}/check-runs"),
+            &[("per_page", "100".into())],
+            token,
+            None,
+        )
+        .await
+    {
+        Ok(v) => v,
+        Err((403 | 404, _)) => return Ok(None),
+        Err((_, v)) => return Err(v),
+    };
+    Ok(Some(
+        runs["check_runs"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|c| json!({"name": c["name"], "status": c["status"], "conclusion": c["conclusion"]}))
+            .collect(),
+    ))
+}
+
 fn checks_summary(checks: &[Value]) -> &'static str {
     if checks.is_empty() {
         return "none";
@@ -745,16 +780,7 @@ async fn pr_status(id: &AgentId, kernel: &Arc<Kernel>, cfg: &Cfg, a: &verbs::PrS
             )
             .await)?;
         let sha = pr["head"]["sha"].as_str().unwrap_or("").to_string();
-        let runs = ge(api
-            .call(
-                V,
-                Method::GET,
-                &format!("/repos/{repo}/commits/{sha}/check-runs"),
-                &[("per_page", "100".into())],
-                &token,
-                None,
-            )
-            .await)?;
+        let checks = checks_of(&api, V, &repo, &sha, &token).await?;
         let reviews = ge(api
             .call(
                 V,
@@ -765,20 +791,6 @@ async fn pr_status(id: &AgentId, kernel: &Arc<Kernel>, cfg: &Cfg, a: &verbs::PrS
                 None,
             )
             .await)?;
-        let checks: Vec<Value> = runs["check_runs"]
-            .as_array()
-            .map(|a| {
-                a.iter()
-                    .map(|c| {
-                        json!({
-                            "name": c["name"],
-                            "status": c["status"],
-                            "conclusion": c["conclusion"],
-                        })
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
         let (review_list, review_state) = review_summary(&reviews);
         Ok(json!({
             "repo": repo,
@@ -787,7 +799,7 @@ async fn pr_status(id: &AgentId, kernel: &Arc<Kernel>, cfg: &Cfg, a: &verbs::PrS
             "draft": pr["draft"],
             "head_sha": sha,
             "checks": checks,
-            "checks_summary": checks_summary(&checks),
+            "checks_summary": checks.as_deref().map(checks_summary),
             "reviews": review_list,
             "review_state": review_state,
         }))
@@ -839,28 +851,11 @@ async fn merge(id: &AgentId, kernel: &Arc<Kernel>, cfg: &Cfg, a: &verbs::Merge) 
             ));
         }
         let sha = pr["head"]["sha"].as_str().unwrap_or("").to_string();
-        let runs = ge(api
-            .call(
-                V,
-                Method::GET,
-                &format!("/repos/{repo}/commits/{sha}/check-runs"),
-                &[("per_page", "100".into())],
-                &token,
-                None,
-            )
-            .await)?;
-        let checks: Vec<Value> = runs["check_runs"]
-            .as_array()
-            .map(|a| {
-                a.iter()
-                    .map(|c| json!({"name": c["name"], "status": c["status"], "conclusion": c["conclusion"]}))
-                    .collect()
-            })
-            .unwrap_or_default();
+        let checks = checks_of(&api, V, &repo, &sha, &token).await?;
         // The check state is information, not a stop: it goes in the reply, and a check that did
         // not pass is named `name (state)`.
-        let summary = checks_summary(&checks);
-        let not_passed: Vec<String> = checks
+        let summary = checks.as_deref().map(checks_summary);
+        let not_passed: Option<Vec<String>> = checks.map(|checks| checks
             .iter()
             .filter(|c| {
                 c["status"].as_str() != Some("completed")
@@ -876,7 +871,7 @@ async fn merge(id: &AgentId, kernel: &Arc<Kernel>, cfg: &Cfg, a: &verbs::Merge) 
                     c["conclusion"].as_str().or(c["status"].as_str()).unwrap_or("?")
                 )
             })
-            .collect();
+            .collect());
         if pr["draft"].as_bool() == Some(true) {
             let reply = ge(api
                 .call(

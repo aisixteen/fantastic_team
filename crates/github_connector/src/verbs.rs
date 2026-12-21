@@ -187,7 +187,7 @@ pub struct Label {
     pub remove: Option<Vec<String>>,
 }
 
-/// A pull request's state, checks and reviews. Returns {repo, number, state, draft, head_sha, checks, checks_summary, reviews, review_state}.
+/// A pull request's state, checks and reviews. Returns {repo, number, state, draft, head_sha, checks, checks_summary, reviews, review_state}; `checks` and `checks_summary` are null when the credential may not read them.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PrStatus {
@@ -224,7 +224,7 @@ fn squash() -> MergeMethod {
     MergeMethod::Squash
 }
 
-/// Merge a pull request, never by rebase: refuses unless it is open and targets the default branch; the checks on the head commit (none, pending, red or green) do not stop it and are named in the reply; a draft is made ready first. Returns {merged, sha, number, checks_summary (none|pending|failure|success), not_passed (each check that did not pass, as "name (state)")}.
+/// Merge a pull request, never by rebase: refuses unless it is open and targets the default branch; the checks on the head commit (none, pending, red or green) do not stop it and are named in the reply; a draft is made ready first. Returns {merged, sha, number, checks_summary (none|pending|failure|success), not_passed (each check that did not pass, as "name (state)")}; both are null when the credential may not read the checks.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Merge {

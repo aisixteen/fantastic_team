@@ -47,7 +47,7 @@ The build is reproducible in intent (#137): the same commit gives the same bytes
 
 Only needed for the GitHub side (pull requests, issue comments, labels). The mode is configuration, set by env refs; nothing pastes or stores a token.
 
-- Personal: export `GH_TOKEN` (a fine-grained token with Contents, Pull requests and Issues read/write, Metadata read). The team's `github_credentials` store (under the lead, beside the connector) reads it at each call; no command is needed.
+- Personal: export `GH_TOKEN` (a fine-grained token with Contents, Pull requests and Issues read/write, Metadata read). The team's `github_credentials` store (under the lead, beside the connector) reads it at each call; no command is needed. GitHub offers a fine-grained token no permission to read check runs: on a private repository `pr_status` and `merge` work and answer the checks as null. A classic token with the `repo` scope, or an app with Checks: read, reads them.
 - App: create and install your own app on GitHub by hand, with these permissions, then set the connector's credential record to `env: {app_id: VAR, private_key: VAR}` (the key variable holds the PEM text or the path of the .pem file):
   - Contents: read and write
   - Pull requests: read and write

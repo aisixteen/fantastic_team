@@ -1913,3 +1913,59 @@ mod repeat_after_a_kill {
         );
     }
 }
+
+/// Mount the reviews of pull request #7.
+async fn mock_reviews(gh: &MockServer, reviews: Value) {
+    Mock::given(method("GET"))
+        .and(path("/repos/acme/widgets/pulls/7/reviews"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(reviews))
+        .mount(gh)
+        .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refused_check_read_does_not_stop_pr_status_or_merge() {
+    let f = fx(json!({})).await;
+    Mock::given(method("GET"))
+        .and(path("/repos/acme/widgets/commits/abc/check-runs"))
+        .respond_with(
+            ResponseTemplate::new(403).set_body_json(
+                json!({"message": "Resource not accessible by personal access token"}),
+            ),
+        )
+        .with_priority(1)
+        .mount(&f.gh)
+        .await;
+    merge_setup(
+        &f,
+        false,
+        "trunk",
+        green(),
+        200,
+        json!({"merged": true, "sha": "m1"}),
+    )
+    .await;
+    mock_reviews(
+        &f.gh,
+        json!([{"user": {"login": "rev"}, "state": "APPROVED"}]),
+    )
+    .await;
+    let s = f
+        .call(json!({"type": "pr_status", "repo": "acme/widgets", "number": 7}))
+        .await;
+    assert_eq!(s["state"], "open", "{s}");
+    assert_eq!(s["review_state"], "approved", "{s}");
+    let m = f
+        .call(json!({"type": "merge", "repo": "acme/widgets", "number": 7}))
+        .await;
+    assert_eq!(m["merged"], true, "{m}");
+    // null, never "none" or an empty list: the checks were not read
+    for (r, key) in [
+        (&s, "checks"),
+        (&s, "checks_summary"),
+        (&m, "checks_summary"),
+        (&m, "not_passed"),
+    ] {
+        assert_eq!(r.get(key), Some(&Value::Null), "{key}: {r}");
+    }
+}

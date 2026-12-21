@@ -25,8 +25,10 @@ export function authChip(auth) {
 export function newestFirst(calls) {
   return (Array.isArray(calls) ? calls : []).filter(function (c) { return c && typeof c === "object"; }).slice().reverse();
 }
-// "5 passed, 1 pending, 1 failed" from the check runs a pr_status reply lists
+// "5 passed, 1 pending, 1 failed" from the check runs a pr_status reply lists; null: the credential
+// may not read them
 export function checksText(checks) {
+  if (checks === null) return "not readable";
   var list = Array.isArray(checks) ? checks : [];
   if (list.length === 0) return "none";
   var failed = 0, pending = 0, passed = 0;
