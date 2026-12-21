@@ -944,6 +944,21 @@ mod tests {
         }
     }
 
+    /// A worker that waits (for a job it started, for an answer to a blocker) ends its pass with
+    /// `done` while it holds its task: the rule against ending the run with a task says so.
+    #[test]
+    fn the_worker_may_end_its_pass_while_it_waits() {
+        let w = card("worker").directive;
+        let rule = w
+            .lines()
+            .find(|l| l.contains("Never end your run (the `done` call) while you hold a task"))
+            .expect("the rule");
+        assert!(
+            rule.contains("unless a job you started still runs or your `blocked:` message is sent"),
+            "{rule}"
+        );
+    }
+
     #[test]
     fn lead_card_starting_an_agent_section_names_create_agent_only_as_the_wrong_route() {
         let l = card("lead.md").directive;
