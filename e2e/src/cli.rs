@@ -638,15 +638,13 @@ pub async fn settle(t: &TeamCtx, quiet: f64, cap: f64) {
     }
 }
 
-/// Every row of an agent's history, page by page.
+/// Every row of an agent's history, page by page, from the first: without `after` the reply is
+/// the NEWEST page, and its `next` leads to older rows.
 pub async fn history_rows(team: &Team, agent: &str) -> Vec<Value> {
     let mut rows = Vec::new();
-    let mut after: Option<Value> = None;
+    let mut after = json!(0);
     loop {
-        let mut p = json!({"type": "history"});
-        if let Some(a) = &after {
-            p["after"] = a.clone();
-        }
+        let p = json!({"type": "history", "after": after});
         let res = team.send_t(agent, p, 60.0).await;
         rows.extend(
             res["result"]["rows"]
@@ -658,7 +656,7 @@ pub async fn history_rows(team: &Team, agent: &str) -> Vec<Value> {
             Value::Null => return rows,
             Value::Bool(false) => return rows,
             Value::String(s) if s.is_empty() => return rows,
-            n => after = Some(n.clone()),
+            n => after = n.clone(),
         }
     }
 }
