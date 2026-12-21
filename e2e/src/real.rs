@@ -295,6 +295,30 @@ mod tests {
         assert_eq!(key_env("vllm", &env_of(&[("OPENAI_API_KEY", "o")])), None);
     }
 
+    /// A team started for the older tests is watched too: its requests are counted and capped.
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_booted_team_is_watched() {
+        let root = fantastic_e2e::oslayer::mkdtemp("team-e2e-unit-watch-").unwrap();
+        let mut rec = Map::new();
+        rec.insert("endpoint".into(), json!("http://127.0.0.1:1/v1"));
+        let me = RealPlug::assemble("openai", "m".into(), rec, None, 200, &root);
+        let mut t = crate::selftest::world(
+            &root,
+            crate::ctx::Plug::Real(me.clone()),
+            "touch \"$EP\"\nwhile :; do sleep 0.05; done",
+        )
+        .await;
+        crate::cli::boot(&mut t, crate::cli::Boot::default())
+            .await
+            .unwrap();
+        let watched = me.poller.lock().unwrap().is_some();
+        me.stop();
+        t.team_mut().kill().await;
+        let _ = std::fs::remove_dir_all(&root);
+        assert!(watched, "nothing counts or caps the team's requests");
+    }
+
     /// The openai plug's provider shape: `openai` keyless, `openai_keyed` with a key, as vllm's.
     #[test]
     fn an_openai_plug_gives_its_provider_shape() {

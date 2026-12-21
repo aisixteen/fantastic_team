@@ -769,6 +769,9 @@ pub async fn boot(t: &mut TeamCtx, b: Boot) -> Result<crate::ctx::Keys> {
     }
     t.team = Some(team);
     crate::setup::run(t, "setup").await?;
+    if let Plug::Real(r) = &t.plug {
+        r.watch(t.team());
+    }
     t.lead = LEAD.into();
     Ok(keys)
 }
