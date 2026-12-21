@@ -772,6 +772,46 @@ async fn create_answers_at_once_and_messages_the_asker_the_end() {
     assert!(!r.kernel.exists("w_capped"));
 }
 
+/// A `create` of an id that exists is refused in its end (#514), and the agent that exists is
+/// left as it is: a `$self` card writes nothing on it.
+#[tokio::test]
+async fn a_create_of_an_id_that_exists_ends_as_its_refusal() {
+    let tmp = TempDir::new().unwrap();
+    let r = rig(
+        &tmp,
+        &["lead"],
+        &[("sublead.md", SUBLEAD), ("writer.md", WRITER)],
+    )
+    .await;
+    let lead = &r.callers[0];
+    let mut rules = r.meta(&r.reg)["rules"].clone();
+    rules["lines"]["sublead"]["$self"] = json!({"update": ["can"]});
+    let up = send(
+        &r.kernel,
+        "kernel_state",
+        json!({"type": "update_agent", "id": r.reg, "rules": rules}),
+    )
+    .await;
+    assert!(up.get("error").is_none(), "{up}");
+    for bundle in ["writer", "sublead"] {
+        let id = format!("twice_{bundle}");
+        let make = json!({"type": "create", "bundle": bundle, "id": id});
+        r.call(lead, &r.reg, make.clone()).await;
+        let end = r.next_end().await;
+        assert!(end.get("error").is_none(), "{end}");
+        // what a person set on it since
+        let own = json!({"type": "update_agent", "id": id, "can": {"notes": {"call": ["read"]}}});
+        let up = send(&r.kernel, "kernel_state", own).await;
+        assert!(up.get("error").is_none(), "{up}");
+        let before = r.meta(&id);
+        r.call(lead, &r.reg, make).await;
+        let end = r.next_end().await;
+        assert!(end.get("error").is_some(), "{bundle}: {end}");
+        assert_eq!(end["reason"], "exists", "{bundle}: {end}");
+        assert_eq!(r.meta(&id), before, "{bundle}: left as it is");
+    }
+}
+
 /// `$self` in the rules is the child's own id: a sub-lead holding `update can` there writes the
 /// `can` of what the registry starts under it (it admits it), and of no agent outside it.
 #[tokio::test]

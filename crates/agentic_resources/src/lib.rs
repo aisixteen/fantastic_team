@@ -512,6 +512,11 @@ where
     kernel
         .call_then(make, move |out| async move {
             let made = out.result;
+            // A REFUSED MAKE (#514): its refusal may carry the id of the agent that exists, and
+            // that agent is not the registry's to write
+            if made.get("error").is_some() {
+                return finish(&k, &reg, asker, made).await;
+            }
             let Some(id) = made.get("id").and_then(Value::as_str).map(String::from) else {
                 return finish(&k, &reg, asker, made).await;
             };
@@ -962,6 +967,9 @@ async fn create_from<F, Fut>(
     kernel
         .call_then(item, move |out| async move {
             let out = out.result;
+            if out.get("error").is_some() {
+                return done(out).await;
+            }
             let Some(child) = out.get("id").and_then(Value::as_str).map(str::to_string) else {
                 return done(out).await;
             };
