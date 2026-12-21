@@ -142,15 +142,7 @@ fn readme_names_every_cli_subcommand_and_flag() {
         text.contains("The command line is fantastic's, unchanged"),
         "README must say the CLI is fantastic's"
     );
-    for word in [
-        "--headless",
-        "run ",
-        "system",
-        "mcp",
-        "send",
-        "import",
-        "readme",
-    ] {
+    for word in ["--headless", "canvas", "run ", "mcp", "send"] {
         assert!(text.contains(word), "README must name fantastic's `{word}`");
     }
 }

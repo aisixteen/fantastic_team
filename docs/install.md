@@ -24,9 +24,9 @@ The binary is `target/release/fantastic_team`. The github connector is in it.
 
 Check it runs:
 
-    ./target/release/fantastic_team readme
+    ./target/release/fantastic_team | cat
 
-It prints fantastic's readme (the command line is fantastic's, unchanged). The team's own first words are listed in step 5. There is no `--version` flag and no `--help`: fantastic refuses an unknown word and prints its usage line.
+With no words and no terminal on its output it prints fantastic's readme, then the team's, and starts nothing (the command line is fantastic's, unchanged). The team's own first words are listed in step 5. There is no `--version` flag and no `--help`: fantastic refuses an unknown word and prints its usage line.
 
 There is no `--version` flag.
 
@@ -81,10 +81,6 @@ The terminal UI (needs a terminal):
 
     ./target/release/fantastic_team
 
-`fantastic_team readme` prints fantastic's readme followed by the team's:
-
-    fantastic_team readme
-
 `--dir`, `--port` outside `canvas` and `webui`, `--tui`, `--instructions` and `--resend-instructions` are not flags any more; fantastic refuses them.
 
 ## 6. Open a first issue, watch, review
@@ -103,4 +99,4 @@ The terminal UI (needs a terminal):
 
 ## Tested on
 
-Linux, this box: built with `cargo build -p fantastic-team --bin fantastic_team` (exit 0), and ran `readme` (above). Not run: `canvas --port`, the terminal UI, a live GitHub app, real keys. macOS: not yet verified.
+Linux, this box: built with `cargo build -p fantastic-team --bin fantastic_team` (exit 0), and ran the check of step 2. Not run: `canvas --port`, the terminal UI, a live GitHub app, real keys. macOS: not yet verified.
