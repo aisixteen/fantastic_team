@@ -1,0 +1,10 @@
+id: hosted_openai_wire_home
+group: cli
+title: 'a fresh home laid as the README documents for a hosted OpenAI-wire model (the provider bundle, endpoint, model, an env key store and its credentials line, the lead''s model) answers its first message through a scripted OpenAI-wire server, with the key from the environment'
+runner: probe.rs
+runtimes: [rust]
+costs: free
+timeout: 180
+plug: scripted
+setup: cli_base
+hard_stop_minutes: 5
