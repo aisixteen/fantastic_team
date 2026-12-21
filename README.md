@@ -187,8 +187,8 @@ quiet lead that got no digest for three beats in a row, while a direct member is
 idle (no task in hand) and tasks are queued, gets one line:
 `heartbeat: N idle, M queued`. A regular digest restarts the count. A cadencer's scope is
 its position: its parent's subtree, every lead in it, and its own `cadence`,
-`quiet` and `enabled` (changed live by `set`) apply to that whole scope. A sub-lead that wants
-other settings makes its own cadencer under itself: the outer one then skips that subtree (the
+`quiet` and `enabled` (changed live by `set`) apply to that whole scope. A cadencer you make
+under a sub-lead gives it other settings: the outer one then skips that subtree (the
 nearest cadencer wins) and still shows the sub-lead as one rollup line.
 
 **The check.** On every beat the cadencer asks each lead that runs no pass: is everything that was

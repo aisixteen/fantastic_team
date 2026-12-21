@@ -160,8 +160,8 @@ agents:
       # team's lead holding a line on its own exec makes workers on that exec.
       rules:
         create:
-          lead: [lead, project_lead, worker, issue_keeper, issue_writer, spec_reviewer, team_cadencer.tools, scheduler.tools, py_agent.tools]
-          project_lead: [lead, project_lead, worker, issue_keeper, issue_writer, spec_reviewer, team_cadencer.tools, scheduler.tools, py_agent.tools]
+          lead: [lead, project_lead, worker, issue_keeper, issue_writer, spec_reviewer, scheduler.tools, py_agent.tools]
+          project_lead: [lead, project_lead, worker, issue_keeper, issue_writer, spec_reviewer, scheduler.tools, py_agent.tools]
         lines:
           lead:
             $parent: {call: [send]}

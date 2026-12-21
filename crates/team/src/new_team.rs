@@ -359,7 +359,10 @@ mod tests {
                 .unwrap_or_else(|_| panic!("no agent_done for {ack}"))
                 .expect("inbox open");
             if item.payload["type"] == team_agentic_resources::AGENT_DONE
-                && (item.payload["result"]["id"] == ack["id"] || ack["id"].is_null())
+                && (item.payload["result"]["id"] == ack["id"]
+                    || ack["id"].is_null()
+                    // a refused make names no agent
+                    || item.payload["status"] == "error")
             {
                 return item.payload["result"].clone();
             }
@@ -1132,6 +1135,34 @@ mod tests {
             work.join("wt/t1/MERGED").is_file(),
             "the worktree lacks what was merged after the clone"
         );
+        kernel.stop().await;
+    }
+
+    /// A lead below the main one starts what the rules offer its bundle. One exception, said in
+    /// the card: a `project_lead`, which the main lead (on the same bundle) starts, holds more on
+    /// `github` than a sub-lead does.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_sub_lead_starts_what_the_rules_offer_it() {
+        let (_dir, kernel) = team().await;
+        let rules = meta(&kernel, BUNDLES)["rules"]["create"].clone();
+        for (card, refused) in [("lead", vec!["project_lead"]), ("project_lead", vec![])] {
+            let sub = create_as(&kernel, LEAD, card).await;
+            let mut got = Vec::new();
+            for b in rules[card].as_array().expect("the rules name the bundle") {
+                let ask_it = call_as(
+                    &kernel,
+                    &sub,
+                    BUNDLES,
+                    json!({"type": "create", "bundle": b}),
+                );
+                let r = create_done(&kernel, ask_it).await;
+                if r["reason"] == "not_allowed" {
+                    got.push(b.as_str().unwrap().to_string());
+                }
+            }
+            assert_eq!(got, refused, "{card}");
+        }
+        assert!(bundles::LEAD.contains("only the main lead or a project lead starts one"));
         kernel.stop().await;
     }
 

@@ -719,16 +719,11 @@ mod tests {
         let rest = &l[start + 3..];
         let section = &rest[..rest.find("\n## ").unwrap_or(rest.len())];
         assert!(section.contains("in your own context"));
-        // the registry and the cadencer are there from the start; the bundle of one a sub-lead makes
-        // is named
+        // the registry and the cadencer are there from the start
         assert!(section.contains("`tasks`, the task registry, which is there from the start"));
         assert!(booted.bundles.get("task_registry.tools").is_some());
-        let module = "team_cadencer.tools";
-        assert!(section.contains(module), "{module}");
-        assert!(
-            booted.bundles.get(module).is_some(),
-            "{module} is registered"
-        );
+        assert!(section.contains("`cadencer` runs from the start under the main lead"));
+        assert!(booted.bundles.get("team_cadencer.tools").is_some());
         for v in ["pull", "list", "get", "assign", "status", "report"] {
             assert!(section.contains(&format!("`{v}`")), "the section names {v}");
         }
