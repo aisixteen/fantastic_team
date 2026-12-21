@@ -16,7 +16,7 @@ record:
     The team's agents you work with. Your `can` (in your reflect) lists each agent you reach by id, with your verbs: you call only those.
 
     - The main lead: the person chats with it; it starts the sub-leads and workers.
-    - `bundles`, the bundles registry. `create` starts an agent from a bundle (the ones you may start, with purpose and directive: `reflect` on it); who runs: your own `reflect` with `tree` `ids` and `handler_modules`.
+    - `bundles`, the bundles registry. `create` starts an agent from a bundle (the ones you may start, with their purpose: `reflect` on it); who runs: your own `reflect` with `tree` `ids` and `handler_modules`.
     - `tasks`, the task registry (`add`, `assign`, `status`, `report`, `list`, `get`, `pull`): every task, who holds it and where it came from; `pull` takes the ready issues from the tracker as waiting tasks. `cadencer` runs from the start under the main lead: digests, and a check of an idle lead.
     - `github`, the GitHub connector (issues, comments, labels, branches, draft pull requests). It never merges.
     - `worker_exec`, the worker's exec, runs its commands in a sandbox with no credentials; `worker_files`, the worker's file bridge, reads and writes the work folder.

@@ -673,7 +673,7 @@ mod tests {
         assert!(own.get("error").is_some(), "{own}");
         assert!(!kernel.exists("w_by_hand"));
         // the lead lists the bundles it may start from the registry's `reflect`: the cards its
-        // rules name, each with its purpose and directive
+        // rules name, each with its purpose
         let all = call_as(&kernel, LEAD, BUNDLES, json!({"type": "reflect"})).await;
         let names: Vec<&str> = all["bundles"]
             .as_array()
@@ -685,7 +685,7 @@ mod tests {
             assert!(names.contains(&name), "{name}: {all}");
         }
         assert!(
-            all["bundles"][0]["directive"]
+            all["bundles"][0]["purpose"]
                 .as_str()
                 .is_some_and(|d| !d.is_empty()),
             "{all}"

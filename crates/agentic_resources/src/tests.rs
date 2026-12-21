@@ -1821,7 +1821,8 @@ async fn the_registrys_delete_removes_its_fleet_tap_from_the_kernel() {
 }
 
 /// The registry's `reflect`: an agent whose bundle the rules name sees only the cards it may
-/// start, each with its purpose and directive; the operator sees every card.
+/// start, each with its purpose; the operator sees every card, its directive too (the view
+/// draws it), which an agent's context would only carry along.
 #[tokio::test]
 async fn reflect_lists_the_cards_the_asker_may_start() {
     let tmp = TempDir::new().unwrap();
@@ -1857,5 +1858,6 @@ async fn reflect_lists_the_cards_the_asker_may_start() {
         .find(|b| b["name"] == "writer")
         .unwrap();
     assert_eq!(w["purpose"], "Writes the first draft of a text.");
-    assert_eq!(w["directive"], "You write clearly and briefly.");
+    assert!(w.get("directive").is_none(), "{w}");
+    assert!(all["bundles"][0]["directive"].is_string(), "{all}");
 }

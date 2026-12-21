@@ -299,9 +299,15 @@ impl Handler for AgenticResourcesBundle {
                         mine.as_ref()
                             .is_none_or(|l| l.iter().any(|b| b.as_str() == Some(c.name.as_str())))
                     })
-                    .map(
-                        |c| json!({"name": c.name, "purpose": c.purpose, "directive": c.directive}),
-                    )
+                    .map(|c| {
+                        let mut card = json!({"name": c.name, "purpose": c.purpose});
+                        // the directive is for the page, which draws it: an agent that starts
+                        // others would carry every directive in its context
+                        if mine.is_none() {
+                            card["directive"] = json!(c.directive);
+                        }
+                        card
+                    })
                     .collect();
                 let meta = kernel
                     .resolve_target(agent_id.as_str())
