@@ -144,20 +144,28 @@ mod tests {
     fn the_lead_deletes_a_worker_that_is_done() {
         // the registry never deletes a finished worker (agentic_resources: "NO CLEANUP",
         // `delete_agent` is the only way out), so the asker must: the worker card says
-        // the asker deletes, and the lead card must say it does so as soon as the
-        // worker is done, not only at the end of the queue.
+        // the asker deletes, and the lead card must say it does so once the worker's task
+        // ended (its review may send it back), not only at the end of the queue; after the
+        // report's reply (calls of one answer have no order, and a report from an agent that
+        // is gone is refused); and with its conversation kept.
         let lead = card("lead").directive;
         let (_, end) = lead
             .split_once("## The end")
             .expect("lead card has an end section");
         assert!(
-            end.contains("deleted by you, as soon as you know it")
+            end.contains("is deleted by you once its task ended")
+                && end.contains("passed its review")
                 && end.contains("`delete_agent`"),
             "lead card must say who deletes a finished worker"
         );
         assert!(
-            end.contains("`done`") && end.contains("in that same turn"),
-            "the lead deletes when the worker sends done, in that same turn"
+            end.contains("only once the reply to `report` came"),
+            "the lead deletes after the report is recorded"
+        );
+        assert_eq!(
+            end.matches("`keep_memory` true").count(),
+            2,
+            "both deletes keep the worker's conversation"
         );
         assert!(card("worker")
             .directive
