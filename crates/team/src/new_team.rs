@@ -916,8 +916,36 @@ mod tests {
         )
         .await;
         assert!(wt.get("error").is_none(), "{wt}");
+        // the finished work, committed on its branch, and its whole diff written by the lead
+        std::fs::write(ws.join("t1/README"), "uno\n").unwrap();
+        for (target, p) in [
+            (
+                "git",
+                json!({"type": "commit", "path": "t1", "message": "work"}),
+            ),
+            (
+                WORKER_EXEC,
+                json!({"type": "run", "command": "sh",
+                "args": ["-c", "git -C wt/t1 diff main...HEAD > wt/t1.diff"]}),
+            ),
+        ] {
+            let r = call_as(&kernel, LEAD, target, p).await;
+            assert!(r.get("error").is_none(), "{target}: {r}");
+        }
         std::fs::write(ws.join("t1/README"), "one\ntwo\n").unwrap();
         let rev = create_as(&kernel, LEAD, "spec_reviewer").await;
+        let patch = call_as(
+            &kernel,
+            &rev,
+            WORKER_FILES,
+            json!({"type": "read", "path": "wt/t1.diff"}),
+        )
+        .await
+        .to_string();
+        assert!(
+            patch.contains("-one") && patch.contains("+uno"),
+            "{rev} reads what was removed and added: {patch}"
+        );
         let read = call_as(
             &kernel,
             &rev,

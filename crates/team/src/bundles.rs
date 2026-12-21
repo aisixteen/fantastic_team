@@ -841,6 +841,21 @@ mod tests {
         assert!(lead.find("## After a restart or a refused key") < lead.find("## The cycle"));
     }
 
+    /// The reviewer marks every change of the diff, and no call it holds returns changed lines:
+    /// a lead hands it a file with the whole diff, and its card says it reads that file.
+    #[test]
+    fn the_reviewer_is_handed_the_whole_diff() {
+        for file in ["lead", "project_lead"] {
+            let d = card(file).directive;
+            assert!(
+                section(&d, "Done when").contains("write the whole diff to a file FILE"),
+                "{file}"
+            );
+        }
+        let r = card("spec_reviewer").directive;
+        assert!(section(&r, "What you receive").contains("the file that holds its whole diff"));
+    }
+
     #[test]
     fn lead_card_starting_an_agent_section_names_create_agent_only_as_the_wrong_route() {
         let l = card("lead.md").directive;
