@@ -433,9 +433,17 @@ where
         .await;
     }
     let mut fields = fresh.fields.clone().unwrap_or_default();
-    if let Some(k) = ["can", "type", "id", "parent_id", "handler_module"]
-        .into_iter()
-        .find(|k| fields.contains_key(*k))
+    if let Some(k) = [
+        "can",
+        "type",
+        "id",
+        "parent_id",
+        "handler_module",
+        // more agents in the same call: the rules judge only the bundle named
+        "agents",
+    ]
+    .into_iter()
+    .find(|k| fields.contains_key(*k))
     {
         return done(refusal::bad(
             "create",

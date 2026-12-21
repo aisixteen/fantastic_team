@@ -1174,14 +1174,24 @@ async fn fields_set_the_record_and_never_the_lines() {
     );
     assert_eq!(w, "w_named");
     assert_eq!(r.meta(&w)["temperature"], json!(0.4));
-    for k in ["can", "parent_id", "handler_module"] {
+    // `agents` would make more agents in the same call, of bundles the rules never judged
+    for (k, v) in [
+        ("can", json!({})),
+        ("parent_id", json!({})),
+        ("handler_module", json!({})),
+        (
+            "agents",
+            json!([{"id": "nested", "handler_module": "caller.tools"}]),
+        ),
+    ] {
         let mut f = Map::new();
-        f.insert(k.into(), json!({}));
+        f.insert(k.into(), v);
         let out = r
             .create_as(lead, json!({"bundle": "writer", "fields": f}))
             .await;
         assert_eq!(out["reason"], "bad_arg", "{k}: {out}");
     }
+    assert!(!r.kernel.exists("nested"), "no agent past the rules");
 }
 
 /// The ledger: per parent, how many agents run on each card.
