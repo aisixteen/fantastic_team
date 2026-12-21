@@ -8,7 +8,7 @@
 //   outputs    loading, answered, settings, chip, kpis, load
 //   commands   read(), toggle(field), setSeconds(field, text), left()
 //   services   agent (ctx.agent: call, on), typing (whether a field of the view is being typed in: an
-//              event then waits until the field is left), page (ctx.page: onReconnect)
+//              event or a reply then waits until the field is left), page (ctx.page: onReconnect)
 // (`view` is the view's: its script, in the same module, draws through it.)
 import { ViewModel, computed, signal, view } from "@fantastic/client/vm.js";
 
@@ -95,11 +95,16 @@ export class CadencerVM extends ViewModel {
     this.read();
   }
 
-  /** `status` again. Reads may overlap (an event, a set): only the newest lands. */
+  /** `status` again. Reads may overlap (an event, a set): only the newest lands. One that was out when a
+   *  field was typed in would redraw it under the cursor: it is made again once the field is left. */
   read() {
     const mine = ++this.#latest;
     return this.agent.call({ type: "status" }).then((r) => r, () => null).then((r) => {
       if (mine !== this.#latest || this.disposed) return;
+      if (!this.loading.value && this.typing()) {
+        this.#stale = true;
+        return;
+      }
       this.reply.value = r == null ? null : r;
     });
   }

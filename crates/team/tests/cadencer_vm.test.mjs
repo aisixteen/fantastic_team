@@ -140,6 +140,31 @@ test("while a field is typed in an event waits; leaving the field reads once, le
   assert.deepEqual(types(kernel), ["status", "status"]);
 });
 
+test("a read already out when a field is typed in lands once the field is left; the first answer is never held", async () => {
+  const kernel = fakeKernel({ replies: {} });
+  let typing = true;
+  const vm = new CadencerVM({ agent: fakeAgent(kernel, ME), typing: () => typing });
+  const status = (cadence) => ({ settings: { enabled: true, quiet: false, cadence, stall_after: 300 } });
+  kernel.held[0].resolve(status(60));
+  await flush();
+  assert.equal(vm.settings.value.cadence, 60, "the first answer is drawn: no field of the view is up yet");
+  // the cadence is set and its field left; the next field is typed in before the read after the set lands
+  typing = false;
+  vm.setSeconds("cadence", "90");
+  kernel.held[1].resolve({ ok: true });
+  await flush();
+  const drawn = vm.reply.value;
+  typing = true;
+  kernel.held[2].resolve(status(90));
+  await flush();
+  assert.equal(vm.reply.value, drawn, "nothing is redrawn under the cursor");
+  typing = false;
+  const left = vm.left();
+  kernel.held[3].resolve(status(90));
+  await left;
+  assert.equal(vm.settings.value.cadence, 90, "read once the field is left");
+});
+
 test("overlapping reads: only the newest lands", async () => {
   const kernel = fakeKernel({ replies: {} });
   const vm = new CadencerVM({ agent: fakeAgent(kernel, ME) });
