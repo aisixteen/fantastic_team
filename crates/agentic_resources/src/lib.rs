@@ -621,7 +621,7 @@ const CHAT_FIELDS: [&str; 4] = [
 /// completes through `provider_id` on `model`. `provider` and `model` in the create name
 /// them; absent, the asker's own (an AI asker is a chat with a `provider_id`); no
 /// `model` anywhere, the provider's default. On the asker's model it writes its calls in the
-/// asker's `call_form`. A caller that is no chat (the operator, a
+/// asker's `call_form` and keeps its `context_window`. A caller that is no chat (the operator, a
 /// tool) names the `provider`.
 fn chat_of(
     kernel: &Kernel,
@@ -668,6 +668,20 @@ fn chat_of(
         if let Some(form) = own(fantastic_ai::dialect::CALL_FORM) {
             out.insert(fantastic_ai::dialect::CALL_FORM.into(), json!(form));
         }
+    }
+    // the asker's window is its model's (a chat naming no model runs its provider's): on another
+    // model it is written null, the model's own, or a chat made under the asker copies it
+    let runs = |model: &Option<String>, provider: Option<&str>| {
+        model.clone().or_else(|| {
+            let p = kernel.resolve_target(provider?)?.record().meta;
+            Some(p.get("model")?.as_str()?.to_string())
+        })
+    };
+    let asks = own(fantastic_ai::remote_provider::PROVIDER_FIELD);
+    if out.contains_key("context_window")
+        && runs(&model, Some(&provider)) != runs(&own("model"), asks.as_deref())
+    {
+        out.insert("context_window".into(), Value::Null);
     }
     if let Some(m) = model {
         out.insert("model".into(), json!(m));

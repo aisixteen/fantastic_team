@@ -65,6 +65,9 @@ agents:
     provider_id: provider
     caching: provider_cache
     context_window: 1000000
+    # a rate limit, an overload or a dropped link is retried before the pass fails; every chat
+    # the lead starts takes it from the lead's record
+    transport_retries: 3
     memory_store_id: memory
     file_bridge_id: files
     can:

@@ -451,6 +451,46 @@ mod tests {
         kernel.stop().await;
     }
 
+    /// The lead retries a dropped link, and so does every chat it starts (#517). A child on the
+    /// lead's model keeps its context window; one on another model runs on that model's own (#516).
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_leads_children_retry_and_keep_its_window_on_its_model_only() {
+        let _turn = REAL_LEAD.lock().await;
+        // no pass runs: nothing answers at the endpoint
+        let (_dir, kernel, _) = build(Some("http://127.0.0.1:9/v1/messages")).await;
+        let lead = meta(&kernel, LEAD);
+        let start = |model: &str| {
+            let p = json!({"type": "create", "bundle": "worker", "model": model});
+            create_done(
+                &kernel,
+                fantastic_kernel::test_support::as_agent(LEAD, ask(&kernel, BUNDLES, p)),
+            )
+        };
+        let same = start("claude-test-5").await;
+        let other = start("claude-other-5").await;
+        let of = |made: &Value| {
+            let id = made["id"].as_str().unwrap_or_else(|| panic!("{made}"));
+            meta(&kernel, id)
+        };
+        let (same, other) = (of(&same), of(&other));
+        for (who, m) in [("lead", &lead), ("same", &same), ("other", &other)] {
+            assert_eq!(m["transport_retries"], json!(3), "{who}");
+        }
+        assert_eq!(same["context_window"], lead["context_window"]);
+        assert_eq!(other["context_window"], Value::Null, "{other}");
+        // a lead that names no model runs its provider's: a child naming that one keeps the window
+        for p in [
+            json!({"type": "update_agent", "id": PROV, "model": "claude-test-5"}),
+            json!({"type": "update_agent", "id": LEAD, "model": null}),
+        ] {
+            let up = ask(&kernel, ROOT_ID, p).await;
+            assert!(up.get("error").is_none(), "{up}");
+        }
+        let named = of(&start("claude-test-5").await);
+        assert_eq!(named["context_window"], lead["context_window"], "{named}");
+        kernel.stop().await;
+    }
+
     /// A created child tells its parent with a plain `send` (team#247): its `can` holds
     /// `$parent: {call: [send]}`, the gate admits it, and the message starts the AI parent's
     /// pass (the app's real lead, its model scripted on 127.0.0.1). The create is the lead's
