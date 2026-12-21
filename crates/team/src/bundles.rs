@@ -982,6 +982,27 @@ mod tests {
         );
     }
 
+    /// `rows` with a limit starts at the oldest row: the lead reads how an agent ended from
+    /// `history` (the newest page), then the whole text of those rows with `rows` and `after`.
+    #[test]
+    fn the_lead_reads_an_agents_newest_rows() {
+        let d = card("lead").directive;
+        let read = d
+            .split_once("When you need to see how it ended")
+            .expect("how a stopped agent is read")
+            .1
+            .lines()
+            .next()
+            .unwrap();
+        let newest = read.find("the verb `history`").expect("the newest page");
+        assert!(
+            newest
+                < read
+                    .find("the verb `rows` with `after`")
+                    .expect("whole rows")
+        );
+    }
+
     #[test]
     fn lead_card_starting_an_agent_section_names_create_agent_only_as_the_wrong_route() {
         let l = card("lead.md").directive;
