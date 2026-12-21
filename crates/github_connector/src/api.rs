@@ -6,6 +6,9 @@ use reqwest::Method;
 use serde_json::{json, Value};
 use team_git_connector::git::redact_all;
 
+/// The entries GitHub gives in one page of a list, at most.
+const PAGE: usize = 100;
+
 /// A client bound to one API root and one timeout.
 pub(crate) struct Api {
     http: reqwest::Client,
@@ -101,5 +104,38 @@ impl Api {
                 "status": code,
             }),
         ))
+    }
+
+    /// Every entry of a list, page after page until one is not full. `key` names the array
+    /// inside an answer that is an object.
+    pub(crate) async fn list(
+        &self,
+        verb: &str,
+        path: &str,
+        query: &[(&str, String)],
+        bearer: &str,
+        key: Option<&str>,
+    ) -> Result<Vec<Value>, (u16, Value)> {
+        let mut all = Vec::new();
+        let mut page = 1;
+        loop {
+            let mut q = query.to_vec();
+            q.push(("per_page", PAGE.to_string()));
+            q.push(("page", page.to_string()));
+            let mut got = self.call(verb, Method::GET, path, &q, bearer, None).await?;
+            if let Some(key) = key {
+                got = got[key].take();
+            }
+            let got = match got {
+                Value::Array(a) => a,
+                _ => Vec::new(),
+            };
+            let last = got.len() < PAGE;
+            all.extend(got);
+            if last {
+                return Ok(all);
+            }
+            page += 1;
+        }
     }
 }

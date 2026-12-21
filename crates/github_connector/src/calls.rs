@@ -194,7 +194,7 @@ async fn read_file(id: &AgentId, kernel: &Arc<Kernel>, cfg: &Cfg, a: &verbs::Rea
     finish(r, &token)
 }
 
-fn ge(r: Result<Value, (u16, Value)>) -> Result<Value, Value> {
+fn ge<T>(r: Result<T, (u16, Value)>) -> Result<T, Value> {
     r.map_err(|(_, v)| v)
 }
 
@@ -398,36 +398,25 @@ async fn issues(id: &AgentId, kernel: &Arc<Kernel>, cfg: &Cfg, a: &verbs::Issues
         Err(e) => return e,
     };
     let r: Result<Value, Value> = async {
-        let mut q: Vec<(&str, String)> = vec![("state", state.clone()), ("per_page", "100".into())];
+        let mut q: Vec<(&str, String)> = vec![("state", state.clone())];
         if let Some(l) = &label {
             q.push(("labels", l.clone()));
         }
         let items = ge(api
-            .call(
-                V,
-                Method::GET,
-                &format!("/repos/{repo}/issues"),
-                &q,
-                &token,
-                None,
-            )
+            .list(V, &format!("/repos/{repo}/issues"), &q, &token, None)
             .await)?;
         let list: Vec<Value> = items
-            .as_array()
-            .map(|a| {
-                a.iter()
-                    .filter(|i| i.get("pull_request").is_none())
-                    .map(|i| {
-                        json!({
-                            "number": i["number"],
-                            "title": i["title"],
-                            "state": i["state"],
-                            "labels": names_of(&i["labels"]),
-                        })
-                    })
-                    .collect()
+            .iter()
+            .filter(|i| i.get("pull_request").is_none())
+            .map(|i| {
+                json!({
+                    "number": i["number"],
+                    "title": i["title"],
+                    "state": i["state"],
+                    "labels": names_of(&i["labels"]),
+                })
             })
-            .unwrap_or_default();
+            .collect();
         Ok(json!({"repo": repo, "issues": list}))
     }
     .await;
@@ -458,29 +447,24 @@ async fn issue_view(id: &AgentId, kernel: &Arc<Kernel>, cfg: &Cfg, a: &verbs::Is
             )
             .await)?;
         let comments = ge(api
-            .call(
+            .list(
                 V,
-                Method::GET,
                 &format!("/repos/{repo}/issues/{number}/comments"),
-                &[("per_page", "100".into())],
+                &[],
                 &token,
                 None,
             )
             .await)?;
         let list: Vec<Value> = comments
-            .as_array()
-            .map(|a| {
-                a.iter()
-                    .map(|c| {
-                        json!({
-                            "author": c["user"]["login"],
-                            "created_at": c["created_at"],
-                            "body": c["body"],
-                        })
-                    })
-                    .collect()
+            .iter()
+            .map(|c| {
+                json!({
+                    "author": c["user"]["login"],
+                    "created_at": c["created_at"],
+                    "body": c["body"],
+                })
             })
-            .unwrap_or_default();
+            .collect();
         Ok(json!({
             "repo": repo,
             "number": number,
@@ -514,31 +498,26 @@ async fn label_events(
     };
     let r: Result<Value, Value> = async {
         let events = ge(api
-            .call(
+            .list(
                 V,
-                Method::GET,
                 &format!("/repos/{repo}/issues/{number}/events"),
-                &[("per_page", "100".into())],
+                &[],
                 &token,
                 None,
             )
             .await)?;
         let list: Vec<Value> = events
-            .as_array()
-            .map(|a| {
-                a.iter()
-                    .filter(|e| matches!(e["event"].as_str(), Some("labeled" | "unlabeled")))
-                    .map(|e| {
-                        json!({
-                            "event": e["event"],
-                            "label": e["label"]["name"],
-                            "actor": e["actor"]["login"],
-                            "created_at": e["created_at"],
-                        })
-                    })
-                    .collect()
+            .iter()
+            .filter(|e| matches!(e["event"].as_str(), Some("labeled" | "unlabeled")))
+            .map(|e| {
+                json!({
+                    "event": e["event"],
+                    "label": e["label"]["name"],
+                    "actor": e["actor"]["login"],
+                    "created_at": e["created_at"],
+                })
             })
-            .unwrap_or_default();
+            .collect();
         Ok(json!({"repo": repo, "number": number, "events": list}))
     }
     .await;
@@ -564,16 +543,15 @@ async fn comment(id: &AgentId, kernel: &Arc<Kernel>, cfg: &Cfg, a: &verbs::Comme
         let me = crate::repeat::me(cfg, &api, V, &token).await?;
         let start = crate::repeat::started();
         let made = ge(api
-            .call(
+            .list(
                 V,
-                Method::GET,
                 &format!("/repos/{repo}/issues/{number}/comments"),
-                &[("per_page", "100".to_string())],
+                &[],
                 &token,
                 None,
             )
             .await)?;
-        let first = made.as_array().into_iter().flatten().find(|c| {
+        let first = made.iter().find(|c| {
             c["body"].as_str() == Some(body.as_str())
                 && crate::repeat::mine(c, &me)
                 && crate::repeat::before(c, start)
@@ -681,26 +659,14 @@ async fn checks_of(
     sha: &str,
     token: &str,
 ) -> Result<Option<Vec<Value>>, Value> {
-    let runs = match api
-        .call(
-            verb,
-            Method::GET,
-            &format!("/repos/{repo}/commits/{sha}/check-runs"),
-            &[("per_page", "100".into())],
-            token,
-            None,
-        )
-        .await
-    {
+    let path = format!("/repos/{repo}/commits/{sha}/check-runs");
+    let runs = match api.list(verb, &path, &[], token, Some("check_runs")).await {
         Ok(v) => v,
         Err((403 | 404, _)) => return Ok(None),
         Err((_, v)) => return Err(v),
     };
     Ok(Some(
-        runs["check_runs"]
-            .as_array()
-            .into_iter()
-            .flatten()
+        runs.iter()
             .map(|c| json!({"name": c["name"], "status": c["status"], "conclusion": c["conclusion"]}))
             .collect(),
     ))
@@ -728,10 +694,10 @@ fn checks_summary(checks: &[Value]) -> &'static str {
     "success"
 }
 
-fn review_summary(reviews: &Value) -> (Value, &'static str) {
+fn review_summary(reviews: &[Value]) -> (Value, &'static str) {
     // Each author's LAST review, in first-seen order.
     let mut last: Vec<(String, String)> = Vec::new();
-    for r in reviews.as_array().into_iter().flatten() {
+    for r in reviews {
         let author = r["user"]["login"].as_str().unwrap_or("").to_string();
         let state = r["state"].as_str().unwrap_or("").to_string();
         match last.iter_mut().find(|(a, _)| *a == author) {
@@ -782,11 +748,10 @@ async fn pr_status(id: &AgentId, kernel: &Arc<Kernel>, cfg: &Cfg, a: &verbs::PrS
         let sha = pr["head"]["sha"].as_str().unwrap_or("").to_string();
         let checks = checks_of(&api, V, &repo, &sha, &token).await?;
         let reviews = ge(api
-            .call(
+            .list(
                 V,
-                Method::GET,
                 &format!("/repos/{repo}/pulls/{number}/reviews"),
-                &[("per_page", "100".into())],
+                &[],
                 &token,
                 None,
             )
