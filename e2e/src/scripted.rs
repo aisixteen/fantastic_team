@@ -496,7 +496,8 @@ pub fn arrived_only(raw: &str) -> bool {
 /// Does the agent wait on a create? The registry answers `create` at once (`status: running`)
 /// and its end reaches the asker later as a message (`[bundles create done|error] …`): a
 /// conversation holding more running acks than ends waits for an end, so the wake of an ack is
-/// no turn of the script, and the turn after a create plays once every end is in.
+/// no turn of the script, and the turn after a create plays once every end is in. A message can
+/// also wake the agent before the ack itself is in ([`create_unanswered`]): it waits then too.
 #[must_use]
 pub fn create_pending(raw: &str) -> bool {
     static ACK: OnceLock<Regex> = OnceLock::new();
@@ -504,6 +505,9 @@ pub fn create_pending(raw: &str) -> bool {
     let Some((_, msgs)) = messages(raw) else {
         return false;
     };
+    if create_unanswered(&msgs) {
+        return true;
+    }
     let text: String = msgs
         .iter()
         .filter(|m| m["role"] == "user")
@@ -524,6 +528,38 @@ pub fn create_pending(raw: &str) -> bool {
         .find_iter(&text)
         .count();
     acks > ends
+}
+
+/// Does the newest message of the agent that calls `create` still miss a reply to such a call? A
+/// digest that lands between the call and its ack wakes the agent with neither ack nor end in the
+/// conversation. A `[restart]` after the call ends the wait: the kill may have cut it.
+fn create_unanswered(msgs: &[Value]) -> bool {
+    static CALL: OnceLock<Regex> = OnceLock::new();
+    static REPLY: OnceLock<Regex> = OnceLock::new();
+    let call = re(
+        r#""target_id":\s*"bundles"[^{}]*\},\s*"payload":\s*\{\s*"type":\s*"create""#,
+        &CALL,
+    );
+    let calls = |m: &Value| {
+        blocks(m)
+            .iter()
+            .map(|b| call.find_iter(b).count())
+            .sum::<usize>()
+    };
+    let Some(at) = msgs
+        .iter()
+        .rposition(|m| m["role"] == "assistant" && calls(m) > 0)
+    else {
+        return false;
+    };
+    let after: Vec<String> = msgs[at + 1..]
+        .iter()
+        .filter(|m| m["role"] == "user")
+        .flat_map(blocks)
+        .collect();
+    let reply = re(r"^\[reply to \d+ · bundles create", &REPLY);
+    calls(&msgs[at]) > after.iter().filter(|b| reply.is_match(b)).count()
+        && !after.iter().any(|b| b.starts_with("[restart]"))
 }
 
 /// Fill `{{id:N}}` and `{{minted:N}}` from the request body.
@@ -1606,5 +1642,26 @@ mod tests {
         assert!(!create_pending(&body(&format!("{ack}\n\n{end}"))));
         let refused = "[reply to 12 · bundles create · ↑9]\n{\"error\":\"not_ruled\"}";
         assert!(!create_pending(&body(refused)));
+        // a digest between the call and its ack wakes the agent: the create is still pending
+        let call = render_call(
+            &json!({"target": "bundles", "type": "create", "args": {"bundle": "worker"}}),
+        )
+        .unwrap();
+        let woken = |came: &str| {
+            json!({"messages": [
+                {"role": "user", "content": "[lane:s1] go"},
+                {"role": "assistant", "content": [{"type": "text", "text": call}]},
+                {"role": "user", "content": [{"type": "text", "text": came}]},
+            ]})
+            .to_string()
+        };
+        let digest = "[from cadencer]\n[team] The team of `s1` changed.\n\n[1 message(s) arrived while you were working — they are above.]";
+        assert!(create_pending(&woken(digest)));
+        assert!(create_pending(&woken(&format!("{digest}\n\n{ack}"))));
+        assert!(!create_pending(&woken(&format!(
+            "{digest}\n\n{ack}\n\n{end}"
+        ))));
+        assert!(!create_pending(&woken(refused)));
+        assert!(!create_pending(&woken("[restart] calls were cut")));
     }
 }
