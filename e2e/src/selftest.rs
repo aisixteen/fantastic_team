@@ -136,6 +136,27 @@ fn every_setup_step_a_test_names_is_a_step() {
     assert!(unknown.is_empty(), "setup steps no code runs: {unknown:?}");
 }
 
+/// A bundle a test lays under a shipped card's name would run in that card's place.
+#[test]
+fn no_bundle_of_a_test_takes_the_place_of_a_shipped_card() {
+    let shipped: BTreeSet<_> = std::fs::read_dir(crate::cli::repo_bundles())
+        .expect("the shipped cards")
+        .flatten()
+        .map(|e| e.file_name())
+        .collect();
+    assert!(!shipped.is_empty());
+    let over: Vec<PathBuf> = fantastic_e2e::oslayer::walk(&tests_dir())
+        .into_iter()
+        .filter(|p| p.file_name().is_some_and(|n| n == "bundle.yaml"))
+        .filter(|p| {
+            p.parent()
+                .and_then(Path::file_name)
+                .is_some_and(|n| shipped.contains(n))
+        })
+        .collect();
+    assert!(over.is_empty(), "{over:?}");
+}
+
 /// A world in `root` whose team binary is `script`, run by `sh` (its channel file is `$EP`).
 #[cfg(unix)]
 pub(crate) async fn world(

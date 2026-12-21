@@ -1,8 +1,8 @@
 # gpu_cli/lead_creates_two
 
 The gpu twin of `cli/lead_creates_two` (#237): a lead with a bundles registry (fantastic's
-`agentic_resources`, `FANTASTIC_AGENTIC_RESOURCES=1`; the bundle `cli/create_bundles/worker/bundle.yaml`,
-its model the lead's) is asked, in plain words, to fix the failing test with two workers (one file each),
+`agentic_resources`, `FANTASTIC_AGENTIC_RESOURCES=1`) and the shipped `worker` card
+(its model the lead's) is asked, in plain words, to fix the failing test with two workers (one file each),
 to commit, and to delete the workers it created. A real model answers; there is no script.
 
 Start: the shipped lead and `bundles`, set up by calls under the fixed ids

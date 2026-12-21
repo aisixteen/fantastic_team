@@ -136,7 +136,7 @@ pub struct TeamCtx {
     pub work: PathBuf,
     /// The fixture repo (`cli::start`).
     pub repo: PathBuf,
-    /// The leads whose records carry the check-ins paragraph (a model test).
+    /// The leads whose check-ins are checked (a model test).
     pub check_in_leads: Vec<String>,
     /// Seconds the real model took (the report).
     pub elapsed: f64,

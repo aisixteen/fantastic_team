@@ -6,7 +6,7 @@
 //! by its scripted turns. `setup:` in a test's `test.yaml` names the steps, in
 //! order; no record file is written.
 
-use crate::cli::{self, CHECK_INS, EXEC, LEAD};
+use crate::cli::{self, EXEC, LEAD};
 use crate::ctx::TeamCtx;
 use crate::ssh::{AUTHOR, GIT, GIT_ENV, GIT_REF, GIT_STORE};
 use crate::team;
@@ -71,16 +71,17 @@ pub async fn run(t: &mut TeamCtx, key: &str) -> Result<()> {
             "github_git" => github_git(t).await?,
             "github_personal" => github_personal(t).await?,
             "team_forge" => team_forge(t).await?,
-            "lead_single" | "lead_create_ssh" => lead(t, false).await?,
-            "lead_create" | "lead_create_gpu_ssh" => lead(t, true).await?,
+            "lead_single" | "lead_create" | "lead_create_ssh" | "lead_create_gpu_ssh" => {
+                lead(t).await?;
+            }
             "verify_lead" => verify_lead(t).await?,
             "merge_lead" => merge_lead(t).await?,
             "lead_one_two" => {
-                lead(t, true).await?;
+                lead(t).await?;
                 by_lead(t, ONE_TWO_ASK, 3, &crate::scenarios::ONE_TWO[1..]).await?;
             }
             "lead_tree" => {
-                lead(t, true).await?;
+                lead(t).await?;
                 // the registry gives the sub-lead its lines (its line on itself among them)
                 by_lead(t, TREE_ASK, 4, &crate::scenarios::TREE[1..]).await?;
             }
@@ -124,7 +125,8 @@ async fn cli_base(t: &mut TeamCtx) -> Result<()> {
     Ok(())
 }
 
-/// The seeded cadencer switched off: the test's own steps are the only messages.
+/// The seeded cadencer switched off, for a scripted test that counts every request or row: a beat
+/// of its own clock would add one.
 async fn cadencer(t: &mut TeamCtx) -> Result<()> {
     let r = t
         .team()
@@ -275,18 +277,10 @@ fn chat_fields(model: &str) -> Map<String, Value> {
     f
 }
 
-/// The lead on the run's provider and model; `check_ins` its check-ins paragraph (a model test
-/// only); the registry's rules for the test cards (who starts them, their lines).
-async fn lead(t: &mut TeamCtx, check_ins: bool) -> Result<()> {
+/// The shipped lead, its directive its own, on the run's provider and model; the registry's rules
+/// for the test cards (who starts them, their lines).
+async fn lead(t: &mut TeamCtx) -> Result<()> {
     lead_chat(t).await?;
-    if check_ins && cli::check_ins_on(t) {
-        team::update(
-            t.team(),
-            LEAD,
-            obj(json!({"post_system_prompt": CHECK_INS})),
-        )
-        .await?;
-    }
     let chat = |more: Value| {
         let mut l = json!({"$parent": {"call": ["send"]}, "$provider": {"call": ["complete", "watch", "models"]},
                            "$store": {"call": ["append", "read", "search"]}, "worker_exec": {"call": ["run", "start", "status", "tail", "grep", "output", "write", "resize", "interrupt", "stop"]}});

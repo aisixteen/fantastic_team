@@ -180,13 +180,12 @@ mod tests {
     }
 
     #[test]
-    fn the_five_check_in_copies_say_the_same() {
-        // the lead and project_lead bundles, the e2e helper's CHECK_INS and the two sub-lead cards
-        // of cli/leads_create_leads carry one paragraph; a copy that drifts is a lead that waits differently
+    fn the_four_check_in_copies_say_the_same() {
+        // the lead and project_lead bundles and the two sub-lead cards of the e2e's
+        // cli/leads_create_leads carry one paragraph; a copy that drifts is a lead that waits differently
         let copies = [
             LEAD,
             PROJECT_LEAD,
-            include_str!("../../../e2e/src/cli.rs"),
             include_str!("../../../e2e/tests/cli/leads_create_leads/bundles/sublead/bundle.yaml"),
             include_str!(
                 "../../../e2e/tests/cli/leads_create_leads/bundles/remote_sublead/bundle.yaml"
@@ -195,13 +194,8 @@ mod tests {
         let rule = "Never end your run while an agent under you is still working; its report or your next check-in wakes you. To wait, end your pass with the `done` call; never start a timer or sleep job to wait.";
         let schedule = r#"{"name":"send","arguments":{"routing":{"target_id":"SCHEDULER"},"payload":{"type":"schedule","target":"YOUR_ID","payload":{"type":"send","text":"[check-in agents] check your agents. If the status is unchanged since your last check-in, do nothing.","client_id":"YOUR_ID"},"interval_seconds":120}}}"#;
         for (i, c) in copies.iter().enumerate() {
-            // the e2e's cli.rs escapes the quotes of its string: compare without the escapes
-            let flat = c.replace("\"\n    \"", "").replace("\\\"", "\"");
-            assert!(flat.contains(rule), "copy {i} lacks the check-in rule");
-            assert!(
-                flat.contains(schedule),
-                "copy {i} lacks the check-in schedule"
-            );
+            assert!(c.contains(rule), "copy {i} lacks the check-in rule");
+            assert!(c.contains(schedule), "copy {i} lacks the check-in schedule");
         }
         assert_eq!(check_in_tail(LEAD), check_in_tail(PROJECT_LEAD));
     }

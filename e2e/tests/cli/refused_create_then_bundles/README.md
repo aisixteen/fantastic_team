@@ -1,6 +1,6 @@
 # cli/refused_create_then_bundles
 
-A lead with a bundles registry (`tests/cli/create_bundles/worker/bundle.yaml`) first calls the kernel's
+A lead with a bundles registry (it offers the shipped `worker` card) first calls the kernel's
 `create_agent` for a bundle the registry offers. The team's root does not let a position create, so the
 kernel refuses it. The lead reads the refusal and starts the bundle through `bundles` `create`, which
 succeeds. It then deletes what it made.
