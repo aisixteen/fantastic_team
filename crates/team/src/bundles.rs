@@ -920,6 +920,30 @@ mod tests {
         assert!(d.contains("Your instructions come in the message that starts you"));
     }
 
+    /// Each event the issue keeper reacts to names the call that serves it, and the registry's
+    /// rules grant that call.
+    #[test]
+    fn the_issue_keeper_holds_the_call_of_each_event() {
+        let k = card("issue_keeper").directive;
+        let granted = rule("issue_keeper")["github"]["call"].clone();
+        let events: Vec<&str> = section(&k, "Events you receive")
+            .lines()
+            .filter(|l| l.starts_with("- "))
+            .collect();
+        assert!(events.len() >= 3, "{events:?}");
+        for e in events {
+            let (_, reaction) = e.split_once(": ").expect("an event and its reaction");
+            let calls: Vec<&str> = reaction.split('`').skip(1).step_by(2).collect();
+            assert!(!calls.is_empty(), "no call serves it: {e}");
+            for c in calls {
+                assert!(
+                    granted.as_array().unwrap().contains(&serde_json::json!(c)),
+                    "{c} is refused: {e}"
+                );
+            }
+        }
+    }
+
     #[test]
     fn lead_card_starting_an_agent_section_names_create_agent_only_as_the_wrong_route() {
         let l = card("lead.md").directive;

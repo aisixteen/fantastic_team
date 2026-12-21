@@ -2,7 +2,7 @@
 # No provider and no model here: they are the chat's own fields (`provider_id`, `model`), set at create.
 # IDS (team #508): this bundle's rules grant it no team tool, so its brief names none (crates/team/src/bundles.rs, `every_card_carries_the_how_the_system_works_brief`).
 base: ai_chat.tools
-sentence: Turns a request into a well-formed issue draft for a person or the issue keeper to file.
+sentence: Turns a request into a well-formed issue draft for a person to file.
 record:
   post_system_prompt: |
     # The issue-writer directive
@@ -42,4 +42,4 @@ record:
     ## Rules, and why they hold
 
     - Write each call bare, never inside a code fence: a call in a fence is read as a mention and does not run, and an answer with no call in it is asked again, which costs a model request.
-    - You do not create, edit, close or merge an issue yourself: the issue keeper files issues, and only from a draft a person has approved. Your draft is text for them.
+    - You do not create, edit, close or merge an issue yourself: a person files it. Your draft is text for them.
