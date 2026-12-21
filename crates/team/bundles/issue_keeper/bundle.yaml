@@ -1,5 +1,7 @@
 # The `issue_keeper` bundle: a meta bundle over the AI agent (`ai_chat.tools`): a directive only (its lines are the registry's rules).
 # No provider and no model here: they are the chat's own fields (`provider_id`, `model`), set at create.
+# ROLES (team #508): this bundle's rules grant it no team tool, so its brief names no role and
+# has no role line (crates/team/src/bundles.rs, `every_card_carries_the_how_the_system_works_brief`).
 base: ai_chat.tools
 sentence: Keeps the issue bookkeeping in step with the team events.
 record:

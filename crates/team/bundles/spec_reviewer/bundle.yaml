@@ -1,5 +1,15 @@
 # The `spec_reviewer` bundle: a meta bundle over the AI agent (`ai_chat.tools`): a directive only (its lines are the registry's rules).
 # No provider and no model here: they are the chat's own fields (`provider_id`, `model`), set at create.
+# ROLES AND IDS (team #508): the directive names the agents it calls by role in capitals
+# (EXEC, FILES, BUNDLES, TASKS, GITHUB, ROOT), and only the roles the registry's rules grant
+# this bundle (`bundles.rules.lines.<bundle>` in crates/team/blueprint.yaml). Its role line,
+# `In calls, write an agent's id, never its role: ROLE is `id`, …`, gives each role's id in the
+# team as first laid. The registry renders the directive at `create`
+# (`render_directive`, crates/agentic_resources/src/lib.rs): every role becomes the id the
+# child's own `can` holds, a list line naming a role it holds no line on goes, the role line
+# goes, and the result is the child's `post_system_prompt`. An agent the blueprint lays (the
+# main lead) reads this text as written. Keep the line's head as in
+# crates/agentic_resources/src/res/role_line.txt, one line, with `ROLE is `id`` pairs.
 base: ai_chat.tools
 sentence: Reviews a diff against its SPEC section and reports what is missing, wrong or extra.
 record:
