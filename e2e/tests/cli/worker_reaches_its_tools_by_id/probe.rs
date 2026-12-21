@@ -54,9 +54,13 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
         system.contains("- `worker_exec`, the worker's exec") && system.contains("`worker_files`, the worker's file bridge") && system.contains("`send → worker_exec: {\"type\": \"start\", …}`"),
         cut(&system, 400),
     );
+    // the card alone (the base block names `bundles` as a `reflect` argument)
+    let card = system
+        .find("# The worker directive")
+        .map_or(system.as_str(), |at| &system[at..]);
     let others: Vec<&str> = ["bundles", "tasks", "github", "kernel_state"]
         .into_iter()
-        .filter(|id| system.contains(&format!("`{id}`")) || system.contains(&format!("→ {id}:")))
+        .filter(|id| card.contains(&format!("`{id}`")) || card.contains(&format!("→ {id}:")))
         .collect();
     v.check(
         "the worker's directive names no agent it holds no line on",
