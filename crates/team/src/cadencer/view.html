@@ -9,8 +9,8 @@ var PARTS = ["switch.enabled", "switch.quiet", "field.cadence", "field.stall_aft
 var AGENT = "{{agent}}";
 var pg = document.getElementById("pg");
 var stateChip = document.getElementById("state");
-// a field of the view being typed in (the page's focus on an input)
-var vm = new CadencerVM({ agent: ctx.agent, page: ctx.page, typing: function () { var a = document.activeElement; return !!a && a.tagName === "INPUT"; } });
+// a field of the view being typed in: the page's focus on an input whose text is not what was drawn
+var vm = new CadencerVM({ agent: ctx.agent, page: ctx.page, typing: function () { var a = document.activeElement; return !!a && a.tagName === "INPUT" && a.value !== a.defaultValue; } });
 
 function toggle(label, note, on, field) {
   var b = h("button", "row2");
@@ -23,7 +23,7 @@ function toggle(label, note, on, field) {
 }
 function secondsInput(label, value, field) {
   var i = h("input");
-  i.type = "number"; i.min = "1"; i.value = value == null ? "" : String(value);
+  i.type = "number"; i.min = "1"; i.defaultValue = i.value = value == null ? "" : String(value);
   i.setAttribute("aria-label", label);
   i.addEventListener("change", function () { vm.setSeconds(field, i.value); });
   return i;
@@ -75,7 +75,8 @@ function render() {
   put(pg, put(load, li2));
   if (keep) {
     var again = pg.querySelector('[aria-label="' + keep + '"]');
-    if (again) again.focus();
+    // nothing is typed in it yet (a redraw waits for that): its text selected, as Tab leaves it
+    if (again) { again.focus(); if (again.tagName === "INPUT") again.select(); }
   }
 }
 var off = view(pg, vm, render);
