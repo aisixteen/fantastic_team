@@ -43,6 +43,49 @@ Every bundle's directive starts with a short section, "How the system works": wh
 
 The `fantastic_team` binary creates no coding agent of its own: no lead or worker is a default, and nothing is added behind the records. `scripts/new-task.sh` renders a task file for whatever agents you made.
 
+### A hosted model on the OpenAI wire
+
+A fresh team comes up on the blueprint's provider (`anthropic_backend.tools`) with no `model` on the lead, so its first message is refused ("No model id for this chat…") until a model is set. For a hosted model that speaks the OpenAI chat-completions wire, lay these records. The provider's bundle is a record field that no update changes, so it is laid in the record file before the start that first runs the team on it: let the first run write the records (`fantastic_team --headless` in the empty folder, then Ctrl-C before any message), edit the files below with the team stopped, and start it again.
+
+1. **The provider** (`.fantastic/agents/provider/agent.yaml`): set its bundle, its endpoint, its default model and the line to its key:
+
+   ```yaml
+   handler_module: openai_backend.tools
+   endpoint: https://api.example.com/v1
+   model: MODEL
+   credentials:
+     store: provider_keys
+     ref: model
+   ```
+
+   `endpoint` is the server's base URL up to `/v1` (the provider appends `/chat/completions`); `model` is the model id the server takes. Keep the record's other fields (`id`, `memory_store_id`, `parent_id`).
+
+2. **Its key store**, a new record under it (`.fantastic/agents/provider/agents/provider_keys/agent.yaml`), on the `env` backend: the key is read from an environment variable of the team's process at each call, and nothing is kept at rest. The provider reads it by position (it sits under the provider), so it needs no line:
+
+   ```yaml
+   id: provider_keys
+   handler_module: credential_store.tools
+   backend: env
+   parent_id: provider
+   refs:
+     model:
+       host: api.example.com
+       env:
+         api_key: MODEL_API_KEY
+   ```
+
+   `host` is the endpoint's host (with its port when the URL names one): the key is sent to that host only. The provider's `credentials` line names the store and the ref. Export the variable (`MODEL_API_KEY` here, any name) in the shell that starts the team. The environment carries the key only: which provider and model run is the records', never a variable (owner decision of 2026-12-20). A keyless server (one on your own machine) takes no key store and no `credentials` line.
+
+3. **The lead's model** (`.fantastic/agents/lead/agent.yaml`), beside its other fields:
+
+   ```yaml
+   model: MODEL
+   ```
+
+   A chat with no model is refused before anything is sent; the chats the lead creates take its model unless their `create` names one.
+
+`endpoint`, `model` and `credentials` can also change later with `update_agent` on a running team (`lead` takes `model` the same way); the bundle cannot. The free e2e `cli/hosted_openai_wire_home` lays exactly these records over a fresh home and has the lead answer its first message through a scripted OpenAI-wire server.
+
 ### Bundles
 
 A bundle is a META BUNDLE, fantastic's `bundles/<name>/bundle.yaml` with a `base` and no program: its directive (`record.post_system_prompt`) and its lines (`record.can`, grant model v9), over an AI backend, and no model. The coder bundles are compiled into the binary (`crates/team/bundles/`: `worker`, `lead`, `issue_keeper`, `issue_writer`, `spec_reviewer`, `project_lead`) and written under `.fantastic/bundles/` at the first run; the kernel loads them before the tree, `reflect` (`bundles: all`) lists them, and a bundle you add is a folder you drop there. The main `lead` is an instance of the `lead` bundle (`handler_module: lead` in the blueprint). The bundles registry is `agentic_resources` (this repo's `crates/agentic_resources`, moved from fantastic in #245); it reads the bundles from the kernel's bundles and writes no field of its own on the agents it creates. A bundle:
