@@ -1,0 +1,56 @@
+//! worker_reaches_its_tools_by_id (team #508, #509): a fresh worker on the stock card reads its
+//! exec and file bridge by the ids of its own `can`, reaches both by those ids, and its report in
+//! the form its card shows reaches the lead in one call.
+
+use fantastic_team_e2e::prelude::*;
+
+fantastic_team_e2e::probe!("worker_reaches_its_tools_by_id", body);
+
+const TASK: &str = "Have a worker run a command, write a note and report.";
+const REPORT: &str = "done T1: TOOLS-OK the exec ran and note.txt is written";
+
+/// Whether `word` stands as a whole word in `text` (a letter, a digit or `_` on neither side).
+fn has_word(text: &str, word: &str) -> bool {
+    text.split(|c: char| !(c.is_alphanumeric() || c == '_')).any(|w| w == word)
+}
+
+async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
+    cli::start(t, Start { registry: true, ..Start::default() }).await?;
+    let ok = cli::hand_over(t, TASK, 150.0, Some(LEAD), None).await;
+    let m = t.model().clone();
+    v.check("the scripted model played every turn, none past the end", ok && m.consumed(), format!("served {} of {}", m.served(), m.turn_count()));
+    let lane = |name: &str| -> Vec<String> { m.raw_bodies().into_iter().zip(m.request_lanes()).filter(|(_, l)| l == name).map(|(b, _)| b).collect() };
+    let w = lane("w1");
+    // the system block: one text, or text blocks (a cached part apart)
+    let system = w
+        .first()
+        .and_then(|b| serde_json::from_str::<Value>(b).ok())
+        .map(|b| match &b["system"] {
+            Value::String(s) => s.clone(),
+            Value::Array(a) => a.iter().filter_map(|x| x["text"].as_str()).collect::<Vec<_>>().join("\n"),
+            _ => String::new(),
+        })
+        .unwrap_or_default();
+    v.check(
+        "the worker's directive names its exec and its file bridge by id, in its list and in its calls",
+        system.contains("- worker_exec, the worker's exec") && system.contains("worker_files, the worker's file bridge") && system.contains("`send → worker_exec: {\"type\": \"start\", …}`"),
+        cut(&system, 400),
+    );
+    let roles: Vec<&str> = ["EXEC", "FILES", "BUNDLES", "TASKS", "ROOT", "GITHUB"].into_iter().filter(|r| has_word(&system, r)).collect();
+    v.check("the worker's directive names no role and offers none it is not granted", roles.is_empty() && !system.contains("never its role:"), format!("{roles:?}"));
+    v.check("the worker's directive shows its report's payload form", system.contains("{\"type\": \"send\", \"text\": \"done TASK: RESULT\"}"), cut(&system, 300));
+    // every request the worker made, the ones answered outside the script too (a late reply wake)
+    let all: Vec<String> = w.iter().cloned().chain(m.outside().into_iter().map(|(_, b)| b)).collect();
+    let ran = all.iter().any(|b| b.contains("worker_exec run") && b.contains("\\\"exit_code\\\":0"));
+    v.check("the worker's exec answered its `run` by id (exit code 0)", ran, format!("{} worker requests", all.len()));
+    let note = std::fs::read_to_string(t.work.join("work").join("note.txt")).unwrap_or_default();
+    v.check("the worker's file bridge wrote note.txt by id", note == "TOOLS-OK", note);
+    let refused = all.iter().any(|b| b.contains("unknown verb") || b.contains("unknown_agent") || b.contains("no agent '"));
+    v.check("no call of the worker was refused (verb or agent)", !refused, "");
+    let mains = lane("main");
+    let reads = mains.iter().filter(|b| b.contains(REPORT)).count();
+    v.check("the report reached the lead in one call", reads >= 1 && w.iter().filter(|b| b.contains(REPORT)).count() <= 1, format!("the lead read it in {reads} request(s)"));
+    cli::reports_reached(t, v, &[REPORT], "main");
+    t.team_mut().stop().await;
+    Ok(())
+}

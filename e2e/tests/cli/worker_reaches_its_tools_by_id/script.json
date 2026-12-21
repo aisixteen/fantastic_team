@@ -1,0 +1,83 @@
+[
+ {
+  "calls": [
+   {
+    "target": "bundles",
+    "type": "create",
+    "args": {
+     "bundle": "worker"
+    }
+   }
+  ]
+ },
+ {
+  "calls": [
+   {
+    "target": "{{id:1}}",
+    "type": "send",
+    "args": {
+     "text": "[lane:w1] Your parent is lead: send it a message when you are done. Your task is T1: run `true` on your exec, write note.txt through your file bridge, and report."
+    }
+   }
+  ]
+ },
+ {
+  "calls": [
+   {
+    "target": "kernel",
+    "type": "delete_agent",
+    "args": {
+     "id": "{{id:1}}"
+    }
+   },
+   {
+    "name": "done"
+   }
+  ],
+  "after": [
+   "w1"
+  ]
+ },
+ {
+  "calls": [
+   {
+    "name": "done"
+   }
+  ]
+ },
+ {
+  "lane": "w1",
+  "calls": [
+   {
+    "target": "worker_exec",
+    "type": "run",
+    "args": {
+     "command": "true"
+    }
+   },
+   {
+    "target": "worker_files",
+    "type": "write",
+    "args": {
+     "path": "note.txt",
+     "bytes": "TOOLS-OK"
+    }
+   }
+  ]
+ },
+ {
+  "lane": "w1",
+  "calls": [
+   {
+    "target": "{{parent}}",
+    "type": "send",
+    "args": {
+     "text": "done T1: TOOLS-OK the exec ran and note.txt is written"
+    }
+   },
+   {
+    "name": "done"
+   }
+  ]
+ }
+]

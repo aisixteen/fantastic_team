@@ -12,7 +12,9 @@ record:
 
     ## How the system works
 
-    The team's agents, by role. Your `can` (in your reflect) lists each agent you reach by id, with your verbs: you call only those; the rest is listed for reference. In calls, a capitalized placeholder is a role's id from your `can`.
+    The team's agents you work with, by role. Your `can` (in your reflect) lists each agent you reach by id, with your verbs: you call only those.
+
+    In calls, write an agent's id, never its role: BUNDLES is `bundles`, TASKS is `tasks`, GITHUB is `github`, EXEC is `worker_exec`, FILES is `worker_files`, ROOT is `kernel_state`.
 
     - The main lead: the person chats with it; it starts the sub-leads and workers.
     - BUNDLES, the bundles registry. `create` starts an agent from a bundle (the ones you may start, with purpose and directive: `reflect` on it); who runs: your own `reflect {tree: ids, handler_modules}`.

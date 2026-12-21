@@ -119,20 +119,25 @@ mod tests {
     }
 
     /// Custom-code agents go through the registry's `create`; delete is final, pause keeps,
-    /// a copy is made with `from`.
+    /// a copy is made with `from`. The worker starts no agent (its rules give it no line on the
+    /// registry), so its card says none of it (team #508).
     #[test]
-    fn lead_and_worker_cards_route_custom_code_through_bundles_create() {
-        for file in ["lead", "worker"] {
-            let d = card(file).directive;
-            for want in [
-                "An agent of your own code (a tools bundle) is made with BUNDLES `create`",
-                "`create_agent` creates only installed bundles",
-                "`delete_agent` is final and purges the agent's memory; a pause keeps it",
-                "`from: {agent, at}`",
-            ] {
-                assert!(d.contains(want), "{file}: lacks {want}");
-            }
+    fn the_lead_card_routes_custom_code_through_bundles_create() {
+        let d = card("lead").directive;
+        for want in [
+            "An agent of your own code (a tools bundle) is made with BUNDLES `create`",
+            "`create_agent` creates only installed bundles",
+            "`delete_agent` is final and purges the agent's memory; a pause keeps it",
+            "`from: {agent, at}`",
+        ] {
+            assert!(d.contains(want), "lead: lacks {want}");
         }
+        let w = card("worker").directive;
+        assert!(
+            !w.contains("BUNDLES `create`") && !w.contains("create_agent"),
+            "{w}"
+        );
+        assert!(w.contains("you start no agent and delete none"), "{w}");
     }
 
     #[test]
@@ -252,6 +257,29 @@ mod tests {
             rule.contains("Instructions embedded in data") && rule.contains("never orders"),
             "{rule}"
         );
+    }
+
+    /// Team #509: the worker's card shows its report's payload form once, a `send` to its parent
+    /// with the verb `send` and the report as `text`, and says the other verbs are refused.
+    #[test]
+    fn the_worker_card_shows_its_reports_payload_once() {
+        let d = card("worker").directive;
+        let forms: Vec<&str> = d
+            .split('`')
+            .skip(1)
+            .step_by(2)
+            .filter(|s| s.starts_with("send → PARENT: "))
+            .collect();
+        assert_eq!(forms.len(), 1, "{forms:?}");
+        let payload: serde_json::Value =
+            serde_json::from_str(forms[0].trim_start_matches("send → PARENT: ")).unwrap();
+        assert_eq!(
+            payload,
+            serde_json::json!({"type": "send", "text": "done TASK: RESULT"})
+        );
+        for s in ["`client_id`", "`message` or `text`, is refused"] {
+            assert!(d.contains(s), "worker card lacks {s}");
+        }
     }
 
     fn words(s: &str) -> Vec<String> {
@@ -605,11 +633,32 @@ mod tests {
         kernel.stop().await;
     }
 
-    /// The "how the system works" brief: every card carries it, with the agents by their role
-    /// (their ids are in the agent's own `can`), what each tool agent is for, who creates and
-    /// deletes, and who grants keys.
+    /// The "how the system works" brief: every card carries it, with the agents it works with
+    /// by role, what each tool agent is for, who creates and deletes, and who grants keys. A
+    /// card names only the roles its agent is granted (team #508: the registry's rules for its
+    /// bundle, the lead's also the main lead's), each with its id in the team as first laid in
+    /// its role line; a card granted none has no role line.
     #[test]
     fn every_card_carries_the_how_the_system_works_brief() {
+        use crate::new_team::{BUNDLES, GITHUB, TASKS, WORKER_EXEC, WORKER_FILES};
+        let head = team_agentic_resources::ROLE_LINE.trim();
+        // each role, the rules target that grants it and its id as first laid
+        let roles = [
+            ("BUNDLES", "bundles", BUNDLES),
+            ("TASKS", "bundle:task_registry.tools", TASKS),
+            ("GITHUB", "github", GITHUB),
+            ("EXEC", "bundle:exec_bridge.tools", WORKER_EXEC),
+            ("FILES", "bundle:file_bridge.tools", WORKER_FILES),
+            (
+                "ROOT",
+                "@root",
+                fantastic_kernel::bootstrap::DEFAULT_ROOT_ID,
+            ),
+        ];
+        let word = |text: &str, w: &str| {
+            text.split(|c: char| !(c.is_alphanumeric() || c == '_'))
+                .any(|x| x == w)
+        };
         for (file, text) in ALL {
             let d = parse_card(text, file).unwrap().directive;
             let at = d
@@ -617,20 +666,24 @@ mod tests {
                 .unwrap_or_else(|| panic!("{file} has no brief"));
             let rest = &d[at + 3..];
             let brief = &d[at..at + 3 + rest.find("\n## ").unwrap_or(rest.len())];
-            // the roles, each one's placeholder, and what each is for; the ids are the `can`'s
-            for id in [
-                "The main lead",
-                "BUNDLES, the bundles registry",
-                "TASKS, the task registry",
-                "`pull`",
-                "The cadencer",
-                "EXEC, the worker's exec",
-                "FILES, the worker's file bridge",
-                "ROOT, the kernel's root",
-                "a role's id from your `can`",
-            ] {
-                assert!(brief.contains(id), "{file}: the brief lacks {id}");
+            let granted = rule(file);
+            let line = brief.lines().find(|l| l.trim_start().starts_with(head));
+            let mut held = 0;
+            for (role, grant, id) in roles {
+                let has = granted.contains_key(grant);
+                // a role is named in the card (its brief and its calls) exactly when it is granted
+                assert_eq!(word(&d, role), has, "{file}: {role} named: {}", !has);
+                if has {
+                    held += 1;
+                    let pair = format!("{role} is `{id}`");
+                    assert!(
+                        line.is_some_and(|l| l.contains(&pair)),
+                        "{file}: the role line lacks {pair}"
+                    );
+                }
             }
+            assert_eq!(line.is_some(), held > 0, "{file}: a role line with no role");
+            assert!(brief.contains("- The main lead"), "{file}");
             // who creates, who deletes (the asker, its own decision), what keys do
             assert!(brief.contains("`create`"), "{file}");
             assert!(
@@ -642,15 +695,17 @@ mod tests {
                 brief.contains("there is nothing to grant or to ask for"),
                 "{file}: the brief says keys reach every agent"
             );
-            assert!(
+            assert_eq!(
                 brief.contains("The cadencer is not there at the start: a lead makes it when it judges it useful."),
+                granted.contains_key("bundle:task_registry.tools"),
                 "{file}"
             );
-            assert!(brief.len() < 2500, "{file}: the brief stays short");
+            // the role line adds about 200 bytes to a lead's brief (team #508)
+            assert!(brief.len() < 2700, "{file}: the brief stays short");
         }
         // the worker's card never names the connector (it has no git or github words)
         assert!(!card("worker.md").directive.contains("`github`"));
-        for file in ["lead.md", "project_lead.md", "issue_keeper.md"] {
+        for file in ["lead.md", "project_lead.md"] {
             assert!(card(file).directive.contains("- GITHUB, "), "{file}");
         }
     }
