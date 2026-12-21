@@ -41,12 +41,9 @@
 //! - no wake goes by a cadencer whose timer is off (it beats no more), none to an agent in a
 //!   nested cadencer's scope, and none to an agent that got a digest in the same beat.
 //!
-//! THE CHECK. A lead that runs no pass, with no AI agent below it in a pass either, may have
-//! stopped with work still open. The cadencer asks it one general question ([`CHECK`]): is
-//! everything that was pending completed, by it and by its workers. It is asked once per bout
-//! of work: when the lead's `history` holds a message of anyone else since the last check, or
-//! when an agent below it was seen in a pass since then. A lead nobody ever wrote to is not
-//! asked, nor one that was stopped (its newest row is the stop).
+//! THE CHECK. On every beat the cadencer asks each lead that runs no pass one question
+//! ([`CHECK`]): is everything that was pending completed, by it and by its workers. When a
+//! digest or a wake goes to that lead in the same beat, the question is a line of it.
 //!
 //! WHAT IT PUBLISHES (the kernel's `emit` on its own id, so every watcher of the agent
 //! follows it): [`SETTINGS_CHANGED`] `{type, settings}` after a `set` or `configure` that
@@ -82,10 +79,8 @@ const VIEW: &str = include_str!("cadencer/view.html");
 /// The view's view-model (`cadencer/view_vm.js`, base's MVVM): the renderer module carries it.
 const VIEW_MODEL: &str = include_str!("cadencer/view_vm.js");
 
-/// The question the check asks an idle lead.
+/// The question every beat asks an idle lead.
 const CHECK: &str = include_str!("cadencer/res/check.txt");
-/// The newest rows of a lead's `history` the check looks at.
-const CHECK_ROWS: u64 = 50;
 
 /// The event a `set` or `configure` that took emits on the cadencer's own id.
 pub const SETTINGS_CHANGED: &str = "settings_changed";
@@ -111,8 +106,6 @@ pub(crate) struct Node {
     pub(crate) lead: bool,
     /// A pass is in flight (its `status` says `generating`).
     pub(crate) generating: bool,
-    /// Something reached it since its last check (its `history`): see [`unchecked`].
-    pub(crate) unchecked: bool,
     /// Its bundle (`handler_module`), as the reflect names it: a nested cadencer is one on
     /// this bundle.
     pub(crate) bundle: String,
@@ -441,63 +434,26 @@ fn wakes(
     out
 }
 
-/// Whether a lead's `history` reply (its newest rows, oldest first) holds something no check
-/// followed. Its own answers and the cadencer's digests are passed over; the last check (`me`
-/// its sender) or a stop ends the look. Pure; an error reply, or no row, is nothing.
-fn unchecked(history: &Value, me: &str) -> bool {
-    let rows = history["rows"].as_array().map_or(&[][..], Vec::as_slice);
-    for r in rows.iter().rev() {
-        if r["kind"] == "stopped" {
-            return false;
-        }
-        if r["role"] == "assistant" {
-            continue;
-        }
-        if r["attributes"]["source"] == me {
-            if r["head"]
-                .as_str()
-                .is_some_and(|h| h.contains(CHECK.trim_end()))
-            {
-                return false;
-            }
-            continue;
-        }
-        return true;
-    }
-    false
-}
-
-/// THE CHECK (see the module text): the leads asked this beat. `got` holds this beat's
-/// digests and wakes (their readers are not asked in the same beat); `skip` a nested
-/// cadencer's scope; `ran` the leads with an agent below seen in a pass since their last check.
-fn checks(
-    tree: &[Node],
-    got: &[(String, Digest)],
-    skip: &BTreeSet<String>,
-    ran: &mut BTreeSet<String>,
-) -> Vec<(String, Digest)> {
-    ran.retain(|l| tree.iter().any(|n| &n.id == l));
-    let mut out = Vec::new();
-    for n in tree.iter().filter(|n| n.lead && !skip.contains(&n.id)) {
-        if subtree(tree, &n.id).iter().any(|m| m.generating) {
-            ran.insert(n.id.clone());
-            continue;
-        }
-        let to = target_of(n).filter(|to| !got.iter().any(|(_, d)| &d.to == to));
-        let due = !n.generating && (n.unchecked || ran.contains(&n.id));
-        let Some(to) = to.filter(|_| due) else {
+/// THE CHECK (see the module text): every lead that runs no pass is asked, in this beat's
+/// message to it when `got` holds one, else in one of its own. `skip`: a nested cadencer's
+/// scope.
+fn check(tree: &[Node], got: &mut Vec<(String, Digest)>, skip: &BTreeSet<String>) {
+    for n in tree.iter().filter(|n| n.lead && !n.generating) {
+        let Some(to) = target_of(n).filter(|_| !skip.contains(&n.id)) else {
             continue;
         };
-        ran.remove(&n.id);
-        out.push((
-            n.id.clone(),
-            Digest {
-                to,
-                lines: vec![CHECK.trim_end().to_string()],
-            },
-        ));
+        let line = CHECK.trim_end().to_string();
+        match got.iter_mut().find(|(_, d)| d.to == to) {
+            Some((_, d)) => d.lines.push(line),
+            None => got.push((
+                n.id.clone(),
+                Digest {
+                    to,
+                    lines: vec![line],
+                },
+            )),
+        }
     }
-    out
 }
 
 fn str_of(v: &Value, k: &str) -> String {
@@ -525,7 +481,6 @@ fn node_from(v: &Value) -> Option<Node> {
         new_results: u64_of(v, "new_results"),
         lead: false,
         generating: false,
-        unchecked: false,
         bundle: str_of(v, "bundle"),
     })
 }
@@ -549,7 +504,6 @@ impl From<verbs::TreeNode> for Node {
             lead: false,
             // a tree given by `tick` names a pass in flight by its state
             generating,
-            unchecked: false,
             bundle: String::new(),
         }
     }
@@ -704,8 +658,6 @@ struct Inner {
     /// Set at boot: the next beat is the first after a restart, and wakes every idle agent
     /// that holds a task.
     fresh: bool,
-    /// The leads with an agent below seen in a pass since their last check ([`checks`]).
-    ran: BTreeSet<String>,
     /// The record's `memory_store_id`: where the digest rows go (the digest memory).
     store: Option<String>,
     /// The record's `task_registry_id`: the task registry whose `list` the digests read.
@@ -782,8 +734,7 @@ fn beat(inner: &mut Inner) -> Vec<Digest> {
     let fresh = std::mem::take(&mut inner.fresh);
     let woken = wakes(&inner.tree, &got, &skip, &mut inner.quiet_beats, fresh);
     got.extend(woken);
-    let asked = checks(&inner.tree, &got, &skip, &mut inner.ran);
-    got.extend(asked);
+    check(&inner.tree, &mut got, &skip);
     for (lead, _) in &got {
         inner.last_digest_s.insert(lead.clone(), now);
     }
@@ -809,8 +760,7 @@ fn beat(inner: &mut Inner) -> Vec<Digest> {
 
 /// The cadencer's scope (bundles mode: its parent's subtree, `me` its own id) as nodes, with
 /// its load: the reads through the public verbs ([`crate::plan::tree_rows`]), and the
-/// `status` of each AI agent, a lead's `inquiry_from` saying an inquiry is open on it, and the
-/// newest `history` rows of each idle lead (the check). `None` when the
+/// `status` of each lead, whose `inquiry_from` says an inquiry is open on it. `None` when the
 /// scope could not be read, so the last tree stays. Steps (every read is a
 /// call, fantastic#795): `next` gets it.
 fn read_bundles(
@@ -823,7 +773,6 @@ fn read_bundles(
 ) -> Fut {
     let now = fantastic_ai::helpers::now_secs() as u64;
     let p = Arc::clone(&peers);
-    let own = me.clone();
     crate::plan::tree_rows(
         peers,
         me,
@@ -846,14 +795,14 @@ fn read_bundles(
                     for n in &mut nodes {
                         n.lead = leads.contains(&n.id);
                     }
-                    // the leads (an open inquiry) and every AI agent or task holder (a pass in
-                    // flight, for the wakes and the check)
+                    // the leads (an open inquiry) and every agent that holds a task (a pass
+                    // in flight, for the wakes)
                     let ask: std::collections::VecDeque<String> = nodes
                         .iter()
-                        .filter(|n| n.lead || n.has_ai || !n.task.is_empty())
+                        .filter(|n| n.lead || !n.task.is_empty())
                         .map(|n| n.id.clone())
                         .collect();
-                    mark_inquiries(p2, own, ask, nodes, load, next).await;
+                    mark_inquiries(p2, ask, nodes, load, next).await;
                 }),
             )
             .await;
@@ -862,12 +811,10 @@ fn read_bundles(
 }
 
 /// Ask each agent in `leads` for its `status`, one after the other, and mark its node: a
-/// lead's when an inquiry is open on it, any one's when a pass is in flight, an idle lead's
-/// when its `history` holds something no check followed (`me` the cadencer); then hand the
+/// lead's when an inquiry is open on it, any one's when a pass is in flight; then hand the
 /// nodes on.
 fn mark_inquiries(
     peers: Arc<dyn Peers>,
-    me: String,
     mut leads: std::collections::VecDeque<String>,
     mut nodes: Vec<Node>,
     load: Value,
@@ -884,31 +831,14 @@ fn mark_inquiries(
                 &to,
                 json!({"type": "status"}),
                 then(move |st: Value| async move {
-                    let mut idle_lead = false;
                     if let Some(n) = nodes.iter_mut().find(|n| n.id == lead) {
                         n.open_inquiry = n.lead
                             && st["inquiry_from"]
                                 .as_array()
                                 .is_some_and(|askers| !askers.is_empty());
                         n.generating = st["generating"] == json!(true);
-                        idle_lead = n.lead && n.has_ai && !n.generating;
                     }
-                    if !idle_lead {
-                        return mark_inquiries(p, me, leads, nodes, load, next).await;
-                    }
-                    let p2 = Arc::clone(&p);
-                    let to = lead.clone();
-                    p.ask(
-                        &to,
-                        json!({"type": "history", "limit": CHECK_ROWS}),
-                        then(move |h: Value| async move {
-                            if let Some(n) = nodes.iter_mut().find(|n| n.id == lead) {
-                                n.unchecked = unchecked(&h, &me);
-                            }
-                            mark_inquiries(p2, me, leads, nodes, load, next).await;
-                        }),
-                    )
-                    .await;
+                    mark_inquiries(p, leads, nodes, load, next).await;
                 }),
             )
             .await;
@@ -1289,7 +1219,6 @@ mod tests {
             new_results: 0,
             lead: false,
             generating: false,
-            unchecked: false,
             bundle: String::new(),
         }
     }
@@ -2233,8 +2162,6 @@ mod tests {
         cad_under: Mutex<String>,
         /// The `status` reply of an id; any other id answers no open inquiry.
         statuses: Mutex<BTreeMap<String, Value>>,
-        /// The `history` reply of an id; any other id answers no rows.
-        histories: Mutex<BTreeMap<String, Value>>,
         asked: Mutex<Vec<(String, String)>>,
         sent: Mutex<Vec<(String, String)>>,
     }
@@ -2245,7 +2172,6 @@ mod tests {
                 tasks,
                 cad_under: Mutex::new("pl".into()),
                 statuses: Mutex::new(BTreeMap::new()),
-                histories: Mutex::new(BTreeMap::new()),
                 asked: Mutex::new(Vec::new()),
                 sent: Mutex::new(Vec::new()),
             })
@@ -2307,13 +2233,6 @@ mod tests {
                     .get(to)
                     .cloned()
                     .unwrap_or_else(|| json!({"inquiry_from": []})),
-                (_, "history") => self
-                    .histories
-                    .lock()
-                    .unwrap()
-                    .get(to)
-                    .cloned()
-                    .unwrap_or_else(|| json!({"rows": []})),
                 _ => json!({"error": "unexpected"}),
             }
         }
@@ -2423,11 +2342,7 @@ mod tests {
             assert!(asked.contains(&(lead.to_string(), "status".to_string())));
         }
         for w in ["w1", "w2", "w3"] {
-            assert!(
-                asked.contains(&(w.to_string(), "status".to_string())),
-                "{w}: a pass in flight keeps the check back"
-            );
-            assert!(!asked.contains(&(w.to_string(), "history".to_string())));
+            assert!(!asked.contains(&(w.to_string(), "status".to_string())));
         }
     }
 
@@ -2632,7 +2547,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_tree_read_asks_every_ai_agent_whether_a_pass_runs() {
+    async fn the_tree_read_asks_every_task_holder_whether_a_pass_runs() {
         let peers = BundlesPeers::new(
             json!({"tasks": [running("t1", "w1", 5.0), running("t2", "pl", 5.0)]}),
         );
@@ -2652,136 +2567,82 @@ mod tests {
         assert!(get("pl").lead && get("sub").lead && !get("pl").generating);
         let asked = peers.asked.lock().unwrap().clone();
         assert!(asked.contains(&("w1".to_string(), "status".to_string())));
-        assert!(asked.contains(&("w2".to_string(), "status".to_string())));
+        assert!(
+            !asked.contains(&("w2".to_string(), "status".to_string())),
+            "holds nothing"
+        );
     }
 
     /// THE CHECK.
-    fn row(role: &str, source: &str, head: &str) -> Value {
-        json!({"id": 1, "role": role, "kind": role, "head": head, "attributes": {"source": source}})
-    }
-
     fn checks_to(ds: &[Digest], to: &str) -> usize {
         ds.iter()
-            .filter(|d| d.to == to && d.lines[0] == CHECK.trim_end())
+            .filter(|d| d.to == to)
+            .flat_map(|d| &d.lines)
+            .filter(|l| *l == CHECK.trim_end())
             .count()
     }
 
     #[test]
-    fn a_history_is_unchecked_until_the_check_is_its_newest_message() {
-        let check = format!("[from cad] {}", CHECK.trim_end());
-        let ask = row("user", "cli", "[from cli] do it");
-        let answer = row("assistant", "pl", "waiting for the replies");
-        let h = |rows: &[&Value]| json!({ "rows": rows });
-        assert!(unchecked(&h(&[&ask, &answer]), "cad"));
-        // a refused call's notice is the lead's own message: the work behind it is open
-        let notice = row("user", "pl", "[reply to -] [malformed call]");
-        assert!(unchecked(&h(&[&ask, &answer, &notice, &answer]), "cad"));
-        let asked = row("user", "cad", &check);
-        assert!(!unchecked(&h(&[&ask, &answer, &asked, &answer]), "cad"));
-        let report = row("user", "w1", "[from w1] done");
-        assert!(unchecked(&h(&[&asked, &answer, &report, &answer]), "cad"));
-        // the cadencer's digest is no check and no work
-        let digest = row("user", "cad", "[from cad] w1: idle");
-        assert!(!unchecked(&h(&[&asked, &digest, &answer]), "cad"));
-        assert!(unchecked(&h(&[&ask, &digest, &answer]), "cad"));
-        // a stop, no message at all, a refusal: nothing to ask
-        let mut stop = row("user", "pl", "[stopped by operator]");
-        stop["kind"] = json!("stopped");
-        assert!(!unchecked(&h(&[&ask, &stop]), "cad"));
-        assert!(!unchecked(&h(&[]), "cad"));
-        assert!(!unchecked(&json!({"error": "not granted"}), "cad"));
-    }
-
-    #[test]
-    fn an_idle_lead_with_unchecked_work_is_asked_and_one_in_a_pass_is_not() {
+    fn an_idle_lead_is_asked_on_every_beat_and_one_in_a_pass_is_not() {
         let mut i = lone("", false);
-        assert_eq!(checks_to(&beat(&mut i), "L"), 0, "nobody ever wrote to it");
-        i.tree[0].unchecked = true;
-        assert_eq!(checks_to(&beat(&mut i), "L"), 1);
+        for _ in 0..5 {
+            assert_eq!(checks_to(&beat(&mut i), "L"), 1);
+        }
         i.tree[0].generating = true;
         assert_eq!(checks_to(&beat(&mut i), "L"), 0, "it works");
+        i.tree[0].generating = false;
+        assert_eq!(checks_to(&beat(&mut i), "L"), 1);
     }
 
     #[test]
-    fn a_lead_is_asked_once_its_agents_have_stopped_working() {
+    fn an_idle_lead_is_asked_while_its_worker_works() {
         let mut i = lone("", false);
-        i.tree[0].unchecked = true;
-        let mut w = n("W", Some("L"), true, "idle", 0);
-        w.task = String::new();
+        let mut w = n("W", Some("L"), true, "busy", 0);
         w.generating = true;
         i.tree.push(w);
         i.prev = i.tree.clone();
-        assert_eq!(checks_to(&beat(&mut i), "L"), 0, "its worker works");
-        // the worker stopped and reported nothing
-        i.tree[0].unchecked = false;
-        i.tree[1].generating = false;
-        assert_eq!(checks_to(&beat(&mut i), "L"), 1);
-        for _ in 0..6 {
-            assert_eq!(checks_to(&beat(&mut i), "L"), 0, "once");
+        for _ in 0..3 {
+            let ds = beat(&mut i);
+            assert_eq!((checks_to(&ds, "L"), checks_to(&ds, "W")), (1, 0));
         }
     }
 
     #[test]
-    fn no_check_in_a_nested_cadencers_scope_nor_beside_a_wake() {
+    fn the_check_goes_with_a_wake_in_one_message() {
+        let mut i = lone("T1", false);
+        let ds = beat(&mut i);
+        assert_eq!(ds.len(), 1, "{ds:?}");
+        assert_eq!((wakes_to(&ds, "L").len(), checks_to(&ds, "L")), (1, 1));
+    }
+
+    #[test]
+    fn no_check_in_a_nested_cadencers_scope() {
         let mut i = lone("", false);
         let mut r = n("R", None, true, "busy", 0);
         r.task = String::new();
-        i.tree[0].unchecked = true;
         i.tree[0].parent = Some("R".into());
         i.tree.insert(0, r);
         i.tree.push(cadencer_node("cadL", "L"));
         i.prev = i.tree.clone();
         assert_eq!(checks_to(&beat(&mut i), "L"), 0);
-        let mut i = lone("T1", false);
-        i.tree[0].unchecked = true;
-        let ds = beat(&mut i);
-        assert_eq!((wakes_to(&ds, "L").len(), checks_to(&ds, "L")), (1, 0));
     }
 
     #[tokio::test]
-    async fn a_beat_sends_the_check_to_a_lead_that_sits_idle_on_a_message() {
+    async fn every_beat_of_the_timer_sends_the_check_to_each_idle_lead() {
         let peers = BundlesPeers::new(json!({"tasks": []}));
+        peers.statuses.lock().unwrap().insert(
+            "sub".into(),
+            json!({"generating": true, "inquiry_from": []}),
+        );
         let b = bundles_inner(peers.clone());
-        // the first beat sends the digest of the new tree; the message comes after it
-        crate::peers::run(|n| beat_once(Arc::clone(&b), n)).await;
-        let rows = vec![
-            row("user", "cli", "do it"),
-            row("assistant", "pl", "waiting"),
-        ];
-        let asked = |peers: &BundlesPeers| {
-            let sent = peers.sent_to("pl");
-            sent.iter()
-                .filter(|t| t.starts_with(CHECK.trim_end()))
-                .count()
-        };
-        assert_eq!(asked(&peers), 0);
-        peers
-            .histories
-            .lock()
-            .unwrap()
-            .insert("pl".into(), json!({ "rows": rows }));
-        crate::peers::run(|n| beat_once(Arc::clone(&b), n)).await;
-        assert_eq!(asked(&peers), 1, "{:?}", peers.sent_to("pl"));
-        let mut rows = rows;
-        rows.push(row(
-            "user",
-            "cad",
-            &format!("[from cad] {}", CHECK.trim_end()),
-        ));
-        rows.push(row("assistant", "pl", "all done"));
-        peers
-            .histories
-            .lock()
-            .unwrap()
-            .insert("pl".into(), json!({ "rows": rows }));
-        for _ in 0..4 {
+        for _ in 0..3 {
             crate::peers::run(|n| beat_once(Arc::clone(&b), n)).await;
         }
-        assert_eq!(asked(&peers), 1, "asked once");
-        assert!(peers
-            .sent_to("sub")
-            .iter()
-            .all(|t| !t.starts_with(CHECK.trim_end())));
+        let asked = |to: &str| {
+            let sent = peers.sent_to(to);
+            sent.iter().filter(|t| t.contains(CHECK.trim_end())).count()
+        };
+        assert_eq!((asked("pl"), asked("sub"), asked("w1")), (3, 0, 0));
     }
 
     /// THE DIGEST MEMORY (#450).

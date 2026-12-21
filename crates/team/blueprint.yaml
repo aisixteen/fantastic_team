@@ -137,12 +137,12 @@ agents:
         # the root's reflect
         '@root': {call: [reflect]}
         # the lead's tree: `send` for every child's `$parent` line, the spec_reviewer's
-        # `status`/`diff_stat`, a cadencer's `status`/`history`, `fork` for a clone, and `subagent` on
+        # `status`/`diff_stat`, a cadencer's `status`, `fork` for a clone, and `subagent` on
         # the lead itself for a chat child of the lead; and any bundle, made there (every asker
         # sits in the lead's tree, team #491; a create line on the root would be over the
         # lead's cap): its `rules` say which one each asker starts, so the person changes what
         # the team makes there, in one place
-        lead: {call: [send, status, history, diff_stat, fork, subagent], create: {who: ['*'], what: '*'}}
+        lead: {call: [send, status, diff_stat, fork, subagent], create: {who: ['*'], what: '*'}}
         provider: {call: [complete, watch, models]}
         memory: {call: [append, read, search]}
         prompt_file: {call: [read, watch]}
@@ -224,7 +224,7 @@ agents:
           team_cadencer.tools:
             # its digest memory (team #450): its last digest row, in the store its create names
             $store: {call: [append, read]}
-            lead: {call: [send, status, history]}
+            lead: {call: [send, status]}
             'bundle:task_registry.tools': {call: [list]}
             '@root': {call: [reflect]}
           # a program agent (custom code, run by `py_agent`): it is called, it calls nothing
@@ -241,8 +241,8 @@ agents:
         github: {call: [reflect, issues]}
     - id: cadencer
       # THE LEAD'S CADENCER, there from the start: on its cadence it tells each lead what changed
-      # below it, and asks a lead that sits idle with work behind it to check that everything
-      # pending is completed. Its scope is its parent's subtree; its settings are its record's.
+      # below it, and asks each idle lead whether everything that was pending is completed, by it
+      # and by its workers. Its scope is its parent's subtree; its settings are its record's.
       # Its lines are the ones the registry's rules give a cadencer a lead makes.
       handler_module: team_cadencer.tools
       bundles: bundles
@@ -250,7 +250,7 @@ agents:
       memory_store_id: memory
       can:
         memory: {call: [append, read]}
-        lead: {call: [send, status, history]}
+        lead: {call: [send, status]}
         tasks: {call: [list]}
         '@root': {call: [reflect]}
     # the worker's tools: the page's leg holds its line on the lead's tree (the `web_ws.tools`

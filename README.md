@@ -192,10 +192,8 @@ its position: its parent's subtree, every lead in it, and its own `cadence`, `st
 other settings makes its own cadencer under itself: the outer one then skips that subtree (the
 nearest cadencer wins) and still shows the sub-lead as one rollup line.
 
-**The check.** A lead can stop with work still open. When it runs no pass, no agent below it runs
-one, and something reached it (or an agent below it worked) since the last check, the cadencer asks
-it once: is everything that was pending completed, by it and by its workers. A lead nobody wrote to,
-or one that was stopped, is not asked.
+**The check.** On every beat the cadencer asks each lead that runs no pass: is everything that was
+pending completed, by you and by your workers.
 
 The cadencer works with or without a bundles registry (a CLI team has none). The first run seeds one under the
 lead, on by default. A cadencer record with `enabled: false` is switched off. The
@@ -204,7 +202,7 @@ team page has a "Digests (cadencer)" switch in its header that calls `set
 With a `bundles:` section the digest tree is the created tree of its scope (read from the
 root's `reflect` and the task registry its `task_registry_id` names): each lead gets a digest of its own children, with stalls and the
 heartbeat. Without `bundles:` it beats on the tree a `tick` gives it. For the digests the
-cadencer's record holds `send`, `status` and `history` on the lead's tree; the `inquiry_from` of a lead's `status` tells it an inquiry is open on that lead.
+cadencer's record holds `send` and `status` on the lead's tree; the `inquiry_from` of a lead's `status` tells it an inquiry is open on that lead.
 
 The cadencer's `status` carries the team's load as plain counts: workers busy,
 idle and stalled (per group and in all), tasks held, in review, done, blocked
