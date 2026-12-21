@@ -45,10 +45,11 @@ async fn fit_fills(ui: &Ui<'_>, id: &str) -> Result<bool> {
     .await
 }
 
-/// The wait for the view of agent `id` to be drawn in its frame: its renderer's DOM holds some text that names it.
+/// The wait for the view of agent `id` to be drawn in its frame: its renderer's DOM holds some text that names it,
+/// and no refusal (`unknown_agent`, `no agent '<id>'`; a card's own words, "you start no agent", are not one).
 async fn view_drawn(ui: &Ui<'_>, id: &str) -> Result<bool> {
     let js = format!(
-        "(b) => {{ const t = (n) => (n.shadowRoot ? t(n.shadowRoot) : '') + [...n.childNodes].map((c) => c.nodeType === 3 ? c.textContent : (c.nodeType === 1 ? t(c) : '')).join(' '); const s = t(b); return s.toLowerCase().includes('{id}') && s.trim().length > 20 && !/unknown_agent|no agent/i.test(s) && !b.shadowRoot?.querySelector('.name-only'); }}"
+        "(b) => {{ const t = (n) => (n.shadowRoot ? t(n.shadowRoot) : '') + [...n.childNodes].map((c) => c.nodeType === 3 ? c.textContent : (c.nodeType === 1 ? t(c) : '')).join(' '); const s = t(b); return s.toLowerCase().includes('{id}') && s.trim().length > 20 && !/unknown_agent|no agent '/i.test(s) && !b.shadowRoot?.querySelector('.name-only'); }}"
     );
     ui.until(30.0, || async { Ok(ui.cell(id).body().eval(&js).await?.as_bool() == Some(true)) }).await
 }
