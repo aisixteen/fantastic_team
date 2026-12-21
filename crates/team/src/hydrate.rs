@@ -110,12 +110,13 @@ mod tests {
 
     /// The blueprint's ids with their parents, in order: the lead and the provider at the top,
     /// under the root, and everything else of the team under the lead (team #491).
-    const TREE: [(&str, &str); 10] = [
+    const TREE: [(&str, &str); 11] = [
         (LEAD, DEFAULT_ROOT_ID),
         ("git_credentials", LEAD),
         (GITHUB, LEAD),
         (BUNDLES, LEAD),
         (TASKS, LEAD),
+        ("cadencer", LEAD),
         (WORKER_EXEC, LEAD),
         (WORKER_FILES, LEAD),
         ("github_credentials", LEAD),

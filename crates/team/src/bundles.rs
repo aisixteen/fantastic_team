@@ -688,7 +688,7 @@ mod tests {
                 "{file}: the brief says keys reach every agent"
             );
             assert_eq!(
-                brief.contains("The cadencer is not there at the start: a lead makes it when it judges it useful."),
+                brief.contains("`cadencer` runs from the start under the main lead"),
                 granted.contains_key("bundle:task_registry.tools"),
                 "{file}"
             );
@@ -714,7 +714,8 @@ mod tests {
         let rest = &l[start + 3..];
         let section = &rest[..rest.find("\n## ").unwrap_or(rest.len())];
         assert!(section.contains("in your own context"));
-        // the registry is there from the start; the cadencer it may make is named with its module
+        // the registry and the cadencer are there from the start; the bundle of one a sub-lead makes
+        // is named
         assert!(section.contains("`tasks`, the task registry, which is there from the start"));
         assert!(booted.bundles.get("task_registry.tools").is_some());
         let module = "team_cadencer.tools";

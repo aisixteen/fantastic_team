@@ -1062,12 +1062,12 @@ mod tests {
         kernel.stop().await;
     }
 
-    /// The cadencer, made with `create_agent` and its lines, under the lead (its scope the team,
-    /// team #491): a beat reaches a created project_lead through the real gate. A digest goes to
+    /// The cadencer the blueprint seeds under the lead (its scope the team, team #491), with its
+    /// lines: a beat reaches a created project_lead through the real gate. A digest goes to
     /// an agent with an AI, so the leads here are the real AI chats, their model scripted on
     /// 127.0.0.1: the digest about the worker is in the project_lead's request.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn the_cadencer_made_with_create_agent_delivers_a_digest() {
+    async fn the_seeded_cadencer_delivers_a_digest() {
         use wiremock::matchers::{method, path};
         use wiremock::{Mock, MockServer, ResponseTemplate};
         let srv = MockServer::start().await;
@@ -1080,16 +1080,6 @@ mod tests {
             .await;
         let _turn = REAL_LEAD.lock().await;
         let (_dir, kernel, _) = build(Some(&format!("{}/v1/messages", srv.uri()))).await;
-        let o = ask(
-            &kernel,
-            ROOT_ID,
-            json!({"type": "create_agent", "id": "cadencer", "parent_id": LEAD,
-                   "handler_module": "team_cadencer.tools", "bundles": "bundles",
-                   "can": {"tasks": {"call": ["list"]},
-                           (ROOT_ID): {"call": ["reflect"]}, "lead": {"call": ["send", "status"]}}}),
-        )
-        .await;
-        assert!(o.get("error").is_none(), "{o}");
         let st = ask(&kernel, "cadencer", json!({"type": "status"})).await;
         assert_eq!(st["settings"]["enabled"], true, "{st}");
         // a project_lead the main lead creates, and the worker it creates (each its own call on
