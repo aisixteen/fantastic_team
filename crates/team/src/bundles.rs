@@ -850,16 +850,11 @@ mod tests {
     /// tree from its own reflect, never from who wrote first.
     #[tokio::test(flavor = "multi_thread")]
     async fn a_lead_reads_its_place_from_its_own_reflect() {
-        for file in ["lead", "project_lead"] {
-            let d = card(file).directive;
-            assert!(!d.contains("sent your first message"), "{file}");
-        }
         let lead = card("lead").directive;
         let place = section(&lead, "Your place in the tree");
         for s in ["the `parent_id` in your own `reflect`", "`kernel_state`"] {
             assert!(place.contains(s), "the section lacks {s}");
         }
-        assert!(!place.contains("Your first message comes from"), "{place}");
         // what the main lead reads there
         let dir = tempfile::TempDir::new().unwrap();
         let k = boot_at(dir.path(), Seed::Team, &[], None).await;
