@@ -86,7 +86,7 @@ fn ts_head() -> &'static Regex {
 
 fn digest_load() -> &'static Regex {
     static R: OnceLock<Regex> = OnceLock::new();
-    re(r"(^|\n)load: busy \d+ idle \d+ stalled \d+", &R)
+    re(r"(^|\n)load: busy \d+ idle \d+", &R)
 }
 
 /// The `done` call in fantastic's JSON call form: ends the agent's pass.
@@ -1415,10 +1415,10 @@ mod tests {
 
     #[test]
     fn a_digest_holds_its_text_only_in_the_newest_message() {
-        let digest = "[from cadencer · msg 7]\nw1: busy · t1 · 9s on task · cost 0.00 · cache 0% · STALLED 9s\nload: busy 1 idle 0 stalled 1";
+        let digest = "[from cadencer · msg 7]\nw1: busy · t1 · 9s on task · cost 0.00 · cache 0%\nCheck: is it done?\nload: busy 1 idle 0";
         assert!(digest_holds(
             &convo("pl", "[lane:pl] go", Some(digest)),
-            "STALLED"
+            "Check: is it done?"
         ));
         assert!(!digest_holds(
             &convo("pl", "[lane:pl] go", Some(digest)),
@@ -1429,11 +1429,15 @@ mod tests {
             {"role": "user", "content": digest}, {"role": "assistant", "content": "ok"},
             {"role": "user", "content": "[from lead · msg 9]\nhello"}]})
         .to_string();
-        assert!(!digest_holds(&old, "STALLED"));
+        assert!(!digest_holds(&old, "Check: is it done?"));
         // text holding the word but no load line is no digest
         assert!(!digest_holds(
-            &convo("pl", "[lane:pl] go", Some("[from lead · msg 2]\nSTALLED")),
-            "STALLED"
+            &convo(
+                "pl",
+                "[lane:pl] go",
+                Some("[from lead · msg 2]\nCheck: is it done?")
+            ),
+            "Check: is it done?"
         ));
     }
 
@@ -1540,7 +1544,7 @@ mod tests {
     async fn a_digest_turn_is_played_by_its_digest_only() {
         let script = vec![
             json!({"lane": "pl", "text": "first"}),
-            json!({"lane": "pl", "digest": "STALLED", "text": "nudge the worker"}),
+            json!({"lane": "pl", "digest": "Check: is it done?", "text": "nudge the worker"}),
         ];
         let m = Scripted::start(script, Map::new()).await.unwrap();
         let first = m.play(&convo("pl", "[lane:pl] start", None), None).await;
@@ -1558,7 +1562,7 @@ mod tests {
             .await;
         assert_eq!(wake.map(|p| p.0), Some(m.st().done.clone()));
         // a digest that does not hold the text is a notice
-        let calm = "[from cadencer · msg 5]\nw1: busy · t1 · 1s on task · cost 0.00 · cache 0%\nload: busy 1 idle 0 stalled 0";
+        let calm = "[from cadencer · msg 5]\nw1: busy · t1 · 1s on task · cost 0.00 · cache 0%\nload: busy 1 idle 0";
         let n = m
             .play(&convo("pl", "[lane:pl] start", Some(calm)), None)
             .await;
@@ -1566,15 +1570,15 @@ mod tests {
         assert_eq!(m.notice_bodies().len(), 1);
         assert_eq!(m.served(), 1);
         // the digest that holds it plays the turn
-        let stalled = "[from cadencer · msg 8]\nw1: busy · t1 · 9s on task · cost 0.00 · cache 0% · STALLED 9s\nload: busy 1 idle 0 stalled 1";
+        let asked = "[from cadencer · msg 8]\nw1: busy · t1 · 9s on task · cost 0.00 · cache 0%\nCheck: is it done?\nload: busy 1 idle 0";
         let d = m
-            .play(&convo("pl", "[lane:pl] start", Some(stalled)), None)
+            .play(&convo("pl", "[lane:pl] start", Some(asked)), None)
             .await;
         assert_eq!(d.map(|p| p.0).as_deref(), Some("nudge the worker"));
         assert!(m.consumed());
         // past the lane's script, a digest is a notice again
         let again = m
-            .play(&convo("pl", "[lane:pl] start", Some(stalled)), None)
+            .play(&convo("pl", "[lane:pl] start", Some(asked)), None)
             .await;
         assert_eq!(again.map(|p| p.0), Some(m.st().done.clone()));
         assert!(m.consumed());
@@ -1618,7 +1622,7 @@ mod tests {
         let task = json!({"messages": [{"role": "user", "content": "[2026-01-01 10:00 +00:00]\nFix it [lane:w1]"}]}).to_string();
         assert!(!notice_only(&task));
         // a digest carrying fantastic's note of the pass that failed is still a notice
-        let failed = json!({"messages": [{"role": "user", "content": "[from cadencer]\nw1: idle\nload: busy 0 idle 1 stalled 0\n\n[pass failed] backend: answered HTTP 401"}]}).to_string();
+        let failed = json!({"messages": [{"role": "user", "content": "[from cadencer]\nw1: idle\nload: busy 0 idle 1\n\n[pass failed] backend: answered HTTP 401"}]}).to_string();
         assert!(notice_only(&failed));
         assert!(check_in(
             &json!({"messages": [{"role": "user", "content": "[from s] [check-in agents] look"}]})

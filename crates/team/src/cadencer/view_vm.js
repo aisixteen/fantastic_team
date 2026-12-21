@@ -12,15 +12,12 @@
 // (`view` is the view's: its script, in the same module, draws through it.)
 import { ViewModel, computed, signal, view } from "@fantastic/client/vm.js";
 
-const BUSY = "var(--fc-color-accent-base)", IDLE = "var(--fc-color-line-strong)", STALLED = "var(--fc-color-status-warn)";
-// a stalled worker is also a busy one in the registry's count: the three parts are disjoint
+const BUSY = "var(--fc-color-accent-base)", IDLE = "var(--fc-color-line-strong)";
 export function loadParts(workers) {
   var w = workers && typeof workers === "object" ? workers : {};
-  var stalled = count(w.stalled);
   return [
-    { key: "busy", label: "busy", n: Math.max(count(w.busy) - stalled, 0), color: BUSY },
-    { key: "idle", label: "idle", n: count(w.idle), color: IDLE },
-    { key: "stalled", label: "stalled", n: stalled, color: STALLED }
+    { key: "busy", label: "busy", n: count(w.busy), color: BUSY },
+    { key: "idle", label: "idle", n: count(w.idle), color: IDLE }
   ];
 }
 // the settings a status reply carries, whatever else it holds
@@ -29,8 +26,7 @@ export function settingsOf(status) {
   return {
     enabled: s.enabled === true,
     quiet: s.quiet === true,
-    cadence: typeof s.cadence === "number" ? s.cadence : null,
-    stall_after: typeof s.stall_after === "number" ? s.stall_after : null
+    cadence: typeof s.cadence === "number" ? s.cadence : null
   };
 }
 // the positive whole number an input holds, or null
@@ -56,9 +52,9 @@ export function kpisOf(status) {
     { label: "delivery errors", value: errs, note: "counted, never fatal", cls: errs > 0 ? "warn" : null }
   ];
 }
-/** The switches and the seconds fields the cadencer's `set` takes. */
+/** The switches and the seconds field the cadencer's `set` takes. */
 export const SWITCHES = ["enabled", "quiet"];
-export const SECONDS = ["cadence", "stall_after"];
+export const SECONDS = ["cadence"];
 
 export class CadencerVM extends ViewModel {
   reply = signal(undefined);
@@ -115,7 +111,7 @@ export class CadencerVM extends ViewModel {
     return this.#set({ [field]: !this.settings.value[field] });
   }
 
-  /** Seconds field `field` (`cadence`, `stall_after`) left holding `text`: a positive whole number is set
+  /** Seconds field `field` (`cadence`) left holding `text`: a positive whole number is set
    *  on the cadencer; anything else is read again, so the field shows what the cadencer holds. */
   setSeconds(field, text) {
     if (SECONDS.indexOf(field) < 0) return Promise.resolve();

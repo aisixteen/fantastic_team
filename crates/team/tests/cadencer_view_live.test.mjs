@@ -11,7 +11,7 @@ const VIEW = fileURLToPath(new URL("../src/cadencer/view.html", import.meta.url)
 const ME = "cadencer";
 let enabled = false;
 const reply = (_t, p) => (p.type === "status"
-  ? { settings: { enabled, quiet: false, cadence: 60, stall_after: 300, off: [] }, ticks: 0, digests_sent: 0, delivery_errors: 0, load: {} }
+  ? { settings: { enabled, quiet: false, cadence: 60, off: [] }, ticks: 0, digests_sent: 0, delivery_errors: 0, load: {} }
   : { enabled });
 
 test("the view watches its own cadencer once and sets no timer", async () => {

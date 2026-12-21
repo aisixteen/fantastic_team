@@ -30,9 +30,6 @@ pub struct TreeNode {
     /// Its task.
     #[serde(default)]
     pub task: String,
-    /// Seconds idle.
-    #[serde(default)]
-    pub idle_s: u64,
     /// Seconds on the task.
     #[serde(default)]
     pub time_on_task_s: u64,
@@ -68,8 +65,6 @@ pub struct Set {
     /// Seconds between beats.
     #[schemars(range(min = 1))]
     pub cadence: Option<u64>,
-    /// Seconds idle before a worker with a task counts as stalled.
-    pub stall_after: Option<u64>,
     /// Whether a quiet lead gets only changes and a heartbeat.
     pub quiet: Option<bool>,
 }
@@ -79,7 +74,7 @@ pub struct Set {
 #[serde(deny_unknown_fields)]
 pub struct Configure {}
 
-/// The cadencer's state. Returns {settings, ticks, last_beat_s, next_beat_s, digests_sent, digest_bytes_per_hour, load}; load is the bundles registry's counts (workers busy/idle/stalled per group, tasks held/done/blocked/queued, done_last_hour) and carries no mode.
+/// The cadencer's state. Returns {settings, ticks, last_beat_s, next_beat_s, digests_sent, digest_bytes_per_hour, load}; load is the bundles registry's counts (workers busy/idle per group, tasks held/done/blocked/queued, done_last_hour) and carries no mode.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Status {}

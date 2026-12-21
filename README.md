@@ -135,7 +135,7 @@ fantastic_team send '{"target": "kernel_state", "payload": {"type": "update_agen
 
 A lane is one worker template a team may start. Lanes differ in model, price, and the tools granted to them. Run several lanes at once, mix models, and compare them on the same tasks.
 
-Tasks are exact: each says what to read, what to produce, and how to check it. The lead gives each worker its task. The cadencer's digest to a group's AI driver marks a worker that holds a task and stops making progress as `STALLED`, with the idle time.
+Tasks are exact: each says what to read, what to produce, and how to check it. The lead gives each worker its task. On every beat the cadencer asks a lead that runs no pass whether all that was pending is completed, by it and by its workers.
 
 ## Run
 
@@ -182,12 +182,11 @@ A team is run by **the lead**: an AI agent, an ordinary record, that works from 
 
 ## Load and progress
 
-**Quiet mode and the heartbeat.** In quiet mode a lead gets only what changed and
-every stall. So that a driver with idle members and queued work does not sleep, a
+**Quiet mode and the heartbeat.** In quiet mode a lead gets only what changed. So that a driver with idle members and queued work does not sleep, a
 quiet lead that got no digest for three beats in a row, while a direct member is
 idle (no task in hand) and tasks are queued, gets one line:
 `heartbeat: N idle, M queued`. A regular digest restarts the count. A cadencer's scope is
-its position: its parent's subtree, every lead in it, and its own `cadence`, `stall_after`,
+its position: its parent's subtree, every lead in it, and its own `cadence`,
 `quiet` and `enabled` (changed live by `set`) apply to that whole scope. A sub-lead that wants
 other settings makes its own cadencer under itself: the outer one then skips that subtree (the
 nearest cadencer wins) and still shows the sub-lead as one rollup line.
@@ -200,12 +199,12 @@ lead, on by default. A cadencer record with `enabled: false` is switched off. Th
 team page has a "Digests (cadencer)" switch in its header that calls `set
 {enabled}`; the state is kept in the cadencer's record and shown again after a restart.
 With a `bundles:` section the digest tree is the created tree of its scope (read from the
-root's `reflect` and the task registry its `task_registry_id` names): each lead gets a digest of its own children, with stalls and the
+root's `reflect` and the task registry its `task_registry_id` names): each lead gets a digest of its own children, with the
 heartbeat. Without `bundles:` it beats on the tree a `tick` gives it. For the digests the
 cadencer's record holds `send` and `status` on the lead's tree; the `inquiry_from` of a lead's `status` tells it an inquiry is open on that lead.
 
-The cadencer's `status` carries the team's load as plain counts: workers busy,
-idle and stalled (per group and in all), tasks held, in review, done, blocked
+The cadencer's `status` carries the team's load as plain counts: workers busy
+and idle (per group and in all), tasks held, in review, done, blocked
 and queued, and the number done in the last hour. The code gives only these numbers. It has no mode, no total and no bar.
 The group's driver AI reads them in its digest, one plain `load:` line, and
 decides what to show: progress against a fixed list, or load alone when work

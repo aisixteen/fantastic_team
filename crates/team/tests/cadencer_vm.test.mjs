@@ -13,10 +13,10 @@ const ME = "cadencer";
 
 /** A cadencer stand-in: `status` answers what it holds, `set` changes it. */
 function cadencer(init = {}) {
-  const held = { enabled: true, quiet: false, cadence: 60, stall_after: 300, ...init };
+  const held = { enabled: true, quiet: false, cadence: 60, ...init };
   const status = () => ({
     settings: { ...held, off: [] }, ticks: 4, digests_sent: 2, digest_bytes_per_hour: 5325, delivery_errors: 1,
-    load: { workers: { busy: 3, idle: 2, stalled: 1 } },
+    load: { workers: { busy: 3, idle: 2 } },
   });
   return { held, replies: { status, set: (_t, p) => { Object.assign(held, Object.fromEntries(Object.entries(p).filter(([k]) => k !== "type"))); return { ok: true }; } } };
 }
@@ -41,14 +41,14 @@ test("loading is a state: nothing is drawn until the first status lands", async 
 test("an answer: the settings, the chip, the key figures and the load", async () => {
   const { vm } = make();
   await flush();
-  assert.deepEqual(vm.settings.value, { enabled: true, quiet: false, cadence: 60, stall_after: 300 });
+  assert.deepEqual(vm.settings.value, { enabled: true, quiet: false, cadence: 60 });
   assert.deepEqual(vm.chip.value, { text: "on", cls: "ok" });
   assert.deepEqual(vm.kpis.value.map((k) => [k.label, k.value, k.note, k.cls]), [
     ["ticks", 4, "since process start", null],
     ["digests sent", 2, "bytes/h 5.2 KB", null],
     ["delivery errors", 1, "counted, never fatal", "warn"],
   ]);
-  assert.deepEqual(vm.load.value.map((p) => [p.key, p.n]), [["busy", 2], ["idle", 2], ["stalled", 1]]);
+  assert.deepEqual(vm.load.value.map((p) => [p.key, p.n]), [["busy", 3], ["idle", 2]]);
 });
 
 test("no answer, or a refusal: the chip says -, nothing can be set", async () => {
@@ -92,8 +92,8 @@ test("the Quiet switch both ways", async () => {
   assert.equal(kernel.sent(ME, "set").length, 2, "only a switch is toggled");
 });
 
-test("each seconds field: a positive whole number is set; anything else sets nothing and reads again", async () => {
-  for (const field of ["cadence", "stall_after"]) {
+test("the seconds field: a positive whole number is set; anything else sets nothing and reads again", async () => {
+  for (const field of ["cadence"]) {
     const { kernel, vm } = make();
     await flush();
     await vm.setSeconds(field, " 45 ");
@@ -144,7 +144,7 @@ test("a read already out when a field is typed in lands once the field is left; 
   const kernel = fakeKernel({ replies: {} });
   let typing = true;
   const vm = new CadencerVM({ agent: fakeAgent(kernel, ME), typing: () => typing });
-  const status = (cadence) => ({ settings: { enabled: true, quiet: false, cadence, stall_after: 300 } });
+  const status = (cadence) => ({ settings: { enabled: true, quiet: false, cadence } });
   kernel.held[0].resolve(status(60));
   await flush();
   assert.equal(vm.settings.value.cadence, 60, "the first answer is drawn: no field of the view is up yet");

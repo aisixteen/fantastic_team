@@ -26,7 +26,7 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     if !page::wait_http(port, PAGE, 30.0).await {
         return Err(format!("the page is not served\n{}", tail(&t.team().log(), 800)).into());
     }
-    // the seeded cadencer (cadence 60 s, stall 300 s) with quiet switched off
+    // the seeded cadencer (cadence 60 s) with quiet switched off
     let made = t
         .team()
         .send(CAD, json!({"type": "set", "quiet": false}))
@@ -63,11 +63,10 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
         state,
     );
     let cadence = page::value(ui, CAD, "input[aria-label=\"cadence\"]").await?;
-    let stall = page::value(ui, CAD, "input[aria-label=\"stall after\"]").await?;
     v.check(
-        "it shows the record's cadence (60 s) and stall threshold (300 s)",
-        cadence.as_deref() == Some("60") && stall.as_deref() == Some("300"),
-        format!("{cadence:?} {stall:?}"),
+        "it shows the record's cadence (60 s)",
+        cadence.as_deref() == Some("60"),
+        format!("{cadence:?}"),
     );
     let switches = page::texts(ui, CAD, "button[role=switch]").await?;
     let quiet_off = quiet_checked(ui).await? == Some("false".into());
@@ -76,11 +75,11 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
         switches.len() == 2 && quiet_off,
         format!("{switches:?}"),
     );
-    let stalled = page::texts(ui, CAD, ".leg > span").await?;
+    let legend = page::texts(ui, CAD, ".leg > span").await?;
     v.check(
-        "its load legend names the stalled count, from the cadencer's own status",
-        stalled.iter().any(|s| s.ends_with("stalled")),
-        format!("{stalled:?}"),
+        "its load legend names the busy and the idle, from the cadencer's own status",
+        legend.len() == 2 && legend[0].ends_with("busy") && legend[1].ends_with("idle"),
+        format!("{legend:?}"),
     );
 
     page::click(ui, CAD, "button[role=switch]", "Quiet").await?;
@@ -111,10 +110,7 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     );
     // each control as a person uses it, on the parts the view declares (the semantic driver): a field is marked first, so the
     // cadencer's answer shows as the new field the redraw makes
-    for (part, text, what) in [
-        ("field.cadence", "90", "cadence"),
-        ("field.stall_after", "120", "stall after"),
-    ] {
+    for (part, text, what) in [("field.cadence", "90", "cadence")] {
         let field = ui.cell(CAD).part(part);
         field
             .eval("(e) => (e.setAttribute('data-e2e-old', '1'), true)")

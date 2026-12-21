@@ -13,9 +13,6 @@ pub struct Record {
     #[serde(default = "cadence")]
     #[schemars(range(min = 1))]
     pub cadence: u64,
-    /// Seconds idle before a worker with a task counts as stalled.
-    #[serde(default = "stall_after")]
-    pub stall_after: u64,
     /// Whether a quiet lead gets only changes and a heartbeat.
     #[serde(default = "quiet")]
     pub quiet: bool,
@@ -33,10 +30,6 @@ fn enabled() -> bool {
 
 fn cadence() -> u64 {
     60
-}
-
-fn stall_after() -> u64 {
-    300
 }
 
 fn quiet() -> bool {

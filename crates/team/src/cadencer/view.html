@@ -4,8 +4,8 @@
 {{helpers}}
 // THE VIEW of the cadencer's view-model (`CadencerVM`, `view_vm.js`): drawn whole in `view()` on each
 // change of what it reads; the handlers only call its commands. The parts the e2e driver reaches: the
-// two switches and the two seconds fields.
-var PARTS = ["switch.enabled", "switch.quiet", "field.cadence", "field.stall_after"];
+// two switches and the seconds field.
+var PARTS = ["switch.enabled", "switch.quiet", "field.cadence"];
 var AGENT = "{{agent}}";
 var pg = document.getElementById("pg");
 var stateChip = document.getElementById("state");
@@ -56,11 +56,9 @@ function render() {
   enabled.dataset.part = "switch.enabled";
   var cadence = secondsInput("cadence", s.cadence, "cadence");
   cadence.dataset.part = "field.cadence";
-  var stall = secondsInput("stall after", s.stall_after, "stall_after");
-  stall.dataset.part = "field.stall_after";
-  var quiet = toggle("Quiet", "only changes and stalls", s.quiet, "quiet");
+  var quiet = toggle("Quiet", "only changes", s.quiet, "quiet");
   quiet.dataset.part = "switch.quiet";
-  put(row, enabled, numberField("cadence", cadence), numberField("stall after", stall), quiet);
+  put(row, enabled, numberField("cadence", cadence), quiet);
   put(inn, row);
   put(pg, put(sec, inn));
 

@@ -1,7 +1,7 @@
 //! The cadencer (`team_cadencer.tools`): on a cadence each lead gets a short
 //! digest of the level directly below it. A sub-lead's line rolls up its whole
-//! subtree. Only changes since the last digest plus every stall are sent, and an
-//! empty digest is not sent. A lead with no AI and no driver gets none: there is no one
+//! subtree. Only changes since the last digest are sent, and an empty digest is not
+//! sent. A lead with no AI and no driver gets none: there is no one
 //! to read it.
 //!
 //! The builder is pure: it takes a snapshot of the tree and the previous
@@ -15,7 +15,7 @@
 //!
 //! ITS SCOPE (team #491) is its position: it finds itself in the root's reflect, and its
 //! PARENT's subtree is what it serves, every lead in it. Its own settings (`cadence`,
-//! `stall_after`, `quiet`, `enabled`, changed live by `set`) apply to that whole scope. A lead
+//! `quiet`, `enabled`, changed live by `set`) apply to that whole scope. A lead
 //! in the scope with a cadencer child of its own is that cadencer's scope: this one skips the
 //! lead's subtree (its digest, heartbeat and wakes), so the nearest cadencer wins, and the
 //! lead still shows as one rollup line in its own lead's digest.
@@ -68,7 +68,7 @@ pub const HANDLER_MODULE: &str = "team_cadencer.tools";
 const NAME: &str = "team_cadencer";
 /// What the bundle is for: its one short man text; how to call it is rendered from its
 /// declared verbs (`docs`, `reflect`).
-const MAN: &str = "The cadencer: on a cadence each lead gets a short digest of the level directly below it (changes since the last digest, every stall, a heartbeat while work waits), built from the tree a tick gives or from the created tree (the root's reflect).";
+const MAN: &str = "The cadencer: on a cadence each lead gets a short digest of the level directly below it (changes since the last digest, a heartbeat while work waits), built from the tree a tick gives or from the created tree (the root's reflect).";
 
 pub mod record;
 pub mod verbs;
@@ -97,7 +97,6 @@ pub(crate) struct Node {
     pub(crate) state: String,
     pub(crate) task: String,
     pub(crate) open_inquiry: bool,
-    pub(crate) idle_s: u64,
     pub(crate) time_on_task_s: u64,
     pub(crate) cost: f64,
     pub(crate) cache_hit: f64,
@@ -116,7 +115,6 @@ pub(crate) struct Node {
 pub(crate) struct Settings {
     pub(crate) enabled: bool,
     pub(crate) cadence_s: u64,
-    pub(crate) stall_after_s: u64,
     pub(crate) quiet: bool,
 }
 
@@ -135,9 +133,6 @@ impl Settings {
         Settings {
             enabled: get("enabled").and_then(|v| v.as_bool()).unwrap_or_default(),
             cadence_s: get("cadence").and_then(|v| v.as_u64()).unwrap_or_default(),
-            stall_after_s: get("stall_after")
-                .and_then(|v| v.as_u64())
-                .unwrap_or_default(),
             quiet: get("quiet").and_then(|v| v.as_bool()).unwrap_or_default(),
         }
     }
@@ -202,12 +197,6 @@ fn holds_task(n: &Node) -> bool {
     !n.task.is_empty() || n.open_inquiry
 }
 
-/// Stalled only while holding a task and idle past the threshold (the plan's one
-/// definition, shared with the load counts).
-fn stalled(n: &Node, s: &Settings) -> bool {
-    crate::plan::is_stalled(holds_task(n), n.idle_s, s.stall_after_s)
-}
-
 fn changed(now: &Node, prev: Option<&Node>) -> bool {
     match prev {
         None => true,
@@ -220,31 +209,25 @@ fn changed(now: &Node, prev: Option<&Node>) -> bool {
     }
 }
 
-fn node_line(n: &Node, s: &Settings) -> String {
+fn node_line(n: &Node) -> String {
     let new = if n.new_results > 0 {
         format!(" · +{} new", n.new_results)
     } else {
         String::new()
     };
-    let stall = if stalled(n, s) {
-        format!(" · STALLED {}s", n.idle_s)
-    } else {
-        String::new()
-    };
     format!(
-        "{}: {} · {} · {}s on task · cost {:.2} · cache {:.0}%{}{}",
+        "{}: {} · {} · {}s on task · cost {:.2} · cache {:.0}%{}",
         n.id,
         n.state,
         n.task,
         n.time_on_task_s,
         n.cost,
         n.cache_hit * 100.0,
-        new,
-        stall
+        new
     )
 }
 
-fn rollup_line(id: &str, group: &[&Node], s: &Settings) -> String {
+fn rollup_line(id: &str, group: &[&Node]) -> String {
     let mut by: BTreeMap<&str, usize> = BTreeMap::new();
     for n in group {
         *by.entry(n.state.as_str()).or_insert(0) += 1;
@@ -255,21 +238,11 @@ fn rollup_line(id: &str, group: &[&Node], s: &Settings) -> String {
         .collect::<Vec<_>>()
         .join(", ");
     let new: u64 = group.iter().map(|n| n.new_results).sum();
-    let stalls = group.iter().filter(|n| stalled(n, s)).count();
-    let stall = if stalls > 0 {
-        format!(" · {stalls} STALLED")
-    } else {
-        String::new()
-    };
-    format!(
-        "{id}: {} agents ({states}) · +{new} new{stall}",
-        group.len()
-    )
+    format!("{id}: {} agents ({states}) · +{new} new", group.len())
 }
 
 /// Build the digests for one tick. A line goes out when its branch changed
-/// since `prev`, or when a worker in it is stalled; in quiet mode nothing else
-/// does. A lead with no lines gets no digest.
+/// since `prev`; in quiet mode nothing else does. A lead with no lines gets no digest.
 #[cfg(test)]
 pub(crate) fn build(tree: &[Node], prev: &[Node], s: &Settings) -> Vec<Digest> {
     build_with(tree, prev, s, &BTreeSet::new())
@@ -310,14 +283,13 @@ fn build_with(
             let any_change = group
                 .iter()
                 .any(|n| changed(n, prev.iter().find(|p| p.id == n.id)));
-            let any_stall = group.iter().any(|n| stalled(n, s));
-            if s.quiet && !any_change && !any_stall {
+            if s.quiet && !any_change {
                 continue;
             }
             lines.push(if group.len() == 1 {
-                node_line(c, s)
+                node_line(c)
             } else {
-                rollup_line(&c.id, &group, s)
+                rollup_line(&c.id, &group)
             });
         }
         let Some(to) = target_of(lead) else {
@@ -474,7 +446,6 @@ fn node_from(v: &Value) -> Option<Node> {
         state: str_of(v, "state"),
         task: str_of(v, "task"),
         open_inquiry: false,
-        idle_s: u64_of(v, "idle_s"),
         time_on_task_s: u64_of(v, "time_on_task_s"),
         cost: v.get("cost").and_then(|x| x.as_f64()).unwrap_or(0.0),
         cache_hit: v.get("cache_hit").and_then(|x| x.as_f64()).unwrap_or(0.0),
@@ -496,7 +467,6 @@ impl From<verbs::TreeNode> for Node {
             state: n.state,
             task: n.task,
             open_inquiry: false,
-            idle_s: n.idle_s,
             time_on_task_s: n.time_on_task_s,
             cost: n.cost,
             cache_hit: n.cache_hit,
@@ -516,9 +486,6 @@ fn apply_set(s: &mut Settings, p: &verbs::Set) {
     if let Some(c) = p.cadence {
         s.cadence_s = c;
     }
-    if let Some(c) = p.stall_after {
-        s.stall_after_s = c;
-    }
     if let Some(q) = p.quiet {
         s.quiet = q;
     }
@@ -528,7 +495,6 @@ fn settings_json(s: &Settings) -> Value {
     json!({
         "enabled": s.enabled,
         "cadence": s.cadence_s,
-        "stall_after": s.stall_after_s,
         "quiet": s.quiet,
     })
 }
@@ -561,7 +527,7 @@ fn load_from_record(inner: &mut Inner, meta: &serde_json::Map<String, Value>) ->
         .and_then(|v| v.as_str())
         .filter(|s| !s.is_empty())
         .map(str::to_string);
-    loaded |= ["enabled", "cadence", "stall_after", "quiet"]
+    loaded |= ["enabled", "cadence", "quiet"]
         .iter()
         .any(|k| meta.contains_key(*k));
     inner.settings = Settings::of_record(meta);
@@ -572,7 +538,7 @@ fn load_from_record(inner: &mut Inner, meta: &serde_json::Map<String, Value>) ->
 fn node_json(n: &Node) -> Value {
     json!({
         "id": n.id, "parent": n.parent, "has_ai": n.has_ai, "driver": n.driver,
-        "state": n.state, "task": n.task, "idle_s": n.idle_s,
+        "state": n.state, "task": n.task,
         "time_on_task_s": n.time_on_task_s, "cost": n.cost, "cache_hit": n.cache_hit,
         "new_results": n.new_results,
     })
@@ -690,9 +656,9 @@ fn timer_alive(inner: &Inner) -> bool {
 }
 
 /// The load of ONE digest (team #491): its workers are the agents with an AI among that
-/// digest's own rows, the members of `lead` (busy, idle and stalled, as the plan counts them);
+/// digest's own rows, the members of `lead` (busy and idle);
 /// its task counts are the registry's, from the last read.
-fn digest_load(inner: &Inner, lead: &str, s: &Settings) -> Value {
+fn digest_load(inner: &Inner, lead: &str) -> Value {
     let mut load = inner.load.clone();
     if !load.is_object() {
         return load;
@@ -705,7 +671,6 @@ fn digest_load(inner: &Inner, lead: &str, s: &Settings) -> Value {
     load["workers"] = json!({
         "busy": count(&|n| n.state == "busy"),
         "idle": count(&|n| n.state == "idle"),
-        "stalled": count(&|n| crate::plan::is_stalled(!n.task.is_empty(), n.idle_s, s.stall_after_s)),
     });
     load
 }
@@ -741,7 +706,7 @@ fn beat(inner: &mut Inner) -> Vec<Digest> {
     inner.last_leads = got.iter().map(|(l, _)| l.clone()).collect();
     let mut digests: Vec<Digest> = Vec::new();
     for (lead, mut d) in got {
-        if let Some(line) = cadence_feed::load_line(&digest_load(inner, &lead, &s)) {
+        if let Some(line) = cadence_feed::load_line(&digest_load(inner, &lead)) {
             d.lines.push(line);
         }
         digests.push(d);
@@ -768,7 +733,6 @@ fn read_bundles(
     me: String,
     task_registry: Option<String>,
     has_ai: crate::plan::HasAi,
-    stall_after_s: u64,
     next: Then<Option<(Vec<Node>, Value)>>,
 ) -> Fut {
     let now = fantastic_ai::helpers::now_secs() as u64;
@@ -779,7 +743,6 @@ fn read_bundles(
         task_registry,
         has_ai,
         now,
-        stall_after_s,
         then(move |(rows, load): (Vec<Value>, Value)| async move {
             if rows.is_empty() {
                 return next(None).await;
@@ -910,7 +873,7 @@ fn deliver(
 /// them, then publish [`TICKED`]. Steps; `next` runs at the end.
 fn beat_once(shared: Arc<Mutex<Inner>>, next: Then<()>) -> Fut {
     Box::pin(async move {
-        let (peers, has_ai, bundles, me, task_registry, stall_after_s) = {
+        let (peers, has_ai, bundles, me, task_registry) = {
             let g = shared.lock().expect("cadencer state");
             (
                 g.peers.clone(),
@@ -918,7 +881,6 @@ fn beat_once(shared: Arc<Mutex<Inner>>, next: Then<()>) -> Fut {
                 g.bundles.clone(),
                 g.self_id.as_ref().map(|i| i.as_str().to_string()),
                 g.task_registry.clone(),
-                g.settings.stall_after_s,
             )
         };
         let rest = {
@@ -969,7 +931,7 @@ fn beat_once(shared: Arc<Mutex<Inner>>, next: Then<()>) -> Fut {
         match (peers, has_ai, bundles) {
             (Some(p), Some(ai), Some(_)) => {
                 let me = me.unwrap_or_default();
-                read_bundles(p, me, task_registry, ai, stall_after_s, Box::new(rest)).await
+                read_bundles(p, me, task_registry, ai, Box::new(rest)).await
             }
             _ => rest(None).await,
         }
@@ -1203,7 +1165,7 @@ mod tests {
         super::apply_set(s, &serde_json::from_value(p.clone()).expect("a set"));
     }
 
-    fn n(id: &str, parent: Option<&str>, has_ai: bool, state: &str, idle: u64) -> Node {
+    fn n(id: &str, parent: Option<&str>, has_ai: bool, state: &str) -> Node {
         Node {
             id: id.into(),
             parent: parent.map(String::from),
@@ -1212,7 +1174,6 @@ mod tests {
             state: state.into(),
             task: "t".into(),
             open_inquiry: false,
-            idle_s: idle,
             time_on_task_s: 10,
             cost: 0.5,
             cache_hit: 0.8,
@@ -1226,13 +1187,13 @@ mod tests {
     /// root → A, B (sub-leads) → three workers each.
     fn two_by_three() -> Vec<Node> {
         let mut t = vec![
-            n("root", None, true, "busy", 0),
-            n("A", Some("root"), true, "busy", 0),
-            n("B", Some("root"), true, "busy", 0),
+            n("root", None, true, "busy"),
+            n("A", Some("root"), true, "busy"),
+            n("B", Some("root"), true, "busy"),
         ];
         for lead in ["A", "B"] {
             for w in 1..=3 {
-                t.push(n(&format!("{lead}{w}"), Some(lead), true, "busy", 0));
+                t.push(n(&format!("{lead}{w}"), Some(lead), true, "busy"));
             }
         }
         t
@@ -1260,61 +1221,29 @@ mod tests {
         assert_eq!(digest_for(&ds, "B").unwrap().lines.len(), 3);
     }
 
+    /// Team #515: how long a worker holds its task adds nothing to a digest.
     #[test]
-    fn stalled_worker_reported_after_stall_after_once() {
-        let mut t = two_by_three();
-        let prev = t.clone();
-        // Below the threshold: nothing reported in quiet mode.
-        t[3].idle_s = 299;
-        let ds = build(&t, &prev, &Settings::default());
-        assert!(digest_for(&ds, "A").is_none());
-        // Past the threshold: reported, one line for that worker.
-        t[3].idle_s = 300;
-        let ds = build(&t, &prev, &Settings::default());
-        let a = digest_for(&ds, "A").expect("A digest");
-        assert_eq!(a.lines.len(), 1);
-        assert!(a.lines[0].contains("A1") && a.lines[0].contains("STALLED"));
-    }
-
-    #[test]
-    fn still_stalled_worker_reported_again_next_digest() {
-        let mut t = two_by_three();
-        t[3].idle_s = 400;
-        let prev = t.clone();
-        let first = build(&t, &prev, &Settings::default());
-        let second = build(&t, &prev, &Settings::default());
-        assert!(digest_for(&first, "A").unwrap().lines[0].contains("STALLED"));
-        assert!(digest_for(&second, "A").unwrap().lines[0].contains("STALLED"));
-    }
-
-    #[test]
-    fn idle_member_without_a_task_is_not_stalled() {
-        let mut reviewer = n("reviewer", Some("L"), true, "idle", 600);
-        reviewer.task = String::new();
-        let t = vec![n("L", None, true, "busy", 0), reviewer];
-        let ds = build(&t, &[], &Settings::default());
-        for d in &ds {
-            for line in &d.lines {
-                assert!(!line.contains("STALLED"), "unexpected: {line}");
-            }
+    fn a_worker_that_does_not_change_adds_no_line_however_long_it_holds_its_task() {
+        let prev = two_by_three();
+        for held in [299, 300, 100_000] {
+            let mut t = prev.clone();
+            t[3].time_on_task_s = held;
+            assert!(build(&t, &prev, &Settings::default()).is_empty(), "{held}s");
         }
     }
 
     #[test]
     fn live_set_takes_effect_next_tick() {
         let mut bundle = Inner::default();
-        let mut t = two_by_three();
-        t[3].idle_s = 100;
-        let prev = t.clone();
-        // Default stall_after (300s): 100s idle is not a stall.
-        assert!(build(&t, &prev, &bundle.settings).is_empty());
+        let t = two_by_three();
+        assert!(build(&t, &t, &bundle.settings).is_empty());
         apply_set(
             &mut bundle.settings,
-            &json!({"stall_after": 60, "cadence": 30}),
+            &json!({"quiet": false, "cadence": 30}),
         );
         assert_eq!(bundle.settings.cadence_s, 30);
-        let ds = build(&t, &prev, &bundle.settings);
-        assert!(digest_for(&ds, "A").unwrap().lines[0].contains("STALLED"));
+        let ds = build(&t, &t, &bundle.settings);
+        assert_eq!(digest_for(&ds, "A").unwrap().lines.len(), 3);
     }
 
     #[test]
@@ -1344,13 +1273,13 @@ mod tests {
         assert!(names.contains(&HANDLER_MODULE));
     }
 
-    /// The nodes of group `g1` (driver `d1`) with the members `(id, state, task, idle_s)`.
+    /// The nodes of group `g1` (driver `d1`) with the members `(id, state, task, seconds on it)`.
     fn group_nodes(members: &[(&str, &str, &str, u64)]) -> Vec<Node> {
         let mut rows = vec![
             json!({"id": "g1", "parent": null, "has_ai": true, "driver": "d1", "state": "group"}),
         ];
-        for (id, state, task, idle_s) in members {
-            rows.push(json!({"id": id, "parent": "g1", "has_ai": true, "state": state, "task": task, "idle_s": idle_s}));
+        for (id, state, task, held) in members {
+            rows.push(json!({"id": id, "parent": "g1", "has_ai": true, "state": state, "task": task, "time_on_task_s": held}));
         }
         rows.iter().filter_map(node_from).collect()
     }
@@ -1495,11 +1424,11 @@ mod tests {
         tokio::time::sleep(Duration::from_millis(1)).await;
     }
 
-    fn tick_with(a1_idle: u64, a1_task: &str) -> Value {
+    fn tick_with(held: u64, a1_task: &str) -> Value {
         json!({"type": "tick", "tree": [
-            {"id": "root", "has_ai": true, "state": "busy", "task": "x", "idle_s": 0},
-            {"id": "A", "parent": "root", "has_ai": true, "state": "busy", "task": "x", "idle_s": 0},
-            {"id": "A1", "parent": "A", "has_ai": true, "state": "busy", "task": a1_task, "idle_s": a1_idle}
+            {"id": "root", "has_ai": true, "state": "busy", "task": "x"},
+            {"id": "A", "parent": "root", "has_ai": true, "state": "busy", "task": "x"},
+            {"id": "A1", "parent": "A", "has_ai": true, "state": "busy", "task": a1_task, "time_on_task_s": held}
         ]})
     }
 
@@ -1545,33 +1474,13 @@ mod tests {
     }
 
     #[test]
-    fn stalled_worker_flagged_once_then_while_still_stalled() {
+    fn a_worker_is_shown_when_it_changes_and_not_while_it_stays_as_it_is() {
         let b = shared();
-        let d1 = dispatch(&b, &tick_with(400, "x"));
-        let l1 = lines_for(&d1, "A");
-        assert_eq!(l1.len(), 1);
-        assert!(l1[0].contains("STALLED"));
-        // Still idle and growing: reported again.
-        let d2 = dispatch(&b, &tick_with(460, "x"));
-        let l2 = lines_for(&d2, "A");
-        assert_eq!(l2.len(), 1);
-        assert!(l2[0].contains("STALLED"));
-        // It moves: stall gone, nothing sent for A.
-        let d3 = dispatch(&b, &tick_with(0, "x"));
-        assert!(lines_for(&d3, "A").is_empty());
-    }
-
-    #[test]
-    fn idle_member_without_a_task_is_not_stalled_live() {
-        let b = shared();
-        let tree = json!({"type": "tick", "tree": [
-            {"id": "L", "has_ai": true, "state": "busy", "task": "x", "idle_s": 0},
-            {"id": "reviewer", "parent": "L", "has_ai": true, "state": "idle", "task": "", "idle_s": 600}
-        ]});
-        for _ in 0..2 {
-            let d = dispatch(&b, &tree);
-            assert!(lines_for(&d, "L").iter().all(|l| !l.contains("STALLED")));
+        assert_eq!(lines_for(&dispatch(&b, &tick_with(400, "x")), "A").len(), 1);
+        for held in [460, 100_000] {
+            assert!(lines_for(&dispatch(&b, &tick_with(held, "x")), "A").is_empty());
         }
+        assert_eq!(lines_for(&dispatch(&b, &tick_with(0, "y")), "A").len(), 1);
     }
 
     #[tokio::test(start_paused = true)]
@@ -1627,8 +1536,8 @@ mod tests {
     async fn a_beat_sends_each_digest_to_its_driver() {
         let (sent, peers) = fake(false);
         let tree = vec![
-            n("g1", None, true, "busy", 0),
-            n("w1", Some("g1"), true, "busy", 0),
+            n("g1", None, true, "busy"),
+            n("w1", Some("g1"), true, "busy"),
         ];
         let digests = build(&tree, &[], &Settings::default());
         crate::peers::run(|n| deliver(shared(), Some(peers), digests.into(), n)).await;
@@ -1642,8 +1551,8 @@ mod tests {
     async fn a_beat_with_nothing_changed_sends_nothing() {
         let (sent, peers) = fake(false);
         let tree = vec![
-            n("g1", None, true, "busy", 0),
-            n("w1", Some("g1"), true, "busy", 0),
+            n("g1", None, true, "busy"),
+            n("w1", Some("g1"), true, "busy"),
         ];
         let digests = build(&tree, &tree, &Settings::default());
         crate::peers::run(|n| deliver(shared(), Some(peers), digests.into(), n)).await;
@@ -1700,17 +1609,13 @@ mod tests {
     #[test]
     fn record_patch_and_load_roundtrip() {
         let mut a = Inner::default();
-        apply_set(
-            &mut a.settings,
-            &json!({"quiet": false, "cadence": 5, "stall_after": 7}),
-        );
+        apply_set(&mut a.settings, &json!({"quiet": false, "cadence": 5}));
         let patch = record_patch(&a);
         let mut b = Inner::default();
         assert!(load_from_record(&mut b, &patch));
         assert!(!patch.contains_key("parent"));
         assert!(!b.settings.quiet);
         assert_eq!(b.settings.cadence_s, 5);
-        assert_eq!(b.settings.stall_after_s, 7);
         assert_eq!(b.settings, a.settings);
     }
 
@@ -1746,7 +1651,7 @@ mod tests {
     /// refilling registry when `recent`: its done tasks finished in the last hour.
     fn plan_load(done: usize, pending: usize, recent: bool) -> Value {
         json!({
-            "workers": {"busy": 1, "idle": 0, "stalled": 0},
+            "workers": {"busy": 1, "idle": 0},
             "tasks": {"held": 0, "done": done, "blocked": 0, "queued": pending},
             "done_last_hour": if recent { done } else { 0 },
         })
@@ -1796,7 +1701,7 @@ mod tests {
         let b = shared();
         let tree: Vec<Node> = [
             json!({"id": "g1", "parent": null, "has_ai": true, "driver": "d1", "state": "busy", "task": "x"}),
-            json!({"id": "w1", "parent": "g1", "has_ai": true, "state": "busy", "task": "build", "idle_s": 0}),
+            json!({"id": "w1", "parent": "g1", "has_ai": true, "state": "busy", "task": "build"}),
         ]
         .iter()
         .filter_map(node_from)
@@ -1841,11 +1746,11 @@ mod tests {
 
     /// A lead `A` (driver `drv`) with two members; nothing counts as changed.
     fn quiet_inner(states: [&str; 2], tasks: [&str; 2], queued: u64) -> Inner {
-        let mut a = n("A", None, true, "busy", 0);
+        let mut a = n("A", None, true, "busy");
         a.driver = "drv".into();
-        let mut m1 = n("A1", Some("A"), true, states[0], 0);
+        let mut m1 = n("A1", Some("A"), true, states[0]);
         m1.task = tasks[0].into();
-        let mut m2 = n("A2", Some("A"), true, states[1], 0);
+        let mut m2 = n("A2", Some("A"), true, states[1]);
         m2.task = tasks[1].into();
         let mut i = Inner::default();
         i.tree = vec![a, m1, m2];
@@ -1916,7 +1821,7 @@ mod tests {
 
     /// A cadencer node `id` under `parent`.
     fn cadencer_node(id: &str, parent: &str) -> Node {
-        let mut c = n(id, Some(parent), true, "idle", 0);
+        let mut c = n(id, Some(parent), true, "idle");
         c.task = String::new();
         c.bundle = HANDLER_MODULE.into();
         c
@@ -1925,7 +1830,7 @@ mod tests {
     /// [`quiet_inner`] one level down: a root `R` above the lead `A`, and `A` with a
     /// cadencer child of its own when `nested`.
     fn under_root(mut i: Inner, nested: bool) -> Inner {
-        let mut r = n("R", None, true, "busy", 0);
+        let mut r = n("R", None, true, "busy");
         r.driver = "drvR".into();
         r.task = String::new();
         i.tree[0].parent = Some("R".into());
@@ -1967,10 +1872,10 @@ mod tests {
     #[test]
     fn a_nested_cadencer_takes_its_subtree_and_the_outer_keeps_the_rollup_line() {
         let mut t = under_root(quiet_inner(["busy", "busy"], ["t", "t"], 0), true).tree;
-        let mut b = n("B", Some("R"), true, "busy", 0);
+        let mut b = n("B", Some("R"), true, "busy");
         b.driver = "drvB".into();
         t.push(b);
-        t.push(n("B1", Some("B"), true, "busy", 0));
+        t.push(n("B1", Some("B"), true, "busy"));
         let skip = nested(&t, Some("me"));
         assert_eq!(
             skip,
@@ -2004,21 +1909,21 @@ mod tests {
     /// the lead's its one AI member `pl` (a key store beside it is no worker).
     #[test]
     fn each_digests_load_line_counts_its_own_ai_members() {
-        let mut r = n("R", None, true, "busy", 0);
+        let mut r = n("R", None, true, "busy");
         r.driver = "drvR".into();
-        let mut keys = n("keys", Some("R"), false, "idle", 0);
+        let mut keys = n("keys", Some("R"), false, "idle");
         keys.task = String::new();
-        let mut pl = n("pl", Some("R"), true, "idle", 0);
+        let mut pl = n("pl", Some("R"), true, "idle");
         pl.task = String::new();
         let mut tree = vec![r, keys, pl];
         for w in ["w1", "w2"] {
-            let mut x = n(w, Some("pl"), true, "idle", 0);
+            let mut x = n(w, Some("pl"), true, "idle");
             x.task = String::new();
             tree.push(x);
         }
         let mut i = Inner {
             tree,
-            load: json!({"tasks": {"queued": 0}, "workers": {"busy": 0, "idle": 5, "stalled": 0}}),
+            load: json!({"tasks": {"queued": 0}, "workers": {"busy": 0, "idle": 5}}),
             ..Inner::default()
         };
         let ds = beat(&mut i);
@@ -2029,12 +1934,12 @@ mod tests {
                 .unwrap_or_else(|| panic!("no load line to {to}: {ds:?}"))
         };
         assert!(
-            line("pl").starts_with("load: busy 0 idle 2 stalled 0"),
+            line("pl").starts_with("load: busy 0 idle 2 · held 0"),
             "{}",
             line("pl")
         );
         assert!(
-            line("drvR").starts_with("load: busy 0 idle 1 stalled 0"),
+            line("drvR").starts_with("load: busy 0 idle 1 · held 0"),
             "{}",
             line("drvR")
         );
@@ -2056,18 +1961,15 @@ mod tests {
         let b = shared();
         let refused = dispatch(&b, &json!({"type": "set", "lead": "g", "on": false}));
         assert!(refused.get("error").is_some(), "{refused}");
-        let reply = dispatch(
-            &b,
-            &json!({"type": "set", "quiet": false, "cadence": 30, "stall_after": 90}),
-        );
+        let reply = dispatch(&b, &json!({"type": "set", "quiet": false, "cadence": 30}));
         assert_eq!(
             reply,
-            json!({"enabled": true, "cadence": 30, "stall_after": 90, "quiet": false})
+            json!({"enabled": true, "cadence": 30, "quiet": false})
         );
         let patch = record_patch(&b.lock().unwrap());
         assert_eq!(
             Value::Object(patch),
-            json!({"enabled": true, "cadence": 30, "stall_after": 90, "quiet": false})
+            json!({"enabled": true, "cadence": 30, "quiet": false})
         );
     }
 
@@ -2328,7 +2230,7 @@ mod tests {
             .insert("sub".into(), json!({"inquiry_from": ["operator"]}));
         let p: Arc<dyn Peers> = peers.clone();
         let (nodes, _) = crate::peers::run(|n| {
-            read_bundles(p, "cad".into(), Some("tasks".into()), every_ai(), 300, n)
+            read_bundles(p, "cad".into(), Some("tasks".into()), every_ai(), n)
         })
         .await
         .expect("the tree");
@@ -2356,32 +2258,13 @@ mod tests {
         }
         let p: Arc<dyn Peers> = peers.clone();
         let (nodes, _) = crate::peers::run(|n| {
-            read_bundles(p, "cad".into(), Some("tasks".into()), every_ai(), 300, n)
+            read_bundles(p, "cad".into(), Some("tasks".into()), every_ai(), n)
         })
         .await
         .expect("the tree");
         for id in ["pl", "sub"] {
             assert!(!nodes.iter().find(|n| n.id == id).unwrap().open_inquiry);
         }
-    }
-
-    #[tokio::test]
-    async fn stalled_created_agent_is_flagged_in_its_leads_digest() {
-        let peers = BundlesPeers::new(
-            json!({"tasks": [running("t1", "w1", 1000.0), running("t2", "w2", 5.0)]}),
-        );
-        let b = bundles_inner(peers.clone());
-        crate::peers::run(|n| beat_once(Arc::clone(&b), n)).await;
-        let sub = peers.sent_to("sub").join("\n");
-        assert!(sub.contains("w1:") && sub.contains("STALLED"), "{sub}");
-        let pl = peers.sent_to("pl").join("\n");
-        let w2 = pl.lines().find(|l| l.starts_with("w2:")).expect("w2 line");
-        assert!(!w2.contains("STALLED"), "{w2}");
-        let sub_line = pl
-            .lines()
-            .find(|l| l.starts_with("sub:"))
-            .expect("sub line");
-        assert!(sub_line.contains("1 STALLED"), "{sub_line}");
     }
 
     #[tokio::test]
@@ -2406,7 +2289,7 @@ mod tests {
 
     /// THE WAKES (#450).
     fn lone(task: &str, generating: bool) -> Inner {
-        let mut l = n("L", None, true, "busy", 0);
+        let mut l = n("L", None, true, "busy");
         l.lead = true;
         l.task = task.into();
         l.generating = generating;
@@ -2459,7 +2342,7 @@ mod tests {
 
     /// A tool or store under the lead (no AI): the stock lead's children.
     fn tool(id: &str, parent: &str) -> Node {
-        let mut t = n(id, Some(parent), false, "idle", 0);
+        let mut t = n(id, Some(parent), false, "idle");
         t.task = String::new();
         t
     }
@@ -2481,10 +2364,10 @@ mod tests {
 
     #[test]
     fn a_lead_with_an_ai_member_is_not_lone() {
-        // its member's digest (a stall) reaches it instead; no wake outside a restart
+        // its member's digest reaches it instead; no wake outside a restart
         let mut i = lone("T1", false);
         i.tree.push(tool("github", "L"));
-        let mut w = n("W", Some("L"), true, "idle", 0);
+        let mut w = n("W", Some("L"), true, "idle");
         w.task = String::new();
         i.tree.push(w);
         i.prev = i.tree.clone();
@@ -2497,7 +2380,7 @@ mod tests {
     fn no_wake_in_a_nested_cadencers_scope() {
         // L holds a task, idle, under the root R, with a cadencer of its own
         let mut i = lone("T1", false);
-        let mut r = n("R", None, true, "busy", 0);
+        let mut r = n("R", None, true, "busy");
         r.task = String::new();
         i.tree[0].parent = Some("R".into());
         i.tree.insert(0, r);
@@ -2517,7 +2400,7 @@ mod tests {
         i.tree[0].lead = true;
         i.tree[0].task = "T0".into();
         i.tree[2].generating = true;
-        let mut a3 = n("A3", Some("A"), true, "idle", 0);
+        let mut a3 = n("A3", Some("A"), true, "idle");
         a3.task = String::new();
         i.tree.push(a3);
         i.prev = i.tree.clone();
@@ -2557,7 +2440,7 @@ mod tests {
         );
         let p: Arc<dyn Peers> = peers.clone();
         let (nodes, _) = crate::peers::run(|n| {
-            read_bundles(p, "cad".into(), Some("tasks".into()), every_ai(), 300, n)
+            read_bundles(p, "cad".into(), Some("tasks".into()), every_ai(), n)
         })
         .await
         .expect("the tree");
@@ -2597,7 +2480,7 @@ mod tests {
     #[test]
     fn an_idle_lead_is_asked_while_its_worker_works() {
         let mut i = lone("", false);
-        let mut w = n("W", Some("L"), true, "busy", 0);
+        let mut w = n("W", Some("L"), true, "busy");
         w.generating = true;
         i.tree.push(w);
         i.prev = i.tree.clone();
@@ -2618,7 +2501,7 @@ mod tests {
     #[test]
     fn no_check_in_a_nested_cadencers_scope() {
         let mut i = lone("", false);
-        let mut r = n("R", None, true, "busy", 0);
+        let mut r = n("R", None, true, "busy");
         r.task = String::new();
         i.tree[0].parent = Some("R".into());
         i.tree.insert(0, r);
