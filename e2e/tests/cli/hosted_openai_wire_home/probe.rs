@@ -173,12 +173,27 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
         .first()
         .map(|p| p.body_or_empty())
         .unwrap_or_default();
+    // the calls the how-to shows, as the lead's own form reads them: in another form they are none
+    let shown = body["messages"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .flat_map(|m| match &m["content"] {
+            Value::Array(blocks) => blocks.iter().filter_map(|b| b["text"].as_str()).collect(),
+            text => Vec::from_iter(text.as_str()),
+        })
+        .flat_map(|text| dialect.read(text))
+        .filter(|p| matches!(p.what, fantastic_ai::dialect::What::Calls(_)))
+        .count();
     v.check(
         "the request carries the documented sampling values, and its how-to the lead's call form",
         body["temperature"] == json!(TEMPERATURE)
             && body["top_p"] == json!(TOP_P)
-            && body["messages"].to_string().contains("<invoke name="),
-        format!("temperature {} top_p {}", body["temperature"], body["top_p"]),
+            && shown > 0,
+        format!(
+            "temperature {} top_p {} calls shown {shown}",
+            body["temperature"], body["top_p"]
+        ),
     );
     let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
     let answered = loop {
