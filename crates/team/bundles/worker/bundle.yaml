@@ -28,7 +28,9 @@ record:
 
     ## The task
 
-    The tasks live in the task registry; your parent recorded yours and holds you as its holder. You hold no tool on it: your parent records what you report. You hand the task back with one message to your parent: a `send` to PARENT (the id the message that starts you names as your parent) whose payload is the verb `send` and your report as `text`, `send` `PARENT` the verb `send` with `text` "done TASK: RESULT" (its `client_id` is filled in for you; any other verb is refused). Its text's first line is one of:
+    The tasks live in the task registry; your parent recorded yours and holds you as its holder. You hold no tool on it: your parent records what you report. You hand the task back with one message to your parent: a `send` to PARENT (the id the message that starts you names as your parent) with the verb `send` and your report as `text`:
+    {"name":"send","arguments":{"routing":{"target_id":"PARENT"},"payload":{"type":"send","text":"done TASK: RESULT"}}}
+    Its `client_id` is filled in for you; any other verb is refused. Its text's first line is one of:
 
     - `done TASK: RESULT` — carried out. RESULT is one line: what you produced, where it is (the link the instructions ask you to report, a pull request for example), what the checks said.
     - `failed TASK: REASON` — the same problem stays after two honest attempts. REASON is one line naming the step, the error and your diagnosis.

@@ -128,7 +128,7 @@ mod tests {
             "An agent of your own code (a tools bundle) is made with `bundles` `create`",
             "`create_agent` creates only installed bundles",
             "`delete_agent` is final and purges the agent's memory; a pause keeps it",
-            "`from: {agent, at}`",
+            "`bundles` `create` and `from`, an object with `agent` and `at`",
         ] {
             assert!(d.contains(want), "lead: lacks {want}");
         }
@@ -193,7 +193,7 @@ mod tests {
             ),
         ];
         let rule = "Never end your run while an agent under you is still working; its report or your next check-in wakes you. To wait, end your pass with the `done` call; never start a timer or sleep job to wait.";
-        let schedule = r#"`send` to `SCHEDULER`, payload `{"type": "schedule", "target": "YOUR_ID", "payload": {"type": "send", "text": "[check-in agents] check your agents. If the status is unchanged since your last check-in, do nothing.", "client_id": "YOUR_ID"}, "interval_seconds": 120}`"#;
+        let schedule = r#"{"name":"send","arguments":{"routing":{"target_id":"SCHEDULER"},"payload":{"type":"schedule","target":"YOUR_ID","payload":{"type":"send","text":"[check-in agents] check your agents. If the status is unchanged since your last check-in, do nothing.","client_id":"YOUR_ID"},"interval_seconds":120}}}"#;
         for (i, c) in copies.iter().enumerate() {
             // the e2e's cli.rs escapes the quotes of its string: compare without the escapes
             let flat = c.replace("\"\n    \"", "").replace("\\\"", "\"");
@@ -264,16 +264,14 @@ mod tests {
     #[test]
     fn the_worker_card_shows_its_reports_payload_once() {
         let d = card("worker").directive;
-        let forms: Vec<&str> = sends(&d)
+        let forms: Vec<serde_json::Value> = sends(&d)
             .into_iter()
-            .filter(|(target, _)| *target == "PARENT")
+            .filter(|(target, _)| target == "PARENT")
             .map(|(_, payload)| payload)
             .collect();
-        assert_eq!(forms.len(), 1, "{forms:?}");
-        let payload: serde_json::Value = serde_json::from_str(forms[0]).unwrap();
         assert_eq!(
-            payload,
-            serde_json::json!({"type": "send", "text": "done TASK: RESULT"})
+            forms,
+            [serde_json::json!({"type": "send", "text": "done TASK: RESULT"})]
         );
         for s in [
             "`client_id` is filled in for you",
@@ -333,14 +331,14 @@ mod tests {
         }
         // the lead fills, takes, hands out and records the tasks on the registry
         for s in [
-            "\"type\": \"pull\"",
-            "\"type\": \"list\"",
-            "\"type\": \"get\"",
-            "\"type\": \"assign\"",
-            "\"status\": \"running\"",
+            "the verb `pull`",
+            "the verb `list`",
+            "the verb `get`",
+            "the verb `assign`",
+            "`status` `running`",
             "replaces its holder",
-            "\"type\": \"issue_view\"",
-            "\"type\": \"report\"",
+            "the verb `issue_view`",
+            "the verb `report`",
             "gh:owner/name#N",
             "delete_agent",
             "A long job's end message wakes you",
@@ -447,10 +445,10 @@ mod tests {
         let end = l.find("## Handing out tasks").unwrap();
         let section = &l[start..end];
         assert!(section.contains("Read the bundles you may start first"));
-        assert!(section.contains("\"type\": \"create\""));
-        assert!(section.contains("\"handler_modules\": [\"worker\"]"));
+        assert!(section.contains("`send` `bundles` the verb `create`"));
+        assert!(section.contains("`handler_modules` the list `worker`"));
         assert!(section.contains("read who runs below you"));
-        assert!(section.contains("\"text\": \"Your parent is YOUR_ID"));
+        assert!(section.contains("\"text\":\"Your parent is YOUR_ID"));
         assert!(section.contains("Your task is TASK. Its instructions: INSTRUCTIONS."));
         assert!(!section.contains("\"task\""));
         assert!(l.contains(
@@ -580,38 +578,40 @@ mod tests {
         }
     }
 
-    /// The calls a card names, each written `` `send` to `TARGET`, payload `{…}` ``: its target and
-    /// its payload as written.
-    fn sends(d: &str) -> Vec<(&str, &str)> {
-        d.split("`send` to `")
-            .skip(1)
-            .filter_map(|r| {
-                let (target, r) = r.split_once('`')?;
-                let (payload, _) = r.strip_prefix(", payload `")?.split_once('`')?;
-                Some((target, payload))
+    /// The whole calls a card shows: each one's target and payload.
+    fn sends(d: &str) -> Vec<(String, serde_json::Value)> {
+        use fantastic_ai::dialect::{by_id, split, Seg, DEFAULT_ID};
+        split(by_id(DEFAULT_ID).grammar, d)
+            .into_iter()
+            .filter_map(|seg| match seg {
+                Seg::Calls(calls, _) => Some(calls),
+                Seg::Text(_) => None,
+            })
+            .flatten()
+            .filter(|c| c.name == "send")
+            .map(|c| {
+                let target = c.arguments["routing"]["target_id"].as_str();
+                (
+                    target.unwrap_or_default().to_string(),
+                    c.arguments["payload"].clone(),
+                )
             })
             .collect()
     }
 
-    /// Every call a card names (`…` placeholders aside) carries a payload that is one JSON object
-    /// with its `type`; cards name calls, they never write a call form (the dialect layer renders
-    /// that per model, and a card is also read as data, where nothing renders it).
+    /// Every whole call a card shows has its target and a payload with its `type`: the dialect
+    /// of the chat that reads the card writes it in the chat's own form.
     #[test]
-    fn every_call_a_card_names_has_a_json_payload_with_its_type() {
+    fn every_call_a_card_shows_is_whole() {
         let mut seen = 0;
         for (file, _) in ALL {
-            let d = card(file).directive;
-            for (target, payload) in sends(&d) {
-                if payload.contains('…') {
-                    continue;
-                }
-                let v: serde_json::Value = serde_json::from_str(payload)
-                    .unwrap_or_else(|e| panic!("{file}: {target}: {payload}: {e}"));
-                assert!(v.get("type").is_some(), "{file}: {target}: {payload}");
+            for (target, payload) in sends(&card(file).directive) {
+                assert!(!target.is_empty(), "{file}: {payload}");
+                assert!(payload["type"].is_string(), "{file}: {target}: {payload}");
                 seen += 1;
             }
         }
-        assert!(seen > 20, "{seen} calls");
+        assert!(seen > 8, "{seen} calls");
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -822,8 +822,8 @@ mod tests {
         for s in [
             "your ledger",
             "`tasks` is the truth",
-            "\"type\": \"list\"",
-            "\"handler_modules\": [\"worker\", \"lead\"]",
+            "the verb `list`",
+            "`handler_modules` the list `worker`, `lead`",
             "`[restart]`",
             "your first check-in after a restart",
             "`wake: you hold T, continue`",

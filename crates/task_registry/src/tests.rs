@@ -1049,7 +1049,7 @@ async fn report_usage_rejects_unknown_keys_and_negatives_and_floats() {
         json!({"total_tokens": 5}),
         json!({"input_tokens": -1}),
         json!({"input_tokens": 1.5}),
-        json!({"input_tokens": "5"}),
+        json!({"input_tokens": "five"}),
         json!(5),
         json!([1]),
     ] {

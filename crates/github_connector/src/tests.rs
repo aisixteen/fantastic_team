@@ -428,7 +428,7 @@ async fn directive_reflect_and_unknown_verbs() {
     assert_eq!(r["sentence"], crate::MAN);
     assert_eq!(r["repos"], json!(["acme/widgets"]));
     let n = f
-        .call(json!({"type": "issue_view", "repo": "acme/widgets", "number": "3"}))
+        .call(json!({"type": "issue_view", "repo": "acme/widgets", "number": "three"}))
         .await;
     assert_eq!(n["reason"], "bad_arg", "{n}");
     assert_eq!(n["arg"], "number", "{n}");
