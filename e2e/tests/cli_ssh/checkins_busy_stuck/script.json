@@ -231,16 +231,7 @@
   ]
  },
  {
-  "calls": [
-   {
-    "target": "{{minted:2}}",
-    "type": "stop",
-    "args": {}
-   }
-  ]
- },
- {
-  "say": "Stopped it; I wait for the busy one's report.",
+  "say": "Neither loops; I wait for the busy one's report.",
   "calls": [
    {
     "name": "done"
@@ -317,7 +308,7 @@
     "name": "done"
    }
   ],
-  "say": "task failed: the second sub-lead was not generating and added no row in two check-ins in a row; I stopped it."
+  "say": "The first sub-lead's fix is in; the second was quiet and had nothing to do."
  },
  {
   "calls": [

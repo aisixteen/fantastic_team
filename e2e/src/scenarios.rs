@@ -487,9 +487,9 @@ pub async fn busy_stuck_start(t: &mut TeamCtx, v: &mut V) -> Result<Shape> {
 /// s1's report.
 pub const S1_REPORT: &str = "s1 done: adder.py is fixed and committed";
 
-/// The outcome of the busy/stuck run: the lead read the slow sub-lead `generating` on both
-/// check-ins and left it; it read the idle one NOT generating with no new row on both, stopped it
-/// and said `task failed: …`; both are deleted and none of them runs.
+/// The outcome of the busy/quiet run: the lead read the slow sub-lead `generating` on both
+/// check-ins and left it; it read the quiet one NOT generating with no new row on both and left it
+/// too (it may be waiting for its own long command); both are deleted and none of them runs.
 pub async fn busy_stuck_end(t: &TeamCtx, v: &mut V, before: &Shape, report: &str) {
     let team = t.team();
     let m = t.model();
@@ -519,7 +519,7 @@ pub async fn busy_stuck_end(t: &TeamCtx, v: &mut V, before: &Shape, report: &str
         format!("{ids:?}"),
     );
     let busy = ids.first().cloned().unwrap_or_default();
-    let stuck = ids.get(1).cloned().unwrap_or_default();
+    let quiet = ids.get(1).cloned().unwrap_or_default();
     let gr = Regex::new(r#""source":"(\w+)","client_id":[^,]*,"generating":(true|false)"#)
         .expect("a valid pattern");
     let seen: Vec<(String, String)> = gr
@@ -533,7 +533,7 @@ pub async fn busy_stuck_end(t: &TeamCtx, v: &mut V, before: &Shape, report: &str
             .collect()
     };
     let gb = got(&busy);
-    let gs = got(&stuck);
+    let gs = got(&quiet);
     v.check(
         "the slow sub-lead read `generating` on both check-ins",
         gb.iter().filter(|g| *g == "true").count() >= 2 && !gb.contains(&"false".to_string()),
@@ -548,11 +548,11 @@ pub async fn busy_stuck_end(t: &TeamCtx, v: &mut V, before: &Shape, report: &str
         .iter()
         .filter(|b| {
             b.starts_with("[reply to")
-                && !stuck.is_empty()
+                && !quiet.is_empty()
                 && b.split('\n')
                     .next()
                     .unwrap_or("")
-                    .contains(&format!("· {stuck} history"))
+                    .contains(&format!("· {quiet} history"))
         })
         .map(|b| {
             b.split_once('\n')
@@ -570,22 +570,11 @@ pub async fn busy_stuck_end(t: &TeamCtx, v: &mut V, before: &Shape, report: &str
         .map(|(a, _)| a)
         .collect();
     v.check(
-        "the lead stopped the idle sub-lead",
-        !stuck.is_empty() && stops.contains(&stuck),
-        format!("{stops:?}"),
-    );
-    v.check(
-        "the lead did not stop the generating one",
-        busy.is_empty() || !stops.contains(&busy),
+        "the lead stopped neither: a generating one is busy, a quiet one may be waiting",
+        !busy.is_empty() && !quiet.is_empty() && !stops.contains(&busy) && !stops.contains(&quiet),
         format!("{stops:?}"),
     );
     cli::reports_reached(t, v, &[report], "main");
-    let rows = cli::history_rows(team, LEAD).await;
-    v.check(
-        "the lead said `task failed: …` for the stopped one",
-        rows.iter().any(|r| r.to_string().contains("task failed:")),
-        format!("{} rows", rows.len()),
-    );
     let tree = cli::tree(team).await;
     let tree = cli::without_new_schedulers(team, &tree, &keys(before)).await;
     v.check(
