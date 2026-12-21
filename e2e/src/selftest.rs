@@ -136,6 +136,25 @@ fn every_setup_step_a_test_names_is_a_step() {
     assert!(unknown.is_empty(), "setup steps no code runs: {unknown:?}");
 }
 
+/// The tests on a real model run the shipped team, its cadencer on.
+#[test]
+fn no_real_model_test_switches_the_cadencer_off() {
+    let mut off = Vec::new();
+    for path in fantastic_e2e::oslayer::walk(&tests_dir()) {
+        if path.file_name().is_none_or(|n| n != "test.yaml") {
+            continue;
+        }
+        let doc: Value =
+            serde_yaml::from_str(&std::fs::read_to_string(&path).expect("a test.yaml"))
+                .expect("YAML");
+        let steps = doc["setup"].as_str().unwrap_or("");
+        if doc["costs"] != "free" && steps.split_whitespace().any(|s| s == "cadencer") {
+            off.push(path.display().to_string());
+        }
+    }
+    assert!(off.is_empty(), "{} tests: {off:?}", off.len());
+}
+
 /// A bundle a test lays under a shipped card's name would run in that card's place.
 #[test]
 fn no_bundle_of_a_test_takes_the_place_of_a_shipped_card() {
