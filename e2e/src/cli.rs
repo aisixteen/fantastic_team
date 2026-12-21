@@ -169,8 +169,8 @@ pub struct Start {
 
 /// THE CHECK-INS paragraph a lead's record carries on a model test (a script follows no prompt).
 pub const CHECK_INS: &str = "Check-ins: each task you take, before its first create or message to an agent, has your check-in scheduled: make your own scheduler once with \
-`send → bundles: {\"type\": \"create\", \"bundle\": \"scheduler.tools\"}` (YOUR_ID is your own id; the `id` in its `[bundles create done]` message is SCHEDULER: schedule once that message came) and schedule your check-in on it with \
-`send → SCHEDULER: {\"type\": \"schedule\", \"target\": \"YOUR_ID\", \"payload\": {\"type\": \"send\", \"text\": \"[check-in agents] check your agents. If the status is unchanged since your last check-in, do nothing.\", \"client_id\": \"YOUR_ID\"}, \"interval_seconds\": 120}`; \
+`send` to `bundles`, payload `{\"type\": \"create\", \"bundle\": \"scheduler.tools\"}` (YOUR_ID is your own id; the `id` in its `[bundles create done]` message is SCHEDULER: schedule once that message came) and schedule your check-in on it with \
+`send` to `SCHEDULER`, payload `{\"type\": \"schedule\", \"target\": \"YOUR_ID\", \"payload\": {\"type\": \"send\", \"text\": \"[check-in agents] check your agents. If the status is unchanged since your last check-in, do nothing.\", \"client_id\": \"YOUR_ID\"}, \"interval_seconds\": 120}`; \
 start every schedule's text with `[check-in <name>]` so you know what ticked, and change an interval when the pace changes (`unschedule`, then `schedule`). \
 On each check-in look at every agent under you (one you started or one made for you): one that loops or is stuck you halt (`stop`) and report `task failed: <agent>: <why>` to your parent. \
 Stuck is: NOT generating (its `status`) and no new row since your last check-in, two check-ins in a row; the same step or error over and over is looping. \

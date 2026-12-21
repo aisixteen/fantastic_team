@@ -193,7 +193,7 @@ mod tests {
             ),
         ];
         let rule = "Never end your run while an agent under you is still working; its report or your next check-in wakes you. To wait, end your pass with the `done` call; never start a timer or sleep job to wait.";
-        let schedule = r#"`send → SCHEDULER: {"type": "schedule", "target": "YOUR_ID", "payload": {"type": "send", "text": "[check-in agents] check your agents. If the status is unchanged since your last check-in, do nothing.", "client_id": "YOUR_ID"}, "interval_seconds": 120}`"#;
+        let schedule = r#"`send` to `SCHEDULER`, payload `{"type": "schedule", "target": "YOUR_ID", "payload": {"type": "send", "text": "[check-in agents] check your agents. If the status is unchanged since your last check-in, do nothing.", "client_id": "YOUR_ID"}, "interval_seconds": 120}`"#;
         for (i, c) in copies.iter().enumerate() {
             // the e2e's cli.rs escapes the quotes of its string: compare without the escapes
             let flat = c.replace("\"\n    \"", "").replace("\\\"", "\"");
@@ -264,15 +264,13 @@ mod tests {
     #[test]
     fn the_worker_card_shows_its_reports_payload_once() {
         let d = card("worker").directive;
-        let forms: Vec<&str> = d
-            .split('`')
-            .skip(1)
-            .step_by(2)
-            .filter(|s| s.starts_with("send → PARENT: "))
+        let forms: Vec<&str> = sends(&d)
+            .into_iter()
+            .filter(|(target, _)| *target == "PARENT")
+            .map(|(_, payload)| payload)
             .collect();
         assert_eq!(forms.len(), 1, "{forms:?}");
-        let payload: serde_json::Value =
-            serde_json::from_str(forms[0].trim_start_matches("send → PARENT: ")).unwrap();
+        let payload: serde_json::Value = serde_json::from_str(forms[0]).unwrap();
         assert_eq!(
             payload,
             serde_json::json!({"type": "send", "text": "done TASK: RESULT"})
@@ -582,27 +580,34 @@ mod tests {
         }
     }
 
-    /// Every call a card names (a backtick span `send → TARGET: {payload}`, `…` placeholders aside)
-    /// carries a payload that is one JSON object with its `type`; cards name calls, they never
-    /// write a call form (the dialect layer renders that per model).
+    /// The calls a card names, each written `` `send` to `TARGET`, payload `{…}` ``: its target and
+    /// its payload as written.
+    fn sends(d: &str) -> Vec<(&str, &str)> {
+        d.split("`send` to `")
+            .skip(1)
+            .filter_map(|r| {
+                let (target, r) = r.split_once('`')?;
+                let (payload, _) = r.strip_prefix(", payload `")?.split_once('`')?;
+                Some((target, payload))
+            })
+            .collect()
+    }
+
+    /// Every call a card names (`…` placeholders aside) carries a payload that is one JSON object
+    /// with its `type`; cards name calls, they never write a call form (the dialect layer renders
+    /// that per model, and a card is also read as data, where nothing renders it).
     #[test]
     fn every_call_a_card_names_has_a_json_payload_with_its_type() {
         let mut seen = 0;
         for (file, _) in ALL {
             let d = card(file).directive;
-            for span in d.split('`').skip(1).step_by(2) {
-                let Some(rest) = span.strip_prefix("send → ") else {
-                    continue;
-                };
-                if span.contains('…') {
+            for (target, payload) in sends(&d) {
+                if payload.contains('…') {
                     continue;
                 }
-                let (_, payload) = rest
-                    .split_once(": ")
-                    .unwrap_or_else(|| panic!("{file}: {span}"));
-                let v: serde_json::Value =
-                    serde_json::from_str(payload).unwrap_or_else(|e| panic!("{file}: {span}: {e}"));
-                assert!(v.get("type").is_some(), "{file}: {span}");
+                let v: serde_json::Value = serde_json::from_str(payload)
+                    .unwrap_or_else(|e| panic!("{file}: {target}: {payload}: {e}"));
+                assert!(v.get("type").is_some(), "{file}: {target}: {payload}");
                 seen += 1;
             }
         }

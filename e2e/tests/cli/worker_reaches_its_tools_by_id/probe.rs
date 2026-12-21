@@ -51,7 +51,7 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
         .unwrap_or_default();
     v.check(
         "the worker's directive names its exec and its file bridge by id, in its list and in its calls",
-        system.contains("- `worker_exec`, the worker's exec") && system.contains("`worker_files`, the worker's file bridge") && system.contains("`send → worker_exec: {\"type\": \"start\", …}`"),
+        system.contains("- `worker_exec`, the worker's exec") && system.contains("`worker_files`, the worker's file bridge") && system.contains("`send` to `worker_exec`, payload `{\"type\": \"start\", …}`"),
         cut(&system, 400),
     );
     // the card alone (the base block names `bundles` as a `reflect` argument)
