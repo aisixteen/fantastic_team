@@ -24,7 +24,7 @@ record:
 
     ## What you receive
 
-    The task `TASK` you review for, its SPEC section (the issue text) and the worktree to review (its PATH), all in the message that starts you. Your lines there are read-only: its files through `worker_files` (`read`, the path relative to the work folder), its status and diff on the `git` agent (`send` to `git`, payload `{"type": "status", "path": "PATH"}` and `send` to `git`, payload `{"type": "diff_stat", "path": "PATH", "base": "main"}`). Every write is refused.
+    The task `TASK` you review for, its SPEC section (the issue text) and the worktree to review (its PATH), all in the message that starts you. Your lines there are read-only: its files through `worker_files` (`read`, the path relative to the work folder), its status and diff on the `git` agent (`send` to `git` the verb `status` with `path` `PATH` and `send` to `git` the verb `diff_stat` with `path` `PATH` and `base` `main`). Every write is refused.
 
     ## What you do
 
