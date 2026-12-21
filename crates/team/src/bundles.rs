@@ -959,6 +959,29 @@ mod tests {
         );
     }
 
+    /// The main lead brings a task to its end: the reviewed pull request merged and the issue
+    /// closed, and only then are the worktree and the agents that know the code gone.
+    #[test]
+    fn the_main_leads_task_is_done_when_it_is_merged_and_its_issue_closed() {
+        let d = card("lead").directive;
+        let merged = section(&d, "Done when")
+            .lines()
+            .find(|l| l.starts_with("- (main lead)") && l.contains("`merge`"))
+            .expect("a merge criterion");
+        assert!(
+            merged.contains("the issue is closed (`issue_state`)"),
+            "{merged}"
+        );
+        let clean = section(&d, "Worktrees (the main lead)")
+            .lines()
+            .find(|l| l.contains("**Clean up.**"))
+            .expect("the clean-up step");
+        assert!(
+            clean.contains("Once a task's pull request is merged"),
+            "{clean}"
+        );
+    }
+
     #[test]
     fn lead_card_starting_an_agent_section_names_create_agent_only_as_the_wrong_route() {
         let l = card("lead.md").directive;
