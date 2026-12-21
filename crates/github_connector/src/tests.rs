@@ -2165,3 +2165,33 @@ async fn a_merged_pull_request_is_told_from_a_closed_one() {
     let m = g.call(ask("merge")).await;
     assert!(m["error"].as_str().unwrap().contains("not open"), "{m}");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_later_remark_keeps_the_reviewers_verdict() {
+    let f = fx(json!({})).await;
+    merge_setup(&f, false, "trunk", green(), 200, json!({})).await;
+    let review = |who: &str, state: &str| json!({"user": {"login": who}, "state": state});
+    mock_reviews(
+        &f.gh,
+        json!([
+            review("ann", "CHANGES_REQUESTED"),
+            review("bob", "APPROVED"),
+            review("ann", "COMMENTED"),
+            review("bob", "COMMENTED"),
+            review("cat", "COMMENTED")
+        ]),
+    )
+    .await;
+    let r = f
+        .call(json!({"type": "pr_status", "repo": "acme/widgets", "number": 7}))
+        .await;
+    assert_eq!(r["review_state"], "changes_requested", "{r}");
+    assert_eq!(
+        r["reviews"],
+        json!([
+            {"author": "ann", "state": "CHANGES_REQUESTED"},
+            {"author": "bob", "state": "APPROVED"},
+            {"author": "cat", "state": "COMMENTED"}
+        ])
+    );
+}

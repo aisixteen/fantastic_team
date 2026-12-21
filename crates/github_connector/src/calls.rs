@@ -695,12 +695,15 @@ fn checks_summary(checks: &[Value]) -> &'static str {
 }
 
 fn review_summary(reviews: &[Value]) -> (Value, &'static str) {
-    // Each author's LAST review, in first-seen order.
+    // Each author's LAST review, in first-seen order. A remark withdraws no verdict, as on GitHub.
     let mut last: Vec<(String, String)> = Vec::new();
     for r in reviews {
         let author = r["user"]["login"].as_str().unwrap_or("").to_string();
         let state = r["state"].as_str().unwrap_or("").to_string();
         match last.iter_mut().find(|(a, _)| *a == author) {
+            Some((_, was))
+                if state == "COMMENTED"
+                    && matches!(was.as_str(), "APPROVED" | "CHANGES_REQUESTED") => {}
             Some(e) => e.1 = state,
             None => last.push((author, state)),
         }
