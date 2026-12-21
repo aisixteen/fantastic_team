@@ -2077,3 +2077,31 @@ async fn a_list_of_more_than_one_page_is_read_whole() {
         })
     );
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn push_refuses_a_remote_git_would_rewrite_before_a_token_is_made() {
+    let f = fx(json!({})).await;
+    mock_app(&f.gh).await;
+    let (forge, other) = (forge().await, forge().await);
+    setup(&f, &format!("{}/acme/widgets.git", forge.uri())).await;
+    sh_git(
+        &f.tmp.path().join("repo"),
+        &[
+            "config",
+            &format!("url.{}/.pushInsteadOf", other.uri()),
+            &format!("{}/", forge.uri()),
+        ],
+    );
+    let r = f
+        .call(json!({"type": "push", "path": "w", "branch": "work/gh"}))
+        .await;
+    assert!(
+        other.received_requests().await.unwrap().is_empty(),
+        "the push went to the other address: {r}"
+    );
+    assert!(r["error"].as_str().unwrap().contains("insteadOf"), "{r}");
+    assert!(
+        f.gh.received_requests().await.unwrap().is_empty(),
+        "a token was made"
+    );
+}

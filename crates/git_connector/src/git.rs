@@ -35,11 +35,12 @@ pub(crate) const HELPER: &str = r#"credential.helper=!f() { test "$1" = get || e
 
 const PLAIN_HTTP: &str = "team_git: credentials are sent only over https (or http to 127.0.0.1, ::1 or localhost) — refused";
 const FORCE: &str = "team_git push: a force push is never made — push a new branch name instead";
-const REWRITES: &str = "git connector: the repository rewrites its remote URL (insteadOf), refusing to send credentials";
+/// Refusal text: a rewrite rule could send the request elsewhere.
+pub const REWRITES: &str = "git connector: the repository rewrites its remote URL (insteadOf), refusing to send credentials";
 
 /// True when a `url.<x>.insteadOf` or `url.<x>.pushInsteadOf` rule in `dir`
 /// matches `url` as a prefix, so git could send the request elsewhere.
-pub(crate) async fn rewrites_url(dir: &Path, url: &str) -> bool {
+pub async fn rewrites_url(dir: &Path, url: &str) -> bool {
     let Some(out) = plain(
         dir,
         &["config", "--get-regexp", "^url\\..*\\.(push)?insteadof$"],
