@@ -53,12 +53,14 @@ A fresh team comes up on the blueprint's provider (`anthropic_backend.tools`) wi
    handler_module: openai_backend.tools
    endpoint: https://api.example.com/v1
    model: MODEL
+   temperature: TEMPERATURE
+   top_p: TOP_P
    credentials:
      store: provider_keys
      ref: model
    ```
 
-   `endpoint` is the server's base URL up to `/v1` (the provider appends `/chat/completions`); `model` is the model id the server takes. Keep the record's other fields (`id`, `memory_store_id`, `parent_id`).
+   `endpoint` is the server's base URL up to `/v1` (the provider appends `/chat/completions`); `model` is the model id the server takes. `temperature` and `top_p` are the values the model's own card recommends: without them nothing is sent and the server's defaults apply. Keep the record's other fields (`id`, `memory_store_id`, `parent_id`).
 
 2. **Its key store**, a new record under it (`.fantastic/agents/provider/agents/provider_keys/agent.yaml`), on the `env` backend: the key is read from an environment variable of the team's process at each call, and nothing is kept at rest. The provider reads it by position (it sits under the provider), so it needs no line:
 
@@ -76,11 +78,14 @@ A fresh team comes up on the blueprint's provider (`anthropic_backend.tools`) wi
 
    `host` is the endpoint's host (with its port when the URL names one): the key is sent to that host only. The provider's `credentials` line names the store and the ref. Export the variable (`MODEL_API_KEY` here, any name) in the shell that starts the team. The environment carries the key only: which provider and model run is the records', never a variable (owner decision of 2026-12-20). A keyless server (one on your own machine) takes no key store and no `credentials` line.
 
-3. **The lead's model** (`.fantastic/agents/lead/agent.yaml`), beside its other fields:
+3. **The lead's model and call form** (`.fantastic/agents/lead/agent.yaml`), beside its other fields:
 
    ```yaml
    model: MODEL
+   call_form: CALL_FORM
    ```
+
+   `call_form` is the form the model writes its calls in, `json` or `xml`, whichever its card shows; without it the form is `json`. A model whose own form fantastic knows keeps that one.
 
    A chat with no model is refused before anything is sent; the chats the lead creates take its model unless their `create` names one.
 
