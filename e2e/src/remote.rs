@@ -365,6 +365,12 @@ pub fn run_args(name: &str, network: Vec<String>, image_ref: &str) -> Vec<String
     args
 }
 
+/// Did `podman run` fail because the host port it picked was taken meanwhile?
+#[must_use]
+pub fn port_taken(stderr: &str) -> bool {
+    stderr.contains("Address already in use") || stderr.contains("address already in use")
+}
+
 /// One container for one run; [`Remote::stop`] removes it.
 pub struct Remote {
     pub run_dir: PathBuf,
@@ -397,11 +403,25 @@ impl Remote {
         let exe = podman().ok_or("no podman on this machine")?;
         let args = run_args(&me.name, network_args(), image_ref);
         // the key's public half goes in the environment, never in an argv
-        let out = run_bounded(
-            Command::new(exe).args(&args).env("AUTHORIZED_KEY", &public),
-            None,
-            120,
-        )?;
+        let run = || {
+            run_bounded(
+                Command::new(&exe)
+                    .args(&args)
+                    .env("AUTHORIZED_KEY", &public),
+                None,
+                120,
+            )
+        };
+        let mut out = run()?;
+        // two boxes that start together can be given one port (podman picks it, then its network
+        // helper binds it): the one that lost is removed and asks again
+        for _ in 0..5 {
+            if out.status.success() || !port_taken(&String::from_utf8_lossy(&out.stderr)) {
+                break;
+            }
+            pm(&["rm", "-f", &me.name], false, 60)?;
+            out = run()?;
+        }
         if !out.status.success() {
             me.stop();
             return Err(format!(
