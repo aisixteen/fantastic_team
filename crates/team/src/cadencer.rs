@@ -442,15 +442,17 @@ fn wakes(
 }
 
 /// Whether a lead's `history` reply (its newest rows, oldest first) holds something no check
-/// followed. Its own answers and the cadencer's digests are passed over; the last check (`me`
-/// its sender) or a stop ends the look. Pure; an error reply, or no row, is nothing.
-fn unchecked(history: &Value, me: &str) -> bool {
+/// followed. Its own rows (its answers, the replies to its calls, the app's notices) and the
+/// cadencer's digests are passed over; the last check (`me` its sender) or a stop ends the look.
+/// A page of its own rows alone is work no check followed. Pure; an error reply, or no row, is
+/// nothing.
+fn unchecked(history: &Value, lead: &str, me: &str) -> bool {
     let rows = history["rows"].as_array().map_or(&[][..], Vec::as_slice);
     for r in rows.iter().rev() {
         if r["kind"] == "stopped" {
             return false;
         }
-        if r["role"] == "assistant" {
+        if r["attributes"]["source"] == lead {
             continue;
         }
         if r["attributes"]["source"] == me {
@@ -464,7 +466,7 @@ fn unchecked(history: &Value, me: &str) -> bool {
         }
         return true;
     }
-    false
+    !rows.is_empty()
 }
 
 /// THE CHECK (see the module text): the leads asked this beat. `got` holds this beat's
@@ -903,7 +905,7 @@ fn mark_inquiries(
                         json!({"type": "history", "limit": CHECK_ROWS}),
                         then(move |h: Value| async move {
                             if let Some(n) = nodes.iter_mut().find(|n| n.id == lead) {
-                                n.unchecked = unchecked(&h, &me);
+                                n.unchecked = unchecked(&h, &lead, &me);
                             }
                             mark_inquiries(p2, me, leads, nodes, load, next).await;
                         }),
@@ -2672,24 +2674,43 @@ mod tests {
         let ask = row("user", "cli", "[from cli] do it");
         let answer = row("assistant", "pl", "waiting for the replies");
         let h = |rows: &[&Value]| json!({ "rows": rows });
-        assert!(unchecked(&h(&[&ask, &answer]), "cad"));
+        assert!(unchecked(&h(&[&ask, &answer]), "pl", "cad"));
         // a refused call's notice is the lead's own message: the work behind it is open
         let notice = row("user", "pl", "[reply to -] [malformed call]");
-        assert!(unchecked(&h(&[&ask, &answer, &notice, &answer]), "cad"));
+        assert!(unchecked(
+            &h(&[&ask, &answer, &notice, &answer]),
+            "pl",
+            "cad"
+        ));
         let asked = row("user", "cad", &check);
-        assert!(!unchecked(&h(&[&ask, &answer, &asked, &answer]), "cad"));
+        assert!(!unchecked(
+            &h(&[&ask, &answer, &asked, &answer]),
+            "pl",
+            "cad"
+        ));
+        // what the lead did to answer the check (a call's reply, the app's notice) asks nothing
+        let looked = row("user", "pl", "[reply to 9 · worker_exec status]");
+        assert!(!unchecked(
+            &h(&[&ask, &asked, &answer, &looked, &answer]),
+            "pl",
+            "cad"
+        ));
         let report = row("user", "w1", "[from w1] done");
-        assert!(unchecked(&h(&[&asked, &answer, &report, &answer]), "cad"));
+        assert!(unchecked(
+            &h(&[&asked, &answer, &report, &answer]),
+            "pl",
+            "cad"
+        ));
         // the cadencer's digest is no check and no work
         let digest = row("user", "cad", "[from cad] w1: idle");
-        assert!(!unchecked(&h(&[&asked, &digest, &answer]), "cad"));
-        assert!(unchecked(&h(&[&ask, &digest, &answer]), "cad"));
+        assert!(!unchecked(&h(&[&asked, &digest, &answer]), "pl", "cad"));
+        assert!(unchecked(&h(&[&ask, &digest, &answer]), "pl", "cad"));
         // a stop, no message at all, a refusal: nothing to ask
         let mut stop = row("user", "pl", "[stopped by operator]");
         stop["kind"] = json!("stopped");
-        assert!(!unchecked(&h(&[&ask, &stop]), "cad"));
-        assert!(!unchecked(&h(&[]), "cad"));
-        assert!(!unchecked(&json!({"error": "not granted"}), "cad"));
+        assert!(!unchecked(&h(&[&ask, &stop]), "pl", "cad"));
+        assert!(!unchecked(&h(&[]), "pl", "cad"));
+        assert!(!unchecked(&json!({"error": "not granted"}), "pl", "cad"));
     }
 
     #[test]
