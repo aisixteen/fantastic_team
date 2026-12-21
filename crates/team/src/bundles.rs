@@ -277,7 +277,7 @@ mod tests {
             payload,
             serde_json::json!({"type": "send", "text": "done TASK: RESULT"})
         );
-        for s in ["`client_id`", "`message` or `text`, is refused"] {
+        for s in ["`client_id` is filled in for you", "any other verb is refused"] {
             assert!(d.contains(s), "worker card lacks {s}");
         }
     }

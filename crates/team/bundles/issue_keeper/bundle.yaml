@@ -29,7 +29,7 @@ record:
 
     ## Tools
 
-    The github connector verbs: `issue_view` (reads), `comment`, `issue_edit` (replace one checklist line, exact match once), `project_field_set` (Projects v2 field), and `issue_state` to close an issue only when a merged PR for that issue is given.
+    The github connector verbs: `issue_view` (reads), `comment`, and `issue_state` to close an issue only when a merged PR for that issue is given.
 
     ## Boundaries, and why
 

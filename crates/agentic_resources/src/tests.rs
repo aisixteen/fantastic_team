@@ -1792,7 +1792,8 @@ fn roles_card(r: &Rig, worker_exec: &str) {
     let directive = format!(
         "You write.\n\n{} EXEC is `{worker_exec}`, NOTES is `{NOTES}`, TASKS is `no_such_tasks`.\n\n\
          - EXEC, the exec: run commands there.\n- TASKS, the task registry.\n\n\
-         To run a command: `send → EXEC: {{\"type\": \"run\"}}`; EXECUTOR stays a word.\n",
+         To run a command: `send → EXEC: {{\"type\": \"run\"}}`; EXECUTOR stays a word.\n\
+         Report: `send → PARENT: {{\"type\": \"send\"}}`.\n",
         ROLE_LINE.trim()
     );
     r.kernel.bundles.register_meta(
@@ -1835,6 +1836,11 @@ async fn a_childs_directive_names_the_ids_of_its_own_can() {
             "{w}: {d}"
         );
         assert!(!d.contains(ROLE_LINE.trim()), "{w}: {d}");
+        // the parent it reports to, by its id
+        assert!(
+            d.contains(&format!("`send → {who}: {{\"type\": \"send\"}}`")) && !has_word(&d, "PARENT"),
+            "{w}: {d}"
+        );
         assert!(d.starts_with("You write.\n"), "{w}: {d}");
     }
 }

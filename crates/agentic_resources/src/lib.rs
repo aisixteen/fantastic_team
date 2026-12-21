@@ -474,13 +474,14 @@ where
     let can = resolve_lines(kernel, lines, &fields, &child, picked);
     // a card's directive names its agents by role: the child reads them by the ids of its own
     // `can` ([`render_directive`])
-    if let Some(card) = card {
-        let text = fields
-            .get(DIRECTIVE_FIELD)
+    // a directive the create set to something other than text (`null` clears it) is left as set
+    let set = fields.get(DIRECTIVE_FIELD);
+    if let Some(card) = card.filter(|_| set.is_none_or(Value::is_string)) {
+        let text = set
             .and_then(Value::as_str)
             .unwrap_or(&card.directive)
             .to_string();
-        if let Some(own) = render_directive(kernel, &text, &can) {
+        if let Some(own) = render_directive(kernel, &text, &can, parent.as_str()) {
             fields.insert(DIRECTIVE_FIELD.to_string(), json!(own));
         }
     }
@@ -567,8 +568,13 @@ pub const ROLE_LINE: &str = include_str!("res/role_line.txt");
 /// same bundle (`handler_module`) that `can` holds. A role the child holds no line on is not
 /// offered: a list line (`- …`) naming it goes. The role line itself goes too: every role is an
 /// id now (a run of blank lines a dropped line leaves is one). A text with no role line is left
-/// as it is (`None`).
-fn render_directive(kernel: &Kernel, text: &str, can: &Map<String, Value>) -> Option<String> {
+/// as it is (`None`). `PARENT`, the agent it reports to, becomes its parent's id.
+fn render_directive(
+    kernel: &Kernel,
+    text: &str,
+    can: &Map<String, Value>,
+    parent: &str,
+) -> Option<String> {
     let head = ROLE_LINE.trim();
     let line = text.lines().find(|l| l.trim_start().starts_with(head))?;
     let bundle_of = |id: &str| {
@@ -613,6 +619,8 @@ fn render_directive(kernel: &Kernel, text: &str, can: &Map<String, Value>) -> Op
                 l = replace_word(&l, role, id);
             }
         }
+        // the parent it reports to, by its id (its `can` shows it as `$parent`)
+        l = replace_word(&l, "PARENT", parent);
         out.push(l);
     }
     let mut own = out.join("\n");
