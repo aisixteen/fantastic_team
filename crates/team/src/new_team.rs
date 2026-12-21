@@ -775,6 +775,39 @@ mod tests {
         kernel.stop().await;
     }
 
+    /// Team #508: every id a card names is one its agent's `can` holds: a worker the lead
+    /// starts reaches `worker_exec` and `worker_files`, a sub-lead every tool its card names
+    /// (the cards name them, `bundles::tests::every_card_carries_the_how_the_system_works_brief`).
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_created_agent_holds_every_id_its_card_names() {
+        let (_dir, kernel) = team().await;
+        let root = kernel.root().expect("a root").id.as_str().to_string();
+        for (bundle, ids) in [
+            ("worker", vec![WORKER_EXEC, WORKER_FILES]),
+            (
+                "lead",
+                vec![
+                    BUNDLES,
+                    TASKS,
+                    GITHUB,
+                    WORKER_EXEC,
+                    WORKER_FILES,
+                    root.as_str(),
+                ],
+            ),
+        ] {
+            let a = create_as(&kernel, LEAD, bundle).await;
+            let can = meta(&kernel, &a)["can"].clone();
+            for id in ids {
+                assert!(
+                    can.get(id).is_some(),
+                    "{a} ({bundle}): no line on {id}: {can}"
+                );
+            }
+        }
+        kernel.stop().await;
+    }
+
     /// The team's own cards: the main lead creates a sub-lead (the `lead` card) and that
     /// sub-lead creates a worker; the main lead creates a project_lead and that project_lead
     /// creates a worker. A card holds only what its asker holds (the kernel checks).
