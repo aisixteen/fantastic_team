@@ -864,6 +864,45 @@ mod tests {
         assert!(section(&r, "What you receive").contains("the file that holds its whole diff"));
     }
 
+    /// Every agent a card says to `send` to is one the blueprint lays, or a name in capitals
+    /// that the text explains (an agent made later has no id a card could know).
+    #[test]
+    fn every_agent_a_card_sends_to_is_laid_or_a_name_it_explains() {
+        fn ids(v: &serde_json::Value, out: &mut BTreeSet<String>) {
+            match v {
+                serde_json::Value::Object(o) => {
+                    if let Some(id) = o.get("id").and_then(serde_json::Value::as_str) {
+                        out.insert(id.to_string());
+                    }
+                    o.values().for_each(|x| ids(x, out));
+                }
+                serde_json::Value::Array(a) => a.iter().for_each(|x| ids(x, out)),
+                _ => {}
+            }
+        }
+        let doc: serde_json::Value = serde_yaml::from_str(crate::hydrate::BLUEPRINT).unwrap();
+        let mut laid = BTreeSet::from([fantastic_kernel::bootstrap::DEFAULT_ROOT_ID.to_string()]);
+        ids(&doc, &mut laid);
+        let mut seen = 0;
+        for (file, _) in ALL {
+            let d = card(file).directive;
+            for to in d
+                .split("`send` `")
+                .chain(d.split("`send` to `"))
+                .filter_map(|s| s.split_once('`'))
+                .filter(|(_, rest)| rest.starts_with(" the verb"))
+                .map(|(to, _)| to)
+            {
+                assert!(
+                    laid.contains(to) || to.contains(|c: char| c.is_ascii_uppercase()),
+                    "{file} sends to `{to}`, which no team has"
+                );
+                seen += 1;
+            }
+        }
+        assert!(seen > 20, "{seen} sends");
+    }
+
     #[test]
     fn lead_card_starting_an_agent_section_names_create_agent_only_as_the_wrong_route() {
         let l = card("lead.md").directive;
