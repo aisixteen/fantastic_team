@@ -1110,6 +1110,11 @@ impl Scripted {
                 }
             }
             // a message turn is next: a wake by the lane's own calls' replies alone ends its pass
+            // (team #506). `arrived_only` reads the newest message only: reply heads
+            // (`[reply to N · target verb …`) and the "arrived while you were working" note. A
+            // message that came with them (a person's, a peer's, the probe's `Go on.`) makes it
+            // false, so the turn plays. Counted as a late wake (`late_turns`, `outside`), never
+            // as a served turn, so `served()` and `overrun()` count script turns only.
             if st
                 .next_index(&lane)
                 .is_some_and(|i| st.on_message[i] && arrived_only(raw))

@@ -72,6 +72,12 @@ async fn ask(t: &TeamCtx, round: usize) -> bool {
 /// After a restart the lead's cut pass may run again by itself (a model request the kill cut is
 /// re-asked): let it settle, then end a pass left between its work turn and its `done` (the
 /// script alternates the two) so the next round starts on a work turn.
+///
+/// Team #506: the work turns are message turns (`"on_message": true` in `script.json`, see
+/// `src/scripted.rs`), so a reply of a work turn's calls that lands after its pass ended plays
+/// no turn while a work turn is next. Without that, those late replies took turns on their own,
+/// the count here drifted after this realign, and the script ran out under load. `Go on.` is a
+/// message, so it plays the `done` this realign waits for.
 async fn realign(t: &TeamCtx) {
     let m = t.model().clone();
     cli::wait_model_quiet(&m, 2.0, 20.0).await;
