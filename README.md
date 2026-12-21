@@ -205,7 +205,7 @@ cadencer's record holds `send` and `status` on the lead's tree; the `inquiry_fro
 
 The cadencer's `status` carries the team's load as plain counts: workers busy
 and idle (per group and in all), tasks held, in review, done, blocked
-and queued, and the number done in the last hour. The code gives only these numbers. It has no mode, no total and no bar.
+and queued. The code gives only these numbers. It has no mode, no total and no bar.
 The group's driver AI reads them in its digest, one plain `load:` line, and
 decides what to show: progress against a fixed list, or load alone when work
 keeps arriving. With no AI in a group, the raw numbers are all that is shown.

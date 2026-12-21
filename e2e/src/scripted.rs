@@ -1530,7 +1530,7 @@ mod tests {
 
     #[test]
     fn a_digest_holds_its_text_only_in_the_newest_message() {
-        let digest = "[from cadencer · msg 7]\nw1: busy · t1 · 9s on task · cost 0.00 · cache 0%\nCheck: is it done?\nload: busy 1 idle 0";
+        let digest = "[from cadencer · msg 7]\nw1: busy · t1 · 9s on task\nCheck: is it done?\nload: busy 1 idle 0";
         assert!(digest_holds(
             &convo("pl", "[lane:pl] go", Some(digest)),
             "Check: is it done?"
@@ -1677,7 +1677,7 @@ mod tests {
             .await;
         assert_eq!(wake.map(|p| p.0), Some(m.st().done.clone()));
         // a digest that does not hold the text is a notice
-        let calm = "[from cadencer · msg 5]\nw1: busy · t1 · 1s on task · cost 0.00 · cache 0%\nload: busy 1 idle 0";
+        let calm = "[from cadencer · msg 5]\nw1: busy · t1 · 1s on task\nload: busy 1 idle 0";
         let n = m
             .play(&convo("pl", "[lane:pl] start", Some(calm)), None)
             .await;
@@ -1685,7 +1685,7 @@ mod tests {
         assert_eq!(m.notice_bodies().len(), 1);
         assert_eq!(m.served(), 1);
         // the digest that holds it plays the turn
-        let asked = "[from cadencer · msg 8]\nw1: busy · t1 · 9s on task · cost 0.00 · cache 0%\nCheck: is it done?\nload: busy 1 idle 0";
+        let asked = "[from cadencer · msg 8]\nw1: busy · t1 · 9s on task\nCheck: is it done?\nload: busy 1 idle 0";
         let d = m
             .play(&convo("pl", "[lane:pl] start", Some(asked)), None)
             .await;

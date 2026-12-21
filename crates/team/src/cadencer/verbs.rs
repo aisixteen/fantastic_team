@@ -33,15 +33,6 @@ pub struct TreeNode {
     /// Seconds on the task.
     #[serde(default)]
     pub time_on_task_s: u64,
-    /// What it cost.
-    #[serde(default)]
-    pub cost: f64,
-    /// Its cache hit rate.
-    #[serde(default)]
-    pub cache_hit: f64,
-    /// Results it has not shown yet.
-    #[serde(default)]
-    pub new_results: u64,
 }
 
 fn yes() -> bool {
@@ -74,7 +65,7 @@ pub struct Set {
 #[serde(deny_unknown_fields)]
 pub struct Configure {}
 
-/// The cadencer's state. Returns {settings, ticks, last_beat_s, next_beat_s, digests_sent, digest_bytes_per_hour, load}; load is the bundles registry's counts (workers busy/idle per group, tasks held/done/blocked/queued, done_last_hour) and carries no mode.
+/// The cadencer's state. Returns {settings, ticks, last_beat_s, next_beat_s, digests_sent, digest_bytes_per_hour, load}; load is the bundles registry's counts (workers busy/idle per group, tasks held/done/blocked/queued) and carries no mode.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Status {}

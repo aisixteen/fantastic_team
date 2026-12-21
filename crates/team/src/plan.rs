@@ -207,8 +207,7 @@ fn task_since(t: &Value) -> Option<f64> {
 pub type HasAi = Arc<dyn Fn(&str) -> bool + Send + Sync>;
 
 /// One row per agent of the created tree, in the shape `cadencer` reads (`id`, `parent`,
-/// `has_ai`, `driver`, `state`, `task`, `time_on_task_s`, `cost`, `cache_hit`,
-/// `new_results`, `bundle`): the tree's top node is the root (`parent` null), every other
+/// `has_ai`, `driver`, `state`, `task`, `time_on_task_s`, `bundle`): the tree's top node is the root (`parent` null), every other
 /// agent has its asker as parent; `has_ai` is `has_ai` of its bundle. From the registries'
 /// replies and the clock in seconds.
 /// An agent holding a running, waiting or blocked task (itself, or by `{subtree}` of an
@@ -285,9 +284,6 @@ fn rows_of(
         "state": state,
         "task": current.and_then(|t| t["id"].as_str()).unwrap_or(""),
         "time_on_task_s": secs(current.and_then(task_since)),
-        "cost": 0,
-        "cache_hit": 0,
-        "new_results": 0,
         "bundle": bundle,
     }));
     ancestors.push(id.clone());
@@ -637,9 +633,6 @@ mod tests {
         assert_eq!(w1["state"], "busy");
         assert_eq!(w1["task"], "t1");
         assert_eq!(w1["time_on_task_s"], 100, "now minus the oldest history at");
-        for k in ["cost", "cache_hit", "new_results"] {
-            assert_eq!(w1[k], 0, "{k}");
-        }
     }
 
     #[test]

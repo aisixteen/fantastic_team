@@ -98,9 +98,6 @@ pub(crate) struct Node {
     pub(crate) task: String,
     pub(crate) open_inquiry: bool,
     pub(crate) time_on_task_s: u64,
-    pub(crate) cost: f64,
-    pub(crate) cache_hit: f64,
-    pub(crate) new_results: u64,
     /// A digest lead (on one of [`crate::tree::DIGEST_BUNDLES`]).
     pub(crate) lead: bool,
     /// A pass is in flight (its `status` says `generating`).
@@ -200,30 +197,14 @@ fn holds_task(n: &Node) -> bool {
 fn changed(now: &Node, prev: Option<&Node>) -> bool {
     match prev {
         None => true,
-        Some(p) => {
-            p.state != now.state
-                || p.task != now.task
-                || p.cost != now.cost
-                || p.new_results != now.new_results
-        }
+        Some(p) => p.state != now.state || p.task != now.task,
     }
 }
 
 fn node_line(n: &Node) -> String {
-    let new = if n.new_results > 0 {
-        format!(" · +{} new", n.new_results)
-    } else {
-        String::new()
-    };
     format!(
-        "{}: {} · {} · {}s on task · cost {:.2} · cache {:.0}%{}",
-        n.id,
-        n.state,
-        n.task,
-        n.time_on_task_s,
-        n.cost,
-        n.cache_hit * 100.0,
-        new
+        "{}: {} · {} · {}s on task",
+        n.id, n.state, n.task, n.time_on_task_s
     )
 }
 
@@ -237,8 +218,7 @@ fn rollup_line(id: &str, group: &[&Node]) -> String {
         .map(|(k, v)| format!("{v} {k}"))
         .collect::<Vec<_>>()
         .join(", ");
-    let new: u64 = group.iter().map(|n| n.new_results).sum();
-    format!("{id}: {} agents ({states}) · +{new} new", group.len())
+    format!("{id}: {} agents ({states})", group.len())
 }
 
 /// Build the digests for one tick. A line goes out when its branch changed
@@ -447,9 +427,6 @@ fn node_from(v: &Value) -> Option<Node> {
         task: str_of(v, "task"),
         open_inquiry: false,
         time_on_task_s: u64_of(v, "time_on_task_s"),
-        cost: v.get("cost").and_then(|x| x.as_f64()).unwrap_or(0.0),
-        cache_hit: v.get("cache_hit").and_then(|x| x.as_f64()).unwrap_or(0.0),
-        new_results: u64_of(v, "new_results"),
         lead: false,
         generating: false,
         bundle: str_of(v, "bundle"),
@@ -468,9 +445,6 @@ impl From<verbs::TreeNode> for Node {
             task: n.task,
             open_inquiry: false,
             time_on_task_s: n.time_on_task_s,
-            cost: n.cost,
-            cache_hit: n.cache_hit,
-            new_results: n.new_results,
             lead: false,
             // a tree given by `tick` names a pass in flight by its state
             generating,
@@ -539,8 +513,7 @@ fn node_json(n: &Node) -> Value {
     json!({
         "id": n.id, "parent": n.parent, "has_ai": n.has_ai, "driver": n.driver,
         "state": n.state, "task": n.task,
-        "time_on_task_s": n.time_on_task_s, "cost": n.cost, "cache_hit": n.cache_hit,
-        "new_results": n.new_results,
+        "time_on_task_s": n.time_on_task_s,
     })
 }
 
@@ -1198,9 +1171,6 @@ mod tests {
             task: "t".into(),
             open_inquiry: false,
             time_on_task_s: 10,
-            cost: 0.5,
-            cache_hit: 0.8,
-            new_results: 0,
             lead: false,
             generating: false,
             bundle: String::new(),
@@ -1224,6 +1194,29 @@ mod tests {
 
     fn digest_for<'a>(ds: &'a [Digest], to: &str) -> Option<&'a Digest> {
         ds.iter().find(|d| d.to == to)
+    }
+
+    /// A digest says only what was read: nothing measures a cost, a cache share, new results or
+    /// the tasks done in an hour, so no line names one.
+    #[test]
+    fn a_digest_names_no_figure_that_nothing_measures() {
+        let tree = json!({"id": "g", "children": [
+            {"id": "w", "children": []}, {"id": "s", "children": [{"id": "s1", "children": []}]}]});
+        let tasks = json!({"tasks": [{"id": "t1", "holder": "w", "status": "running", "history": [{"at": 5.0}]}]});
+        let rows = crate::plan::rows(&tree, &tasks, 15, &|_: &str| true);
+        let mut i = Inner {
+            tree: rows.iter().filter_map(node_from).collect(),
+            load: crate::plan::load(&rows, &tasks),
+            ..Inner::default()
+        };
+        assert_eq!(
+            digest_for(&beat(&mut i), "g").unwrap().lines,
+            [
+                "w: busy · t1 · 10s on task",
+                "s: 2 agents (2 idle)",
+                "load: busy 1 idle 1 · held 1 done 0 blocked 0 queued 0",
+            ]
+        );
     }
 
     #[test]
@@ -1743,13 +1736,11 @@ mod tests {
         assert_eq!(s["ticks"], 0);
     }
 
-    /// The load object for a fixed list (`done` tasks done, `pending` queued), or for a
-    /// refilling registry when `recent`: its done tasks finished in the last hour.
-    fn plan_load(done: usize, pending: usize, recent: bool) -> Value {
+    /// The load object of a registry with `done` tasks done and `pending` queued.
+    fn plan_load(done: usize, pending: usize) -> Value {
         json!({
             "workers": {"busy": 1, "idle": 0},
             "tasks": {"held": 0, "done": done, "blocked": 0, "queued": pending},
-            "done_last_hour": if recent { done } else { 0 },
         })
     }
 
@@ -1815,7 +1806,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn scripted_driver_receives_the_beat_digest_via_deliver() {
         // A fixed list: 12 done, 17 queued.
-        let (fixed, fb) = beat_and_deliver(plan_load(12, 17, false), "12 / 29 done").await;
+        let (fixed, fb) = beat_and_deliver(plan_load(12, 17), "12 / 29 done").await;
         let seen = fixed.seen.lock().unwrap().clone();
         assert_eq!(seen.len(), 1, "one digest to the driver");
         assert!(seen[0].contains("queued 17"), "{}", seen[0]);
@@ -1823,19 +1814,14 @@ mod tests {
         assert_eq!(fixed.answered.lock().unwrap().as_slice(), ["12 / 29 done"]);
         assert_eq!(status(&fb)["delivery_errors"], 0);
 
-        // A refilling queue: 5 queued, 12 done in the last hour, no fixed total.
-        let (queue, qb) = beat_and_deliver(
-            plan_load(12, 5, true),
-            "load: 5 queued, 12 done in the last hour",
-        )
-        .await;
+        // A refilling queue: 5 queued, no fixed total.
+        let (queue, qb) = beat_and_deliver(plan_load(12, 5), "load: 5 queued").await;
         let seen = queue.seen.lock().unwrap().clone();
         assert_eq!(seen.len(), 1, "one digest to the driver");
         assert!(seen[0].contains("queued 5"), "{}", seen[0]);
-        assert!(seen[0].contains("done/h 12"), "{}", seen[0]);
         assert_eq!(
             queue.answered.lock().unwrap().as_slice(),
-            ["load: 5 queued, 12 done in the last hour"]
+            ["load: 5 queued"]
         );
         assert_eq!(status(&qb)["delivery_errors"], 0);
     }
@@ -2088,7 +2074,7 @@ mod tests {
     /// answers `send`.
     #[tokio::test(start_paused = true)]
     async fn status_shows_digest_bytes_per_hour_after_a_live_beat() {
-        let load = plan_load(12, 17, false);
+        let load = plan_load(12, 17);
         let (driver, b) = beat_and_deliver(load, "ok").await;
         let seen = driver.seen.lock().unwrap().clone();
         assert_eq!(seen.len(), 1);
