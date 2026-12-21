@@ -15,6 +15,14 @@ kernel re-asks a model request the kill cut, and a message the kill left unread 
 lets it settle, then ends a pass left between the work turn and its `done`, so each round starts on
 a work turn. The kernel's `[restart]` notice takes no scripted turn (`src/scripted.rs`).
 
+The work turn is a message turn (`"on_message": true`, team #506): it is played only for a pass that
+reads a message (a round's, or the probe's `Go on.`). Each reply of its three calls that lands after
+its pass ended wakes the lead again; the first such wake plays the `done`, and the others take no
+turn. Before, every wake took the next turn: how many wakes a round made depended on how the replies
+landed (one pass or three), so a slow machine played a work turn on a reply, its calls woke more
+turns, and the script ran out of step (round 2 saw one request of its pass, and the last round
+never played).
+
 Asserts: every kill point is reached and every kill is a SIGKILL; every boot is clean (the start
 succeeds, every agent of the first life is back, no panic in the log); after each restart there is
 at most one pull request, one comment and one task; at the end the forge got exactly one

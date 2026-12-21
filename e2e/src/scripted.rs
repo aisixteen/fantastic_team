@@ -23,6 +23,13 @@
 //! digest shows). Any other request of the lane while that turn is next takes no turn (answered
 //! `done` outside the script); a digest with no such turn next is a notice, as before.
 //!
+//! MESSAGE TURNS. A turn may carry `"on_message": true`: it is played only for a pass that reads
+//! a message (a person's, a peer's, a notice that takes a turn), never for a wake by the lane's
+//! own calls' replies alone ([`arrived_only`]); such a wake while that turn is next takes no turn
+//! (answered `done` outside the script). A turn whose calls get several replies is woken once per
+//! reply that lands after its pass ended, as many times as the timing makes: a script that plays
+//! one turn per message stays in step however the replies land (team #506).
+//!
 //! CREATED IDS. `{{id:N}}` is the Nth distinct `"id": "…"` of the request's body (replies are JSON); `{{minted:N}}` the Nth
 //! distinct minted id (`<handler>_<6+ hex>`); `{{parent}}` the agent that handed the lane its task
 //! (the first `[from <id> · msg …]` head): a created worker reports to a minted parent. `"{{job}}"` the last `"job_id": N` of the
@@ -599,6 +606,8 @@ struct State {
     after: Vec<Vec<String>>,
     /// Per turn: the text a digest must hold to be served it (a digest turn), or none.
     digests: Vec<Option<String>>,
+    /// Per turn: played only for a pass that reads a message, not its own calls' replies alone.
+    on_message: Vec<bool>,
     cursor: HashMap<String, usize>,
     request_lanes: Vec<String>,
     times: Vec<f64>,
@@ -779,6 +788,10 @@ impl Scripted {
             digests: filled
                 .iter()
                 .map(|t| t["digest"].as_str().map(str::to_string))
+                .collect(),
+            on_message: filled
+                .iter()
+                .map(|t| t["on_message"].as_bool() == Some(true))
                 .collect(),
             script,
             variables: vars,
@@ -1095,6 +1108,15 @@ impl Scripted {
                     st.outside.push(("late".into(), raw.to_string()));
                     return Taken::Answer(Some((st.done.clone(), None)));
                 }
+            }
+            // a message turn is next: a wake by the lane's own calls' replies alone ends its pass
+            if st
+                .next_index(&lane)
+                .is_some_and(|i| st.on_message[i] && arrived_only(raw))
+            {
+                st.late_turns += 1;
+                st.outside.push(("late".into(), raw.to_string()));
+                return Taken::Answer(Some((st.done.clone(), None)));
             }
             st.raw_bodies.push(raw.to_string());
             st.requests
@@ -1426,6 +1448,49 @@ mod tests {
             "a ping while held: {got}"
         );
         assert_eq!(parse_stream(&got), "after w1");
+        assert!(m.consumed());
+        m.stop();
+    }
+
+    /// Team #506: a message turn is played by a pass that reads a message; the wakes by its own
+    /// calls' replies (however many land after its pass ended) take no turn while it is next,
+    /// and the turn after it is played by the first wake of any kind.
+    #[tokio::test]
+    async fn a_message_turn_is_played_by_a_message_only() {
+        let script = vec![
+            json!({"on_message": true, "text": "work"}),
+            json!({"text": "after the work"}),
+            json!({"on_message": true, "text": "work again"}),
+        ];
+        let m = Scripted::start(script, Map::new()).await.unwrap();
+        let ask = "[from mcp]\nTake issue 1.";
+        let first = m.play(&convo("lead", ask, None), None).await;
+        assert_eq!(first.map(|p| p.0).as_deref(), Some("work"));
+        let reply =
+            |n: u32| format!("[reply to {n} · github comment · ↑4 · 1 of 3 in batch 4]\n{{}}");
+        // the first reply wakes the turn after the work
+        let next = m.play(&convo("lead", ask, Some(&reply(5))), None).await;
+        assert_eq!(next.map(|p| p.0).as_deref(), Some("after the work"));
+        // the other replies, alone or with the arrived note, take no turn
+        for late in [
+            reply(6),
+            format!(
+                "{}\n\n[1 message(s) arrived while you were working — they are above.]",
+                reply(7)
+            ),
+        ] {
+            let got = m.play(&convo("lead", ask, Some(&late)), None).await;
+            assert_eq!(got.map(|p| p.0), Some(m.st().done.clone()), "{late}");
+        }
+        assert_eq!(m.served(), 2);
+        // a message plays the next message turn
+        let again = m
+            .play(
+                &convo("lead", ask, Some("[from mcp]\nRound 2: take issue 1.")),
+                None,
+            )
+            .await;
+        assert_eq!(again.map(|p| p.0).as_deref(), Some("work again"));
         assert!(m.consumed());
         m.stop();
     }
