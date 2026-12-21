@@ -4,17 +4,17 @@
 use schemars::JsonSchema;
 use serde::Deserialize;
 
-/// Make a worktree on a new branch from a base. `path` is inside workspace_root (reflect names it; a relative path is joined to it). To use another folder, change workspace_root with update_agent on this record, and only after the user agrees to the new folder: ask first. Returns {path, branch, base, created}.
+/// Make a worktree on a new branch from a base, or on a branch that exists already and no other worktree holds: it is opened as it stands and `base` is null in the reply. `path` is inside workspace_root (reflect names it; a relative path is joined to it). To use another folder, change workspace_root with update_agent on this record, and only after the user agrees to the new folder: ask first. Returns {path, branch, base, created}.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct WorktreeAdd {
     /// The worktree's folder, inside workspace_root.
     #[schemars(length(min = 1))]
     pub path: String,
-    /// The new branch.
+    /// The branch: a new one, or an existing one other than the default branch.
     #[schemars(length(min = 1))]
     pub branch: String,
-    /// The branch or commit it starts from.
+    /// The branch or commit a new branch starts from.
     #[schemars(length(min = 1))]
     pub base: String,
 }
