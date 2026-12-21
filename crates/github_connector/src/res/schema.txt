@@ -158,7 +158,7 @@ Labels to add.
 Labels to remove.
 
 @@ verb.pr_status
-A pull request's state, checks and reviews. Returns {repo, number, state, draft, head_sha, checks, checks_summary, reviews, review_state}; `checks` and `checks_summary` are null when the credential may not read them.
+A pull request's state (open, closed without a merge, or merged), checks and reviews. Returns {repo, number, state, draft, head_sha, checks, checks_summary, reviews, review_state}; `checks` and `checks_summary` are null when the credential may not read them.
 
 @@ verb.pr_status.repo
 The repository, `owner/name`, on the connector's allowlist.
@@ -167,7 +167,7 @@ The repository, `owner/name`, on the connector's allowlist.
 The pull request's number.
 
 @@ verb.merge
-Merge a pull request, never by rebase: refuses unless it is open and targets the default branch; the checks on the head commit (none, pending, red or green) do not stop it and are named in the reply; a draft is made ready first. Returns {merged, sha, number, checks_summary (none|pending|failure|success), not_passed (each check that did not pass, as "name (state)")}; both are null when the credential may not read the checks.
+Merge a pull request, never by rebase: refuses unless it is open and targets the default branch, and answers one merged already with its merge; the checks on the head commit (none, pending, red or green) do not stop it and are named in the reply; a draft is made ready first. Returns {merged, sha, number, checks_summary (none|pending|failure|success), not_passed (each check that did not pass, as "name (state)")}; both are null when the credential may not read the checks.
 
 @@ verb.merge.repo
 The repository, `owner/name`, on the connector's allowlist.

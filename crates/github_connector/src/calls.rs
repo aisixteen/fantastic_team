@@ -722,6 +722,11 @@ fn review_summary(reviews: &[Value]) -> (Value, &'static str) {
     (Value::Array(list), summary)
 }
 
+/// Was this pull request merged? GitHub's `state` says only `closed` then.
+fn merged(pr: &Value) -> bool {
+    pr["merged"].as_bool() == Some(true)
+}
+
 async fn pr_status(id: &AgentId, kernel: &Arc<Kernel>, cfg: &Cfg, a: &verbs::PrStatus) -> Value {
     const V: &str = "pr_status";
     let repo = match repo_arg(&a.repo, V, cfg) {
@@ -760,7 +765,7 @@ async fn pr_status(id: &AgentId, kernel: &Arc<Kernel>, cfg: &Cfg, a: &verbs::PrS
         Ok(json!({
             "repo": repo,
             "number": number,
-            "state": pr["state"],
+            "state": if merged(&pr) { json!("merged") } else { pr["state"].clone() },
             "draft": pr["draft"],
             "head_sha": sha,
             "checks": checks,
@@ -774,7 +779,8 @@ async fn pr_status(id: &AgentId, kernel: &Arc<Kernel>, cfg: &Cfg, a: &verbs::PrS
 }
 
 /// `merge {repo, number, method?: squash|merge}`: squash-merge a pull request.
-/// Refuses unless it is open and targets the default branch. The checks on its head commit
+/// Refuses unless it is open and targets the default branch; one merged already is answered
+/// with its merge. The checks on its head commit
 /// do not stop it (none, pending, red or green): the reply names their state. A draft is
 /// marked ready first.
 async fn merge(id: &AgentId, kernel: &Arc<Kernel>, cfg: &Cfg, a: &verbs::Merge) -> Value {
@@ -800,7 +806,7 @@ async fn merge(id: &AgentId, kernel: &Arc<Kernel>, cfg: &Cfg, a: &verbs::Merge) 
             .call(V, Method::GET, &format!("/repos/{repo}/pulls/{number}"), &[], &token, None)
             .await)?;
         let state = pr["state"].as_str().unwrap_or("").to_string();
-        if state != "open" {
+        if state != "open" && !merged(&pr) {
             return Err(bad(
                 format!("team_github merge: #{number} is {state}, not open"),
                 "state",
@@ -837,6 +843,10 @@ async fn merge(id: &AgentId, kernel: &Arc<Kernel>, cfg: &Cfg, a: &verbs::Merge) 
                 )
             })
             .collect());
+        // merged already: a first try whose answer was lost is answered, not refused
+        if merged(&pr) {
+            return Ok(json!({"merged": true, "sha": pr["merge_commit_sha"], "number": number, "checks_summary": summary, "not_passed": not_passed}));
+        }
         if pr["draft"].as_bool() == Some(true) {
             let reply = ge(api
                 .call(

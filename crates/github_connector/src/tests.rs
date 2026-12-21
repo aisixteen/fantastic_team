@@ -2133,3 +2133,35 @@ async fn a_success_whose_body_is_cut_or_not_json_is_an_error() {
     }
     served.join().unwrap();
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_merged_pull_request_is_told_from_a_closed_one() {
+    let f = fx(json!({})).await;
+    merge_setup(&f, false, "trunk", green(), 405, json!({"message": "no"})).await;
+    mock_reviews(&f.gh, json!([])).await;
+    let closed = json!({"state": "closed", "merged": false, "base": {"ref": "trunk"}, "head": {"sha": "abc"}});
+    let mut merged = closed.clone();
+    merged["merged"] = json!(true);
+    merged["merge_commit_sha"] = json!("m1");
+    mock_pr(&f.gh, merged).await;
+    let ask = |verb: &str| json!({"type": verb, "repo": "acme/widgets", "number": 7});
+    let s = f.call(ask("pr_status")).await;
+    assert_eq!(s["state"], "merged", "{s}");
+    let m = f.call(ask("merge")).await;
+    assert_eq!(
+        m,
+        json!({"merged": true, "sha": "m1", "number": 7, "checks_summary": "success", "not_passed": []})
+    );
+    assert!(requests_to(&f.gh, "/repos/acme/widgets/pulls/7/merge")
+        .await
+        .is_empty());
+
+    // closed without a merge stays closed, and is not merged
+    let g = fx(json!({})).await;
+    merge_setup(&g, false, "trunk", green(), 405, json!({"message": "no"})).await;
+    mock_reviews(&g.gh, json!([])).await;
+    mock_pr(&g.gh, closed).await;
+    assert_eq!(g.call(ask("pr_status")).await["state"], "closed");
+    let m = g.call(ask("merge")).await;
+    assert!(m["error"].as_str().unwrap().contains("not open"), "{m}");
+}
