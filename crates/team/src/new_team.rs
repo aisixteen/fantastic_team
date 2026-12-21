@@ -1062,6 +1062,79 @@ mod tests {
         kernel.stop().await;
     }
 
+    /// The lead opens a task's worktree with the calls its card names, in their order, after the
+    /// remote moved on: the branch starts from the remote's newest commit, not from where the
+    /// clone was made.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_worktree_opened_as_the_lead_card_says_starts_from_the_remotes_newest_commit() {
+        let (dir, kernel) = team().await;
+        let git = |at: &Path, args: &[&str]| {
+            let out = std::process::Command::new("git")
+                .current_dir(at)
+                .args(["-c", "user.name=t", "-c", "user.email=t@t.test"])
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(
+                out.status.success(),
+                "git {args:?}: {}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+        };
+        let work = crate::worker_exec::work_dir(dir.path());
+        let origin = dir.path().join("origin");
+        for d in [&origin, &work.join("wt")] {
+            std::fs::create_dir_all(d).unwrap();
+        }
+        git(&origin, &["init", "-b", "main"]);
+        git(&origin, &["commit", "--allow-empty", "-m", "init"]);
+        git(&work, &["clone", &origin.to_string_lossy(), "alpha"]);
+        std::fs::write(origin.join("MERGED"), "later\n").unwrap();
+        git(&origin, &["add", "-A"]);
+        git(&origin, &["commit", "-m", "a merged pull request"]);
+        let made = call_as(
+            &kernel,
+            LEAD,
+            ROOT_ID,
+            json!({"type": "create_agent", "parent_id": LEAD, "id": "git_alpha",
+            "handler_module": "team_git.tools",
+            "repo_dir": work.join("alpha").to_string_lossy(),
+            "workspace_root": work.join("wt").to_string_lossy(),
+            "remote": "origin", "default_branch": "main"}),
+        )
+        .await;
+        assert_eq!(made["id"], "git_alpha", "{made}");
+        let card = bundles::parse_card(bundles::LEAD, "lead")
+            .unwrap()
+            .directive;
+        let open = card
+            .lines()
+            .find(|l| l.contains("**Open.**"))
+            .expect("the card says how a worktree is opened");
+        let after = |head: &str| -> Vec<&str> {
+            open.split(head)
+                .skip(1)
+                .filter_map(|s| s.split('`').next())
+                .collect()
+        };
+        let base = after("`base` `")[0].replace("MAIN", "main");
+        for verb in after("the verb `") {
+            let mut call = json!({"type": verb});
+            if verb == "worktree_add" {
+                call["path"] = json!("t1");
+                call["branch"] = json!("team/t1");
+                call["base"] = json!(base);
+            }
+            let r = call_as(&kernel, LEAD, "git_alpha", call).await;
+            assert!(r.get("error").is_none(), "{verb}: {r}");
+        }
+        assert!(
+            work.join("wt/t1/MERGED").is_file(),
+            "the worktree lacks what was merged after the clone"
+        );
+        kernel.stop().await;
+    }
+
     /// The cadencer the blueprint seeds under the lead (its scope the team, team #491), with its
     /// lines: a beat reaches a created project_lead through the real gate. A digest goes to
     /// an agent with an AI, so the leads here are the real AI chats, their model scripted on
