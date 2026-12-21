@@ -903,6 +903,23 @@ mod tests {
         assert!(seen > 20, "{seen} sends");
     }
 
+    /// A sub-lead's directive is its bundle's, in its system block: a lead sends it only its
+    /// instructions, and no card says its directive came in a message.
+    #[test]
+    fn a_lead_sends_a_sub_lead_its_instructions_only() {
+        let d = card("lead").directive;
+        let s = section(
+            &d,
+            "Starting other leads (only when your instructions say so)",
+        );
+        assert!(
+            s.contains("send it its instructions and nothing else")
+                && s.contains("it has this directive already"),
+            "{s}"
+        );
+        assert!(d.contains("Your instructions come in the message that starts you"));
+    }
+
     #[test]
     fn lead_card_starting_an_agent_section_names_create_agent_only_as_the_wrong_route() {
         let l = card("lead.md").directive;
