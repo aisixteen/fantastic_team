@@ -67,6 +67,28 @@ pub(crate) fn parse_card(text: &str, name: &str) -> Result<Card, String> {
     })
 }
 
+/// The whole calls a card shows: each one's target and payload.
+#[cfg(test)]
+pub(crate) fn sends(d: &str) -> Vec<(String, serde_json::Value)> {
+    use fantastic_ai::dialect::{by_id, split, Seg, DEFAULT_ID};
+    split(by_id(DEFAULT_ID).grammar, d)
+        .into_iter()
+        .filter_map(|seg| match seg {
+            Seg::Calls(calls, _) => Some(calls),
+            Seg::Text(_) => None,
+        })
+        .flatten()
+        .filter(|c| c.name == "send")
+        .map(|c| {
+            let target = c.arguments["routing"]["target_id"].as_str();
+            (
+                target.unwrap_or_default().to_string(),
+                c.arguments["payload"].clone(),
+            )
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -193,13 +215,17 @@ mod tests {
             ),
         ];
         let rule = "Never end your run while an agent under you is still working; its report or your next check-in wakes you. To wait, end your pass with the `done` call; never start a timer or sleep job to wait.";
-        let schedule = r#"{"name":"send","arguments":{"routing":{"target_id":"SCHEDULER"},"payload":{"type":"schedule","target":"YOUR_ID","payload":{"type":"send","text":"[check-in agents] check your agents. If the status is unchanged since your last check-in, do nothing.","client_id":"YOUR_ID"},"interval_seconds":120}}}"#;
+        // the cards' check-in asks `tasks` first (#482); the e2e's leads keep no tasks there
+        let call = r#"{"name":"send","arguments":{"routing":{"target_id":"SCHEDULER"},"payload":{"type":"schedule","target":"YOUR_ID","payload":{"type":"send","text":"[check-in agents] check your agents. If the status is unchanged since your last check-in, do nothing.","client_id":"YOUR_ID"},"interval_seconds":120"#;
+        let pending =
+            r#","only_if":{"target":"tasks","payload":{"type":"list","status":"running"}}"#;
         for (i, c) in copies.iter().enumerate() {
             // the e2e's cli.rs escapes the quotes of its string: compare without the escapes
             let flat = c.replace("\"\n    \"", "").replace("\\\"", "\"");
             assert!(flat.contains(rule), "copy {i} lacks the check-in rule");
+            let schedule = format!("{call}{}}}}}}}", if i < 2 { pending } else { "" });
             assert!(
-                flat.contains(schedule),
+                flat.contains(&schedule),
                 "copy {i} lacks the check-in schedule"
             );
         }
@@ -576,27 +602,6 @@ mod tests {
                 "{file}"
             );
         }
-    }
-
-    /// The whole calls a card shows: each one's target and payload.
-    fn sends(d: &str) -> Vec<(String, serde_json::Value)> {
-        use fantastic_ai::dialect::{by_id, split, Seg, DEFAULT_ID};
-        split(by_id(DEFAULT_ID).grammar, d)
-            .into_iter()
-            .filter_map(|seg| match seg {
-                Seg::Calls(calls, _) => Some(calls),
-                Seg::Text(_) => None,
-            })
-            .flatten()
-            .filter(|c| c.name == "send")
-            .map(|c| {
-                let target = c.arguments["routing"]["target_id"].as_str();
-                (
-                    target.unwrap_or_default().to_string(),
-                    c.arguments["payload"].clone(),
-                )
-            })
-            .collect()
     }
 
     /// Every whole call a card shows has its target and a payload with its `type`: the dialect
