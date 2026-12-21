@@ -321,7 +321,7 @@ fn heartbeat(
     for lead in tree.iter().filter(|n| !children_of(tree, &n.id).is_empty()) {
         let idle = children_of(tree, &lead.id)
             .iter()
-            .filter(|c| c.state == "idle" && !holds_task(c))
+            .filter(|c| c.has_ai && c.state == "idle" && !holds_task(c))
             .count();
         let to = target_of(lead);
         let due = s.quiet
@@ -1893,6 +1893,19 @@ mod tests {
         // An idle member that still holds a task is not idle either.
         let mut i = quiet_inner(["idle", "idle"], ["t", "t"], 4);
         for _ in 0..6 {
+            assert!(beat(&mut i).is_empty());
+        }
+    }
+
+    #[test]
+    fn heartbeat_counts_no_tool_as_an_idle_worker() {
+        // every worker busy, two tools beside them: no worker is idle
+        let mut i = quiet_inner(["busy", "busy"], ["t", "t"], 4);
+        for id in ["github", "tasks"] {
+            i.tree.push(tool(id, "A"));
+        }
+        i.prev = i.tree.clone();
+        for _ in 0..HEARTBEAT_EVERY {
             assert!(beat(&mut i).is_empty());
         }
     }
