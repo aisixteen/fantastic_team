@@ -981,8 +981,9 @@ async fn issue_close_then_reopen_round_trips() {
     );
 }
 
+/// Closing an epic is refused whatever the caller writes about itself; reopening it is not.
 #[tokio::test(flavor = "multi_thread")]
-async fn closing_an_epic_is_refused_unless_maintainer() {
+async fn closing_an_epic_is_refused_whoever_the_caller_says_it_is() {
     let f = fx(json!({})).await;
     mock_app(&f.gh).await;
     Mock::given(method("GET"))
@@ -997,32 +998,28 @@ async fn closing_an_epic_is_refused_unless_maintainer() {
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({"number": 47})))
         .mount(&f.gh)
         .await;
-    for sender in [None, Some("lead")] {
+    for sender in [None, Some("maintainer")] {
         let mut p =
             json!({"type": "issue_state", "repo": "acme/widgets", "number": 47, "state": "closed"});
         if let Some(s) = sender {
             p["sender"] = json!(s);
         }
         let r = f.call(p).await;
-        assert!(r["error"].as_str().unwrap_or("").contains("epic"), "{r}");
+        assert_eq!(r["reason"], "bad_arg", "{r}");
+        if sender.is_none() {
+            assert!(r["error"].as_str().unwrap_or("").contains("epic"), "{r}");
+        }
     }
     assert!(patch_bodies_to(&f.gh, "/repos/acme/widgets/issues/47")
         .await
         .is_empty());
-    let ok = f
-        .call(
-            json!({"type": "issue_state", "repo": "acme/widgets", "number": 47,
-                     "state": "closed", "sender": "maintainer"}),
-        )
-        .await;
-    assert_eq!(ok["state"], "closed", "{ok}");
     let reopened = f
         .call(json!({"type": "issue_state", "repo": "acme/widgets", "number": 47, "state": "open"}))
         .await;
     assert_eq!(reopened["state"], "open", "{reopened}");
     assert_eq!(
         patch_bodies_to(&f.gh, "/repos/acme/widgets/issues/47").await,
-        vec![json!({"state": "closed"}), json!({"state": "open"})]
+        vec![json!({"state": "open"})]
     );
 }
 

@@ -1299,7 +1299,8 @@ async fn issue_create(
     finish(r, &token)
 }
 
-/// Open or close an issue. Closing an issue labelled `epic` is the maintainer's alone.
+/// Open or close an issue. An issue labelled `epic` is never closed here: the maintainer closes
+/// it on GitHub.
 async fn issue_state(
     id: &AgentId,
     kernel: &Arc<Kernel>,
@@ -1313,7 +1314,6 @@ async fn issue_state(
     };
     let number = a.number;
     let state = a.state.as_str().to_string();
-    let sender = a.sender.as_deref().unwrap_or("");
     let api = Api::new(cfg);
     let token = match app::token_for(id, kernel, cfg, &api, V, &repo).await {
         Ok(t) => t,
@@ -1340,9 +1340,9 @@ async fn issue_state(
         let epic = names_of(&issue["labels"])
             .iter()
             .any(|l| l.eq_ignore_ascii_case("epic"));
-        if state == "closed" && epic && sender != "maintainer" {
+        if state == "closed" && epic {
             return Err(bad(
-                format!("team_github issue_state: #{number} is labelled `epic`; only the maintainer closes it"),
+                format!("team_github issue_state: #{number} is labelled `epic`; only the maintainer closes it, on GitHub"),
                 "number",
                 json!(number),
             ));
