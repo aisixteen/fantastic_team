@@ -428,7 +428,7 @@ fn replies_as_json(d: &fantastic_ai::dialect::Dialect, text: &str) -> String {
         ))
         .expect("a valid pattern")
     });
-    let next = re(r"\n+\[(?:reply to|from) ", &NEXT);
+    let next = re(r"\n+\[(?:reply to|from|bundles create) ", &NEXT);
     let (mut out, mut at) = (String::with_capacity(text.len()), 0);
     while let Some(c) = head.captures_at(text, at) {
         let start = c.get(1).expect("the body's start").start();
@@ -1505,10 +1505,12 @@ mod tests {
         let d = fantastic_ai::dialect::for_model(MODEL, Some("xml"));
         let call = r#"{"name":"send","arguments":{"routing":{"target_id":"ex"},"payload":{"type":"start","pty":true}}}"#;
         let reply = json!({"job_id": 7, "pty": true, "line": "a <b>\n\n[x]", "none": null});
+        let made = json!({"id": "w1", "bundle": "worker"});
         let said = format!("Go.\n{}", d.render_text(call).unwrap());
         let read = format!(
-            "[reply to 5 · ex start · ↑4]\n{}\n\n[from lead · msg 3]\nhi",
-            d.value(&reply)
+            "[reply to 5 · ex start · ↑4]\n{}\n\n[bundles create done] {}\n\n[from lead · msg 3]\nhi",
+            d.value(&reply),
+            d.value(&made)
         );
         let raw = json!({"messages": [{"role": "assistant", "content": said},
             {"role": "user", "content": [{"type": "text", "text": read}]}]})
@@ -1517,7 +1519,7 @@ mod tests {
         assert_eq!(got["messages"][0]["content"], format!("Go.\n{call}"));
         assert_eq!(
             got["messages"][1]["content"][0]["text"],
-            format!("[reply to 5 · ex start · ↑4]\n{reply}\n\n[from lead · msg 3]\nhi")
+            format!("[reply to 5 · ex start · ↑4]\n{reply}\n\n[bundles create done] {made}\n\n[from lead · msg 3]\nhi")
         );
         assert_eq!(as_json(&raw, None), raw);
     }

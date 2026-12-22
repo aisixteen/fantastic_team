@@ -223,10 +223,16 @@ async fn team_forge(t: &mut TeamCtx) -> Result<()> {
 /// chat carries no request knob: the plug's knobs (`max_tokens`, `temperature`, `top_p`, ...) are
 /// the shipped provider's (fantastic#632), written with its other fields.
 async fn lead_chat(t: &TeamCtx) -> Result<()> {
-    let mut f = chat_fields(&var(t, "model_name"));
-    f.retain(|k, _| LEAD_FIELDS.contains(&k.as_str()));
-    team::update(t.team(), LEAD, f).await?;
+    team::update(t.team(), LEAD, lead_fields(&var(t, "model_name"))).await?;
     Ok(())
+}
+
+/// What the run writes on the lead: its provider, its model and its call form.
+#[must_use]
+pub fn lead_fields(model: &str) -> Map<String, Value> {
+    let mut f = chat_fields(model);
+    f.retain(|k, _| LEAD_FIELDS.contains(&k.as_str()));
+    f
 }
 
 /// A lead that verifies on the forge: it reads pull requests and issues only, through a
