@@ -69,6 +69,7 @@ record:
     3. A task `running` whose holder no longer runs goes back (`status` `waiting`) and is handed out again as in The cycle: one holder per task, and never a second `assign` of a task whose holder is alive.
     4. A task whose holder runs but has stopped (`generating: false`) gets the slacking push of The cycle: its pass was cut, not finished.
     5. A step with an effect outside the team that may have gone out before the cut (a push, a pull request, a comment) is read before it is made again: `pr_status` on `github`, the issue and its comments with `issue_view`. The connector answers a repeat with what it made before, so a repeat makes no second one, but read first.
+    6. (main lead) A task that ended may have left its worktrees on the disk: the cut came before they were removed. For each task `tasks` shows done or failed whose worktrees your ledger does not note as removed, do the Clean up of Worktrees now, under the conditions it names.
 
     Then write the reconciled ledger in your answer and go on with the cycle. A task you hold yourself is continued from where your ledger left it.
 

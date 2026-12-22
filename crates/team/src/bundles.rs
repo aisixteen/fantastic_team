@@ -859,6 +859,7 @@ mod tests {
             "never a second `assign` of a task whose holder is alive",
             "the slacking push of The cycle",
             "`pr_status`",
+            "the Clean up of Worktrees",
             "write the reconciled ledger",
         ] {
             assert!(r.contains(s), "the section lacks {s}: {r}");
