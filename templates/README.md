@@ -1,6 +1,6 @@
 # Task templates
 
-A task is one Markdown file a worker carries out alone, start to finish: what to read, what to change, how to check it, and how to deliver it. The worker's directive says how to claim a task and hand it back; the task says everything else. Unattended work is only as good as its task, so tasks are exact.
+A task is one Markdown file a worker carries out alone, start to finish: what to read, what to change, how to check it, and how to deliver it. The worker's directive says how to work on a task and hand it back; the task says everything else. Unattended work is only as good as its task, so tasks are exact.
 
 ## The kinds
 
