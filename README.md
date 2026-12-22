@@ -171,7 +171,7 @@ The build packs fantastic's canvas page with a pinned esbuild. With no vendored 
 
 ## The app
 
-`app/` holds the desktop app: the crate that builds `fantastic_team_app`, a launcher that runs the team's kernel in its own process and serves the team page on port 8765 (the team always lives in a canvas: the first team is a canvas with one team in it), and beside it `app/tauri.conf.json`, the packaging for a desktop window (macOS, Windows, Linux); the window loads the web UI on `127.0.0.1` only. `scripts/app.sh` and `scripts/bundle.sh` build the app and its unsigned installers on each OS; every installer ships both the app and the headless `fantastic_team` CLI. The window has not been run yet. Build steps, controls and the signing notes are in [app/README.md](app/README.md).
+`app/` holds the desktop app: the crate that builds `fantastic_team_app`, a launcher that runs the team's kernel in its own process and serves the team page on port 8765, or a free one when that is taken (the team always lives in a canvas: the first team is a canvas with one team in it), and beside it `app/tauri.conf.json`, the packaging for a desktop window (macOS, Windows, Linux); the window loads the web UI on `127.0.0.1` only. `scripts/app.sh` and `scripts/bundle.sh` build the app and its unsigned installers on each OS; every installer ships both the app and the headless `fantastic_team` CLI. The window has not been run yet. Build steps, controls and the signing notes are in [app/README.md](app/README.md).
 
 ## Security model
 
