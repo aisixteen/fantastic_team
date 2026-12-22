@@ -71,6 +71,11 @@ fn row_id(r: &Value) -> i64 {
     r["id"].as_i64().unwrap_or(0)
 }
 
+/// Is `row` the answer `id`, and does it hold the done call?
+fn holds_done(row: &Value, id: i64) -> bool {
+    row_id(row) == id && row["content"].as_str().is_some_and(|c| c.contains(DONE_CALL))
+}
+
 impl Lead {
     #[must_use]
     pub fn new(lead: &str) -> Self {
@@ -130,14 +135,15 @@ impl Lead {
         if row_id(&last) <= floor {
             return false;
         }
-        let hit = team
+        // the row itself: `grep` searches a call's values, never the call as it is written
+        let page = team
             .send_t(
                 &self.id,
-                json!({"type": "grep", "query": DONE_CALL, "ids": [last["id"]]}),
+                json!({"type": "rows", "after": row_id(&last) - 1, "limit": 1}),
                 60.0,
             )
             .await;
-        fantastic_e2e::value::truthy(&hit["result"]["total"])
+        holds_done(&page["result"]["rows"][0], row_id(&last))
     }
 }
 
@@ -561,4 +567,18 @@ pub async fn ssh_precreated_run(
     report(t, Some(&mut w)).await;
     b.removed(v, "");
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_answer_is_done_when_its_own_row_holds_the_call() {
+        let row = json!({"id": 7, "role": "assistant", "content": "All fixed.\n{\"name\":\"done\",\"arguments\":{}}"});
+        assert!(holds_done(&row, 7));
+        assert!(!holds_done(&row, 6), "another row");
+        assert!(!holds_done(&json!({"id": 7, "content": "done"}), 7), "the word alone");
+        assert!(!holds_done(&Value::Null, 7), "no such row");
+    }
 }
