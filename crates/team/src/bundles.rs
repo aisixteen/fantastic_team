@@ -1080,7 +1080,8 @@ mod tests {
             "{flow}"
         );
         // one rule on deletes: the asker deletes, here only when the user asks
-        assert!(section(&d, "How the system works").contains("a finished one you delete only when the user asks"));
+        assert!(section(&d, "How the system works")
+            .contains("a finished one you delete only when the user asks"));
     }
 
     /// Only the main lead holds the create line for a connector pair; every lead reads the
