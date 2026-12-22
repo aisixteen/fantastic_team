@@ -335,7 +335,7 @@ impl IssueStateWanted {
     }
 }
 
-/// Open or close an issue; closing an `epic` issue needs sender maintainer. Returns {repo, number, state}.
+/// Open or close an issue; one labelled `epic` is not closed here, the maintainer closes it on GitHub. Returns {repo, number, state}.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct IssueState {
@@ -347,8 +347,6 @@ pub struct IssueState {
     pub number: u64,
     /// The wanted state.
     pub state: IssueStateWanted,
-    /// Who asked; `maintainer` may close an epic.
-    pub sender: Option<String>,
 }
 
 /// Set one text field of a project item. Returns {repo, item, field}.

@@ -569,8 +569,7 @@ mod tests {
             "source_version",
             "fork_from",
             "Code gives the facts",
-            "5 minutes",
-            "1-hour",
+            "says it of each mark (`warm`)",
             "burst",
             "fork_points",
             "cache_read_tokens",
@@ -1049,5 +1048,133 @@ mod tests {
         let end = l.find("## Handing out tasks").unwrap();
         let sec = &l[start..end];
         assert!(sec.contains("never with a direct `create_agent` on the kernel"));
+    }
+
+    /// The project lead's card lists for each tool agent exactly the verbs the registry's rules
+    /// grant it, and says what it may do with a clone of itself: the clone sits beside it, so
+    /// it only messages it and its parent stops it.
+    #[test]
+    fn the_project_lead_card_lists_the_verbs_it_holds() {
+        let d = card("project_lead").directive;
+        let intro = d.lines().find(|l| l.contains("Your tools are")).unwrap();
+        let g = rule("project_lead");
+        for (id, grant) in [
+            ("github", "github"),
+            ("bundles", "bundles"),
+            ("tasks", "bundle:task_registry.tools"),
+        ] {
+            let (_, list) = intro.split_once(&format!("`{id}` (")).expect(id);
+            let (list, _) = list.split_once(')').unwrap();
+            let named: BTreeSet<&str> = list.split('`').skip(1).step_by(2).collect();
+            let held: BTreeSet<&str> = g[grant]["call"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter_map(serde_json::Value::as_str)
+                .collect();
+            assert_eq!(named, held, "{id}");
+        }
+        let flow = section(&d, "The flow");
+        assert!(
+            flow.contains("A clone sits beside you, not under you")
+                && flow.contains("ask your parent to stop it"),
+            "{flow}"
+        );
+        // one rule on deletes: the asker deletes, here only when the user asks
+        assert!(section(&d, "How the system works")
+            .contains("a finished one you delete only when the user asks"));
+    }
+
+    /// Only the main lead holds the create line for a connector pair; every lead reads the
+    /// same card, so the section says whose it is and what a sub-lead does.
+    #[test]
+    fn the_lead_card_gives_the_connector_pair_to_the_main_lead_alone() {
+        let root = &rule("lead")["@root"];
+        assert!(
+            root.get("create").is_none(),
+            "a sub-lead makes no connector: {root}"
+        );
+        let d = card("lead").directive;
+        let s = section(&d, "One repo, one git and github pair (the main lead)");
+        assert!(
+            s.contains("A sub-lead holds no such line: it asks its parent"),
+            "{s}"
+        );
+    }
+
+    /// `create` answers `{id, bundle, status: "running"}` before the agent exists: the lead
+    /// sends the task once the registry's done message came.
+    #[test]
+    fn the_lead_sends_a_task_once_the_create_is_done() {
+        let d = card("lead").directive;
+        let s = section(&d, "Starting an agent");
+        let step = &s[s.find("2. Start it").unwrap()..s.find("3. After every").unwrap()];
+        assert!(
+            step.contains("answers at once with `id`, `bundle` and `status` `running`"),
+            "{step}"
+        );
+        let done = step
+            .find("`[bundles create done]`")
+            .expect("the done message");
+        assert!(done < step.find("kick it off").unwrap(), "{step}");
+        assert!(step.contains("`[bundles create error]`"), "{step}");
+    }
+
+    /// Base re-asks an answer with no call in it: every card that speaks of a call's form says so.
+    #[test]
+    fn the_leads_end_an_answer_with_a_call() {
+        for file in ["lead", "project_lead"] {
+            let d = card(file).directive;
+            let s = section(&d, "Rules, and why they hold");
+            assert!(
+                s.contains("an answer with no call in it is asked again")
+                    && s.contains("with the `done` call"),
+                "{file}: {s}"
+            );
+        }
+    }
+
+    /// A directive reaches a team on any product: it cites no ticket, and its blocker line is
+    /// the form alone.
+    #[test]
+    fn a_directive_cites_no_ticket_and_no_case_of_its_own() {
+        for (file, _) in ALL {
+            let d = card(file).directive;
+            for (at, _) in d.match_indices('#') {
+                assert!(
+                    !d[at + 1..].starts_with(|c: char| c.is_ascii_digit()),
+                    "{file} cites a ticket: {}",
+                    d[at..].lines().next().unwrap()
+                );
+            }
+            for (at, m) in d.match_indices("blocked: ") {
+                assert!(
+                    d[at + m.len()..].starts_with('<'),
+                    "{file}: a blocker's case"
+                );
+            }
+        }
+    }
+
+    /// A refused or malformed call is the agent's own to write again: the lead sends it the form
+    /// and never stops it or fails its task for that.
+    #[test]
+    fn the_lead_stops_no_agent_for_a_refused_call() {
+        let d = card("lead").directive;
+        let s = section(&d, "The cycle");
+        let at = s
+            .find("**Its calls are refused or malformed**")
+            .expect("the case of a refused call");
+        assert!(at < s.find("**It is off the rails**").unwrap());
+        let line = s[at..].lines().next().unwrap();
+        assert!(
+            line.contains("send it the correct form") && line.contains("never a reason to stop it"),
+            "{line}"
+        );
+        // a worker that repeats a refused call may still be generating: the check-in meets it first
+        let c = section(&d, "Check-ins");
+        let halt = &c[c.find("one that loops").expect("the check-in's halt")..];
+        let halt = &halt[..halt.find("you halt (`stop`)").unwrap()];
+        assert!(halt.contains("refused or malformed call"), "{halt}");
     }
 }

@@ -43,7 +43,7 @@ record:
 
     A blocker is a reason you cannot go on that is not the task's: a tool the task needs is missing, a credential is refused, a tool fails without a word, your home or work folder is not what the task expects. Only the person can fix it, and your lead relays it to them, so report it the moment you meet it, not at the end:
 
-    - send your parent one message whose first line is `blocked: <what> — <why> — <what would unblock it>` (for example `blocked: esbuild is not installed — the worktree has no esbuild and no Go to build it — esbuild on the sandbox PATH`), then
+    - send your parent one message whose first line is `blocked: <what> — <why> — <what would unblock it>`, then
     - end your pass with the `done` call. Your parent answers when the blocker is gone, or hands you other work.
 
     A failing test, a bug or a wrong guess of yours is the task's own work, not a blocker.

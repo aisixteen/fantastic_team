@@ -77,7 +77,7 @@ The issue's body.
 A ProjectV2 node id to add it to.
 
 @@ verb.issue_state
-Open or close an issue; closing an `epic` issue needs sender maintainer. Returns {repo, number, state}.
+Open or close an issue; one labelled `epic` is not closed here, the maintainer closes it on GitHub. Returns {repo, number, state}.
 
 @@ verb.issue_state.repo
 The repository, `owner/name`, on the connector's allowlist.
@@ -93,9 +93,6 @@ Reopen.
 
 @@ verb.issue_state.state.oneOf1
 Close.
-
-@@ verb.issue_state.sender
-Who asked; `maintainer` may close an epic.
 
 @@ verb.issue_view
 One issue with its comments. Returns {repo, number, title, state, labels, body, comments}.

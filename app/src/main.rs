@@ -8,7 +8,7 @@ fn fail(msg: &str) -> ! {
 }
 
 /// The command line: `--port` and `--dir`; a bad one exits with 2.
-fn parse_args() -> (PathBuf, u16) {
+fn parse_args() -> (PathBuf, Option<u16>) {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let opts = match parse(&args) {
         Ok(o) => o,

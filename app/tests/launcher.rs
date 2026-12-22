@@ -166,6 +166,32 @@ async fn the_app_serves_the_page_from_its_own_process_and_stop_leaves_nothing() 
     );
 }
 
+/// With no `--port`, a program already on the packaged port does not stop the app: the page is
+/// served on a free one.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_taken_packaged_port_gives_way_to_a_free_one() {
+    let _one = SERIAL.lock().await;
+    // held here, or by whoever holds it already
+    let _held = std::net::TcpListener::bind(("127.0.0.1", fantastic_team_app::DEFAULT_PORT));
+    let dir = tempfile::tempdir().unwrap();
+    let team = dir.path().join("team");
+    std::fs::create_dir_all(&team).unwrap();
+    let log = dir.path().join("start.log");
+    let mut a = app(&["--dir", team.to_str().unwrap()], &log);
+    let line = wait_line(&mut a, &log, "web UI at", Duration::from_secs(60));
+    let (port, path) = line
+        .as_deref()
+        .and_then(|l| l.split_once("http://127.0.0.1:"))
+        .and_then(|(_, at)| at.trim().split_once('/'))
+        .map(|(port, path)| (port.parse::<u16>().unwrap(), format!("/{path}")))
+        .unwrap_or_default();
+    let served = port != fantastic_team_app::DEFAULT_PORT && answers(port, &path).await;
+    interrupt(&a);
+    let code = exit_within(&mut a, Duration::from_secs(30));
+    assert!(served, "{line:?}");
+    assert_eq!(code, Some(0), "exits 0 on Ctrl-C");
+}
+
 #[test]
 fn a_bad_port_is_refused_with_exit_2_before_anything_starts() {
     let dir = tempfile::tempdir().unwrap();
