@@ -222,6 +222,31 @@ mod tests {
         }
     }
 
+    /// Every bundle a create line of the blueprint names is one the program ships.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_blueprints_create_lines_name_shipped_bundles_only() {
+        fn named(v: &Value, out: &mut std::collections::BTreeSet<String>) {
+            match v {
+                Value::Object(o) => {
+                    if let Some(what) = o.get("create").and_then(|c| c["what"].as_object()) {
+                        out.extend(what.keys().cloned());
+                    }
+                    o.values().for_each(|v| named(v, out));
+                }
+                Value::Array(a) => a.iter().for_each(|v| named(v, out)),
+                _ => {}
+            }
+        }
+        let mut names = std::collections::BTreeSet::new();
+        named(&declared(Path::new("/team")), &mut names);
+        assert!(names.contains("worker"), "{names:?}");
+        let dir = tempfile::TempDir::new().unwrap();
+        let k = boot_at(dir.path(), Seed::Team, &[], None).await;
+        names.retain(|n| k.bundles.get(n).is_none() && k.bundles.meta_record(n).is_none());
+        k.stop().await;
+        assert!(names.is_empty(), "not shipped: {names:?}");
+    }
+
     #[test]
     fn the_blueprint_fills_the_dirs_paths_and_the_workers_exec_record() {
         let dir = Path::new("/team");

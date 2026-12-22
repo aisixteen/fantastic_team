@@ -334,9 +334,6 @@ agents:
           team_cadencer.tools: {'*': '*'}
           ai_chat.tools: {'*': '*'}
           worker: {'*': '*'}
-          remote_worker: {'*': '*'}
-          sublead: {'*': '*'}
-          remote_sublead: {'*': '*'}
           scheduler.tools: {'*': '*'}
     lead: {update: [provider_id, model, call_form, post_system_prompt, can]}
     github: {update: [api_url, git, repos, directive, can]}
@@ -368,9 +365,6 @@ agents:
           team_cadencer.tools: {'*': '*'}
           ai_chat.tools: {'*': '*'}
           worker: {'*': '*'}
-          remote_worker: {'*': '*'}
-          sublead: {'*': '*'}
-          remote_sublead: {'*': '*'}
           scheduler.tools: {'*': '*'}
     lead: {update: [provider_id, model, call_form, post_system_prompt, can]}
     github: {update: [api_url, git, repos, directive, can]}
