@@ -1170,5 +1170,10 @@ mod tests {
             line.contains("send it the correct form") && line.contains("never a reason to stop it"),
             "{line}"
         );
+        // a worker that repeats a refused call may still be generating: the check-in meets it first
+        let c = section(&d, "Check-ins");
+        let halt = &c[c.find("one that loops").expect("the check-in's halt")..];
+        let halt = &halt[..halt.find("you halt (`stop`)").unwrap()];
+        assert!(halt.contains("refused or malformed call"), "{halt}");
     }
 }
