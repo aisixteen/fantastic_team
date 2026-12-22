@@ -1913,3 +1913,285 @@ mod repeat_after_a_kill {
         );
     }
 }
+
+/// Mount the reviews of pull request #7.
+async fn mock_reviews(gh: &MockServer, reviews: Value) {
+    Mock::given(method("GET"))
+        .and(path("/repos/acme/widgets/pulls/7/reviews"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(reviews))
+        .mount(gh)
+        .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refused_check_read_does_not_stop_pr_status_or_merge() {
+    let f = fx(json!({})).await;
+    Mock::given(method("GET"))
+        .and(path("/repos/acme/widgets/commits/abc/check-runs"))
+        .respond_with(
+            ResponseTemplate::new(403).set_body_json(
+                json!({"message": "Resource not accessible by personal access token"}),
+            ),
+        )
+        .with_priority(1)
+        .mount(&f.gh)
+        .await;
+    merge_setup(
+        &f,
+        false,
+        "trunk",
+        green(),
+        200,
+        json!({"merged": true, "sha": "m1"}),
+    )
+    .await;
+    mock_reviews(
+        &f.gh,
+        json!([{"user": {"login": "rev"}, "state": "APPROVED"}]),
+    )
+    .await;
+    let s = f
+        .call(json!({"type": "pr_status", "repo": "acme/widgets", "number": 7}))
+        .await;
+    assert_eq!(s["state"], "open", "{s}");
+    assert_eq!(s["review_state"], "approved", "{s}");
+    let m = f
+        .call(json!({"type": "merge", "repo": "acme/widgets", "number": 7}))
+        .await;
+    assert_eq!(m["merged"], true, "{m}");
+    // null, never "none" or an empty list: the checks were not read
+    for (r, key) in [
+        (&s, "checks"),
+        (&s, "checks_summary"),
+        (&m, "checks_summary"),
+        (&m, "not_passed"),
+    ] {
+        assert_eq!(r.get(key), Some(&Value::Null), "{key}: {r}");
+    }
+}
+
+/// Mount pull request #7 of acme/widgets as GitHub answers it.
+async fn mock_pr(gh: &MockServer, pr: Value) {
+    Mock::given(method("GET"))
+        .and(path("/repos/acme/widgets/pulls/7"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(pr))
+        .with_priority(1)
+        .mount(gh)
+        .await;
+}
+
+/// Mount `p` as a list of two pages: `first` (100 entries) and `second`.
+async fn mock_pages(gh: &MockServer, p: &str, first: Value, second: Value) {
+    Mock::given(method("GET"))
+        .and(path(p))
+        .and(query_param("page", "2"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(second))
+        .with_priority(1)
+        .mount(gh)
+        .await;
+    Mock::given(method("GET"))
+        .and(path(p))
+        .respond_with(ResponseTemplate::new(200).set_body_json(first))
+        .with_priority(2)
+        .mount(gh)
+        .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_list_of_more_than_one_page_is_read_whole() {
+    let f = fx(json!({})).await;
+    mock_app(&f.gh).await;
+    let hundred = |v: Value| Value::Array(vec![v; 100]);
+    let base = "/repos/acme/widgets";
+    // pull requests count in GitHub's page of issues: a page of them holds no issue
+    mock_pages(
+        &f.gh,
+        &format!("{base}/issues"),
+        hundred(json!({"number": 9, "title": "pr", "pull_request": {}})),
+        json!([{"number": 1, "title": "the oldest", "state": "open", "labels": []}]),
+    )
+    .await;
+    Mock::given(method("GET"))
+        .and(path(format!("{base}/issues/3")))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"title": "t"})))
+        .mount(&f.gh)
+        .await;
+    mock_pages(
+        &f.gh,
+        &format!("{base}/issues/3/comments"),
+        hundred(json!({"id": 1, "body": "old"})),
+        json!([{"id": 2, "body": "the newest", "html_url": "https://x/2",
+                "created_at": "2020-01-01T00:00:00Z", "performed_via_github_app": {"id": 12345}}]),
+    )
+    .await;
+    mock_pages(
+        &f.gh,
+        &format!("{base}/issues/3/events"),
+        hundred(json!({"event": "mentioned"})),
+        json!([{"event": "labeled", "label": {"name": "ready"}}]),
+    )
+    .await;
+    mock_pr(&f.gh, json!({"state": "open", "head": {"sha": "abc"}})).await;
+    mock_pages(
+        &f.gh,
+        &format!("{base}/commits/abc/check-runs"),
+        json!({"check_runs": hundred(json!({"name": "a", "status": "completed", "conclusion": "success"}))}),
+        json!({"check_runs": [{"name": "z", "status": "completed", "conclusion": "failure"}]}),
+    )
+    .await;
+    mock_pages(
+        &f.gh,
+        &format!("{base}/pulls/7/reviews"),
+        hundred(json!({"user": {"login": "a"}, "state": "COMMENTED"})),
+        json!([{"user": {"login": "b"}, "state": "CHANGES_REQUESTED"}]),
+    )
+    .await;
+
+    let ask = |verb: &str, more: Value| {
+        let mut p = json!({"type": verb, "repo": "acme/widgets"});
+        for (k, v) in more.as_object().unwrap() {
+            p[k] = v.clone();
+        }
+        p
+    };
+    let issues = f.call(ask("issues", json!({}))).await;
+    let view = f.call(ask("issue_view", json!({"number": 3}))).await;
+    let events = f.call(ask("label_events", json!({"number": 3}))).await;
+    let status = f.call(ask("pr_status", json!({"number": 7}))).await;
+    let again = f
+        .call(ask("comment", json!({"number": 3, "body": "the newest"})))
+        .await;
+    assert_eq!(
+        json!({
+            "issues": issues["issues"][0]["number"],
+            "comments": view["comments"].as_array().map(Vec::len),
+            "newest": view["comments"][100]["body"],
+            "events": events["events"][0]["label"],
+            "checks": status["checks_summary"],
+            "reviews": status["review_state"],
+            "comment answered": again["comment_id"],
+        }),
+        json!({
+            "issues": 1, "comments": 101, "newest": "the newest", "events": "ready",
+            "checks": "failure", "reviews": "changes_requested", "comment answered": 2,
+        })
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn push_refuses_a_remote_git_would_rewrite_before_a_token_is_made() {
+    let f = fx(json!({})).await;
+    mock_app(&f.gh).await;
+    let (forge, other) = (forge().await, forge().await);
+    setup(&f, &format!("{}/acme/widgets.git", forge.uri())).await;
+    sh_git(
+        &f.tmp.path().join("repo"),
+        &[
+            "config",
+            &format!("url.{}/.pushInsteadOf", other.uri()),
+            &format!("{}/", forge.uri()),
+        ],
+    );
+    let r = f
+        .call(json!({"type": "push", "path": "w", "branch": "work/gh"}))
+        .await;
+    assert!(
+        other.received_requests().await.unwrap().is_empty(),
+        "the push went to the other address: {r}"
+    );
+    assert!(r["error"].as_str().unwrap().contains("insteadOf"), "{r}");
+    assert!(
+        f.gh.received_requests().await.unwrap().is_empty(),
+        "a token was made"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_success_whose_body_is_cut_or_not_json_is_an_error() {
+    use std::io::{Read, Write};
+    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", l.local_addr().unwrap());
+    let served = std::thread::spawn(move || {
+        // the first answer ends before its length, the second is whole and not JSON
+        for body in [
+            "Content-Length: 50\r\n\r\n[{\"number\"",
+            "Content-Length: 6\r\n\r\n<html>",
+        ] {
+            let (mut s, _) = l.accept().unwrap();
+            let _ = s.read(&mut [0u8; 4096]).unwrap();
+            write!(s, "HTTP/1.1 200 OK\r\nConnection: close\r\n{body}").unwrap();
+        }
+    });
+    let cfg = GithubConnectorBundle::cfg(json!({"api_url": base}).as_object().unwrap());
+    let api = crate::api::Api::new(&cfg);
+    for what in ["cut", "not JSON"] {
+        let r = api
+            .call("issues", reqwest::Method::GET, "/x", &[], "tok", None)
+            .await;
+        let (_, e) = r.expect_err(what);
+        assert_eq!(e["transport"], true, "{what}: {e}");
+    }
+    served.join().unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_merged_pull_request_is_told_from_a_closed_one() {
+    let f = fx(json!({})).await;
+    merge_setup(&f, false, "trunk", green(), 405, json!({"message": "no"})).await;
+    mock_reviews(&f.gh, json!([])).await;
+    let closed = json!({"state": "closed", "merged": false, "base": {"ref": "trunk"}, "head": {"sha": "abc"}});
+    let mut merged = closed.clone();
+    merged["merged"] = json!(true);
+    merged["merge_commit_sha"] = json!("m1");
+    mock_pr(&f.gh, merged).await;
+    let ask = |verb: &str| json!({"type": verb, "repo": "acme/widgets", "number": 7});
+    let s = f.call(ask("pr_status")).await;
+    assert_eq!(s["state"], "merged", "{s}");
+    let m = f.call(ask("merge")).await;
+    assert_eq!(
+        m,
+        json!({"merged": true, "sha": "m1", "number": 7, "checks_summary": "success", "not_passed": []})
+    );
+    assert!(requests_to(&f.gh, "/repos/acme/widgets/pulls/7/merge")
+        .await
+        .is_empty());
+
+    // closed without a merge stays closed, and is not merged
+    let g = fx(json!({})).await;
+    merge_setup(&g, false, "trunk", green(), 405, json!({"message": "no"})).await;
+    mock_reviews(&g.gh, json!([])).await;
+    mock_pr(&g.gh, closed).await;
+    assert_eq!(g.call(ask("pr_status")).await["state"], "closed");
+    let m = g.call(ask("merge")).await;
+    assert!(m["error"].as_str().unwrap().contains("not open"), "{m}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_later_remark_keeps_the_reviewers_verdict() {
+    let f = fx(json!({})).await;
+    merge_setup(&f, false, "trunk", green(), 200, json!({})).await;
+    let review = |who: &str, state: &str| json!({"user": {"login": who}, "state": state});
+    mock_reviews(
+        &f.gh,
+        json!([
+            review("ann", "CHANGES_REQUESTED"),
+            review("bob", "APPROVED"),
+            review("ann", "COMMENTED"),
+            review("bob", "COMMENTED"),
+            review("cat", "COMMENTED")
+        ]),
+    )
+    .await;
+    let r = f
+        .call(json!({"type": "pr_status", "repo": "acme/widgets", "number": 7}))
+        .await;
+    assert_eq!(r["review_state"], "changes_requested", "{r}");
+    assert_eq!(
+        r["reviews"],
+        json!([
+            {"author": "ann", "state": "CHANGES_REQUESTED"},
+            {"author": "bob", "state": "APPROVED"},
+            {"author": "cat", "state": "COMMENTED"}
+        ])
+    );
+}

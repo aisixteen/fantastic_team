@@ -1,6 +1,6 @@
 id: kill_mid_commit_worktree
 group: task
-title: 'A commit and a worktree_add cut by a kill -9: after the restart the git agent repairs the stale locks and the half-made worktree, and every refusal names its cause'
+title: 'A commit and a worktree_add cut by a kill -9: after the restart the git agent repairs the stale locks and the half-made worktree, whose branch opens again, and every refusal names its cause'
 runner: probe.rs
 runtimes: [rust]
 costs: free

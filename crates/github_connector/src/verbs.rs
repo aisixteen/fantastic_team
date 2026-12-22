@@ -154,7 +154,7 @@ pub struct LabelEvents {
     pub number: u64,
 }
 
-/// Comment on an issue or pull request; a comment with the same body this credential made there in the last hour is answered instead of a second one. Returns {repo, number, comment_id, url}.
+/// Comment on an issue or pull request; a comment with the same body this credential made there before the team last started, however old, is answered and nothing is posted; one made since is not looked at. Returns {repo, number, comment_id, url}.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Comment {
@@ -187,7 +187,7 @@ pub struct Label {
     pub remove: Option<Vec<String>>,
 }
 
-/// A pull request's state, checks and reviews. Returns {repo, number, state, draft, head_sha, checks, checks_summary, reviews, review_state}.
+/// A pull request's state (open, closed without a merge, or merged), checks and reviews. Returns {repo, number, state, draft, head_sha, checks, checks_summary, reviews, review_state}; `checks` and `checks_summary` are null when the credential may not read them.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PrStatus {
@@ -224,7 +224,7 @@ fn squash() -> MergeMethod {
     MergeMethod::Squash
 }
 
-/// Merge a pull request, never by rebase: refuses unless it is open and targets the default branch; the checks on the head commit (none, pending, red or green) do not stop it and are named in the reply; a draft is made ready first. Returns {merged, sha, number, checks_summary (none|pending|failure|success), not_passed (each check that did not pass, as "name (state)")}.
+/// Merge a pull request, never by rebase: refuses unless it is open and targets the default branch, and answers one merged already with its merge; the checks on the head commit (none, pending, red or green) do not stop it and are named in the reply; a draft is made ready first. Returns {merged, sha, number, checks_summary (none|pending|failure|success), not_passed (each check that did not pass, as "name (state)")}; both are null when the credential may not read the checks.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Merge {
@@ -296,7 +296,7 @@ pub struct IssueEdit {
     pub new: String,
 }
 
-/// Open an issue as the app; with `project`, also add it to that board. An issue with the same title this credential opened in the last hour is answered instead of a second one. Returns {repo, number, url, added_to_board}.
+/// Open an issue as the app; with `project`, also add it to that board. An issue with the same title this credential opened before the team last started, open or closed, is answered and no new one is opened; one opened since is not looked at. Returns {repo, number, url, added_to_board}.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct IssueCreate {

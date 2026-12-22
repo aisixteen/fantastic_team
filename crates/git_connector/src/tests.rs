@@ -691,3 +691,38 @@ async fn a_lock_made_after_boot_is_left_alone() {
         .await;
     assert!(lock.exists());
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_removed_worktrees_branch_is_opened_again_with_its_commits() {
+    let f = fx(json!({}), None).await;
+    let add = |path: &str, branch: &str| json!({"type": "worktree_add", "path": path, "branch": branch, "base": "origin/main"});
+    f.call(add("w1", "work/one")).await;
+    std::fs::write(f.ws.join("w1").join("a.txt"), "a\n").unwrap();
+    let c = f
+        .call(json!({"type": "commit", "path": "w1", "message": "a"}))
+        .await;
+    // held by a worktree, the branch is not opened a second time
+    let held = f.call(add("w2", "work/one")).await;
+    assert!(
+        held["error"].as_str().unwrap().contains("work/one"),
+        "{held}"
+    );
+    f.call(json!({"type": "worktree_remove", "path": "w1"}))
+        .await;
+    let r = f.call(add("w1", "work/one")).await;
+    assert_eq!(r["created"], true, "{r}");
+    assert_eq!(r["base"], Value::Null, "the base was not used: {r}");
+    let w1 = f.ws.join("w1");
+    assert_eq!(sh_git(&w1, &["rev-parse", "HEAD"]), c["commit"], "{c}");
+    assert_eq!(
+        sh_git(&w1, &["rev-parse", "--abbrev-ref", "HEAD"]),
+        "work/one"
+    );
+    // the default branch is never opened, held by a checkout or not
+    sh_git(&f.repo, &["checkout", "--detach"]);
+    let main = f.call(add("w3", "main")).await;
+    assert!(
+        main["error"].as_str().unwrap().contains("already exists"),
+        "{main}"
+    );
+}

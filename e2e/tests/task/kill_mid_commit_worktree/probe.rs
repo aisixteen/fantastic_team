@@ -1,5 +1,5 @@
 //! A commit and a `worktree_add` cut by a kill -9 (team #450): after the restart the git agent
-//! repairs the stale locks and the half-made worktree, and every refusal names its cause.
+//! repairs the stale locks and the half-made worktree, whose branch opens again, and every refusal names its cause.
 
 use fantastic_team_e2e::prelude::*;
 use std::path::Path;
@@ -82,15 +82,15 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     let (_, log, _) = cli::git(&clone, &["log", "--format=%s", "team/issue-1"]);
     v.check("the work branch holds the commit", log.lines().next() == Some("Add greeting.txt (#1)"), cut(&log, 300));
     let (_, list, _) = cli::git(&clone, &["worktree", "list", "--porcelain"]);
-    v.check("the half-made worktree was pruned", !list.contains(&half_s) && !clone.join(".git").join("worktrees").join("half").exists(), cut(&list, 600));
+    v.check("the half-made worktree's dead entry was pruned: the one listed there is whole", list.contains(&half_s) && !list.contains("prunable"), cut(&list, 600));
     v.check(
         "the repeated worktree_add of work/wt/one is refused by name: the path already exists",
         reply(1).contains("already exists") && reply(1).contains("one"),
         cut(&reply(1), 400),
     );
     v.check(
-        "the worktree_add of the pruned work/wt/half is refused by name: its branch already exists",
-        reply(2).contains("team/half") && reply(2).contains("already exists"),
+        "the worktree_add of the pruned work/wt/half opens it again on its branch",
+        reply(2).contains("team/half") && reply(2).contains("\"created\":true") && half.is_dir(),
         cut(&reply(2), 400),
     );
 

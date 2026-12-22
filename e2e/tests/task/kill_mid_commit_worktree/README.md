@@ -12,9 +12,8 @@ work and makes both worktrees again. Last, the probe lays a lock after the boot 
 the lead commits once more.
 
 Asserts: the commit after the restart goes through and lands on `team/issue-1`; both stale locks
-are gone; the half-made worktree is pruned; the repeated `worktree_add` of `work/wt/one` is refused
-naming the path that already exists, and the one of `work/wt/half` naming the branch that already
-exists; the lock made after the boot is left in place, the commit it blocks is refused with a
+are gone; the half-made worktree's dead entry is pruned; the repeated `worktree_add` of `work/wt/one` is refused
+naming the path that already exists, and the one of `work/wt/half` opens it again on its branch; the lock made after the boot is left in place, the commit it blocks is refused with a
 reply that names `index.lock`, and no commit is made past it.
 
 The repair is the git connector's (#485, `crates/git_connector/src/git.rs::repair`); its units

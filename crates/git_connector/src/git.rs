@@ -35,11 +35,12 @@ pub(crate) const HELPER: &str = r#"credential.helper=!f() { test "$1" = get || e
 
 const PLAIN_HTTP: &str = "team_git: credentials are sent only over https (or http to 127.0.0.1, ::1 or localhost) — refused";
 const FORCE: &str = "team_git push: a force push is never made — push a new branch name instead";
-const REWRITES: &str = "git connector: the repository rewrites its remote URL (insteadOf), refusing to send credentials";
+/// Refusal text: a rewrite rule could send the request elsewhere.
+pub const REWRITES: &str = "git connector: the repository rewrites its remote URL (insteadOf), refusing to send credentials";
 
 /// True when a `url.<x>.insteadOf` or `url.<x>.pushInsteadOf` rule in `dir`
 /// matches `url` as a prefix, so git could send the request elsewhere.
-pub(crate) async fn rewrites_url(dir: &Path, url: &str) -> bool {
+pub async fn rewrites_url(dir: &Path, url: &str) -> bool {
     let Some(out) = plain(
         dir,
         &["config", "--get-regexp", "^url\\..*\\.(push)?insteadof$"],
@@ -404,7 +405,12 @@ pub(crate) async fn repair(cfg: &Cfg) {
     .await;
 }
 
-/// Make a worktree `path` on `branch` from `base`.
+/// The default branch, `main` or `master`: never pushed, and never opened by `worktree_add` when it exists.
+fn protected(cfg: &Cfg, branch: &str) -> bool {
+    branch == cfg.default_branch.as_str() || branch == "main" || branch == "master"
+}
+
+/// Make a worktree `path` on `branch`: a new one from `base`, or the one there is.
 pub(crate) async fn worktree_add(cfg: &Cfg, a: &WorktreeAdd) -> Result<Value, Value> {
     const V: &str = "worktree_add";
     let raw = a.path.as_str();
@@ -428,15 +434,19 @@ pub(crate) async fn worktree_add(cfg: &Cfg, a: &WorktreeAdd) -> Result<Value, Va
     repair(cfg).await;
     check_branch(cfg, V, branch).await?;
     let target = s(&path);
-    run(
-        cfg,
-        &cfg.repo_dir,
-        &[],
-        &["worktree", "add", "-b", branch, target.as_str(), base],
-        None,
-        V,
-    )
-    .await?;
+    // A branch that is there already is a task's whose worktree was removed: it is opened as it
+    // stands. The default branch never is: git refuses to make it a second time.
+    let head = format!("refs/heads/{branch}");
+    let exists = !protected(cfg, branch)
+        && plain(&cfg.repo_dir, &["show-ref", "--verify", &head])
+            .await
+            .is_some();
+    let args: &[&str] = if exists {
+        &["worktree", "add", &target, branch]
+    } else {
+        &["worktree", "add", "-b", branch, &target, base]
+    };
+    run(cfg, &cfg.repo_dir, &[], args, None, V).await?;
     // THE WORKTREE'S AUTHOR (#407): every commit made in it, the connector's or a
     // `git commit` in an agent's shell, carries the record's author; the repo's
     // own checkout and every other directory keep theirs
@@ -462,6 +472,7 @@ pub(crate) async fn worktree_add(cfg: &Cfg, a: &WorktreeAdd) -> Result<Value, Va
             .await?;
         }
     }
+    let base = (!exists).then_some(base);
     Ok(json!({"path": target, "branch": branch, "base": base, "created": true}))
 }
 
@@ -560,7 +571,7 @@ pub async fn check_push(cfg: &Cfg, a: &Push) -> Result<(String, PathBuf), Value>
             json!(branch),
         ));
     }
-    if branch == cfg.default_branch.as_str() || branch == "main" || branch == "master" {
+    if protected(cfg, branch) {
         return Err(bad(
             format!("team_git push: `{branch}` is a protected branch (the default branch, main or master) — push a work branch instead"),
             "branch",
