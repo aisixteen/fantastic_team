@@ -47,11 +47,11 @@ export function answers(reply) {
   return !!reply && typeof reply === "object" && !reply.error;
 }
 // the kinds and their cards are the registry's reflect (`bundles`), their lines its `rules`: the
-// kinds by name, each with its card
+// kinds by name, each with its card; a row with an `error` is a bundle that failed to load, no kind
 export function kindsOf(reply) {
-  var byName = {};
-  (reply && Array.isArray(reply.bundles) ? reply.bundles : []).forEach(function (b) { var c = cardOf(b, reply.rules); if (c.name) byName[c.name] = c; });
-  return { bundles: Object.keys(byName).map(function (n) { return { name: n, purpose: byName[n].purpose }; }), errors: [], cards: byName };
+  var byName = {}, errors = [];
+  (reply && Array.isArray(reply.bundles) ? reply.bundles : []).forEach(function (b) { if (b && b.error) { errors.push(b); return; } var c = cardOf(b, reply.rules); if (c.name) byName[c.name] = c; });
+  return { bundles: Object.keys(byName).map(function (n) { return { name: n, purpose: byName[n].purpose }; }), errors: errors, cards: byName };
 }
 
 export class BundlesVM extends ViewModel {

@@ -62,7 +62,6 @@ pub mod record;
 pub mod verbs;
 
 use async_trait::async_trait;
-use cards::Card;
 use fantastic_bundle::quote_str;
 use fantastic_kernel::bundle::{BundleError, Handler, Reply};
 use fantastic_kernel::refusal;
@@ -221,15 +220,18 @@ fn ledger(kernel: &Kernel) -> Value {
     json!(out)
 }
 
-/// The cards, and the bundles that failed to load (their errors).
-fn cards_of(kernel: &Kernel) -> (Vec<Card>, Vec<String>) {
-    let errors = kernel
+/// The folder bundles that failed to load, each `{name, error}` as base's catalog says it: its
+/// own row's `error`, or the `folder_error` of the kernel's own bundle that stays live in its place.
+fn failed_bundles(kernel: &Kernel) -> Vec<Value> {
+    kernel
         .bundles
         .folder_rows()
         .iter()
-        .filter_map(|r| r.get("error").and_then(Value::as_str).map(str::to_string))
-        .collect();
-    (cards::of(kernel), errors)
+        .filter_map(|r| {
+            let error = r.get("error").or_else(|| r.get("folder_error"))?;
+            Some(json!({"name": r["name"], "error": error}))
+        })
+        .collect()
 }
 
 // ── the bundle ──────────────────────────────────────────────────────
@@ -292,8 +294,7 @@ impl Handler for AgenticResourcesBundle {
                     .and_then(|a| kernel.resolve_target(a.as_str()))
                     .and_then(|a| a.handler_module.clone())
                     .and_then(|b| rules.create.get(&b).and_then(Value::as_array).cloned());
-                let names: Vec<Value> = cards_of(kernel)
-                    .0
+                let mut names: Vec<Value> = cards::of(kernel)
                     .into_iter()
                     .filter(|c| {
                         mine.as_ref()
@@ -309,6 +310,10 @@ impl Handler for AgenticResourcesBundle {
                         card
                     })
                     .collect();
+                // why a bundle is missing, or not the folder's own, is for the page too
+                if mine.is_none() {
+                    names.extend(failed_bundles(kernel));
+                }
                 let meta = kernel
                     .resolve_target(agent_id.as_str())
                     .map(|a| a.record().meta)
@@ -369,7 +374,7 @@ where
     F: FnOnce(Value) -> Fut + Send + 'static,
     Fut: std::future::Future<Output = ()> + Send + 'static,
 {
-    let (cards, _) = cards_of(kernel);
+    let cards = cards::of(kernel);
     let caller = current_origin();
     let fresh = match a {
         verbs::Create::Cloned(c) => {

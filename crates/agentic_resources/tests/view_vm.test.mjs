@@ -43,6 +43,16 @@ test("an answer: the named kinds, the first one shown with its card, its lines t
   assert.deepEqual(vm.errors.value, []);
 });
 
+test("a bundle that failed to load is an error with its text, and no kind", async () => {
+  const failed = [{ name: "bad", error: "bad: no base" }, { name: "lead", error: "lead: no base" }];
+  const { vm } = make({ replies: { reflect: { ...REFLECT, bundles: [...REFLECT.bundles, ...failed] } } });
+  await flush();
+  assert.deepEqual(vm.rows.value.map((r) => r.name), ["worker", "lead"]);
+  assert.deepEqual(vm.errors.value, failed);
+  vm.pick("lead");
+  assert.equal(vm.card.value.directive, "lead", "the live bundle of that name keeps its card");
+});
+
 test("a kind picked shows its card; a kind no longer listed falls back to the first", async () => {
   let reflect = REFLECT;
   const { kernel, vm } = make({ replies: { reflect: () => structuredClone(reflect) } });
