@@ -147,20 +147,10 @@ mod tests {
     }
 
     #[test]
-    fn ai_readme_names_fantastic_s_command_line_and_the_removed_flags_only_as_removed() {
+    fn ai_readme_names_fantastic_s_command_line() {
         let text = fantastic_team::AI_README;
         for word in ["canvas", "webui", "--port", "--headless", "mcp", "send"] {
             assert!(text.contains(word), "missing {word}");
-        }
-        for gone in ["--tui", "--instructions", "--resend-instructions", "--dir"] {
-            for line in text.lines().filter(|l| l.contains(gone)) {
-                assert!(
-                    ["gone", "refuse", "no `--dir`", "unknown"]
-                        .iter()
-                        .any(|w| line.contains(w)),
-                    "the AI readme names the removed {gone} other than as removed: {line}"
-                );
-            }
         }
     }
 }

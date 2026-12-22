@@ -9,5 +9,5 @@ no_progress_seconds: 600
 timeout: 3600
 plug: vllm
 setup: cli_base provider_{{provider_shape}} lead_create_gpu_ssh
-exclusive: true  # the one shared vLLM server (the RTX 6000): its capacity is the limit, not the cores; runs alone after the lanes
+exclusive: true  # the one shared model server: runs alone after the lanes
 hard_stop_minutes: 62

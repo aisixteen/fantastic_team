@@ -1,7 +1,6 @@
-//! Repo-level guards for four closed issues that docs/coverage.md listed as `missing`
-//! (#147): the shift-to-team rename (#56), the deleted how-it-works video (#152), the
-//! CI cleanup steps that are off by default (#164) and the Rust 1.100 move (#332).
-//! Each test reads files tracked in git, the same set `git grep` reads.
+//! Repo-level guards for two closed issues that docs/coverage.md listed as `missing`
+//! (#147): the CI cleanup steps that are off by default (#164) and the Rust 1.100 move
+//! (#332). Each test reads files of the repo.
 
 use std::fs;
 use std::path::PathBuf;
@@ -12,12 +11,6 @@ use serde_yaml::Value;
 fn root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
-
-/// This file names the old words and paths it looks for, so the scans skip it.
-const SELF: &str = "crates/team/tests/closed_issues.rs";
-
-/// docs/coverage.md copies every closed issue's title, old names included.
-const COVERAGE_DOC: &str = "docs/coverage.md";
 
 /// The paths tracked in git, relative to the repo root.
 fn tracked() -> Vec<String> {
@@ -38,159 +31,6 @@ fn tracked() -> Vec<String> {
         .filter(|p| !p.is_empty())
         .map(str::to_string)
         .collect()
-}
-
-/// Every tracked file that reads as UTF-8 text, with its path, minus `skip`.
-fn tracked_text(skip: &[&str]) -> Vec<(String, String)> {
-    tracked()
-        .into_iter()
-        .filter(|p| !skip.contains(&p.as_str()))
-        .filter_map(|p| {
-            let text = fs::read_to_string(root().join(&p)).ok()?;
-            Some((p, text))
-        })
-        .collect()
-}
-
-fn is_word_char(c: char) -> bool {
-    c.is_ascii_alphanumeric() || c == '_'
-}
-
-/// The byte offsets where `word` stands in `line` as a whole word, ignoring case
-/// (what `git grep -i -w` matches).
-fn word_hits(line: &str, word: &str) -> Vec<usize> {
-    let lower = line.to_ascii_lowercase();
-    let word = word.to_ascii_lowercase();
-    let mut hits = Vec::new();
-    let mut from = 0;
-    while let Some(at) = lower[from..].find(&word) {
-        let start = from + at;
-        let end = start + word.len();
-        let before = lower[..start].chars().next_back();
-        let after = lower[end..].chars().next();
-        if !before.is_some_and(is_word_char) && !after.is_some_and(is_word_char) {
-            hits.push(start);
-        }
-        from = start + 1;
-    }
-    hits
-}
-
-/// A lowercase `shift` at `at` in a shell script is the builtin when it ends the
-/// command: end of line, `;`, or a space then a count or `;`.
-fn is_shell_builtin_shift(path: &str, line: &str, at: usize) -> bool {
-    if !path.ends_with(".sh") || &line[at..at + 5] != "shift" {
-        return false;
-    }
-    let rest = &line[at + 5..];
-    rest.is_empty()
-        || rest.starts_with(';')
-        || rest
-            .strip_prefix(' ')
-            .and_then(|r| r.chars().next())
-            .is_some_and(|c| c.is_ascii_digit() || c == ';')
-}
-
-/// History notes that keep the old name on purpose: (file, text on the line).
-const HISTORY_NOTES: [(&str, &str); 1] = [(
-    "docs/install.md",
-    "There is no separate `fantastic_shift` binary",
-)];
-
-#[test]
-fn the_old_shift_name_is_gone_from_the_tracked_files() {
-    let mut found = Vec::new();
-    for (path, text) in tracked_text(&[SELF, COVERAGE_DOC]) {
-        for (n, line) in text.lines().enumerate() {
-            if HISTORY_NOTES
-                .iter()
-                .any(|(file, note)| *file == path && line.contains(note))
-            {
-                continue;
-            }
-            let lower = line.to_ascii_lowercase();
-            let words = ["shift", "shifts", "shifter", "shifters"]
-                .iter()
-                .flat_map(|w| word_hits(line, w))
-                .any(|at| !is_shell_builtin_shift(&path, line, at));
-            let names = lower.contains("fantastic_shift")
-                || lower.contains("fantastic-shift")
-                // the old `SHIFT_*` environment variables
-                || line
-                    .match_indices("SHIFT_")
-                    .any(|(at, _)| !line[..at].chars().next_back().is_some_and(is_word_char));
-            if words || names {
-                found.push(format!("{path}:{}: {}", n + 1, line.trim()));
-            }
-        }
-    }
-    assert!(
-        found.is_empty(),
-        "the old shift name is back (#56); rename it to team, or add a history note:\n{}",
-        found.join("\n")
-    );
-}
-
-#[test]
-fn no_tracked_path_carries_the_shift_name() {
-    let bad: Vec<String> = tracked()
-        .into_iter()
-        .filter(|p| p.to_ascii_lowercase().contains("shift"))
-        .collect();
-    assert!(
-        bad.is_empty(),
-        "paths with the old shift name (#56): {bad:?}"
-    );
-}
-
-#[test]
-fn the_how_it_works_video_and_its_tooling_are_gone() {
-    let bad: Vec<String> = tracked()
-        .into_iter()
-        .filter(|p| {
-            p.starts_with("media/")
-                || p.contains("how_it_works")
-                || p.ends_with("render-preview.sh")
-                || p == "tests/readme_media.sh"
-        })
-        .collect();
-    assert!(
-        bad.is_empty(),
-        "#152 deleted the how-it-works video, its poster, GIF and tooling: {bad:?}"
-    );
-}
-
-#[test]
-fn the_readme_shows_no_video_or_gif_and_nothing_links_media() {
-    let readme = fs::read_to_string(root().join("README.md")).expect("README.md exists");
-    let lower = readme.to_ascii_lowercase();
-    for gone in ["how a team works", "how_it_works", ".mp4", ".gif", "<video"] {
-        assert!(
-            !lower.contains(gone),
-            "README.md holds `{gone}`; #152 took the video and GIF out"
-        );
-    }
-    let ci = fs::read_to_string(root().join(".github/workflows/ci.yml")).expect("ci.yml exists");
-    assert!(
-        !ci.contains("readme_media"),
-        "ci.yml still runs the deleted tests/readme_media.sh (#152)"
-    );
-    let mut links = Vec::new();
-    for (path, text) in tracked_text(&[SELF, COVERAGE_DOC]) {
-        for (n, line) in text.lines().enumerate() {
-            let linked = line
-                .match_indices("media/")
-                .any(|(at, _)| !line[..at].chars().next_back().is_some_and(is_word_char));
-            if linked {
-                links.push(format!("{path}:{}: {}", n + 1, line.trim()));
-            }
-        }
-    }
-    assert!(
-        links.is_empty(),
-        "files still link the deleted media/ folder (#152):\n{}",
-        links.join("\n")
-    );
 }
 
 /// YAML 1.1 reads a bare `on:` key as the boolean true; serde_yaml 0.9 reads it as

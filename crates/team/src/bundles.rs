@@ -1,7 +1,7 @@
 //! The STOCK BUNDLES of the coder team, as EMBEDDED META BUNDLES over the AI agent
-//! (`base: ai_chat.tools`): each is its directive (`record.post_system_prompt`) and its
-//! lines (`record.can`, grant model v9), and names no provider and no model (the chat's own
-//! `provider_id` and `model`, set at create). Registered from here into the kernel's bundle
+//! (`base: ai_chat.tools`): each is its directive (`record.post_system_prompt`), and
+//! names no lines (the registry's `rules` give them), no provider and no model (the chat's
+//! own `provider_id` and `model`, set at create). Registered from here into the kernel's bundle
 //! registry, in RAM ([`register`]): nothing is written to a team's folder. A team's own
 //! `.fantastic/bundles/<name>/bundle.yaml` overrides a stock bundle of that name, or adds a
 //! new one; the bundles registry reads whatever meta bundles the kernel holds.

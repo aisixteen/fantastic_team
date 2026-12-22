@@ -2826,4 +2826,99 @@ mod tests {
         crate::peers::run(|n| beat_once(Arc::clone(&b), n)).await;
         assert_eq!(rows(), 3);
     }
+
+    /// The fake team's peers over the kernel's own store: a call on `memory` is a real call,
+    /// its reply told to the test too.
+    struct StorePeers {
+        team: Arc<BundlesPeers>,
+        store: KernelPeers,
+        replied: tokio::sync::mpsc::UnboundedSender<Value>,
+    }
+
+    impl Peers for StorePeers {
+        fn ask(&self, to: &str, p: Value, next: Then<Value>) -> Fut {
+            if to != "memory" {
+                return self.team.ask(to, p, next);
+            }
+            let replied = self.replied.clone();
+            self.store.ask(
+                to,
+                p,
+                then(move |r: Value| {
+                    let _ = replied.send(r.clone());
+                    next(r)
+                }),
+            )
+        }
+    }
+
+    /// The digest row goes through the real store and back: a cadencer started afresh on the
+    /// same store tells a lead only what changed since the last digest.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_restarted_cadencer_tells_only_what_changed_since_the_row_in_the_store() {
+        use fantastic_kernel::test_support::as_agent;
+        let guard = Duration::from_secs(30);
+        let dir = tempfile::TempDir::new().unwrap();
+        let kernel =
+            crate::test_boot::boot_at(dir.path(), crate::test_boot::Seed::Team, &[], None).await;
+        let k = kernel.kernel();
+        // the seeded cadencer's id: its record names the store and holds the line on it
+        let id = AgentId::from("cadencer");
+        let (replied, mut replies) = tokio::sync::mpsc::unbounded_channel();
+        let beat_on = |b: Arc<Mutex<Inner>>, tasks: Value| {
+            let team = BundlesPeers::new(json!({ "tasks": tasks }));
+            {
+                let mut g = b.lock().unwrap();
+                g.peers = Some(Arc::new(StorePeers {
+                    team: team.clone(),
+                    store: KernelPeers(k.clone()),
+                    replied: replied.clone(),
+                }));
+                g.store = Some("memory".into());
+                g.self_id = Some(AgentId::from("cad"));
+                g.has_ai = Some(every_ai());
+            }
+            async move {
+                as_agent("cadencer", crate::peers::run(|n| beat_once(b, n))).await;
+                team
+            }
+        };
+
+        let first = bundles_inner(BundlesPeers::new(json!({"tasks": []})));
+        let both = json!([running("t1", "w1", 5.0), running("t2", "w2", 5.0)]);
+        let told = beat_on(first, both).await.sent_to("pl").join("\n");
+        assert!(told.contains("w2:") && told.contains("w3:"), "{told}");
+        let wrote = tokio::time::timeout(guard, replies.recv()).await;
+        let wrote = wrote.expect("the store answers the append").unwrap();
+        assert!(wrote.get("error").is_none(), "{wrote}");
+
+        // the restart: a new bundle boots on the record and reads the row back on its own
+        let fresh = CadencerBundle::default();
+        let boot = <verbs::Call as fantastic_kernel::verbs::Parse>::parse(
+            "cadencer",
+            &json!({"type": "boot"}),
+            &[],
+        )
+        .unwrap();
+        as_agent("cadencer", fresh.handle(&id, boot, &k))
+            .await
+            .unwrap();
+        let state = fresh.state_of(&id);
+        tokio::time::timeout(guard, async {
+            while state.lock().unwrap().prev.is_empty() {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .expect("the row in the store is read back at boot");
+        // `t2` ended meanwhile
+        let team = beat_on(state, json!([running("t1", "w1", 5.0)])).await;
+        let told = team.sent_to("pl").join("\n");
+        assert!(told.contains("w2:"), "the change is told: {told}");
+        assert!(!told.contains("w3:") && !told.contains("sub:"), "{told}");
+        let sub = team.sent_to("sub").join("\n");
+        assert!(!sub.contains("w1:"), "{sub}");
+        fresh.on_delete(&id, &k).await.unwrap();
+        kernel.stop().await;
+    }
 }

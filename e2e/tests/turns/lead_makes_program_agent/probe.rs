@@ -17,29 +17,6 @@ fn token() -> String {
     format!("tok-{:x}-{}", n, std::process::id())
 }
 
-/// The lead's rows so far, WHOLE (`rows`, page by page; `history` keeps only a 120-character
-/// head).
-async fn lead_rows(t: &TeamCtx) -> Vec<Value> {
-    let mut out = Vec::new();
-    let mut after: Option<i64> = None;
-    loop {
-        let mut p = json!({"type": "rows", "limit": 200});
-        if let Some(a) = after {
-            p["after"] = json!(a);
-        }
-        let res = t.team().send_t(LEAD, p, 60.0).await;
-        let rows = res["result"]["rows"].as_array().cloned().unwrap_or_default();
-        if rows.is_empty() {
-            return out;
-        }
-        after = rows.last().and_then(|r| r["id"].as_i64());
-        out.extend(rows);
-        if after.is_none() {
-            return out;
-        }
-    }
-}
-
 /// The lead's own answers, each as its JSON text, lowercased.
 fn answers(rows: &[Value]) -> Vec<String> {
     rows.iter().filter(|r| r["role"] == "assistant").map(|r| r.to_string().to_lowercase()).collect()
@@ -89,7 +66,7 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     let end = fantastic_team_e2e::now() + WAIT_S;
     let mut answered = false;
     while fantastic_team_e2e::now() < end {
-        if answers(&lead_rows(t).await).iter().any(|a| a.contains(&digest)) {
+        if answers(&cli::whole_rows(t.team(), LEAD).await).iter().any(|a| a.contains(&digest)) {
             answered = true;
             break;
         }
@@ -105,7 +82,7 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
         .map(|c| (c[1].to_string(), c[2].to_string()))
         .collect();
     let agents = t.team().agents().await;
-    let rows = lead_rows(t).await;
+    let rows = cli::whole_rows(t.team(), LEAD).await;
     let progs = made(&rows);
     v.check("the lead got a program agent (py_agent)", !progs.is_empty(), format!("{progs:?}"));
     let direct: Vec<&(String, String)> = by_lead.iter().filter(|(a, verb)| a == "kernel_state" && verb == "create_agent").collect();

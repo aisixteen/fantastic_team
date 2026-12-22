@@ -16,8 +16,6 @@ carry the tier's `credentials` and are expected to fail their first turn, so `so
 the open bug, not this test. A run is not a regression for the suite until #467 is in the binary.
 
 Needs `VLLM_ENDPOINT`, `FANTASTIC_AI_MODEL`, `VLLM_KV_SLOTS` (1 or 2) and `VLLM_KV_OVERFLOW`; without one
-the test is `SKIP`. The shared GPU keeps at most 2 conversations live, so a lead, two sub-leads and two
-workers rotate through the slots (`VLLM_KV_OVERFLOW=evict`) or are refused (`reject`): see
-`e2e/README.md`, "The gpu tier".
+the test is `SKIP`. See `e2e/README.md`, "The gpu tier".
 
 Request knobs: the plug's knobs (`max_tokens`, sampling) are the shipped provider's (fantastic#632), set with its other fields; the CLI's leg sets the lead's `provider_id`, `model` and `call_form` (its shipped line), and a chat carries no knob.

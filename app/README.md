@@ -10,7 +10,7 @@ The window shows the team's web UI: fantastic's own canvas page, served by
 `fantastic_team webui` (`kernels | agents | canvas`, with the `fit | col |
 spatial` switch). A click on an agent shows it on the right. The task registry,
 the cadencer, the github connector and the bundles registry each draw there
-through their own renderer, which calls only its own agent (`web_call`). The
+through their own renderer, which calls only its own agent's verbs. The
 team keeps no page of its own.
 
 ## Build locally
