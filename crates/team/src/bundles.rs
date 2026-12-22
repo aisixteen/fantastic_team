@@ -1153,4 +1153,21 @@ mod tests {
             }
         }
     }
+
+    /// A refused or malformed call is the agent's own to write again: the lead sends it the form
+    /// and never stops it or fails its task for that.
+    #[test]
+    fn the_lead_stops_no_agent_for_a_refused_call() {
+        let d = card("lead").directive;
+        let s = section(&d, "The cycle");
+        let at = s
+            .find("**Its calls are refused or malformed**")
+            .expect("the case of a refused call");
+        assert!(at < s.find("**It is off the rails**").unwrap());
+        let line = s[at..].lines().next().unwrap();
+        assert!(
+            line.contains("send it the correct form") && line.contains("never a reason to stop it"),
+            "{line}"
+        );
+    }
 }
