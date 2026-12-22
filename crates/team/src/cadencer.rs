@@ -22,8 +22,9 @@
 //!
 //! THE DIGEST MEMORY (team #450). With a `memory_store_id` on its record (the field every
 //! record may carry) and its line on that store, the cadencer appends one row
-//! `{kind: "digest", tree, leads, at}` after every beat that built digests: the tree it
-//! compared against and the leads that got one, at that wall second. At boot it reads its last
+//! `{kind: "digest", tree, leads, at}` after a beat that built digests when the tree it
+//! compared changed (a beat that only asks an idle lead writes none): that
+//! tree and the leads that got one, at that wall second. At boot it reads its last
 //! such row back and takes the tree as the one the next beat compares against and `at` as
 //! those leads' last digest time, so the first digest after a restart carries only what changed
 //! since the last one sent. Without a store it keeps them in RAM only.
@@ -201,6 +202,15 @@ fn changed(now: &Node, prev: Option<&Node>) -> bool {
         None => true,
         Some(p) => p.state != now.state || p.task != now.task,
     }
+}
+
+/// Whether the next beat would find a change between `prev` and `now` ([`changed`], or an agent
+/// that is gone).
+fn tree_changed(now: &[Node], prev: &[Node]) -> bool {
+    now.len() != prev.len()
+        || now
+            .iter()
+            .any(|n| changed(n, prev.iter().find(|p| p.id == n.id)))
 }
 
 fn node_line(n: &Node) -> String {
@@ -871,8 +881,10 @@ fn beat_once(shared: Arc<Mutex<Inner>>, next: Then<()>) -> Fut {
                             g.tree = tree;
                             g.load = load;
                         }
+                        // only the last row is ever read: the same tree again adds nothing
+                        let moved = tree_changed(&g.tree, &g.prev);
                         let digests = beat(&mut g);
-                        if !digests.is_empty() {
+                        if moved && !digests.is_empty() {
                             if let (Some(store), Some(p)) = (g.store.clone(), g.peers.clone()) {
                                 let row = digest_row(
                                     &g.prev,
@@ -2737,5 +2749,37 @@ mod tests {
             .iter()
             .any(|(to, t)| to == "memory" && t == "append");
         assert!(appended, "{:?}", peers.asked.lock().unwrap());
+    }
+
+    /// A row is the tree the next beat compares against, so a beat that changed nothing of it
+    /// (the question to an idle lead alone) writes none.
+    #[tokio::test]
+    async fn a_beat_that_only_asks_an_idle_lead_appends_no_row() {
+        let peers = BundlesPeers::new(json!({"tasks": [running("t1", "w1", 5.0)]}));
+        let b = bundles_inner(peers.clone());
+        b.lock().unwrap().store = Some("memory".into());
+        let rows = || {
+            let asked = peers.asked.lock().unwrap();
+            let row = ("memory".to_string(), "append".to_string());
+            asked.iter().filter(|a| **a == row).count()
+        };
+        for _ in 0..3 {
+            crate::peers::run(|n| beat_once(Arc::clone(&b), n)).await;
+            // how long a task is held is no change
+            for n in &mut b.lock().unwrap().prev {
+                n.time_on_task_s += 60;
+            }
+        }
+        assert!(peers.sent_to("pl").len() == 3, "asked on every beat");
+        assert_eq!(rows(), 1, "the first tree, once");
+        // what a digest tells changed: the new tree is kept
+        b.lock().unwrap().prev[0].task = "t0".into();
+        crate::peers::run(|n| beat_once(Arc::clone(&b), n)).await;
+        assert_eq!(rows(), 2);
+        // an agent left: the row that still names it is no more the last
+        let gone = n("gone", Some("pl"), true, "idle");
+        b.lock().unwrap().prev.push(gone);
+        crate::peers::run(|n| beat_once(Arc::clone(&b), n)).await;
+        assert_eq!(rows(), 3);
     }
 }
