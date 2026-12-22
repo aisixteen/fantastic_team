@@ -210,10 +210,15 @@ pub async fn run(
         .stderr(Stdio::piped())
         .kill_on_drop(true);
 
-    let out = tokio::time::timeout(Duration::from_secs(cfg.timeout_s), cmd.output())
-        .await
-        .map_err(|_| json!({"error": format!("team_git {verb}: git timed out after {}s", cfg.timeout_s)}))?
-        .map_err(|e| json!({"error": redact(&format!("team_git {verb}: could not run git: {e}"), auth)}))?;
+    let out = match cfg.timeout_s {
+        Some(s) => tokio::time::timeout(Duration::from_secs(s), cmd.output())
+            .await
+            .map_err(|_| json!({"error": format!("team_git {verb}: git timed out after {s}s")}))?,
+        None => cmd.output().await,
+    }
+    .map_err(
+        |e| json!({"error": redact(&format!("team_git {verb}: could not run git: {e}"), auth)}),
+    )?;
 
     if !out.status.success() {
         let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();

@@ -749,3 +749,13 @@ async fn worktrees_opened_at_the_same_moment_all_carry_the_author() {
         );
     }
 }
+
+#[test]
+fn a_git_command_has_no_time_limit_unless_the_record_names_one() {
+    let limit = |meta: Value| {
+        let v = crate::record::RECORD.get(meta.as_object().unwrap(), "timeout_s");
+        v.and_then(|v| v.as_u64())
+    };
+    assert_eq!(limit(json!({})), None);
+    assert_eq!(limit(json!({"timeout_s": 900})), Some(900));
+}
