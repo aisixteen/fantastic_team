@@ -846,6 +846,58 @@ mod tests {
         kernel.stop().await;
     }
 
+    /// #482: the check-in the lead's card schedules, on the scheduler the registry makes it,
+    /// reaches the lead while `tasks` lists a running task, and not while none runs.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_cards_check_in_comes_only_while_a_task_runs() {
+        let (_dir, kernel, log) = build(None).await;
+        let sched = create_as(&kernel, LEAD, "scheduler.tools").await;
+        let card = bundles::parse_card(bundles::LEAD, "lead").unwrap();
+        let (_, mut call) = bundles::sends(&card.directive)
+            .into_iter()
+            .find(|(target, _)| target == "SCHEDULER")
+            .expect("the card's check-in call");
+        call["target"] = json!(LEAD);
+        call["payload"]["client_id"] = json!(LEAD);
+        call["interval_seconds"] = json!(1);
+        let w = AgentId::from("_t_check_ins");
+        let mut rx = kernel.ensure_inbox(&w);
+        let watched =
+            fantastic_kernel::send::as_operator(kernel.watch(&AgentId::from(sched.as_str()), w))
+                .await;
+        assert!(watched.is_none(), "{watched:?}");
+        let r = call_as(&kernel, LEAD, &sched, call).await;
+        assert!(r.get("error").is_none(), "{r}");
+        let fired = |item: &Value| item["type"] == "schedule_fired";
+        // two ticks with no running task: none fires
+        let end = tokio::time::Instant::now() + std::time::Duration::from_millis(2500);
+        while let Ok(item) = tokio::time::timeout_at(end, rx.recv()).await {
+            let item = item.expect("inbox open");
+            assert!(!fired(&item.payload), "no task runs: {}", item.payload);
+        }
+        let added = ask(
+            &kernel,
+            TASKS,
+            json!({"type": "add", "id": "t1", "source": "chat", "holder": LEAD, "status": "running"}),
+        )
+        .await;
+        assert!(added.get("error").is_none(), "{added}");
+        let guard = std::time::Duration::from_secs(10);
+        tokio::time::timeout(guard, async {
+            while !fired(&rx.recv().await.expect("inbox open").payload) {}
+        })
+        .await
+        .expect("a running task lets the check-in through");
+        assert!(
+            log.lock()
+                .unwrap()
+                .iter()
+                .any(|m| m.1.to_string().contains("[check-in agents]")),
+            "the lead got it"
+        );
+        kernel.stop().await;
+    }
+
     /// Every card in `bundles/` can be created by the main lead, so a card cannot grow past
     /// the lead's lines without this test saying so.
     #[tokio::test(flavor = "multi_thread")]

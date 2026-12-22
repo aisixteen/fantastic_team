@@ -67,6 +67,28 @@ pub(crate) fn parse_card(text: &str, name: &str) -> Result<Card, String> {
     })
 }
 
+/// The whole calls a card shows: each one's target and payload.
+#[cfg(test)]
+pub(crate) fn sends(d: &str) -> Vec<(String, serde_json::Value)> {
+    use fantastic_ai::dialect::{by_id, split, Seg, DEFAULT_ID};
+    split(by_id(DEFAULT_ID).grammar, d)
+        .into_iter()
+        .filter_map(|seg| match seg {
+            Seg::Calls(calls, _) => Some(calls),
+            Seg::Text(_) => None,
+        })
+        .flatten()
+        .filter(|c| c.name == "send")
+        .map(|c| {
+            let target = c.arguments["routing"]["target_id"].as_str();
+            (
+                target.unwrap_or_default().to_string(),
+                c.arguments["payload"].clone(),
+            )
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -193,13 +215,17 @@ mod tests {
             ),
         ];
         let rule = "Never end your run while an agent under you is still working; its report or your next check-in wakes you. To wait, end your pass with the `done` call; never start a timer or sleep job to wait.";
-        let schedule = r#"{"name":"send","arguments":{"routing":{"target_id":"SCHEDULER"},"payload":{"type":"schedule","target":"YOUR_ID","payload":{"type":"send","text":"[check-in agents] check your agents. If the status is unchanged since your last check-in, do nothing.","client_id":"YOUR_ID"},"interval_seconds":120}}}"#;
+        // the cards' check-in asks `tasks` first (#482); the e2e's leads keep no tasks there
+        let call = r#"{"name":"send","arguments":{"routing":{"target_id":"SCHEDULER"},"payload":{"type":"schedule","target":"YOUR_ID","payload":{"type":"send","text":"[check-in agents] check your agents. If the status is unchanged since your last check-in, do nothing.","client_id":"YOUR_ID"},"interval_seconds":120"#;
+        let pending =
+            r#","only_if":{"target":"tasks","payload":{"type":"list","status":"running"}}"#;
         for (i, c) in copies.iter().enumerate() {
             // the e2e's cli.rs escapes the quotes of its string: compare without the escapes
             let flat = c.replace("\"\n    \"", "").replace("\\\"", "\"");
             assert!(flat.contains(rule), "copy {i} lacks the check-in rule");
+            let schedule = format!("{call}{}}}}}}}", if i < 2 { pending } else { "" });
             assert!(
-                flat.contains(schedule),
+                flat.contains(&schedule),
                 "copy {i} lacks the check-in schedule"
             );
         }
@@ -578,27 +604,6 @@ mod tests {
         }
     }
 
-    /// The whole calls a card shows: each one's target and payload.
-    fn sends(d: &str) -> Vec<(String, serde_json::Value)> {
-        use fantastic_ai::dialect::{by_id, split, Seg, DEFAULT_ID};
-        split(by_id(DEFAULT_ID).grammar, d)
-            .into_iter()
-            .filter_map(|seg| match seg {
-                Seg::Calls(calls, _) => Some(calls),
-                Seg::Text(_) => None,
-            })
-            .flatten()
-            .filter(|c| c.name == "send")
-            .map(|c| {
-                let target = c.arguments["routing"]["target_id"].as_str();
-                (
-                    target.unwrap_or_default().to_string(),
-                    c.arguments["payload"].clone(),
-                )
-            })
-            .collect()
-    }
-
     /// Every whole call a card shows has its target and a payload with its `type`: the dialect
     /// of the chat that reads the card writes it in the chat's own form.
     #[test]
@@ -782,7 +787,7 @@ mod tests {
     }
 
     /// #402: a worker reports a blocker at once in one fixed first line and ends its pass;
-    /// a lead relays it at once to whoever sent its first message and goes on.
+    /// a lead relays it at once to its parent, or to the person, and goes on.
     #[test]
     fn a_blocker_is_reported_at_once_and_relayed_to_the_person() {
         const LINE: &str = "blocked: <what> — <why> — <what would unblock it>";
@@ -801,7 +806,7 @@ mod tests {
             let d = card(file).directive;
             assert!(d.contains(LINE), "{file}: the blocker line");
             assert!(
-                d.contains("at once to whoever sent your first message"),
+                d.contains("at once to your parent when it is a lead"),
                 "{file}"
             );
             assert!(d.contains("keep going on the other tasks"), "{file}");
@@ -839,6 +844,25 @@ mod tests {
         // it sits beside the tasks it reconciles, before the work is handed out
         assert!(lead.find("## The tasks") < lead.find("## After a restart or a refused key"));
         assert!(lead.find("## After a restart or a refused key") < lead.find("## The cycle"));
+    }
+
+    /// The cadencer may write to a lead before anyone else does: a lead reads its place in the
+    /// tree from its own reflect, never from who wrote first.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_lead_reads_its_place_from_its_own_reflect() {
+        let lead = card("lead").directive;
+        let place = section(&lead, "Your place in the tree");
+        for s in ["the `parent_id` in your own `reflect`", "`kernel_state`"] {
+            assert!(place.contains(s), "the section lacks {s}");
+        }
+        // what the main lead reads there
+        let dir = tempfile::TempDir::new().unwrap();
+        let k = boot_at(dir.path(), Seed::Team, &[], None).await;
+        let r =
+            crate::test_boot::as_caller(&k, "lead", "lead", serde_json::json!({"type": "reflect"}))
+                .await;
+        assert_eq!(r["parent_id"], "kernel_state", "{r}");
+        k.stop().await;
     }
 
     #[test]

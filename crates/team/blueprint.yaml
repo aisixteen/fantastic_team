@@ -221,6 +221,8 @@ agents:
             prompt_file: {call: [read, watch]}
           scheduler.tools:
             $parent: {call: [send]}
+            # the condition of its asker's check-in (`only_if`): is a task running
+            'bundle:task_registry.tools': {call: [list]}
           team_cadencer.tools:
             # its digest memory (team #450): its last digest row, in the store its create names
             $store: {call: [append, read]}

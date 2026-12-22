@@ -51,12 +51,12 @@
 //! call, or the timer's beat once its digests went out). Its view watches the agent and
 //! re-reads `status` on each one.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use fantastic_kernel::bundle::{BundleError, Handler, Reply};
-use fantastic_kernel::{AgentId, Kernel};
+use fantastic_kernel::{AgentId, Kernel, SubscriberToken};
 use serde_json::{json, Value};
 use tokio::task::JoinHandle;
 
@@ -98,9 +98,6 @@ pub(crate) struct Node {
     pub(crate) task: String,
     pub(crate) open_inquiry: bool,
     pub(crate) time_on_task_s: u64,
-    pub(crate) cost: f64,
-    pub(crate) cache_hit: f64,
-    pub(crate) new_results: u64,
     /// A digest lead (on one of [`crate::tree::DIGEST_BUNDLES`]).
     pub(crate) lead: bool,
     /// A pass is in flight (its `status` says `generating`).
@@ -200,30 +197,14 @@ fn holds_task(n: &Node) -> bool {
 fn changed(now: &Node, prev: Option<&Node>) -> bool {
     match prev {
         None => true,
-        Some(p) => {
-            p.state != now.state
-                || p.task != now.task
-                || p.cost != now.cost
-                || p.new_results != now.new_results
-        }
+        Some(p) => p.state != now.state || p.task != now.task,
     }
 }
 
 fn node_line(n: &Node) -> String {
-    let new = if n.new_results > 0 {
-        format!(" · +{} new", n.new_results)
-    } else {
-        String::new()
-    };
     format!(
-        "{}: {} · {} · {}s on task · cost {:.2} · cache {:.0}%{}",
-        n.id,
-        n.state,
-        n.task,
-        n.time_on_task_s,
-        n.cost,
-        n.cache_hit * 100.0,
-        new
+        "{}: {} · {} · {}s on task",
+        n.id, n.state, n.task, n.time_on_task_s
     )
 }
 
@@ -237,8 +218,7 @@ fn rollup_line(id: &str, group: &[&Node]) -> String {
         .map(|(k, v)| format!("{v} {k}"))
         .collect::<Vec<_>>()
         .join(", ");
-    let new: u64 = group.iter().map(|n| n.new_results).sum();
-    format!("{id}: {} agents ({states}) · +{new} new", group.len())
+    format!("{id}: {} agents ({states})", group.len())
 }
 
 /// Build the digests for one tick. A line goes out when its branch changed
@@ -321,7 +301,7 @@ fn heartbeat(
     for lead in tree.iter().filter(|n| !children_of(tree, &n.id).is_empty()) {
         let idle = children_of(tree, &lead.id)
             .iter()
-            .filter(|c| c.state == "idle" && !holds_task(c))
+            .filter(|c| c.has_ai && c.state == "idle" && !holds_task(c))
             .count();
         let to = target_of(lead);
         let due = s.quiet
@@ -447,9 +427,6 @@ fn node_from(v: &Value) -> Option<Node> {
         task: str_of(v, "task"),
         open_inquiry: false,
         time_on_task_s: u64_of(v, "time_on_task_s"),
-        cost: v.get("cost").and_then(|x| x.as_f64()).unwrap_or(0.0),
-        cache_hit: v.get("cache_hit").and_then(|x| x.as_f64()).unwrap_or(0.0),
-        new_results: u64_of(v, "new_results"),
         lead: false,
         generating: false,
         bundle: str_of(v, "bundle"),
@@ -468,9 +445,6 @@ impl From<verbs::TreeNode> for Node {
             task: n.task,
             open_inquiry: false,
             time_on_task_s: n.time_on_task_s,
-            cost: n.cost,
-            cache_hit: n.cache_hit,
-            new_results: n.new_results,
             lead: false,
             // a tree given by `tick` names a pass in flight by its state
             generating,
@@ -539,8 +513,7 @@ fn node_json(n: &Node) -> Value {
     json!({
         "id": n.id, "parent": n.parent, "has_ai": n.has_ai, "driver": n.driver,
         "state": n.state, "task": n.task,
-        "time_on_task_s": n.time_on_task_s, "cost": n.cost, "cache_hit": n.cache_hit,
-        "new_results": n.new_results,
+        "time_on_task_s": n.time_on_task_s,
     })
 }
 
@@ -640,7 +613,7 @@ struct Inner {
     next_beat_s: Option<u64>,
     timer: Option<JoinHandle<()>>,
     /// The team-notice tap ([`crate::team_notice`]), started once at boot.
-    notice: Option<JoinHandle<()>>,
+    notice: Option<(SubscriberToken, JoinHandle<()>)>,
 }
 
 impl Inner {
@@ -1012,21 +985,27 @@ fn dispatch(shared: &Arc<Mutex<Inner>>, call: verbs::Call) -> Value {
     }
 }
 
-/// The cadencer bundle.
+/// The cadencer bundle: one state (settings, tree, timer) per cadencer agent.
 #[derive(Default)]
 pub struct CadencerBundle {
-    inner: Arc<Mutex<Inner>>,
+    cadencers: Mutex<HashMap<AgentId, Arc<Mutex<Inner>>>>,
 }
 
 impl CadencerBundle {
+    /// The state of the cadencer `id`, made at its first call.
+    fn state_of(&self, id: &AgentId) -> Arc<Mutex<Inner>> {
+        let mut all = self.cadencers.lock().expect("cadencers");
+        Arc::clone(all.entry(id.clone()).or_default())
+    }
+
     /// Boot: load the saved keys from the agent record, then restart the timer
     /// when it is enabled and has bundles.
-    fn restore(&self, agent_id: &AgentId, kernel: &Arc<Kernel>) -> Value {
+    fn restore(shared: &Arc<Mutex<Inner>>, agent_id: &AgentId, kernel: &Arc<Kernel>) -> Value {
         let meta = kernel
             .resolve_target(agent_id.as_str())
             .map(|a| a.record().meta)
             .unwrap_or_default();
-        json!({"loaded": boot_from_meta(&self.inner, &meta)})
+        json!({"loaded": boot_from_meta(shared, &meta)})
     }
 }
 
@@ -1073,8 +1052,9 @@ impl Handler for CadencerBundle {
         call: Self::Call,
         kernel: &Arc<Kernel>,
     ) -> Result<Reply, BundleError> {
+        let inner = self.state_of(agent_id);
         {
-            let mut g = self.inner.lock().expect("cadencer state");
+            let mut g = inner.lock().expect("cadencer state");
             g.peers = Some(Arc::new(KernelPeers(kernel.clone())));
             g.kernel = Some(kernel.clone());
             g.self_id = Some(agent_id.clone());
@@ -1086,16 +1066,16 @@ impl Handler for CadencerBundle {
         match call {
             verbs::Call::Boot(_) => {
                 {
-                    let mut g = self.inner.lock().expect("cadencer state");
-                    if g.notice.as_ref().is_none_or(|h| h.is_finished()) {
+                    let mut g = inner.lock().expect("cadencer state");
+                    if g.notice.as_ref().is_none_or(|(_, h)| h.is_finished()) {
                         g.notice = Some(crate::team_notice::start(kernel, agent_id.as_str()));
                     }
                 }
-                let reply = self.restore(agent_id, kernel);
-                let store = self.inner.lock().expect("cadencer state").store.clone();
+                let reply = Self::restore(&inner, agent_id, kernel);
+                let store = inner.lock().expect("cadencer state").store.clone();
                 if let Some(store) = store {
                     // the digest memory comes back as its own step: nothing waits for it
-                    let shared = Arc::clone(&self.inner);
+                    let shared = Arc::clone(&inner);
                     let p: Arc<dyn Peers> = Arc::new(KernelPeers(kernel.clone()));
                     let q =
                         json!({"type": "read", "kinds": ["digest"], "order": "desc", "limit": 1});
@@ -1117,11 +1097,11 @@ impl Handler for CadencerBundle {
             call => {
                 let persists = matches!(call, verbs::Call::Configure(_) | verbs::Call::Set(_));
                 let ticks = matches!(call, verbs::Call::Tick(_));
-                let reply = dispatch(&self.inner, call);
+                let reply = dispatch(&inner, call);
                 if persists && reply.get("error").is_none() {
                     // The lock is dropped before the record write.
                     let (patch, settings) = {
-                        let g = self.inner.lock().expect("cadencer state");
+                        let g = inner.lock().expect("cadencer state");
                         (record_patch(&g), settings_json(&g.settings))
                     };
                     kernel.write_own(agent_id, patch, |_| async {}).await;
@@ -1134,12 +1114,28 @@ impl Handler for CadencerBundle {
                 }
                 if ticks {
                     let sent = reply["sent"].as_u64().unwrap_or(0) as usize;
-                    let ev = ticked(&self.inner.lock().expect("cadencer state"), sent);
+                    let ev = ticked(&inner.lock().expect("cadencer state"), sent);
                     kernel.emit(agent_id, ev).await;
                 }
                 Ok(Some(reply))
             }
         }
+    }
+
+    /// The state, the timer and the team-notice tap go with the agent.
+    async fn on_delete(&self, agent_id: &AgentId, kernel: &Arc<Kernel>) -> Result<(), BundleError> {
+        let gone = self.cadencers.lock().expect("cadencers").remove(agent_id);
+        if let Some(inner) = gone {
+            let mut g = inner.lock().expect("cadencer state");
+            if let Some(timer) = g.timer.take() {
+                timer.abort();
+            }
+            if let Some((token, tap)) = g.notice.take() {
+                kernel.remove_state_subscriber(token);
+                tap.abort();
+            }
+        }
+        Ok(())
     }
 }
 
@@ -1175,9 +1171,6 @@ mod tests {
             task: "t".into(),
             open_inquiry: false,
             time_on_task_s: 10,
-            cost: 0.5,
-            cache_hit: 0.8,
-            new_results: 0,
             lead: false,
             generating: false,
             bundle: String::new(),
@@ -1201,6 +1194,29 @@ mod tests {
 
     fn digest_for<'a>(ds: &'a [Digest], to: &str) -> Option<&'a Digest> {
         ds.iter().find(|d| d.to == to)
+    }
+
+    /// A digest says only what was read: nothing measures a cost, a cache share, new results or
+    /// the tasks done in an hour, so no line names one.
+    #[test]
+    fn a_digest_names_no_figure_that_nothing_measures() {
+        let tree = json!({"id": "g", "children": [
+            {"id": "w", "children": []}, {"id": "s", "children": [{"id": "s1", "children": []}]}]});
+        let tasks = json!({"tasks": [{"id": "t1", "holder": "w", "status": "running", "history": [{"at": 5.0}]}]});
+        let rows = crate::plan::rows(&tree, &tasks, 15, &|_: &str| true);
+        let mut i = Inner {
+            tree: rows.iter().filter_map(node_from).collect(),
+            load: crate::plan::load(&rows, &tasks),
+            ..Inner::default()
+        };
+        assert_eq!(
+            digest_for(&beat(&mut i), "g").unwrap().lines,
+            [
+                "w: busy · t1 · 10s on task",
+                "s: 2 agents (2 idle)",
+                "load: busy 1 idle 1 · held 1 done 0 blocked 0 queued 0",
+            ]
+        );
     }
 
     #[test]
@@ -1375,6 +1391,79 @@ mod tests {
             }
         }
         ask(json!({"type": "set", "enabled": false})).await;
+        kernel.stop().await;
+    }
+
+    /// Two cadencers in one kernel: each keeps its own settings and its own timer, and the
+    /// first beats on when the second is set, asked and deleted.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_second_cadencer_leaves_the_first_its_settings_and_its_timer() {
+        use fantastic_kernel::bootstrap::DEFAULT_ROOT_ID;
+        use fantastic_kernel::Item;
+        let dir = tempfile::tempdir().unwrap();
+        let kernel =
+            crate::test_boot::boot_at(dir.path(), crate::test_boot::Seed::Stock, &[], None).await;
+        let ask = |to: &'static str, p: Value| {
+            let k = kernel.kernel();
+            async move {
+                let r = fantastic_kernel::test_support::send_settled(&k, vec![Item::new(to, p)])
+                    .await
+                    .remove(0)
+                    .result;
+                assert!(r.get("error").is_none(), "{to}: {r}");
+                r
+            }
+        };
+        let make = |id: &str, parent: &str, module: &str| json!({"type": "create_agent", "id": id, "parent_id": parent, "handler_module": module});
+        ask(
+            DEFAULT_ROOT_ID,
+            make("cad", DEFAULT_ROOT_ID, HANDLER_MODULE),
+        )
+        .await;
+        ask("cad", json!({"type": "set", "cadence": 1})).await;
+        ask(
+            DEFAULT_ROOT_ID,
+            make("sub", DEFAULT_ROOT_ID, "ram_store.tools"),
+        )
+        .await;
+        ask(DEFAULT_ROOT_ID, make("cad2", "sub", HANDLER_MODULE)).await;
+        ask(
+            "cad2",
+            json!({"type": "set", "cadence": 500, "quiet": false}),
+        )
+        .await;
+        let first = ask("cad", json!({"type": "status"})).await;
+        assert_eq!(
+            first["settings"],
+            json!({"enabled": true, "cadence": 1, "quiet": true})
+        );
+        let second = ask("cad2", json!({"type": "status"})).await;
+        assert_eq!(
+            second["settings"],
+            json!({"enabled": true, "cadence": 500, "quiet": false})
+        );
+        let w = AgentId::from("_t_beats");
+        let mut rx = kernel.ensure_inbox(&w);
+        fantastic_kernel::send::as_operator(kernel.watch(&AgentId::from("cad"), w)).await;
+        let mut beat = async || {
+            tokio::time::timeout(Duration::from_secs(10), async {
+                while rx.recv().await.expect("inbox open").payload["type"] != TICKED {}
+            })
+            .await
+            .expect("the first cadencer beats on");
+        };
+        beat().await;
+        ask(
+            DEFAULT_ROOT_ID,
+            json!({"type": "delete_agent", "id": "cad2"}),
+        )
+        .await;
+        beat().await;
+        beat().await;
+        // made again under the same id: nothing of the deleted one is left
+        ask(DEFAULT_ROOT_ID, make("cad2", "sub", HANDLER_MODULE)).await;
+        let again = ask("cad2", json!({"type": "status"})).await;
+        assert_eq!(again["settings"], settings_json(&Settings::default()));
         kernel.stop().await;
     }
 
@@ -1647,13 +1736,11 @@ mod tests {
         assert_eq!(s["ticks"], 0);
     }
 
-    /// The load object for a fixed list (`done` tasks done, `pending` queued), or for a
-    /// refilling registry when `recent`: its done tasks finished in the last hour.
-    fn plan_load(done: usize, pending: usize, recent: bool) -> Value {
+    /// The load object of a registry with `done` tasks done and `pending` queued.
+    fn plan_load(done: usize, pending: usize) -> Value {
         json!({
             "workers": {"busy": 1, "idle": 0},
             "tasks": {"held": 0, "done": done, "blocked": 0, "queued": pending},
-            "done_last_hour": if recent { done } else { 0 },
         })
     }
 
@@ -1719,7 +1806,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn scripted_driver_receives_the_beat_digest_via_deliver() {
         // A fixed list: 12 done, 17 queued.
-        let (fixed, fb) = beat_and_deliver(plan_load(12, 17, false), "12 / 29 done").await;
+        let (fixed, fb) = beat_and_deliver(plan_load(12, 17), "12 / 29 done").await;
         let seen = fixed.seen.lock().unwrap().clone();
         assert_eq!(seen.len(), 1, "one digest to the driver");
         assert!(seen[0].contains("queued 17"), "{}", seen[0]);
@@ -1727,19 +1814,14 @@ mod tests {
         assert_eq!(fixed.answered.lock().unwrap().as_slice(), ["12 / 29 done"]);
         assert_eq!(status(&fb)["delivery_errors"], 0);
 
-        // A refilling queue: 5 queued, 12 done in the last hour, no fixed total.
-        let (queue, qb) = beat_and_deliver(
-            plan_load(12, 5, true),
-            "load: 5 queued, 12 done in the last hour",
-        )
-        .await;
+        // A refilling queue: 5 queued, no fixed total.
+        let (queue, qb) = beat_and_deliver(plan_load(12, 5), "load: 5 queued").await;
         let seen = queue.seen.lock().unwrap().clone();
         assert_eq!(seen.len(), 1, "one digest to the driver");
         assert!(seen[0].contains("queued 5"), "{}", seen[0]);
-        assert!(seen[0].contains("done/h 12"), "{}", seen[0]);
         assert_eq!(
             queue.answered.lock().unwrap().as_slice(),
-            ["load: 5 queued, 12 done in the last hour"]
+            ["load: 5 queued"]
         );
         assert_eq!(status(&qb)["delivery_errors"], 0);
     }
@@ -1797,6 +1879,19 @@ mod tests {
         // An idle member that still holds a task is not idle either.
         let mut i = quiet_inner(["idle", "idle"], ["t", "t"], 4);
         for _ in 0..6 {
+            assert!(beat(&mut i).is_empty());
+        }
+    }
+
+    #[test]
+    fn heartbeat_counts_no_tool_as_an_idle_worker() {
+        // every worker busy, two tools beside them: no worker is idle
+        let mut i = quiet_inner(["busy", "busy"], ["t", "t"], 4);
+        for id in ["github", "tasks"] {
+            i.tree.push(tool(id, "A"));
+        }
+        i.prev = i.tree.clone();
+        for _ in 0..HEARTBEAT_EVERY {
             assert!(beat(&mut i).is_empty());
         }
     }
@@ -1979,7 +2074,7 @@ mod tests {
     /// answers `send`.
     #[tokio::test(start_paused = true)]
     async fn status_shows_digest_bytes_per_hour_after_a_live_beat() {
-        let load = plan_load(12, 17, false);
+        let load = plan_load(12, 17);
         let (driver, b) = beat_and_deliver(load, "ok").await;
         let seen = driver.seen.lock().unwrap().clone();
         assert_eq!(seen.len(), 1);

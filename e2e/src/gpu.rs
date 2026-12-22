@@ -141,31 +141,6 @@ impl Lead {
     }
 }
 
-/// Wait until the lead has answered the cadencer's boot notice, so the task is the newest
-/// message it gets.
-pub async fn wait_booted(t: &TeamCtx, w: &mut Lead, wait_s: f64) {
-    let start = crate::now();
-    let end = start + wait_s;
-    while crate::now() < end {
-        w.refresh(t.team()).await;
-        let booted: Vec<&Value> = w
-            .rows
-            .iter()
-            .filter(|r| r["head"].as_str().unwrap_or("").contains("booted up"))
-            .collect();
-        if let Some(b) = booted.last() {
-            let last_id = w.rows.last().map(row_id);
-            if last_id != Some(row_id(b)) && w.last_answer().is_some_and(|a| row_id(a) > row_id(b))
-            {
-                return;
-            }
-        } else if crate::now() > start + 15.0 {
-            return;
-        }
-        crate::sleep(POLL_S).await;
-    }
-}
-
 /// Send the lead its task in the background (a real model takes minutes).
 pub fn hand_task(
     t: &TeamCtx,
@@ -272,7 +247,6 @@ pub async fn wait_done(t: &mut TeamCtx, w: &mut Lead, wait_s: f64) -> &'static s
 /// Hand `lead` the task `text` and wait for its `done`; checks the wait.
 pub async fn play_text(t: &mut TeamCtx, v: &mut V, lead: &str, text: &str, label: &str) -> Lead {
     let mut w = Lead::new(lead);
-    wait_booted(t, &mut w, 60.0).await;
     w.mark(t.team()).await;
     let started = crate::now();
     let _kick = hand_task(t, lead, text, &mut w);
