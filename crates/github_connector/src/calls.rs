@@ -2,7 +2,8 @@
 //! then mints a token for that one repo, then makes its requests. Every reply is
 //! scrubbed of the token before it is returned.
 
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::{Arc, LazyLock, Mutex};
 
 use fantastic_kernel::refusal::missing;
 use fantastic_kernel::{AgentId, Kernel};
@@ -1082,6 +1083,10 @@ async fn stale_token(
     Ok(t)
 }
 
+/// One lock per issue (its API URL): [`issue_edit`] takes it.
+static EDITS: LazyLock<Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>> =
+    LazyLock::new(Mutex::default);
+
 async fn issue_edit(id: &AgentId, kernel: &Arc<Kernel>, cfg: &Cfg, a: &verbs::IssueEdit) -> Value {
     const V: &str = "issue_edit";
     let repo = match repo_arg(&a.repo, V, cfg) {
@@ -1096,6 +1101,17 @@ async fn issue_edit(id: &AgentId, kernel: &Arc<Kernel>, cfg: &Cfg, a: &verbs::Is
         Ok(t) => t,
         Err(e) => return e,
     };
+    // the whole body is read and written back: one edit of an issue at a time, or the
+    // second writes the first one's line back as it was
+    let issue_url = format!("{}/repos/{repo}/issues/{number}", cfg.api_url);
+    let lock = Arc::clone(
+        EDITS
+            .lock()
+            .expect("edits poisoned")
+            .entry(issue_url)
+            .or_default(),
+    );
+    let _held = lock.lock().await;
     let r: Result<Value, Value> = async {
         let issue = ge(api
             .call(
