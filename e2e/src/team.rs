@@ -118,6 +118,8 @@ pub struct Team {
     pub args: Vec<String>,
     /// A RAM provider store starts empty: every start plants this default model again.
     pub plant_default: Option<String>,
+    /// The exit code of every [`Team::stop`] so far: the test's close judges them.
+    pub stops: Vec<Option<i32>>,
 }
 
 impl Team {
@@ -160,6 +162,7 @@ impl Team {
             port: None,
             args: Vec::new(),
             plant_default: None,
+            stops: Vec::new(),
         }
     }
 
@@ -321,12 +324,6 @@ impl Team {
         self.child
             .as_mut()
             .is_some_and(|c| matches!(c.try_wait(), Ok(None)))
-    }
-
-    /// The pid of the running team.
-    #[must_use]
-    pub fn pid(&self) -> Option<u32> {
-        self.child.as_ref().and_then(tokio::process::Child::id)
     }
 
     /// ONE call: its settled row `{pid, status, result}` — `{status: failed, result: {error}}`
@@ -567,7 +564,13 @@ impl Team {
     /// SIGTERM, wait for the drain; kill only if it will not go. The exit code (a signal as
     /// its negative number).
     pub async fn stop(&mut self) -> Option<i32> {
-        let mut child = self.child.take()?;
+        let child = self.child.take()?;
+        let code = Self::end(child).await;
+        self.stops.push(code);
+        code
+    }
+
+    async fn end(mut child: tokio::process::Child) -> Option<i32> {
         if let Ok(Some(st)) = child.try_wait() {
             return Some(exit_code(st));
         }

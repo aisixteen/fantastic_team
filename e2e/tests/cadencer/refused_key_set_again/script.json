@@ -79,7 +79,7 @@
  },
  {
   "lane": "pl",
-  "digest": "STALLED",
+  "digest": "Check: is everything that was pending completed",
   "say": "My worker stopped on half_done: its pass was cut. It continues.",
   "calls": [
    {

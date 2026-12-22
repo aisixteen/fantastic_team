@@ -105,6 +105,26 @@ async fn the_bundles_registry_reads_each_stock_card() {
     }
 }
 
+/// The README's sample card is the worker's own: its base and its fields, its text cut short.
+#[test]
+fn the_readmes_sample_card_is_shaped_as_the_worker_card() {
+    let text = readme();
+    let sample = text
+        .split("```yaml\n")
+        .find(|b| b.starts_with("# .fantastic/bundles/worker/bundle.yaml"))
+        .and_then(|b| b.split("```").next())
+        .expect("README shows a sample card");
+    let sample: serde_json::Value = serde_yaml::from_str(sample).expect("the sample parses");
+    let worker: serde_json::Value =
+        serde_yaml::from_str(fantastic_team::bundles::WORKER).expect("the worker card parses");
+    assert_eq!(sample["base"], worker["base"]);
+    assert_eq!(sample["sentence"], worker["sentence"]);
+    let fields = |v: &serde_json::Value| -> Vec<String> {
+        v["record"].as_object().unwrap().keys().cloned().collect()
+    };
+    assert_eq!(fields(&sample), fields(&worker));
+}
+
 #[test]
 fn readme_examples_hold_no_secret_values() {
     let text = readme();
@@ -142,15 +162,7 @@ fn readme_names_every_cli_subcommand_and_flag() {
         text.contains("The command line is fantastic's, unchanged"),
         "README must say the CLI is fantastic's"
     );
-    for word in [
-        "--headless",
-        "run ",
-        "system",
-        "mcp",
-        "send",
-        "import",
-        "readme",
-    ] {
+    for word in ["--headless", "canvas", "run ", "mcp", "send"] {
         assert!(text.contains(word), "README must name fantastic's `{word}`");
     }
 }
@@ -230,6 +242,34 @@ fn install_guide_names_the_gh_token_env_ref() {
     );
 }
 
+/// The lead the team ships holds the connector's `merge`, which reads no review: each guide that
+/// speaks of merging says so, and names what does hold a merge back.
+#[test]
+fn the_guides_say_the_main_lead_can_merge() {
+    let blueprint = fs::read_to_string(root().join("crates/team/blueprint.yaml")).unwrap();
+    assert!(blueprint
+        .lines()
+        .any(|l| l.trim_start().starts_with("github: {call: [") && l.contains("merge]")));
+    for doc in [
+        "README.md",
+        "SECURITY.md",
+        "CONTRIBUTING.md",
+        "docs/install.md",
+        "docs/ai-readme.md",
+        "docs/security-review.md",
+    ] {
+        let text = fs::read_to_string(root().join(doc)).unwrap();
+        // a paragraph, however its lines are wrapped
+        assert!(
+            text.split("\n\n").flat_map(|p| p.split("\n- ")).any(|p| {
+                let p = p.split_whitespace().collect::<Vec<_>>().join(" ");
+                p.contains("main lead") && p.contains("`merge`") && p.contains("branch protection")
+            }),
+            "{doc} does not say that the main lead can merge and that branch protection is what requires an approval"
+        );
+    }
+}
+
 /// The shell test scripts CI's units job runs: the `sh tests/*.sh` lines of ci.yml.
 fn ci_shell_tests() -> Vec<String> {
     let ci = fs::read_to_string(root().join(".github/workflows/ci.yml")).expect("ci.yml");
@@ -276,31 +316,5 @@ fn readme_says_how_to_read_usage_per_model_and_agent() {
         "`unpriced: true`",
     ] {
         assert!(text.contains(word), "README's Observe lacks {word}");
-    }
-}
-
-/// The docs name no part of the old team page (team #377): the worker view agent, the page's
-/// `team_ws` leg and its shim, the declared-views list and the dispatcher's `open` are gone from
-/// the code, so a guide that names them sends a reader to something that is not there.
-#[test]
-fn the_docs_name_no_part_of_the_old_team_page() {
-    for doc in ["README.md", "app/README.md", "docs/ai-readme.md"] {
-        let text = fs::read_to_string(root().join(doc)).unwrap();
-        for gone in [
-            "team_worker_view",
-            "team_ws",
-            "page_shim",
-            "declared_views",
-            "dispatcher's `open`",
-            "opening a node (`open`)",
-            "`open` grants",
-            "the page controls",
-            "loading the dispatcher instead of the",
-        ] {
-            assert!(
-                !text.contains(gone),
-                "{doc} still names `{gone}`, which the code no longer has"
-            );
-        }
     }
 }

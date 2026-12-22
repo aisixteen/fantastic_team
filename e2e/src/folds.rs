@@ -24,7 +24,7 @@ use std::collections::HashMap;
 use std::sync::OnceLock;
 
 pub const BIG_FIRST: &str = "BIG0000 ";
-pub const BIG_LAST: &str = "BIG0399 ";
+pub const BIG_LAST: &str = "BIG0099 ";
 pub const THOUGHT_MARK: &str = "THOUGHT-MARK-7f3a91";
 pub const WINDOW: u64 = 200_000;
 /// A body over this many characters folds once answered.

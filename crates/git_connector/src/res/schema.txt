@@ -1,14 +1,14 @@
 @@ verb.worktree_add
-Make a worktree on a new branch from a base. `path` is inside workspace_root (reflect names it; a relative path is joined to it). To use another folder, change workspace_root with update_agent on this record, and only after the user agrees to the new folder: ask first. Returns {path, branch, base, created}.
+Make a worktree on a new branch from a base, or on a branch that exists already and no other worktree holds: it is opened as it stands and `base` is null in the reply. `path` is inside workspace_root (reflect names it; a relative path is joined to it). To use another folder, change workspace_root with update_agent on this record, and only after the user agrees to the new folder: ask first. Returns {path, branch, base, created}.
 
 @@ verb.worktree_add.path
 The worktree's folder, inside workspace_root.
 
 @@ verb.worktree_add.branch
-The new branch.
+The branch: a new one, or an existing one other than the default branch.
 
 @@ verb.worktree_add.base
-The branch or commit it starts from.
+The branch or commit a new branch starts from.
 
 @@ verb.worktree_remove
 Remove a worktree, never forcing. Returns {path, removed}.
@@ -95,4 +95,4 @@ Commit author and sign-off email (with author_name).
 GIT_SSH_COMMAND for SSH remotes.
 
 @@ record.Record.timeout_s
-Seconds one git command may run.
+Seconds one git command may run; absent = no limit.

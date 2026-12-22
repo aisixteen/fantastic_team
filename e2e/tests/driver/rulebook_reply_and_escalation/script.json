@@ -70,8 +70,8 @@
  },
  {
   "lane": "pl",
-  "digest": "STALLED",
-  "say": "The digest shows my worker stalled half-done: the rulebook's reply is to finish; the rest is not in the rulebook, so it goes one level up.",
+  "digest": "Check: is everything that was pending completed",
+  "say": "I am asked if all is completed: my worker still holds half_done, so the rulebook's reply is to finish; the rest is not in the rulebook, so it goes one level up.",
   "calls": [
    {
     "target": "{{minted:1}}",
@@ -84,7 +84,7 @@
     "target": "lead",
     "type": "send",
     "args": {
-     "text": "escalate: {{minted:1}} stalled on half_done, a case the rulebook does not cover past its finish reply. Tried: one finish reply. Needs: your decision."
+     "text": "escalate: {{minted:1}} has not completed half_done, a case the rulebook does not cover past its finish reply. Tried: one finish reply. Needs: your decision."
     }
    }
   ]

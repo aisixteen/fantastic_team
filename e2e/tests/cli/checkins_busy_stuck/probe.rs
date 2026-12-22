@@ -1,7 +1,7 @@
 //! cli/checkins_busy_stuck (#284): a lead with two sub-leads looks at them on two check-ins in a
 //! row. One sub-lead stays generating across both (a slow scripted turn): the lead does not stop
-//! it, it finishes and reports. The other is not generating and adds no row across both: the lead
-//! stops it and says `task failed: …`. The outcome checks are `scenarios`' (the ssh twin uses them).
+//! it, it finishes and reports. The other is not generating and adds no row across both: it may be
+//! waiting for its own long command, so the lead does not stop it either. The outcome checks are `scenarios`' (the ssh twin uses them).
 
 use fantastic_team_e2e::prelude::*;
 

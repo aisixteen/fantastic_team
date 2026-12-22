@@ -1,0 +1,10 @@
+id: worker_reaches_its_tools_by_id
+group: cli
+title: 'a fresh worker on the stock card reads its exec and file bridge by id (no agent it holds no line on), reaches both by those ids, and its report in the form its card shows reaches the lead in one call'
+runner: probe.rs
+runtimes: [rust]
+costs: free
+timeout: 240
+plug: scripted
+setup: cli_base provider_{{provider_shape}} lead_create
+hard_stop_minutes: 6

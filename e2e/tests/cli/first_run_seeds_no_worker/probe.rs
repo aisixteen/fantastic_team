@@ -12,9 +12,10 @@ use std::process::Stdio;
 fantastic_team_e2e::probe!("first_run_seeds_no_worker", body);
 
 /// The lead's tools in the blueprint (the agents seeded under it).
-const LEAD_TOOLS: [&str; 7] = [
+const LEAD_TOOLS: [&str; 8] = [
     "bundles",
     "tasks",
+    "cadencer",
     "github",
     "worker_exec",
     "worker_files",

@@ -63,11 +63,6 @@ jobs:
             *) echo "::error::rustc is $(rustc -V), not the pin $pin"; exit 1 ;;
           esac
           rustup target add "$TARGET"
-      # fantastic's canvas page builds esbuild from pinned source with Go, and packs with zip
-      - uses: actions/setup-go@v6
-        with:
-          go-version: "1.23.4"
-          cache: false
       - name: zip (the canvas packer's; not on the Windows image)
         if: runner.os == 'Windows'
         run: choco install zip --no-progress -y

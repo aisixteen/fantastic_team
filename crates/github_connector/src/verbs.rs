@@ -2,7 +2,7 @@
 //! list the agent's own entry checks every call against and `reflect` and `docs` render.
 
 use schemars::JsonSchema;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 /// Start with an empty call log (a fresh process or agent has made no calls).
@@ -34,6 +34,38 @@ pub struct Push {
     pub force: Option<bool>,
 }
 
+/// A lane's usage record; more fields than these may stand in it.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct Usage {
+    /// The lane's name.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lane: Option<String>,
+    /// The model it ran on.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    /// Seconds it took.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub wall_secs: Option<u64>,
+    /// Model requests.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub requests: Option<u64>,
+    /// Input tokens.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub input_tokens: Option<u64>,
+    /// Output tokens.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub output_tokens: Option<u64>,
+    /// Cache-read tokens.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cache_read_tokens: Option<u64>,
+    /// Its cost in dollars.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cost_usd: Option<f64>,
+    /// Any other field.
+    #[serde(flatten)]
+    pub more: Map<String, Value>,
+}
+
 /// Open a pull request, as a draft only; an open pull request from the same branch is answered instead of a second one. Returns {repo, number, url, draft, base}.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -50,7 +82,7 @@ pub struct PrCreate {
     /// The pull request's body.
     pub body: Option<String>,
     /// A lane's usage record, rendered as a footer under the body.
-    pub usage: Option<Map<String, Value>>,
+    pub usage: Option<Usage>,
     /// Must be `true` when given: a person marks a pull request ready.
     pub draft: Option<bool>,
 }
@@ -122,7 +154,7 @@ pub struct LabelEvents {
     pub number: u64,
 }
 
-/// Comment on an issue or pull request; a comment with the same body this credential made there in the last hour is answered instead of a second one. Returns {repo, number, comment_id, url}.
+/// Comment on an issue or pull request; a comment with the same body this credential made there before the team last started, however old, is answered and nothing is posted; one made since is not looked at. Returns {repo, number, comment_id, url}.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Comment {
@@ -155,7 +187,7 @@ pub struct Label {
     pub remove: Option<Vec<String>>,
 }
 
-/// A pull request's state, checks and reviews. Returns {repo, number, state, draft, head_sha, checks, checks_summary, reviews, review_state}.
+/// A pull request's state (open, closed without a merge, or merged), checks and reviews. Returns {repo, number, state, draft, head_sha, checks, checks_summary, reviews, review_state}; `checks` and `checks_summary` are null when the credential may not read them.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PrStatus {
@@ -192,7 +224,7 @@ fn squash() -> MergeMethod {
     MergeMethod::Squash
 }
 
-/// Merge a pull request, never by rebase: refuses unless it is open and targets the default branch; the checks on the head commit (none, pending, red or green) do not stop it and are named in the reply; a draft is made ready first. Returns {merged, sha, number, checks_summary (none|pending|failure|success), not_passed (each check that did not pass, as "name (state)")}.
+/// Merge a pull request, never by rebase: refuses unless it is open and targets the default branch, and answers one merged already with its merge; the checks on the head commit (none, pending, red or green) do not stop it and are named in the reply; a draft is made ready first. Returns {merged, sha, number, checks_summary (none|pending|failure|success), not_passed (each check that did not pass, as "name (state)")}; both are null when the credential may not read the checks.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Merge {
@@ -264,7 +296,7 @@ pub struct IssueEdit {
     pub new: String,
 }
 
-/// Open an issue as the app; with `project`, also add it to that board. An issue with the same title this credential opened in the last hour is answered instead of a second one. Returns {repo, number, url, added_to_board}.
+/// Open an issue as the app; with `project`, also add it to that board. An issue with the same title this credential opened before the team last started, open or closed, is answered and no new one is opened; one opened since is not looked at. Returns {repo, number, url, added_to_board}.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct IssueCreate {
@@ -303,7 +335,7 @@ impl IssueStateWanted {
     }
 }
 
-/// Open or close an issue; closing an `epic` issue needs sender maintainer. Returns {repo, number, state}.
+/// Open or close an issue; one labelled `epic` is not closed here, the maintainer closes it on GitHub. Returns {repo, number, state}.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct IssueState {
@@ -315,8 +347,6 @@ pub struct IssueState {
     pub number: u64,
     /// The wanted state.
     pub state: IssueStateWanted,
-    /// Who asked; `maintainer` may close an epic.
-    pub sender: Option<String>,
 }
 
 /// Set one text field of a project item. Returns {repo, item, field}.

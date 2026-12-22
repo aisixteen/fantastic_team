@@ -56,3 +56,45 @@ fn the_team_s_text_is_a_section_of_fantastic_s_readme() {
         .unwrap();
     assert!(text(&o.stdout).contains(first), "{}", text(&o.stdout));
 }
+
+/// The first word of every command the text gives: each `fantastic_team WORD …`, and the words
+/// its line on fantastic's command line lists.
+fn words_given(text: &str) -> std::collections::BTreeSet<String> {
+    let mut out = std::collections::BTreeSet::new();
+    let mut take = |s: &str| {
+        let w = s.split_whitespace().next().unwrap_or("");
+        if !w.is_empty() && w.chars().all(|c| c.is_ascii_lowercase() || c == '-') {
+            out.insert(w.to_string());
+        }
+    };
+    for line in text.lines() {
+        for after in line.split("fantastic_team ").skip(1) {
+            take(after);
+        }
+        if let Some((listed, _)) = line.split_once("are fantastic's words") {
+            listed.split('`').skip(1).step_by(2).for_each(&mut take);
+        }
+    }
+    out
+}
+
+/// A word the guides give is one the binary takes: it never answers "unknown" to it.
+#[test]
+fn every_word_the_guides_give_is_taken() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut refused = Vec::new();
+    for doc in ["README.md", "docs/install.md", "docs/ai-readme.md"] {
+        let words = words_given(&std::fs::read_to_string(root.join(doc)).unwrap());
+        assert!(words.contains("--headless"), "{doc}: {words:?}");
+        for w in words {
+            // the word before one no program takes: the first unknown one is named, nothing starts
+            // (`run` takes every word after it: alone it asks for its command)
+            let args = [w.as_str(), "no-such-word"];
+            let o = run(if w == "run" { &args[..1] } else { &args[..] });
+            if text(&o.stderr).contains(&format!("unknown `{w}`")) {
+                refused.push(format!("{doc}: {w}"));
+            }
+        }
+    }
+    assert!(refused.is_empty(), "the binary refuses {refused:?}");
+}

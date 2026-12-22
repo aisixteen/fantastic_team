@@ -68,17 +68,16 @@ test("a bar keeps only the non-zero parts", () => {
 
 const cad = await modelOf(at("../../team/src/cadencer/view.html"));
 
-test("cadencer load: a stalled worker is counted once, not as busy too", () => {
-  const p = plain(cad.loadParts({ busy: 6, idle: 2, stalled: 1 }));
-  assert.deepEqual(p.map((x) => [x.key, x.n]), [["busy", 5], ["idle", 2], ["stalled", 1]]);
-  assert.deepEqual(plain(cad.loadParts(undefined)).map((x) => x.n), [0, 0, 0]);
-  assert.equal(cad.loadParts({ busy: 0, stalled: 2 })[0].n, 0, "never negative");
+test("cadencer load: the busy and the idle, 0 when nothing is counted", () => {
+  const p = plain(cad.loadParts({ busy: 6, idle: 2 }));
+  assert.deepEqual(p.map((x) => [x.key, x.n]), [["busy", 6], ["idle", 2]]);
+  assert.deepEqual(plain(cad.loadParts(undefined)).map((x) => x.n), [0, 0]);
 });
 
 test("cadencer settings come out whole whatever the status holds", () => {
-  const s = plain(cad.settingsOf({ settings: { enabled: true, cadence: 60, stall_after: 300, quiet: false, off: ["m-ads", 3, ""] } }));
-  assert.deepEqual(s, { enabled: true, quiet: false, cadence: 60, stall_after: 300 });
-  assert.deepEqual(plain(cad.settingsOf(null)), { enabled: false, quiet: false, cadence: null, stall_after: null });
+  const s = plain(cad.settingsOf({ settings: { enabled: true, cadence: 60, quiet: false, off: ["m-ads", 3, ""] } }));
+  assert.deepEqual(s, { enabled: true, quiet: false, cadence: 60 });
+  assert.deepEqual(plain(cad.settingsOf(null)), { enabled: false, quiet: false, cadence: null });
 });
 
 test("cadencer seconds fields take positive whole numbers only", () => {
@@ -111,6 +110,7 @@ test("github checks read as passed, pending and failed", () => {
   assert.equal(gh.checksText([run("completed", "failure"), run("completed", "skipped")]), "1 passed, 1 failed");
   assert.equal(gh.checksText([]), "none");
   assert.equal(gh.checksText(undefined), "none");
+  assert.equal(gh.checksText(null), "not readable");
 });
 
 test("github review text, short sha and the number field", () => {

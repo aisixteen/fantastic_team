@@ -4,13 +4,13 @@
 {{helpers}}
 // THE VIEW of the cadencer's view-model (`CadencerVM`, `view_vm.js`): drawn whole in `view()` on each
 // change of what it reads; the handlers only call its commands. The parts the e2e driver reaches: the
-// two switches and the two seconds fields.
-var PARTS = ["switch.enabled", "switch.quiet", "field.cadence", "field.stall_after"];
+// two switches and the seconds field.
+var PARTS = ["switch.enabled", "switch.quiet", "field.cadence"];
 var AGENT = "{{agent}}";
 var pg = document.getElementById("pg");
 var stateChip = document.getElementById("state");
-// a field of the view being typed in (the page's focus on an input)
-var vm = new CadencerVM({ agent: ctx.agent, page: ctx.page, typing: function () { var a = document.activeElement; return !!a && a.tagName === "INPUT"; } });
+// a field of the view being typed in: the page's focus on an input whose text is not what was drawn
+var vm = new CadencerVM({ agent: ctx.agent, page: ctx.page, typing: function () { var a = document.activeElement; return !!a && a.tagName === "INPUT" && a.value !== a.defaultValue; } });
 
 function toggle(label, note, on, field) {
   var b = h("button", "row2");
@@ -23,7 +23,7 @@ function toggle(label, note, on, field) {
 }
 function secondsInput(label, value, field) {
   var i = h("input");
-  i.type = "number"; i.min = "1"; i.value = value == null ? "" : String(value);
+  i.type = "number"; i.min = "1"; i.defaultValue = i.value = value == null ? "" : String(value);
   i.setAttribute("aria-label", label);
   i.addEventListener("change", function () { vm.setSeconds(field, i.value); });
   return i;
@@ -56,11 +56,9 @@ function render() {
   enabled.dataset.part = "switch.enabled";
   var cadence = secondsInput("cadence", s.cadence, "cadence");
   cadence.dataset.part = "field.cadence";
-  var stall = secondsInput("stall after", s.stall_after, "stall_after");
-  stall.dataset.part = "field.stall_after";
-  var quiet = toggle("Quiet", "only changes and stalls", s.quiet, "quiet");
+  var quiet = toggle("Quiet", "only changes", s.quiet, "quiet");
   quiet.dataset.part = "switch.quiet";
-  put(row, enabled, numberField("cadence", cadence), numberField("stall after", stall), quiet);
+  put(row, enabled, numberField("cadence", cadence), quiet);
   put(inn, row);
   put(pg, put(sec, inn));
 
@@ -75,7 +73,8 @@ function render() {
   put(pg, put(load, li2));
   if (keep) {
     var again = pg.querySelector('[aria-label="' + keep + '"]');
-    if (again) again.focus();
+    // nothing is typed in it yet (a redraw waits for that): its text selected, as Tab leaves it
+    if (again) { again.focus(); if (again.tagName === "INPUT") again.select(); }
   }
 }
 var off = view(pg, vm, render);

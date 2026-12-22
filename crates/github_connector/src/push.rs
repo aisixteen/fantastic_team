@@ -125,6 +125,10 @@ pub(crate) async fn push(
             json!(repo_path),
         );
     };
+    // a rewrite rule would send the push, checked above for this address, to another one
+    if git::rewrites_url(&path, &url).await {
+        return bad(git::REWRITES.into(), "remote", json!("[url withheld]"));
+    }
     let api = Api::new(cfg);
     let token = match app::token_for(id, kernel, cfg, &api, "push", &repo).await {
         Ok(t) => t,

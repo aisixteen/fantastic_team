@@ -69,11 +69,6 @@ jobs:
             *) echo "::error::rustc is $(rustc -V), not the pin $pin"; exit 1 ;;
           esac
       - uses: mozilla-actions/sccache-action@v0.0.9
-      # fantastic's canvas page builds esbuild from pinned source with Go, and packs with zip
-      - uses: actions/setup-go@v6
-        with:
-          go-version: "1.23.4"
-          cache: false
       - name: zip (the canvas packer's; not on the Windows image)
         if: runner.os == 'Windows'
         run: choco install zip --no-progress -y
@@ -123,11 +118,6 @@ jobs:
             *) echo "::error::rustc is $(rustc -V), not the pin $pin"; exit 1 ;;
           esac
       - uses: mozilla-actions/sccache-action@v0.0.9
-      # fantastic's canvas page builds esbuild from pinned source with Go, and packs with zip
-      - uses: actions/setup-go@v6
-        with:
-          go-version: "1.23.4"
-          cache: false
       - name: zip (the canvas packer's; not on the Windows image)
         if: runner.os == 'Windows'
         run: choco install zip --no-progress -y
@@ -180,11 +170,6 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-llvm-cov
-      # fantastic's canvas page builds esbuild from pinned source with Go, and packs with zip
-      - uses: actions/setup-go@v6
-        with:
-          go-version: "1.23.4"
-          cache: false
       - uses: actions/cache/restore@v4
         id: cache
         with:
@@ -229,10 +214,6 @@ jobs:
             *) echo "::error::rustc is $(rustc -V), not the pin $pin"; exit 1 ;;
           esac
       - uses: mozilla-actions/sccache-action@v0.0.9
-      - uses: actions/setup-go@v6
-        with:
-          go-version: "1.23.4"
-          cache: false
       - name: zip (the canvas packer's; not on the Windows image)
         if: runner.os == 'Windows'
         run: choco install zip --no-progress -y
@@ -285,11 +266,6 @@ jobs:
             *) echo "::error::rustc is $(rustc -V), not the pin $pin"; exit 1 ;;
           esac
       - uses: mozilla-actions/sccache-action@v0.0.9
-      # fantastic's canvas page builds esbuild from pinned source with Go, and packs with zip
-      - uses: actions/setup-go@v6
-        with:
-          go-version: "1.23.4"
-          cache: false
       - name: zip (the canvas packer's; not on the Windows image)
         if: runner.os == 'Windows'
         run: choco install zip --no-progress -y
@@ -346,10 +322,6 @@ jobs:
             "rustc $pin "*) ;;
             *) echo "::error::rustc is $(rustc -V), not the pin $pin"; exit 1 ;;
           esac
-      - uses: actions/setup-go@v6
-        with:
-          go-version: "1.23.4"
-          cache: false
       - name: two trees at the same commit, made at different times
         run: |
           set -eu
@@ -432,9 +404,6 @@ jobs:
           echo "pinned: $pin"
           rustup show
       - uses: mozilla-actions/sccache-action@v0.0.9
-      - uses: actions/setup-go@v6
-        with:
-          go-version: "1.23.4"
       # the Rust e2e (on fantastic's harness): the launcher builds the team binary once and runs
       # every free test, no model and no key; the ssh twins SKIP without podman
       # the harness's own units: scripts, lines, stream check, fleets

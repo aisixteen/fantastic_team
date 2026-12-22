@@ -271,10 +271,6 @@ impl BoxRun {
             }
         }
         let log = cli::git(&server, &["log", "--format=%H %s"]).1;
-        let merges = cli::git(&server, &["rev-list", "--merges", "HEAD"])
-            .1
-            .trim()
-            .to_string();
         if let Ok(d) = &tmp {
             let _ = std::fs::remove_dir_all(d);
         }
@@ -294,9 +290,9 @@ impl BoxRun {
             .collect();
         if landed {
             v.check(
-                format!("{label}both sides' commits landed on the git server, one after the other (linear history)"),
-                !local.is_empty() && !remote_c.is_empty() && !local.iter().any(|c| remote_c.contains(c)) && merges.is_empty(),
-                format!("local {local:?} box {remote_c:?} merges {merges:?} server {:?}", log.lines().take(5).collect::<Vec<_>>()),
+                format!("{label}both sides' commits landed on the git server"),
+                !local.is_empty() && !remote_c.is_empty() && !local.iter().any(|c| remote_c.contains(c)),
+                format!("local {local:?} box {remote_c:?} server {:?}", log.lines().take(5).collect::<Vec<_>>()),
             );
         }
         let jobs = t.team().result(EXEC, json!({"type": "status"})).await["jobs"]

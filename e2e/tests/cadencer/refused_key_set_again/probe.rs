@@ -57,15 +57,15 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     }
     let both = m.until(|m| { let r = m.refused(); r.iter().any(|b| of(b, &lone)) && r.iter().any(|b| of(b, &w)) }, 60.0).await;
     v.check("the lone lead's pass and the worker's pass were refused for the key", both, format!("{} refused", m.refused().len()));
-    let r = t.team().send("cadencer", json!({"type": "set", "cadence": 1, "stall_after": 0})).await;
-    v.check("the operator sets the cadence to 1s and stall_after to 0", r["status"] == "completed", r.to_string());
+    let r = t.team().send("cadencer", json!({"type": "set", "cadence": 1})).await;
+    v.check("the operator sets the cadence to 1s", r["status"] == "completed", r.to_string());
     let wakes = |m: &fantastic_team_e2e::scripted::Scripted| m.refused().iter().filter(|b| of(b, &lone) && b.contains("wake: you hold lone_task")).count();
-    let stalls = |m: &fantastic_team_e2e::scripted::Scripted| m.refused().iter().filter(|b| of(b, &pl) && b.contains("STALLED")).count();
-    let tried = m.until(|m| wakes(m) >= 2 && stalls(m) >= 1, 60.0).await;
+    let asked = |m: &fantastic_team_e2e::scripted::Scripted| m.refused().iter().filter(|b| of(b, &pl) && b.contains("Check: is everything that was pending completed")).count();
+    let tried = m.until(|m| wakes(m) >= 2 && asked(m) >= 1, 60.0).await;
     v.check(
-        "while the key is refused the cadencer keeps waking the lone lead and showing the stall to the project lead",
+        "while the key is refused the cadencer keeps waking the lone lead and asking the project lead",
         tried,
-        format!("{} wakes, {} stalled digests refused", wakes(&m), stalls(&m)),
+        format!("{} wakes, {} questions refused", wakes(&m), asked(&m)),
     );
     v.check("no turn was played while the key was refused", m.served() == served, format!("served {} then {}", served, m.served()));
 

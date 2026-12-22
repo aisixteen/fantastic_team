@@ -673,6 +673,41 @@ async fn state_survives_a_registry_restart() {
     assert_eq!(after["tasks"].as_array().unwrap().len(), 2);
 }
 
+/// Every change is a new copy of the task, so its newest state is on the last page of a long
+/// history: a read goes on past the first page.
+#[tokio::test]
+async fn a_task_changed_more_often_than_one_page_reads_its_last_state() {
+    let tmp = TempDir::new().unwrap();
+    let r = rig(&tmp).await;
+    let first = r.add("lead", "t1", json!({})).await;
+    // a page of earlier changes, written as the registry writes each one
+    let row = json!({"kind": "task", "task_id": "t1", "content": first});
+    let wrote = r
+        .call_on(
+            &r.reg,
+            &r.store,
+            json!({"type": "append", "rows": vec![row; PAGE as usize]}),
+        )
+        .await;
+    assert!(wrote.get("error").is_none(), "{wrote}");
+    r.call(
+        "lead",
+        json!({"type": "assign", "id": "t1", "holder": "worker"}),
+    )
+    .await;
+    r.call(
+        "lead",
+        json!({"type": "status", "id": "t1", "status": "blocked"}),
+    )
+    .await;
+    let one = r.call("lead", json!({"type": "get", "id": "t1"})).await;
+    let all = r.call("lead", json!({"type": "list"})).await;
+    for t in [&one, &all["tasks"][0]] {
+        assert_eq!(t["holder"], "worker", "{t}");
+        assert_eq!(t["status"], "blocked", "{t}");
+    }
+}
+
 #[tokio::test]
 async fn two_registries_on_one_store_do_not_mix() {
     let tmp = TempDir::new().unwrap();
@@ -1049,7 +1084,7 @@ async fn report_usage_rejects_unknown_keys_and_negatives_and_floats() {
         json!({"total_tokens": 5}),
         json!({"input_tokens": -1}),
         json!({"input_tokens": 1.5}),
-        json!({"input_tokens": "5"}),
+        json!({"input_tokens": "five"}),
         json!(5),
         json!([1]),
     ] {
@@ -1433,6 +1468,16 @@ impl Handler for TrackerBundle {
             .resolve_target(agent_id.as_str())
             .map(|a| a.record().meta)
             .unwrap_or_default();
+        // a repo `o/slow` lists only after another agent's write went through
+        if payload["repo"] == "o/slow" {
+            let add = json!({"type": "add", "id": "meanwhile", "source": "src"});
+            let k = Arc::clone(kernel);
+            let write = fantastic_kernel::test_support::as_agent("lead", async move {
+                send(&k, "tr", add).await
+            });
+            let wrote = tokio::time::timeout(std::time::Duration::from_secs(5), write).await;
+            assert!(wrote.is_ok(), "a write waits for the tracker's answer");
+        }
         Ok(Some(match verb.as_str() {
             "reflect" => {
                 json!({"id": agent_id.as_str(), "repos": meta.get("repos").cloned().unwrap_or(json!([]))})
@@ -1569,6 +1614,22 @@ async fn pull_skips_a_repo_whose_listing_fails_and_keeps_the_others() {
         skipped[0][1].as_str().unwrap().contains("no such repo"),
         "{out}"
     );
+}
+
+#[tokio::test]
+async fn a_write_goes_through_while_a_pull_waits_for_the_tracker() {
+    let tmp = TempDir::new().unwrap();
+    let r = rig(&tmp).await;
+    r.make_tracker(
+        "gh_slow",
+        json!(["o/slow"]),
+        json!({"o/slow": [{"number": 1}]}),
+    )
+    .await;
+    let out = r.call("lead", json!({"type": "pull"})).await;
+    assert_eq!(out["created"], json!(["o/slow#1"]), "{out}");
+    let all = r.call("lead", json!({"type": "list"})).await;
+    assert_eq!(all["tasks"].as_array().unwrap().len(), 2, "{all}");
 }
 
 #[tokio::test]

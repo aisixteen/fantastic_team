@@ -23,6 +23,13 @@
 //! digest shows). Any other request of the lane while that turn is next takes no turn (answered
 //! `done` outside the script); a digest with no such turn next is a notice, as before.
 //!
+//! MESSAGE TURNS. A turn may carry `"on_message": true`: it is played only for a pass that reads
+//! a message (a person's, a peer's, a notice that takes a turn), never for a wake by the lane's
+//! own calls' replies alone ([`arrived_only`]); such a wake while that turn is next takes no turn
+//! (answered `done` outside the script). A turn whose calls get several replies is woken once per
+//! reply that lands after its pass ended, as many times as the timing makes: a script that plays
+//! one turn per message stays in step however the replies land (team #506).
+//!
 //! CREATED IDS. `{{id:N}}` is the Nth distinct `"id": "…"` of the request's body (replies are JSON); `{{minted:N}}` the Nth
 //! distinct minted id (`<handler>_<6+ hex>`); `{{parent}}` the agent that handed the lane its task
 //! (the first `[from <id> · msg …]` head): a created worker reports to a minted parent. `"{{job}}"` the last `"job_id": N` of the
@@ -79,7 +86,7 @@ fn ts_head() -> &'static Regex {
 
 fn digest_load() -> &'static Regex {
     static R: OnceLock<Regex> = OnceLock::new();
-    re(r"(^|\n)load: busy \d+ idle \d+ stalled \d+", &R)
+    re(r"(^|\n)load: busy \d+ idle \d+", &R)
 }
 
 /// The `done` call in fantastic's JSON call form: ends the agent's pass.
@@ -355,6 +362,101 @@ fn messages(raw: &str) -> Option<(Value, Vec<Value>)> {
     Some((body, msgs))
 }
 
+/// The request body with the calls and the replies of a run in our `xml` form written in our JSON
+/// one, so what reads a request reads one form. A form that marks no types gives a number, a yes
+/// or a no as its text: it is read as what it looks like. A body in JSON is untouched.
+#[must_use]
+pub fn as_json(raw: &str, form: Option<&str>) -> String {
+    let Some(dialect) = form
+        .filter(|f| *f == "xml")
+        .map(|f| fantastic_ai::dialect::for_model(MODEL, Some(f)))
+    else {
+        return raw.to_string();
+    };
+    let Ok(mut body) = serde_json::from_str::<Value>(raw) else {
+        return raw.to_string();
+    };
+    for m in body["messages"].as_array_mut().into_iter().flatten() {
+        let mine = m["role"] == "assistant";
+        let write = |t: &str| {
+            if mine {
+                calls_as_json(dialect, t)
+            } else {
+                replies_as_json(dialect, t)
+            }
+        };
+        match &mut m["content"] {
+            Value::String(s) => *s = write(s),
+            Value::Array(a) => {
+                for b in a {
+                    if let Some(t) = b["text"].as_str().map(&write) {
+                        b["text"] = json!(t);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    body.to_string()
+}
+
+/// An answer with each of its calls in our JSON form.
+fn calls_as_json(d: &fantastic_ai::dialect::Dialect, text: &str) -> String {
+    use fantastic_ai::dialect::What;
+    d.read(text)
+        .into_iter()
+        .map(|p| match p.what {
+            What::Calls(calls) => calls
+                .iter()
+                .map(|c| json!({"name": c.name, "arguments": typed(&c.arguments)}).to_string())
+                .collect::<Vec<_>>()
+                .join("\n"),
+            _ => text[p.start..p.end].to_string(),
+        })
+        .collect()
+}
+
+/// A message with the body of each reply in it (what stands under a `[…]` line, or after
+/// a `[…]` head on its own line) as JSON.
+fn replies_as_json(d: &fantastic_ai::dialect::Dialect, text: &str) -> String {
+    static HEAD: OnceLock<Regex> = OnceLock::new();
+    static NEXT: OnceLock<Regex> = OnceLock::new();
+    let head = HEAD.get_or_init(|| {
+        let opens = regex::escape(d.grammar.argument_open());
+        Regex::new(&format!(
+            r"(?m)^\[[^\n]*\](?: |\n(?:\[[^\n]*\]\n)?)({opens})"
+        ))
+        .expect("a valid pattern")
+    });
+    let next = re(r"\n+\[(?:reply to|from|bundles create) ", &NEXT);
+    let (mut out, mut at) = (String::with_capacity(text.len()), 0);
+    while let Some(c) = head.captures_at(text, at) {
+        let start = c.get(1).expect("the body's start").start();
+        let end = next.find_at(text, start).map_or(text.len(), |m| m.start());
+        out.push_str(&text[at..start]);
+        match d.value_in(&text[start..end]) {
+            Some(v) => out.push_str(&typed(&Value::Object(v)).to_string()),
+            None => out.push_str(&text[start..end]),
+        }
+        at = end;
+    }
+    out.push_str(&text[at..]);
+    out
+}
+
+/// `v` with every text that is a number, `true` or `false` as that value.
+fn typed(v: &Value) -> Value {
+    match v {
+        Value::String(s) => match serde_json::from_str::<Value>(s) {
+            Ok(n) if (n.is_number() || n.is_boolean()) && n.to_string() == *s => n,
+            _ => v.clone(),
+        },
+        Value::Array(a) => a.iter().map(typed).collect(),
+        Value::Object(m) => m.iter().map(|(k, v)| (k.clone(), typed(v))).collect(),
+        other => other.clone(),
+    }
+}
+
 /// Does this request's conversation hold a scheduler's check-in?
 #[must_use]
 pub fn check_in(raw: &str) -> bool {
@@ -489,7 +591,8 @@ pub fn arrived_only(raw: &str) -> bool {
 /// Does the agent wait on a create? The registry answers `create` at once (`status: running`)
 /// and its end reaches the asker later as a message (`[bundles create done|error] …`): a
 /// conversation holding more running acks than ends waits for an end, so the wake of an ack is
-/// no turn of the script, and the turn after a create plays once every end is in.
+/// no turn of the script, and the turn after a create plays once every end is in. A message can
+/// also wake the agent before the ack itself is in ([`create_unanswered`]): it waits then too.
 #[must_use]
 pub fn create_pending(raw: &str) -> bool {
     static ACK: OnceLock<Regex> = OnceLock::new();
@@ -497,6 +600,9 @@ pub fn create_pending(raw: &str) -> bool {
     let Some((_, msgs)) = messages(raw) else {
         return false;
     };
+    if create_unanswered(&msgs) {
+        return true;
+    }
     let text: String = msgs
         .iter()
         .filter(|m| m["role"] == "user")
@@ -517,6 +623,38 @@ pub fn create_pending(raw: &str) -> bool {
         .find_iter(&text)
         .count();
     acks > ends
+}
+
+/// Does the newest message of the agent that calls `create` still miss a reply to such a call? A
+/// digest that lands between the call and its ack wakes the agent with neither ack nor end in the
+/// conversation. A `[restart]` after the call ends the wait: the kill may have cut it.
+fn create_unanswered(msgs: &[Value]) -> bool {
+    static CALL: OnceLock<Regex> = OnceLock::new();
+    static REPLY: OnceLock<Regex> = OnceLock::new();
+    let call = re(
+        r#""target_id":\s*"bundles"[^{}]*\},\s*"payload":\s*\{\s*"type":\s*"create""#,
+        &CALL,
+    );
+    let calls = |m: &Value| {
+        blocks(m)
+            .iter()
+            .map(|b| call.find_iter(b).count())
+            .sum::<usize>()
+    };
+    let Some(at) = msgs
+        .iter()
+        .rposition(|m| m["role"] == "assistant" && calls(m) > 0)
+    else {
+        return false;
+    };
+    let after: Vec<String> = msgs[at + 1..]
+        .iter()
+        .filter(|m| m["role"] == "user")
+        .flat_map(blocks)
+        .collect();
+    let reply = re(r"^\[reply to \d+ · bundles create", &REPLY);
+    calls(&msgs[at]) > after.iter().filter(|b| reply.is_match(b)).count()
+        && !after.iter().any(|b| b.starts_with("[restart]"))
 }
 
 /// Fill `{{id:N}}` and `{{minted:N}}` from the request body.
@@ -599,6 +737,8 @@ struct State {
     after: Vec<Vec<String>>,
     /// Per turn: the text a digest must hold to be served it (a digest turn), or none.
     digests: Vec<Option<String>>,
+    /// Per turn: played only for a pass that reads a message, not its own calls' replies alone.
+    on_message: Vec<bool>,
     cursor: HashMap<String, usize>,
     request_lanes: Vec<String>,
     times: Vec<f64>,
@@ -779,6 +919,10 @@ impl Scripted {
             digests: filled
                 .iter()
                 .map(|t| t["digest"].as_str().map(str::to_string))
+                .collect(),
+            on_message: filled
+                .iter()
+                .map(|t| t["on_message"].as_bool() == Some(true))
                 .collect(),
             script,
             variables: vars,
@@ -1014,6 +1158,7 @@ impl Scripted {
     /// Serve one request body: record it, pick the turn of its lane, wait for the lanes the
     /// turn is `after`, and return (text, thinking), or `None` past the script's end.
     pub async fn play(&self, raw: &str, key: Option<String>) -> Option<(String, Option<String>)> {
+        let raw = &as_json(raw, crate::env("CALL_FORM").as_deref());
         match self.take(raw, key) {
             Taken::Answer(a) => a,
             Taken::Turn(turn) => {
@@ -1095,6 +1240,20 @@ impl Scripted {
                     st.outside.push(("late".into(), raw.to_string()));
                     return Taken::Answer(Some((st.done.clone(), None)));
                 }
+            }
+            // a message turn is next: a wake by the lane's own calls' replies alone ends its pass
+            // (team #506). `arrived_only` reads the newest message only: reply heads
+            // (`[reply to N · target verb …`) and the "arrived while you were working" note. A
+            // message that came with them (a person's, a peer's, the probe's `Go on.`) makes it
+            // false, so the turn plays. Counted as a late wake (`late_turns`, `outside`), never
+            // as a served turn, so `served()` and `overrun()` count script turns only.
+            if st
+                .next_index(&lane)
+                .is_some_and(|i| st.on_message[i] && arrived_only(raw))
+            {
+                st.late_turns += 1;
+                st.outside.push(("late".into(), raw.to_string()));
+                return Taken::Answer(Some((st.done.clone(), None)));
             }
             st.raw_bodies.push(raw.to_string());
             st.requests
@@ -1200,6 +1359,7 @@ impl Scripted {
             return;
         }
         self.st().in_flight += 1;
+        let raw = as_json(&raw, crate::env("CALL_FORM").as_deref());
         match self.take(&raw, key) {
             Taken::Answer(a) => {
                 self.event();
@@ -1340,6 +1500,30 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_request_in_the_xml_form_reads_as_the_json_one() {
+        let d = fantastic_ai::dialect::for_model(MODEL, Some("xml"));
+        let call = r#"{"name":"send","arguments":{"routing":{"target_id":"ex"},"payload":{"type":"start","pty":true}}}"#;
+        let reply = json!({"job_id": 7, "pty": true, "line": "a <b>\n\n[x]", "none": null});
+        let made = json!({"id": "w1", "bundle": "worker"});
+        let said = format!("Go.\n{}", d.render_text(call).unwrap());
+        let read = format!(
+            "[reply to 5 · ex start · ↑4]\n{}\n\n[bundles create done] {}\n\n[from lead · msg 3]\nhi",
+            d.value(&reply),
+            d.value(&made)
+        );
+        let raw = json!({"messages": [{"role": "assistant", "content": said},
+            {"role": "user", "content": [{"type": "text", "text": read}]}]})
+        .to_string();
+        let got: Value = serde_json::from_str(&as_json(&raw, Some("xml"))).unwrap();
+        assert_eq!(got["messages"][0]["content"], format!("Go.\n{call}"));
+        assert_eq!(
+            got["messages"][1]["content"][0]["text"],
+            format!("[reply to 5 · ex start · ↑4]\n{reply}\n\n[bundles create done] {made}\n\n[from lead · msg 3]\nhi")
+        );
+        assert_eq!(as_json(&raw, None), raw);
+    }
+
     /// One request of `who`'s conversation: its first message, then (when given) the newest.
     fn convo(who: &str, first: &str, last: Option<&str>) -> String {
         let mut msgs = vec![json!({"role": "user", "content": first})];
@@ -1352,10 +1536,10 @@ mod tests {
 
     #[test]
     fn a_digest_holds_its_text_only_in_the_newest_message() {
-        let digest = "[from cadencer · msg 7]\nw1: busy · t1 · 9s on task · cost 0.00 · cache 0% · STALLED 9s\nload: busy 1 idle 0 stalled 1";
+        let digest = "[from cadencer · msg 7]\nw1: busy · t1 · 9s on task\nCheck: is it done?\nload: busy 1 idle 0";
         assert!(digest_holds(
             &convo("pl", "[lane:pl] go", Some(digest)),
-            "STALLED"
+            "Check: is it done?"
         ));
         assert!(!digest_holds(
             &convo("pl", "[lane:pl] go", Some(digest)),
@@ -1366,11 +1550,15 @@ mod tests {
             {"role": "user", "content": digest}, {"role": "assistant", "content": "ok"},
             {"role": "user", "content": "[from lead · msg 9]\nhello"}]})
         .to_string();
-        assert!(!digest_holds(&old, "STALLED"));
+        assert!(!digest_holds(&old, "Check: is it done?"));
         // text holding the word but no load line is no digest
         assert!(!digest_holds(
-            &convo("pl", "[lane:pl] go", Some("[from lead · msg 2]\nSTALLED")),
-            "STALLED"
+            &convo(
+                "pl",
+                "[lane:pl] go",
+                Some("[from lead · msg 2]\nCheck: is it done?")
+            ),
+            "Check: is it done?"
         ));
     }
 
@@ -1430,11 +1618,54 @@ mod tests {
         m.stop();
     }
 
+    /// Team #506: a message turn is played by a pass that reads a message; the wakes by its own
+    /// calls' replies (however many land after its pass ended) take no turn while it is next,
+    /// and the turn after it is played by the first wake of any kind.
+    #[tokio::test]
+    async fn a_message_turn_is_played_by_a_message_only() {
+        let script = vec![
+            json!({"on_message": true, "text": "work"}),
+            json!({"text": "after the work"}),
+            json!({"on_message": true, "text": "work again"}),
+        ];
+        let m = Scripted::start(script, Map::new()).await.unwrap();
+        let ask = "[from mcp]\nTake issue 1.";
+        let first = m.play(&convo("lead", ask, None), None).await;
+        assert_eq!(first.map(|p| p.0).as_deref(), Some("work"));
+        let reply =
+            |n: u32| format!("[reply to {n} · github comment · ↑4 · 1 of 3 in batch 4]\n{{}}");
+        // the first reply wakes the turn after the work
+        let next = m.play(&convo("lead", ask, Some(&reply(5))), None).await;
+        assert_eq!(next.map(|p| p.0).as_deref(), Some("after the work"));
+        // the other replies, alone or with the arrived note, take no turn
+        for late in [
+            reply(6),
+            format!(
+                "{}\n\n[1 message(s) arrived while you were working — they are above.]",
+                reply(7)
+            ),
+        ] {
+            let got = m.play(&convo("lead", ask, Some(&late)), None).await;
+            assert_eq!(got.map(|p| p.0), Some(m.st().done.clone()), "{late}");
+        }
+        assert_eq!(m.served(), 2);
+        // a message plays the next message turn
+        let again = m
+            .play(
+                &convo("lead", ask, Some("[from mcp]\nRound 2: take issue 1.")),
+                None,
+            )
+            .await;
+        assert_eq!(again.map(|p| p.0).as_deref(), Some("work again"));
+        assert!(m.consumed());
+        m.stop();
+    }
+
     #[tokio::test]
     async fn a_digest_turn_is_played_by_its_digest_only() {
         let script = vec![
             json!({"lane": "pl", "text": "first"}),
-            json!({"lane": "pl", "digest": "STALLED", "text": "nudge the worker"}),
+            json!({"lane": "pl", "digest": "Check: is it done?", "text": "nudge the worker"}),
         ];
         let m = Scripted::start(script, Map::new()).await.unwrap();
         let first = m.play(&convo("pl", "[lane:pl] start", None), None).await;
@@ -1452,7 +1683,7 @@ mod tests {
             .await;
         assert_eq!(wake.map(|p| p.0), Some(m.st().done.clone()));
         // a digest that does not hold the text is a notice
-        let calm = "[from cadencer · msg 5]\nw1: busy · t1 · 1s on task · cost 0.00 · cache 0%\nload: busy 1 idle 0 stalled 0";
+        let calm = "[from cadencer · msg 5]\nw1: busy · t1 · 1s on task\nload: busy 1 idle 0";
         let n = m
             .play(&convo("pl", "[lane:pl] start", Some(calm)), None)
             .await;
@@ -1460,15 +1691,15 @@ mod tests {
         assert_eq!(m.notice_bodies().len(), 1);
         assert_eq!(m.served(), 1);
         // the digest that holds it plays the turn
-        let stalled = "[from cadencer · msg 8]\nw1: busy · t1 · 9s on task · cost 0.00 · cache 0% · STALLED 9s\nload: busy 1 idle 0 stalled 1";
+        let asked = "[from cadencer · msg 8]\nw1: busy · t1 · 9s on task\nCheck: is it done?\nload: busy 1 idle 0";
         let d = m
-            .play(&convo("pl", "[lane:pl] start", Some(stalled)), None)
+            .play(&convo("pl", "[lane:pl] start", Some(asked)), None)
             .await;
         assert_eq!(d.map(|p| p.0).as_deref(), Some("nudge the worker"));
         assert!(m.consumed());
         // past the lane's script, a digest is a notice again
         let again = m
-            .play(&convo("pl", "[lane:pl] start", Some(stalled)), None)
+            .play(&convo("pl", "[lane:pl] start", Some(asked)), None)
             .await;
         assert_eq!(again.map(|p| p.0), Some(m.st().done.clone()));
         assert!(m.consumed());
@@ -1512,7 +1743,7 @@ mod tests {
         let task = json!({"messages": [{"role": "user", "content": "[2026-01-01 10:00 +00:00]\nFix it [lane:w1]"}]}).to_string();
         assert!(!notice_only(&task));
         // a digest carrying fantastic's note of the pass that failed is still a notice
-        let failed = json!({"messages": [{"role": "user", "content": "[from cadencer]\nw1: idle\nload: busy 0 idle 1 stalled 0\n\n[pass failed] backend: answered HTTP 401"}]}).to_string();
+        let failed = json!({"messages": [{"role": "user", "content": "[from cadencer]\nw1: idle\nload: busy 0 idle 1\n\n[pass failed] backend: answered HTTP 401"}]}).to_string();
         assert!(notice_only(&failed));
         assert!(check_in(
             &json!({"messages": [{"role": "user", "content": "[from s] [check-in agents] look"}]})
@@ -1536,5 +1767,26 @@ mod tests {
         assert!(!create_pending(&body(&format!("{ack}\n\n{end}"))));
         let refused = "[reply to 12 · bundles create · ↑9]\n{\"error\":\"not_ruled\"}";
         assert!(!create_pending(&body(refused)));
+        // a digest between the call and its ack wakes the agent: the create is still pending
+        let call = render_call(
+            &json!({"target": "bundles", "type": "create", "args": {"bundle": "worker"}}),
+        )
+        .unwrap();
+        let woken = |came: &str| {
+            json!({"messages": [
+                {"role": "user", "content": "[lane:s1] go"},
+                {"role": "assistant", "content": [{"type": "text", "text": call}]},
+                {"role": "user", "content": [{"type": "text", "text": came}]},
+            ]})
+            .to_string()
+        };
+        let digest = "[from cadencer]\n[team] The team of `s1` changed.\n\n[1 message(s) arrived while you were working — they are above.]";
+        assert!(create_pending(&woken(digest)));
+        assert!(create_pending(&woken(&format!("{digest}\n\n{ack}"))));
+        assert!(!create_pending(&woken(&format!(
+            "{digest}\n\n{ack}\n\n{end}"
+        ))));
+        assert!(!create_pending(&woken(refused)));
+        assert!(!create_pending(&woken("[restart] calls were cut")));
     }
 }

@@ -1,8 +1,8 @@
 # cli_ssh/checkins_busy_stuck
 
-The ssh twin of `cli/checkins_busy_stuck` (#284): a lead's check-ins leave a generating sub-lead alone and stop an idle one, with part of the work on a clean box reached over ssh.
+The ssh twin of `cli/checkins_busy_stuck` (#284): a lead's check-ins leave a generating sub-lead and a quiet one alone, with part of the work on a clean box reached over ssh.
 
-The lead fixes `muler.py` on the box itself (ssh through its host exec: clone, pull, fix, test, commit, push from the box), then creates `s1` and `s2` here, on the bundles registry. `s1`'s first turn is slow, so it is `generating` the whole time; then it pulls, fixes `adder.py`, pushes and reports to the lead with a plain `send`. `s2` awaits with nothing in flight. The lead's two check-ins each read `status` of both and `history` of `s2`; `s1` is left alone, `s2` is stopped, and the lead deletes both and says `task failed: …`.
+The lead fixes `muler.py` on the box itself (ssh through its host exec: clone, pull, fix, test, commit, push from the box), then creates `s1` and `s2` here, on the bundles registry. `s1`'s first turn is slow, so it is `generating` the whole time; then it pulls, fixes `adder.py`, pushes and reports to the lead with a plain `send`. `s2` awaits with nothing in flight. The lead's two check-ins each read `status` of both and `history` of `s2`; both are left alone, and the lead deletes both at the end.
 
 Checks: the `cli/checkins_busy_stuck` ones; both sub-leads asked the model here; the box clone's last commit is the lead's fix, made there.
 

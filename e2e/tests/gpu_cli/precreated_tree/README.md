@@ -11,7 +11,6 @@ Waits for the lead's `done` (or the test's `timeout`), then checks, as the cli t
 is unchanged. No agent is created, so this test does not depend on aisixteen/fantastic#467.
 
 Needs `VLLM_ENDPOINT`, `FANTASTIC_AI_MODEL`, `VLLM_KV_SLOTS` (1 or 2) and `VLLM_KV_OVERFLOW`; without one
-the test is `SKIP`. Five agents share at most 2 live conversations on the shared GPU: see `e2e/README.md`,
-"The gpu tier".
+the test is `SKIP`. See `e2e/README.md`, "The gpu tier".
 
 Request knobs: the plug's knobs (`max_tokens`, sampling) are the shipped provider's (fantastic#632), set with its other fields; the CLI's leg sets the lead's `provider_id`, `model` and `call_form` (its shipped line), and a chat carries no knob.

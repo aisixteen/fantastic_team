@@ -89,9 +89,9 @@
      "command": "python3",
      "args": [
       "-c",
-      "for i in range(400): print('BIG%04d ' % i + 'x' * 154)"
+      "for i in range(100): print('BIG%04d ' % i + 'x' * 642)"
      ],
-     "tail": 400
+     "tail": 100
     }
    }
   ]
@@ -253,9 +253,9 @@
      "command": "python3",
      "args": [
       "-c",
-      "for i in range(400): print('BIG%04d ' % i + 'x' * 154)"
+      "for i in range(100): print('BIG%04d ' % i + 'x' * 642)"
      ],
-     "tail": 400
+     "tail": 100
     }
    }
   ]

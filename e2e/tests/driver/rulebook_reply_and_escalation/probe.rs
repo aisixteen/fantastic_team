@@ -1,9 +1,12 @@
-//! A driver answers a stalled worker in its digest with the rulebook reply and escalates the
-//! case one level up.
+//! A driver the cadencer asks whether all is completed sends its worker, which still holds its
+//! task, the rulebook reply and escalates the case one level up.
 
 use fantastic_team_e2e::prelude::*;
 
 fantastic_team_e2e::probe!("rulebook_reply_and_escalation", body);
+
+/// The question every beat asks a lead that runs no pass.
+const CHECK: &str = "Check: is everything that was pending completed";
 
 /// The newest user message of a request body, as text.
 fn newest_user(raw: &str) -> String {
@@ -32,19 +35,19 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     v.check("the root's reflect lists the worker", !w.is_empty(), format!("{workers:?}"));
     let agents = t.team().agents().await;
     v.check("the driver's parent is the lead", agents.get(&pl).is_some_and(|a| a["parent_id"] == LEAD), cut(&agents.get(&pl).cloned().unwrap_or_default().to_string(), 300));
-    let r = t.team().send("cadencer", json!({"type": "set", "cadence": 2, "stall_after": 0})).await;
-    v.check("the operator sets the cadence to 2s and stall_after to 0", r["status"] == "completed" && r["result"]["cadence"] == 2, r.to_string());
+    let r = t.team().send("cadencer", json!({"type": "set", "cadence": 2, "quiet": false})).await;
+    v.check("the operator sets the cadence to 2s and quiet off", r["status"] == "completed" && r["result"]["cadence"] == 2, r.to_string());
 
     let m = t.model().clone();
-    let stalled_line = format!("{w}: busy · half_done");
-    let digest = cli::wait_model_body(&m, "STALLED", 60.0, false).await.unwrap_or_default();
+    let held = format!("{w}: busy · half_done");
+    let digest = cli::wait_model_body(&m, CHECK, 60.0, false).await.unwrap_or_default();
     let shown = newest_user(&digest);
-    v.check("the driver's model was served the digest showing the stall", shown.contains(&stalled_line) && shown.contains("STALLED") && shown.contains("load: busy"), cut(&shown, 400));
+    v.check("the driver's model was served the digest: its worker on half_done, and the question", shown.contains(&held) && shown.contains(CHECK) && shown.contains("load: busy"), cut(&shown, 400));
     v.check("the digest went to the driver", digest.contains(&format!("You are `{pl}`")), "");
 
     let finish = cli::wait_model_body(&m, "Finish your task half_done", 60.0, false).await.unwrap_or_default();
     v.check(
-        "the stalled worker's model got the rulebook reply from the driver",
+        "the worker's model got the rulebook reply from the driver",
         finish.contains(&format!("You are `{w}`")) && newest_user(&finish).contains(&format!("[from {pl} ")),
         cut(&newest_user(&finish), 300),
     );

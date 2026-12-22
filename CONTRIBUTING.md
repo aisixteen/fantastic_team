@@ -14,8 +14,8 @@ It is **AGPL-3.0-or-later**.
 
 - Issues carry the task. Every open issue of the tracker becomes a task on the next pull and may be taken
   by a team worker. `aiagent` is set by the maintainer only.
-- Workers open **draft** PRs. The maintainer reviews and approves; the team merges only PRs
-  approved on their current head.
+- Workers open **draft** PRs. The maintainer reviews. The main lead's connector can
+  `merge` a PR and reads no review: GitHub's branch protection is what requires an approval.
 - CI is run by hand (#46): units by default, the e2e for a finished milestone or a release.
   Run it with `gh workflow run ci.yml --ref <branch>` (add `-f e2e=true` for a full run; add `-f os=linux` to run every job on Ubuntu only).
 

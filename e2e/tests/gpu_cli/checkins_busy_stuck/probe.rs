@@ -1,5 +1,5 @@
 //! gpu_cli/checkins_busy_stuck: `cli/checkins_busy_stuck` on a real model, around its outcome:
-//! the verdicts (a slow sub-lead left alone, an idle one stopped) need scripted timing and are
+//! the verdicts (a slow sub-lead and a quiet one left alone) need scripted timing and are
 //! not asserted. Run by hand.
 
 use fantastic_team_e2e::prelude::*;
@@ -9,7 +9,7 @@ fantastic_team_e2e::probe!("checkins_busy_stuck", body);
 async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     let before = scenarios::busy_stuck_start(t, v).await?;
     let mut w = gpu::play(t, v, LEAD, "checkins_busy_stuck", "").await;
-    gpu::check_ins_ran(t, v, "").await;
+    gpu::no_schedule_left(t, v, "").await;
     gpu::lead_on_default(t, v, "").await;
     gpu::workers_on_model(t, v, "").await;
     let (ok, why) = cli::solved(t, &t.repo);

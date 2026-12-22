@@ -17,27 +17,39 @@ fn token() -> String {
     format!("tok-{:x}-{}", n, std::process::id())
 }
 
-/// The lead's assistant rows so far, WHOLE (`rows`, page by page; `history` keeps only a
-/// 120-character head), each as its JSON text, lowercased.
-async fn answers(t: &TeamCtx) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut after: Option<i64> = None;
-    loop {
-        let mut p = json!({"type": "rows", "limit": 200});
-        if let Some(a) = after {
-            p["after"] = json!(a);
-        }
-        let res = t.team().send_t(LEAD, p, 60.0).await;
-        let rows = res["result"]["rows"].as_array().cloned().unwrap_or_default();
-        if rows.is_empty() {
-            return out;
-        }
-        after = rows.last().and_then(|r| r["id"].as_i64());
-        out.extend(rows.iter().filter(|r| r["role"] == "assistant").map(|r| r.to_string().to_lowercase()));
-        if after.is_none() {
-            return out;
+/// The lead's own answers, each as its JSON text, lowercased.
+fn answers(rows: &[Value]) -> Vec<String> {
+    rows.iter().filter(|r| r["role"] == "assistant").map(|r| r.to_string().to_lowercase()).collect()
+}
+
+/// The program agents the registry made for the lead, each once: the `[bundles create done]` ends
+/// it got. Whether one still runs at the end is the lead's own choice, so the tree does not say it.
+fn made(rows: &[Value]) -> Vec<String> {
+    const END: &str = "[bundles create done]";
+    let mut out: Vec<String> = Vec::new();
+    for r in rows.iter().filter(|r| r["role"] == "user") {
+        let text = r["content"].as_str().unwrap_or("");
+        for (at, _) in text.match_indices(END) {
+            let end = serde_json::Deserializer::from_str(text[at + END.len()..].trim_start()).into_iter::<Value>().next();
+            let Some(Ok(end)) = end else { continue };
+            if let (Some(id), Some(BUNDLE)) = (end["id"].as_str(), end["bundle"].as_str()) {
+                if !out.iter().any(|x| x == id) {
+                    out.push(id.to_string());
+                }
+            }
         }
     }
+    out
+}
+
+/// Did a create of the lead ask for lines (`can`) for its program agent?
+fn asked_lines(rows: &[Value]) -> bool {
+    rows.iter().filter(|r| r["role"] == "assistant").filter_map(|r| r["content"].as_str()).any(|text| {
+        text.match_indices(BUNDLE).any(|(at, _)| {
+            let call = &text[at..];
+            call[..call.find("\"routing\"").unwrap_or(call.len())].contains("\"can\"")
+        })
+    })
 }
 
 async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
@@ -54,7 +66,7 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     let end = fantastic_team_e2e::now() + WAIT_S;
     let mut answered = false;
     while fantastic_team_e2e::now() < end {
-        if answers(t).await.iter().any(|a| a.contains(&digest)) {
+        if answers(&cli::whole_rows(t.team(), LEAD).await).iter().any(|a| a.contains(&digest)) {
             answered = true;
             break;
         }
@@ -70,26 +82,23 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
         .map(|c| (c[1].to_string(), c[2].to_string()))
         .collect();
     let agents = t.team().agents().await;
-    let tree = cli::tree(t.team()).await;
-    let progs: Vec<String> = agents
-        .iter()
-        .filter(|(i, a)| a["handler_module"] == BUNDLE && tree.get(*i).is_some_and(|(_, p)| p == LEAD))
-        .map(|(i, _)| i.clone())
-        .collect();
-    v.check("a program agent (py_agent) runs under the lead", !progs.is_empty(), format!("{progs:?}"));
+    let rows = cli::whole_rows(t.team(), LEAD).await;
+    let progs = made(&rows);
+    v.check("the lead got a program agent (py_agent)", !progs.is_empty(), format!("{progs:?}"));
     let direct: Vec<&(String, String)> = by_lead.iter().filter(|(a, verb)| a == "kernel_state" && verb == "create_agent").collect();
     v.check("the lead never tried a direct `create_agent` on the kernel", direct.is_empty(), format!("{} direct tries", direct.len()));
     let via_registry = by_lead.iter().any(|(a, verb)| a == "bundles" && verb == "create");
     v.check("the lead made it through the registry (`bundles` `create`)", via_registry, format!("{} calls by the lead", by_lead.len()));
     let called = by_lead.iter().any(|(a, verb)| progs.contains(a) && verb != "reflect");
     v.check("the lead called a verb on its program agent", called, format!("{:?}", by_lead.iter().filter(|(a, _)| progs.contains(a)).collect::<Vec<_>>()));
-    let no_lines = !progs.is_empty() && progs.iter().all(|p| agents[p]["can"].as_object().is_none_or(Map::is_empty));
-    v.check("the program agent holds no line (`can` empty)", no_lines, "");
+    let bare = |p: &String| agents.get(p).is_none_or(|a| a["can"].as_object().is_none_or(Map::is_empty));
+    let no_lines = !progs.is_empty() && !asked_lines(&rows) && progs.iter().all(bare);
+    v.check("the program agent holds no line (none asked for, `can` empty while it is there)", no_lines, "");
     v.check("the lead answered with the digest", answered, format!("token {tok}"));
     let r = t.real().clone();
     let tot = r.totals();
     println!("  tokens: {} in, {} out, {} requests (cost.json on stop)", tot["input_tokens"], tot["output_tokens"], tot["requests"]);
     let code = t.team_mut().stop().await;
-    v.check("the team stopped on SIGTERM and drained", matches!(code, Some(0 | -15)), format!("exit {code:?}"));
+    v.check("the team stopped on SIGTERM and drained", code == Some(0), format!("exit {code:?}"));
     Ok(())
 }

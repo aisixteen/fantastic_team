@@ -2,7 +2,8 @@
 //! then mints a token for that one repo, then makes its requests. Every reply is
 //! scrubbed of the token before it is returned.
 
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::{Arc, LazyLock, Mutex};
 
 use fantastic_kernel::refusal::missing;
 use fantastic_kernel::{AgentId, Kernel};
@@ -194,7 +195,7 @@ async fn read_file(id: &AgentId, kernel: &Arc<Kernel>, cfg: &Cfg, a: &verbs::Rea
     finish(r, &token)
 }
 
-fn ge(r: Result<Value, (u16, Value)>) -> Result<Value, Value> {
+fn ge<T>(r: Result<T, (u16, Value)>) -> Result<T, Value> {
     r.map_err(|(_, v)| v)
 }
 
@@ -344,7 +345,7 @@ async fn pr_create(id: &AgentId, kernel: &Arc<Kernel>, cfg: &Cfg, a: &verbs::PrC
                 "base": pr["base"]["ref"],
             }));
         }
-        let usage = a.usage.clone().map(Value::Object);
+        let usage = a.usage.as_ref().map(|u| json!(u));
         // the binary's hash is read only for a footer (a body with usage)
         let binary = match &usage {
             Some(_) => crate::footer::binary_sha256().await,
@@ -398,36 +399,25 @@ async fn issues(id: &AgentId, kernel: &Arc<Kernel>, cfg: &Cfg, a: &verbs::Issues
         Err(e) => return e,
     };
     let r: Result<Value, Value> = async {
-        let mut q: Vec<(&str, String)> = vec![("state", state.clone()), ("per_page", "100".into())];
+        let mut q: Vec<(&str, String)> = vec![("state", state.clone())];
         if let Some(l) = &label {
             q.push(("labels", l.clone()));
         }
         let items = ge(api
-            .call(
-                V,
-                Method::GET,
-                &format!("/repos/{repo}/issues"),
-                &q,
-                &token,
-                None,
-            )
+            .list(V, &format!("/repos/{repo}/issues"), &q, &token, None)
             .await)?;
         let list: Vec<Value> = items
-            .as_array()
-            .map(|a| {
-                a.iter()
-                    .filter(|i| i.get("pull_request").is_none())
-                    .map(|i| {
-                        json!({
-                            "number": i["number"],
-                            "title": i["title"],
-                            "state": i["state"],
-                            "labels": names_of(&i["labels"]),
-                        })
-                    })
-                    .collect()
+            .iter()
+            .filter(|i| i.get("pull_request").is_none())
+            .map(|i| {
+                json!({
+                    "number": i["number"],
+                    "title": i["title"],
+                    "state": i["state"],
+                    "labels": names_of(&i["labels"]),
+                })
             })
-            .unwrap_or_default();
+            .collect();
         Ok(json!({"repo": repo, "issues": list}))
     }
     .await;
@@ -458,29 +448,24 @@ async fn issue_view(id: &AgentId, kernel: &Arc<Kernel>, cfg: &Cfg, a: &verbs::Is
             )
             .await)?;
         let comments = ge(api
-            .call(
+            .list(
                 V,
-                Method::GET,
                 &format!("/repos/{repo}/issues/{number}/comments"),
-                &[("per_page", "100".into())],
+                &[],
                 &token,
                 None,
             )
             .await)?;
         let list: Vec<Value> = comments
-            .as_array()
-            .map(|a| {
-                a.iter()
-                    .map(|c| {
-                        json!({
-                            "author": c["user"]["login"],
-                            "created_at": c["created_at"],
-                            "body": c["body"],
-                        })
-                    })
-                    .collect()
+            .iter()
+            .map(|c| {
+                json!({
+                    "author": c["user"]["login"],
+                    "created_at": c["created_at"],
+                    "body": c["body"],
+                })
             })
-            .unwrap_or_default();
+            .collect();
         Ok(json!({
             "repo": repo,
             "number": number,
@@ -514,31 +499,26 @@ async fn label_events(
     };
     let r: Result<Value, Value> = async {
         let events = ge(api
-            .call(
+            .list(
                 V,
-                Method::GET,
                 &format!("/repos/{repo}/issues/{number}/events"),
-                &[("per_page", "100".into())],
+                &[],
                 &token,
                 None,
             )
             .await)?;
         let list: Vec<Value> = events
-            .as_array()
-            .map(|a| {
-                a.iter()
-                    .filter(|e| matches!(e["event"].as_str(), Some("labeled" | "unlabeled")))
-                    .map(|e| {
-                        json!({
-                            "event": e["event"],
-                            "label": e["label"]["name"],
-                            "actor": e["actor"]["login"],
-                            "created_at": e["created_at"],
-                        })
-                    })
-                    .collect()
+            .iter()
+            .filter(|e| matches!(e["event"].as_str(), Some("labeled" | "unlabeled")))
+            .map(|e| {
+                json!({
+                    "event": e["event"],
+                    "label": e["label"]["name"],
+                    "actor": e["actor"]["login"],
+                    "created_at": e["created_at"],
+                })
             })
-            .unwrap_or_default();
+            .collect();
         Ok(json!({"repo": repo, "number": number, "events": list}))
     }
     .await;
@@ -564,16 +544,15 @@ async fn comment(id: &AgentId, kernel: &Arc<Kernel>, cfg: &Cfg, a: &verbs::Comme
         let me = crate::repeat::me(cfg, &api, V, &token).await?;
         let start = crate::repeat::started();
         let made = ge(api
-            .call(
+            .list(
                 V,
-                Method::GET,
                 &format!("/repos/{repo}/issues/{number}/comments"),
-                &[("per_page", "100".to_string())],
+                &[],
                 &token,
                 None,
             )
             .await)?;
-        let first = made.as_array().into_iter().flatten().find(|c| {
+        let first = made.iter().find(|c| {
             c["body"].as_str() == Some(body.as_str())
                 && crate::repeat::mine(c, &me)
                 && crate::repeat::before(c, start)
@@ -671,6 +650,29 @@ async fn label(id: &AgentId, kernel: &Arc<Kernel>, cfg: &Cfg, a: &verbs::Label) 
     finish(r, &token)
 }
 
+/// The check runs on commit `sha`, each `{name, status, conclusion}`. `None` when GitHub
+/// refuses the read: a fine-grained personal token has no permission for it on a private
+/// repository, and the rest of a pull request is still told and merged without it.
+async fn checks_of(
+    api: &Api,
+    verb: &str,
+    repo: &str,
+    sha: &str,
+    token: &str,
+) -> Result<Option<Vec<Value>>, Value> {
+    let path = format!("/repos/{repo}/commits/{sha}/check-runs");
+    let runs = match api.list(verb, &path, &[], token, Some("check_runs")).await {
+        Ok(v) => v,
+        Err((403 | 404, _)) => return Ok(None),
+        Err((_, v)) => return Err(v),
+    };
+    Ok(Some(
+        runs.iter()
+            .map(|c| json!({"name": c["name"], "status": c["status"], "conclusion": c["conclusion"]}))
+            .collect(),
+    ))
+}
+
 fn checks_summary(checks: &[Value]) -> &'static str {
     if checks.is_empty() {
         return "none";
@@ -693,13 +695,16 @@ fn checks_summary(checks: &[Value]) -> &'static str {
     "success"
 }
 
-fn review_summary(reviews: &Value) -> (Value, &'static str) {
-    // Each author's LAST review, in first-seen order.
+fn review_summary(reviews: &[Value]) -> (Value, &'static str) {
+    // Each author's LAST review, in first-seen order. A remark withdraws no verdict, as on GitHub.
     let mut last: Vec<(String, String)> = Vec::new();
-    for r in reviews.as_array().into_iter().flatten() {
+    for r in reviews {
         let author = r["user"]["login"].as_str().unwrap_or("").to_string();
         let state = r["state"].as_str().unwrap_or("").to_string();
         match last.iter_mut().find(|(a, _)| *a == author) {
+            Some((_, was))
+                if state == "COMMENTED"
+                    && matches!(was.as_str(), "APPROVED" | "CHANGES_REQUESTED") => {}
             Some(e) => e.1 = state,
             None => last.push((author, state)),
         }
@@ -719,6 +724,11 @@ fn review_summary(reviews: &Value) -> (Value, &'static str) {
         .map(|(a, s)| json!({"author": a, "state": s}))
         .collect();
     (Value::Array(list), summary)
+}
+
+/// Was this pull request merged? GitHub's `state` says only `closed` then.
+fn merged(pr: &Value) -> bool {
+    pr["merged"].as_bool() == Some(true)
 }
 
 async fn pr_status(id: &AgentId, kernel: &Arc<Kernel>, cfg: &Cfg, a: &verbs::PrStatus) -> Value {
@@ -745,49 +755,25 @@ async fn pr_status(id: &AgentId, kernel: &Arc<Kernel>, cfg: &Cfg, a: &verbs::PrS
             )
             .await)?;
         let sha = pr["head"]["sha"].as_str().unwrap_or("").to_string();
-        let runs = ge(api
-            .call(
-                V,
-                Method::GET,
-                &format!("/repos/{repo}/commits/{sha}/check-runs"),
-                &[("per_page", "100".into())],
-                &token,
-                None,
-            )
-            .await)?;
+        let checks = checks_of(&api, V, &repo, &sha, &token).await?;
         let reviews = ge(api
-            .call(
+            .list(
                 V,
-                Method::GET,
                 &format!("/repos/{repo}/pulls/{number}/reviews"),
-                &[("per_page", "100".into())],
+                &[],
                 &token,
                 None,
             )
             .await)?;
-        let checks: Vec<Value> = runs["check_runs"]
-            .as_array()
-            .map(|a| {
-                a.iter()
-                    .map(|c| {
-                        json!({
-                            "name": c["name"],
-                            "status": c["status"],
-                            "conclusion": c["conclusion"],
-                        })
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
         let (review_list, review_state) = review_summary(&reviews);
         Ok(json!({
             "repo": repo,
             "number": number,
-            "state": pr["state"],
+            "state": if merged(&pr) { json!("merged") } else { pr["state"].clone() },
             "draft": pr["draft"],
             "head_sha": sha,
             "checks": checks,
-            "checks_summary": checks_summary(&checks),
+            "checks_summary": checks.as_deref().map(checks_summary),
             "reviews": review_list,
             "review_state": review_state,
         }))
@@ -797,7 +783,8 @@ async fn pr_status(id: &AgentId, kernel: &Arc<Kernel>, cfg: &Cfg, a: &verbs::PrS
 }
 
 /// `merge {repo, number, method?: squash|merge}`: squash-merge a pull request.
-/// Refuses unless it is open and targets the default branch. The checks on its head commit
+/// Refuses unless it is open and targets the default branch; one merged already is answered
+/// with its merge. The checks on its head commit
 /// do not stop it (none, pending, red or green): the reply names their state. A draft is
 /// marked ready first.
 async fn merge(id: &AgentId, kernel: &Arc<Kernel>, cfg: &Cfg, a: &verbs::Merge) -> Value {
@@ -823,7 +810,7 @@ async fn merge(id: &AgentId, kernel: &Arc<Kernel>, cfg: &Cfg, a: &verbs::Merge) 
             .call(V, Method::GET, &format!("/repos/{repo}/pulls/{number}"), &[], &token, None)
             .await)?;
         let state = pr["state"].as_str().unwrap_or("").to_string();
-        if state != "open" {
+        if state != "open" && !merged(&pr) {
             return Err(bad(
                 format!("team_github merge: #{number} is {state}, not open"),
                 "state",
@@ -839,28 +826,11 @@ async fn merge(id: &AgentId, kernel: &Arc<Kernel>, cfg: &Cfg, a: &verbs::Merge) 
             ));
         }
         let sha = pr["head"]["sha"].as_str().unwrap_or("").to_string();
-        let runs = ge(api
-            .call(
-                V,
-                Method::GET,
-                &format!("/repos/{repo}/commits/{sha}/check-runs"),
-                &[("per_page", "100".into())],
-                &token,
-                None,
-            )
-            .await)?;
-        let checks: Vec<Value> = runs["check_runs"]
-            .as_array()
-            .map(|a| {
-                a.iter()
-                    .map(|c| json!({"name": c["name"], "status": c["status"], "conclusion": c["conclusion"]}))
-                    .collect()
-            })
-            .unwrap_or_default();
+        let checks = checks_of(&api, V, &repo, &sha, &token).await?;
         // The check state is information, not a stop: it goes in the reply, and a check that did
         // not pass is named `name (state)`.
-        let summary = checks_summary(&checks);
-        let not_passed: Vec<String> = checks
+        let summary = checks.as_deref().map(checks_summary);
+        let not_passed: Option<Vec<String>> = checks.map(|checks| checks
             .iter()
             .filter(|c| {
                 c["status"].as_str() != Some("completed")
@@ -876,7 +846,11 @@ async fn merge(id: &AgentId, kernel: &Arc<Kernel>, cfg: &Cfg, a: &verbs::Merge) 
                     c["conclusion"].as_str().or(c["status"].as_str()).unwrap_or("?")
                 )
             })
-            .collect();
+            .collect());
+        // merged already: a first try whose answer was lost is answered, not refused
+        if merged(&pr) {
+            return Ok(json!({"merged": true, "sha": pr["merge_commit_sha"], "number": number, "checks_summary": summary, "not_passed": not_passed}));
+        }
         if pr["draft"].as_bool() == Some(true) {
             let reply = ge(api
                 .call(
@@ -1109,6 +1083,10 @@ async fn stale_token(
     Ok(t)
 }
 
+/// One lock per issue (its API URL): [`issue_edit`] takes it.
+static EDITS: LazyLock<Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>> =
+    LazyLock::new(Mutex::default);
+
 async fn issue_edit(id: &AgentId, kernel: &Arc<Kernel>, cfg: &Cfg, a: &verbs::IssueEdit) -> Value {
     const V: &str = "issue_edit";
     let repo = match repo_arg(&a.repo, V, cfg) {
@@ -1123,6 +1101,17 @@ async fn issue_edit(id: &AgentId, kernel: &Arc<Kernel>, cfg: &Cfg, a: &verbs::Is
         Ok(t) => t,
         Err(e) => return e,
     };
+    // the whole body is read and written back: one edit of an issue at a time, or the
+    // second writes the first one's line back as it was
+    let issue_url = format!("{}/repos/{repo}/issues/{number}", cfg.api_url);
+    let lock = Arc::clone(
+        EDITS
+            .lock()
+            .expect("edits poisoned")
+            .entry(issue_url)
+            .or_default(),
+    );
+    let _held = lock.lock().await;
     let r: Result<Value, Value> = async {
         let issue = ge(api
             .call(
@@ -1326,7 +1315,8 @@ async fn issue_create(
     finish(r, &token)
 }
 
-/// Open or close an issue. Closing an issue labelled `epic` is the maintainer's alone.
+/// Open or close an issue. An issue labelled `epic` is never closed here: the maintainer closes
+/// it on GitHub.
 async fn issue_state(
     id: &AgentId,
     kernel: &Arc<Kernel>,
@@ -1340,7 +1330,6 @@ async fn issue_state(
     };
     let number = a.number;
     let state = a.state.as_str().to_string();
-    let sender = a.sender.as_deref().unwrap_or("");
     let api = Api::new(cfg);
     let token = match app::token_for(id, kernel, cfg, &api, V, &repo).await {
         Ok(t) => t,
@@ -1367,9 +1356,9 @@ async fn issue_state(
         let epic = names_of(&issue["labels"])
             .iter()
             .any(|l| l.eq_ignore_ascii_case("epic"));
-        if state == "closed" && epic && sender != "maintainer" {
+        if state == "closed" && epic {
             return Err(bad(
-                format!("team_github issue_state: #{number} is labelled `epic`; only the maintainer closes it"),
+                format!("team_github issue_state: #{number} is labelled `epic`; only the maintainer closes it, on GitHub"),
                 "number",
                 json!(number),
             ));

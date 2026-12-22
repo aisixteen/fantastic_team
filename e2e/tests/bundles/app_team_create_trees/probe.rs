@@ -116,9 +116,9 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
         if !team::completed(&r) {
             return Err(format!("set {r_ref}: {r}").into());
         }
-        // the only change to what the app made: the lead's model (it names the shipped provider)
-        let mut f = Map::new();
-        f.insert("model".into(), json!(fantastic_team_e2e::scripted::MODEL));
+        // the only change to what the app made: the lead's model and call form (it names the
+        // shipped provider)
+        let f = fantastic_team_e2e::setup::lead_fields(fantastic_team_e2e::scripted::MODEL);
         team::update(&probe, "lead", f).await?;
         Ok(true)
     }

@@ -7,7 +7,7 @@ fantastic_team_e2e::probe!("leads_create_leads", body);
 async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     let before = scenarios::create_leads_start(t, v).await?;
     let mut w = gpu::play(t, v, LEAD, "leads_create_leads", "").await;
-    gpu::check_ins_ran(t, v, "").await;
+    gpu::no_schedule_left(t, v, "").await;
     gpu::lead_on_default(t, v, "").await;
     gpu::workers_on_model(t, v, "").await;
     scenarios::create_leads_end(t, v, &before).await;

@@ -9,6 +9,7 @@
 //!   stop(served)     --stop_kernel (bounded)
 //! ```
 
+use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -17,7 +18,8 @@ use fantastic_tui::fantastic_kernel::Kernel;
 
 pub mod window;
 
-/// The loopback port the packaged window loads (`app/tauri.conf.json`).
+/// The loopback port the packaged window names (`app/tauri.conf.json`), served on when it is
+/// free; the window is sent to the port served.
 pub const DEFAULT_PORT: u16 = 8765;
 
 /// The address the kernel's web host binds: this machine's loopback only.
@@ -35,14 +37,14 @@ pub const QUIT_QUIET: Duration = fantastic_tui::fantastic_kernel::kernel::INTERA
 pub struct Opts {
     /// `--dir <path>`: the team folder; none is the current directory.
     pub dir: Option<PathBuf>,
-    /// `--port <n>`, else [`DEFAULT_PORT`].
-    pub port: u16,
+    /// `--port <n>`; none is [`DEFAULT_PORT`], or a free one when that is taken.
+    pub port: Option<u16>,
 }
 
 /// Parse `--port <n>` and `--dir <path>`. Anything else is refused.
 pub fn parse(args: &[String]) -> Result<Opts, String> {
     let mut dir = None;
-    let mut port = DEFAULT_PORT;
+    let mut port = None;
     let mut it = args.iter();
     while let Some(arg) = it.next() {
         let mut value = || {
@@ -53,7 +55,7 @@ pub fn parse(args: &[String]) -> Result<Opts, String> {
         match arg.as_str() {
             "--port" => {
                 let v = value()?;
-                port = fantastic_tui::port_of(&v, "--port")?;
+                port = Some(fantastic_tui::port_of(&v, "--port")?);
             }
             "--dir" => dir = Some(PathBuf::from(value()?)),
             other => return Err(format!("unknown argument: {other}")),
@@ -114,13 +116,25 @@ pub struct Served {
     kernel: Arc<Kernel>,
 }
 
+/// The port to serve on when none is asked for: [`DEFAULT_PORT`] when a listener binds it, else
+/// one the OS gives (as base's desktop app picks, `src/app/src/ports.rs`). The probe's listener
+/// closes on return, so the web host binds the port next.
+fn pick() -> Result<u16, String> {
+    TcpListener::bind((LOOPBACK, DEFAULT_PORT))
+        .or_else(|_| TcpListener::bind((LOOPBACK, 0)))
+        .and_then(|l| l.local_addr())
+        .map(|a| a.port())
+        .map_err(|e| format!("no free port on {LOOPBACK}: {e}"))
+}
+
 /// Seed `dir` when it is fresh (the team's blueprint), boot its kernel in this process with
-/// the team's bundles, and serve its web host on `port`. A folder another kernel holds is
+/// the team's bundles, and serve its web host on `port` (none: the one [`pick`] gives). A folder another kernel holds is
 /// refused with the lock error; every refusal names the folder.
-pub async fn serve(dir: &Path, port: u16) -> Result<Served, String> {
+pub async fn serve(dir: &Path, port: Option<u16>) -> Result<Served, String> {
     let named = |e: String| format!("{}: {e}", dir.display());
     let state = dir.join(".fantastic");
     fantastic_team::hydrate::seed_at(&state, dir).map_err(named)?;
+    let port = port.map_or_else(pick, Ok).map_err(named)?;
     // THE KERNEL UP, THEN THE WEB SERVED: the boot waits for neither; each is a message, and
     // the window has nothing to show before both (as base's app)
     let (up_tx, up_rx) = tokio::sync::oneshot::channel();
@@ -181,12 +195,12 @@ mod tests {
     }
 
     #[test]
-    fn no_flags_is_the_packaged_port_in_the_current_dir() {
+    fn no_flags_names_no_port_in_the_current_dir() {
         assert_eq!(
             parse(&[]).unwrap(),
             Opts {
                 dir: None,
-                port: DEFAULT_PORT
+                port: None
             }
         );
     }
@@ -195,7 +209,7 @@ mod tests {
     fn port_and_dir_come_in_any_order() {
         let want = Opts {
             dir: Some("/t".into()),
-            port: 9123,
+            port: Some(9123),
         };
         assert_eq!(
             parse(&args(&["--port", "9123", "--dir", "/t"])).unwrap(),

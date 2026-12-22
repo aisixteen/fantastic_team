@@ -136,6 +136,136 @@ fn every_setup_step_a_test_names_is_a_step() {
     assert!(unknown.is_empty(), "setup steps no code runs: {unknown:?}");
 }
 
+/// The tests on a real model run the shipped team, its cadencer on.
+#[test]
+fn no_real_model_test_switches_the_cadencer_off() {
+    let mut off = Vec::new();
+    for path in fantastic_e2e::oslayer::walk(&tests_dir()) {
+        if path.file_name().is_none_or(|n| n != "test.yaml") {
+            continue;
+        }
+        let doc: Value =
+            serde_yaml::from_str(&std::fs::read_to_string(&path).expect("a test.yaml"))
+                .expect("YAML");
+        let steps = doc["setup"].as_str().unwrap_or("");
+        if doc["costs"] != "free" && steps.split_whitespace().any(|s| s == "cadencer") {
+            off.push(path.display().to_string());
+        }
+    }
+    assert!(off.is_empty(), "{} tests: {off:?}", off.len());
+}
+
+/// A bundle a test lays under a shipped card's name would run in that card's place.
+#[test]
+fn no_bundle_of_a_test_takes_the_place_of_a_shipped_card() {
+    let shipped: BTreeSet<_> = std::fs::read_dir(crate::cli::repo_bundles())
+        .expect("the shipped cards")
+        .flatten()
+        .map(|e| e.file_name())
+        .collect();
+    assert!(!shipped.is_empty());
+    let over: Vec<PathBuf> = fantastic_e2e::oslayer::walk(&tests_dir())
+        .into_iter()
+        .filter(|p| p.file_name().is_some_and(|n| n == "bundle.yaml"))
+        .filter(|p| {
+            p.parent()
+                .and_then(Path::file_name)
+                .is_some_and(|n| shipped.contains(n))
+        })
+        .collect();
+    assert!(over.is_empty(), "{over:?}");
+}
+
+/// A world in `root` whose team binary is `script`, run by `sh` (its channel file is `$EP`).
+#[cfg(unix)]
+pub(crate) async fn world(
+    root: &Path,
+    plug: crate::ctx::Plug,
+    script: &str,
+) -> crate::ctx::TeamCtx {
+    use std::process::Command;
+    let run_dir = root.join("run");
+    std::fs::create_dir_all(&run_dir).expect("the run folder");
+    let binary = root.join("team");
+    let text = format!(
+        "#!/bin/sh\nEP='{}'\n{script}\n",
+        team::channel(&run_dir).display()
+    );
+    // written by a process of its own: a file this one still holds open is not executable
+    let made = Command::new("sh")
+        .args([
+            "-c",
+            "printf '%s' \"$1\" > \"$2\" && chmod +x \"$2\"",
+            "sh",
+            &text,
+        ])
+        .arg(&binary)
+        .status()
+        .expect("sh");
+    assert!(made.success());
+    crate::ctx::TeamCtx {
+        name: "unit".into(),
+        dir: root.to_path_buf(),
+        doc: serde_json::Map::new(),
+        work: run_dir.clone(),
+        repo: run_dir.join("repo"),
+        binary,
+        plug,
+        forge: crate::forge::Forge::start(&run_dir.join("forge"))
+            .await
+            .expect("a forge"),
+        vars: std::collections::BTreeMap::new(),
+        team: None,
+        secrets: crate::ctx::Keys::default(),
+        lead: "lead".into(),
+        elapsed: 0.0,
+        run_dir,
+    }
+}
+
+/// A team that does not end its stop with exit 0 fails its test, whatever the probe did with
+/// the code; one the test killed on purpose does not.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_bad_stop_fails_the_test() {
+    const WAIT: &str = "touch \"$EP\"\nwhile :; do sleep 0.05; done";
+    for (trap, kill, by_probe, good) in [
+        ("trap 'exit 0' TERM", false, true, true),
+        ("trap 'exit 3' TERM", false, true, false),
+        ("trap 'exit 3' TERM", false, false, false),
+        ("", false, true, false),
+        ("trap 'exit 3' TERM", true, true, true),
+    ] {
+        let root = unit_dir("stop");
+        let script = tests_dir().join("cli/single_lead/script.json");
+        let plug = crate::scripted::Scripted::load(&script, serde_json::Map::new())
+            .await
+            .expect("a plug");
+        let mut t = world(
+            &root,
+            crate::ctx::Plug::Scripted(plug),
+            &format!("{trap}\n{WAIT}"),
+        )
+        .await;
+        let mut one = team::Team::new(&t.binary, &t.work, &[]);
+        one.start_headless().await.expect("a start");
+        t.team = Some(one);
+        if kill {
+            t.team_mut().kill().await;
+        } else if by_probe {
+            t.team_mut().stop().await;
+        }
+        let mut v = crate::check::V::new("unit");
+        t.close(&mut v).await;
+        assert_eq!(
+            v.ok(),
+            good,
+            "{trap:?}, killed {kill}, stopped by the probe {by_probe}"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}
+
 #[test]
 fn the_log_reads_as_calls_in_order() {
     let log = "[7] kernel_state call reflect\n[8] kernel_state settle\n[51] worker_git call fetch\n[52] worker_exec call run\n";

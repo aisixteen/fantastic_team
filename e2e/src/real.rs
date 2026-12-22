@@ -144,8 +144,7 @@ impl RealPlug {
     }
     /// Count the agents' own `usage` while the run goes; past the cap, stop the team.
     pub fn watch(self: &Arc<Self>, team: &Team) {
-        let state = team.state();
-        let pid = team.pid();
+        let (state, dir) = (team.state(), team.dir.clone());
         let me = self.clone();
         let task = tokio::spawn(async move {
             loop {
@@ -159,7 +158,10 @@ impl RealPlug {
                 if me.served() > me.cap {
                     println!("  {} plug: request cap of {} reached (E2E_MAX_REQUESTS); stopping the team", me.name, me.cap);
                     me.capped.store(true, Ordering::SeqCst);
-                    if let Some(p) = pid {
+                    // the process that runs NOW (a test may have started the team again): the
+                    // one that holds the folder's lock
+                    let holder = fantastic_e2e::app::lock_holder(&dir);
+                    if let Some(p) = holder.and_then(|p| u32::try_from(p).ok()) {
                         fantastic_e2e::oslayer::stop_one(p);
                     }
                     return;
@@ -293,6 +295,68 @@ mod tests {
         // the other plug's variable keys nothing
         assert_eq!(key_env("openai", &env_of(&[("VLLM_API_KEY", "v")])), None);
         assert_eq!(key_env("vllm", &env_of(&[("OPENAI_API_KEY", "o")])), None);
+    }
+
+    /// A team started for the older tests is watched too: its requests are counted and capped.
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_booted_team_is_watched() {
+        let root = fantastic_e2e::oslayer::mkdtemp("team-e2e-unit-watch-").unwrap();
+        let mut rec = Map::new();
+        rec.insert("endpoint".into(), json!("http://127.0.0.1:1/v1"));
+        let me = RealPlug::assemble("openai", "m".into(), rec, None, 200, &root);
+        let mut t = crate::selftest::world(
+            &root,
+            crate::ctx::Plug::Real(me.clone()),
+            "touch \"$EP\"\nwhile :; do sleep 0.05; done",
+        )
+        .await;
+        crate::cli::boot(&mut t, crate::cli::Boot::default())
+            .await
+            .unwrap();
+        let watched = me.poller.lock().unwrap().is_some();
+        me.stop();
+        t.team_mut().kill().await;
+        let _ = std::fs::remove_dir_all(&root);
+        assert!(watched, "nothing counts or caps the team's requests");
+    }
+
+    /// The cap stops the team that runs when it is reached, not the process of an earlier start.
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_cap_stops_a_team_started_again() {
+        let root = fantastic_e2e::oslayer::mkdtemp("team-e2e-unit-cap-").unwrap();
+        let mut rec = Map::new();
+        rec.insert("endpoint".into(), json!("http://127.0.0.1:1/v1"));
+        let me = RealPlug::assemble("openai", "m".into(), rec, None, 1, &root);
+        // the stand-in answers no `usage`: the last one read stands, past the cap
+        me.seen.lock().unwrap().agents = Some(json!({"requests": 2}));
+        let mut t = crate::selftest::world(
+            &root,
+            crate::ctx::Plug::Real(me.clone()),
+            "mkdir -p .fantastic; echo \"pid: $$\" > .fantastic/lock.yaml; touch \"$EP\"\nwhile :; do sleep 0.05; done",
+        )
+        .await;
+        crate::cli::boot(&mut t, crate::cli::Boot::default())
+            .await
+            .unwrap();
+        t.team_mut().stop().await;
+        t.team_mut().start_headless().await.unwrap();
+        let end = crate::now() + 30.0;
+        while crate::now() < end && !me.capped() {
+            crate::sleep(0.05).await;
+        }
+        let capped = me.capped();
+        let end = crate::now() + 5.0;
+        while crate::now() < end && t.team_mut().running() {
+            crate::sleep(0.05).await;
+        }
+        let running = t.team_mut().running();
+        me.stop();
+        t.team_mut().kill().await;
+        let _ = std::fs::remove_dir_all(&root);
+        assert!(capped, "the cap is reached");
+        assert!(!running, "the team started again still runs past the cap");
     }
 
     /// The openai plug's provider shape: `openai` keyless, `openai_keyed` with a key, as vllm's.

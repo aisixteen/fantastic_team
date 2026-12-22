@@ -24,9 +24,9 @@ The binary is `target/release/fantastic_team`. The github connector is in it.
 
 Check it runs:
 
-    ./target/release/fantastic_team readme
+    ./target/release/fantastic_team | cat
 
-It prints fantastic's readme (the command line is fantastic's, unchanged). The team's own first words are listed in step 5. There is no `--version` flag and no `--help`: fantastic refuses an unknown word and prints its usage line.
+With no words and no terminal on its output it prints fantastic's readme, then the team's, and starts nothing (the command line is fantastic's, unchanged). The team's own first words are listed in step 5. There is no `--version` flag and no `--help`: fantastic refuses an unknown word and prints its usage line.
 
 There is no `--version` flag.
 
@@ -47,7 +47,7 @@ The build is reproducible in intent (#137): the same commit gives the same bytes
 
 Only needed for the GitHub side (pull requests, issue comments, labels). The mode is configuration, set by env refs; nothing pastes or stores a token.
 
-- Personal: export `GH_TOKEN` (a fine-grained token with Contents, Pull requests and Issues read/write, Metadata read). The team's `github_credentials` store (under the lead, beside the connector) reads it at each call; no command is needed.
+- Personal: export `GH_TOKEN` (a fine-grained token with Contents, Pull requests and Issues read/write, Metadata read). The team's `github_credentials` store (under the lead, beside the connector) reads it at each call; no command is needed. GitHub offers a fine-grained token no permission to read check runs: on a private repository `pr_status` and `merge` work and answer the checks as null. A classic token with the `repo` scope, or an app with Checks: read, reads them.
 - App: create and install your own app on GitHub by hand, with these permissions, then set the connector's credential record to `env: {app_id: VAR, private_key: VAR}` (the key variable holds the PEM text or the path of the .pem file):
   - Contents: read and write
   - Pull requests: read and write
@@ -56,6 +56,7 @@ Only needed for the GitHub side (pull requests, issue comments, labels). The mod
   - Metadata: read
   - Actions: read
 - Push needs the pair: a git agent under the lead (`parent_id: lead`, `team_git.tools`) and `git: <its id>` on the `github` record. A `github push` with no `git` is refused, naming that field.
+- Commits need an author: set `author_name` and `author_email` on the git agent's record, and name the same two in the lead's instructions for the git agents it makes for other repos. Every commit in their worktrees carries that author; without one, a worker's `git commit` finds no identity of its own.
 - Unset means local only: the team works with worktrees, branches and commits, and every GitHub verb says so.
 
 Never write a value in a file, a config, or a doc.
@@ -81,10 +82,6 @@ The terminal UI (needs a terminal):
 
     ./target/release/fantastic_team
 
-`fantastic_team readme` prints fantastic's readme followed by the team's:
-
-    fantastic_team readme
-
 `--dir`, `--port` outside `canvas` and `webui`, `--tui`, `--instructions` and `--resend-instructions` are not flags any more; fantastic refuses them.
 
 ## 6. Open a first issue, watch, review
@@ -92,7 +89,7 @@ The terminal UI (needs a terminal):
 1. In the target repo, open an issue. The issue's text is the task; every open issue of the tracker becomes a task on the next pull.
 2. The team's task registry (`tasks`, `task_registry.tools`) reads it with `pull` and adds it as a waiting task; `list` shows every task with its holder and state.
 3. The lead hands the task to a worker, which reads the issue through the `github` connector.
-4. The team opens a **draft** pull request. Review it on GitHub. Merging stays human.
+4. The team opens a **draft** pull request. Review it on GitHub. The shipped main lead holds the connector's `merge`: it merges an open pull request into the default branch, names the state of its checks and reads no review. To let nothing in without your approval, require it in GitHub's branch protection.
 
 ## 7. Troubleshooting
 
@@ -103,4 +100,4 @@ The terminal UI (needs a terminal):
 
 ## Tested on
 
-Linux, this box: built with `cargo build -p fantastic-team --bin fantastic_team` (exit 0), and ran `readme` (above). Not run: `canvas --port`, the terminal UI, a live GitHub app, real keys. macOS: not yet verified.
+Linux, this box: built with `cargo build -p fantastic-team --bin fantastic_team` (exit 0), and ran the check of step 2. Not run: `canvas --port`, the terminal UI, a live GitHub app, real keys. macOS: not yet verified.

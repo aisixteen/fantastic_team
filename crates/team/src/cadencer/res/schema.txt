@@ -28,20 +28,8 @@ Its state.
 @@ verb.tick.tree.[].task
 Its task.
 
-@@ verb.tick.tree.[].idle_s
-Seconds idle.
-
 @@ verb.tick.tree.[].time_on_task_s
 Seconds on the task.
-
-@@ verb.tick.tree.[].cost
-What it cost.
-
-@@ verb.tick.tree.[].cache_hit
-Its cache hit rate.
-
-@@ verb.tick.tree.[].new_results
-Results it has not shown yet.
 
 @@ verb.set
 Change the cadencer's own settings, for its whole scope (its parent's subtree). They are persisted in the agent record and restored at boot. Returns the settings.
@@ -52,9 +40,6 @@ Whether the timer runs.
 @@ verb.set.cadence
 Seconds between beats.
 
-@@ verb.set.stall_after
-Seconds idle before a worker with a task counts as stalled.
-
 @@ verb.set.quiet
 Whether a quiet lead gets only changes and a heartbeat.
 
@@ -62,7 +47,7 @@ Whether a quiet lead gets only changes and a heartbeat.
 Restart the timer with the current settings, persisted in the agent record and restored at boot. Returns {}.
 
 @@ verb.status
-The cadencer's state. Returns {settings, ticks, last_beat_s, next_beat_s, digests_sent, digest_bytes_per_hour, load}; load is the bundles registry's counts (workers busy/idle/stalled per group, tasks held/done/blocked/queued, done_last_hour) and carries no mode.
+The cadencer's state. Returns {settings, ticks, last_beat_s, next_beat_s, digests_sent, digest_bytes_per_hour, load}; load is the bundles registry's counts (workers busy/idle per group, tasks held/done/blocked/queued) and carries no mode.
 
 @@ record.Record
 The cadencer's own record fields.
@@ -72,9 +57,6 @@ Whether the timer runs.
 
 @@ record.Record.cadence
 Seconds between beats.
-
-@@ record.Record.stall_after
-Seconds idle before a worker with a task counts as stalled.
 
 @@ record.Record.quiet
 Whether a quiet lead gets only changes and a heartbeat.

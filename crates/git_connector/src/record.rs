@@ -26,10 +26,9 @@ pub struct Record {
     /// GIT_SSH_COMMAND for SSH remotes.
     #[serde(default = "ssh_command")]
     pub ssh_command: String,
-    /// Seconds one git command may run.
-    #[serde(default = "timeout_s")]
+    /// Seconds one git command may run; absent = no limit.
     #[schemars(range(min = 1))]
-    pub timeout_s: u64,
+    pub timeout_s: Option<u64>,
 }
 
 fn username() -> String {
@@ -38,10 +37,6 @@ fn username() -> String {
 
 fn ssh_command() -> String {
     "ssh -o BatchMode=yes".to_string()
-}
-
-fn timeout_s() -> u64 {
-    300
 }
 
 fantastic_kernel::record!(texts: crate::SCHEMA_TEXTS; Record);

@@ -14,15 +14,13 @@ pub fn load_line(load: &Value) -> Option<String> {
     let workers = &load["workers"];
     let n = |v: &Value, k: &str| v[k].as_u64().unwrap_or(0);
     Some(format!(
-        "load: busy {} idle {} stalled {} · held {} done {} blocked {} queued {} · done/h {}",
+        "load: busy {} idle {} · held {} done {} blocked {} queued {}",
         n(workers, "busy"),
         n(workers, "idle"),
-        n(workers, "stalled"),
         n(tasks, "held"),
         n(tasks, "done"),
         n(tasks, "blocked"),
         n(tasks, "queued"),
-        n(load, "done_last_hour"),
     ))
 }
 

@@ -71,6 +71,31 @@ fn row_id(r: &Value) -> i64 {
     r["id"].as_i64().unwrap_or(0)
 }
 
+async fn cadencer_on(team: &Team) -> bool {
+    team.result("cadencer", json!({"type": "status"})).await["settings"]["enabled"] == true
+}
+
+/// Did the last two checks of the cadencer (not its note that the team changed) change nothing:
+/// is each of the lead's last two answers one to a check? After one check a lead may still
+/// answer that it waits.
+fn answers_two_checks(rows: &[Value]) -> bool {
+    let answer = |r: &Value| r["kind"] == "assistant" || r["role"] == "assistant";
+    let check = |r: &Value| {
+        r["attributes"]["source"] == "cadencer"
+            && !r["head"].as_str().unwrap_or("").contains("[team]")
+    };
+    // what came before each answer, the last answer first
+    let mut before = rows.rsplit(answer);
+    before.next().is_some_and(|after| !after.iter().any(check))
+        && before.next().is_some_and(|b| b.iter().any(check))
+        && before.next().is_some_and(|b| b.iter().any(check))
+}
+
+/// Is `row` the answer `id`, and does it hold the done call?
+fn holds_done(row: &Value, id: i64) -> bool {
+    row_id(row) == id && row["content"].as_str().is_some_and(|c| c.contains(DONE_CALL))
+}
+
 impl Lead {
     #[must_use]
     pub fn new(lead: &str) -> Self {
@@ -130,39 +155,15 @@ impl Lead {
         if row_id(&last) <= floor {
             return false;
         }
-        let hit = team
+        // the row itself: `grep` searches a call's values, never the call as it is written
+        let page = team
             .send_t(
                 &self.id,
-                json!({"type": "grep", "query": DONE_CALL, "ids": [last["id"]]}),
+                json!({"type": "rows", "after": row_id(&last) - 1, "limit": 1}),
                 60.0,
             )
             .await;
-        fantastic_e2e::value::truthy(&hit["result"]["total"])
-    }
-}
-
-/// Wait until the lead has answered the cadencer's boot notice, so the task is the newest
-/// message it gets.
-pub async fn wait_booted(t: &TeamCtx, w: &mut Lead, wait_s: f64) {
-    let start = crate::now();
-    let end = start + wait_s;
-    while crate::now() < end {
-        w.refresh(t.team()).await;
-        let booted: Vec<&Value> = w
-            .rows
-            .iter()
-            .filter(|r| r["head"].as_str().unwrap_or("").contains("booted up"))
-            .collect();
-        if let Some(b) = booted.last() {
-            let last_id = w.rows.last().map(row_id);
-            if last_id != Some(row_id(b)) && w.last_answer().is_some_and(|a| row_id(a) > row_id(b))
-            {
-                return;
-            }
-        } else if crate::now() > start + 15.0 {
-            return;
-        }
-        crate::sleep(POLL_S).await;
+        holds_done(&page["result"]["rows"][0], row_id(&last))
     }
 }
 
@@ -255,6 +256,12 @@ pub async fn wait_done(t: &mut TeamCtx, w: &mut Lead, wait_s: f64) -> &'static s
             if w.last_answer().map(row_id) != last {
                 continue;
             }
+            // A QUIET TEAM MAY ONLY WAIT: while the cadencer is on, its next check wakes the lead,
+            // so the run is finished when two checks in a row changed nothing
+            if cadencer_on(t.team()).await && !answers_two_checks(&w.rows) {
+                crate::sleep(POLL_S).await;
+                continue;
+            }
             // A LEAD'S `done` IS ALSO HOW IT WAITS (its card: "to wait, end your pass with the
             // `done` call"): the run is finished only when no AI agent is generating and no
             // check-in schedule is left (unscheduling is a lead's very last call)
@@ -272,7 +279,6 @@ pub async fn wait_done(t: &mut TeamCtx, w: &mut Lead, wait_s: f64) -> &'static s
 /// Hand `lead` the task `text` and wait for its `done`; checks the wait.
 pub async fn play_text(t: &mut TeamCtx, v: &mut V, lead: &str, text: &str, label: &str) -> Lead {
     let mut w = Lead::new(lead);
-    wait_booted(t, &mut w, 60.0).await;
     w.mark(t.team()).await;
     let started = crate::now();
     let _kick = hand_task(t, lead, text, &mut w);
@@ -340,38 +346,8 @@ pub async fn workers_on_model(t: &TeamCtx, v: &mut V, label: &str) {
     );
 }
 
-/// Each lead given check-ins made its own scheduler and was woken by it; no schedule is left.
-pub async fn check_ins_ran(t: &TeamCtx, v: &mut V, label: &str) {
-    for lead in &t.check_in_leads {
-        let mut w = Lead::new(lead);
-        w.refresh(t.team()).await;
-        let got: Vec<i64> = w
-            .rows
-            .iter()
-            .filter(|r| r["role"] == "user")
-            .map(row_id)
-            .collect();
-        let hit = t
-            .team()
-            .send_t(
-                lead,
-                json!({"type": "grep", "query": "[check-in", "limit": 100}),
-                60.0,
-            )
-            .await;
-        let ticks = hit["result"]["matches"]
-            .as_array()
-            .cloned()
-            .unwrap_or_default()
-            .iter()
-            .filter(|m| got.contains(&row_id(m)))
-            .count();
-        v.check(
-            format!("{label}{lead} made its own scheduler and a check-in woke it"),
-            ticks > 0,
-            crate::cut(&hit.to_string(), 200),
-        );
-    }
+/// No schedule is left, and no lead made more than one scheduler.
+pub async fn no_schedule_left(t: &TeamCtx, v: &mut V, label: &str) {
     let left = cli::schedules_left(t.team()).await;
     v.check(
         format!("{label}no schedule is left (a scheduler agent may stay)"),
@@ -459,7 +435,7 @@ pub async fn precreated_run(
 ) -> Result<()> {
     let before: Shape = scenarios::precreate(t, v, tree).await?;
     let mut w = play(t, v, LEAD, name, "").await;
-    check_ins_ran(t, v, "").await;
+    no_schedule_left(t, v, "").await;
     lead_on_default(t, v, "").await;
     workers_on_model(t, v, "").await;
     scenarios::precreated_end(t, v, &before).await;
@@ -517,7 +493,6 @@ pub async fn ssh_create_run(t: &mut TeamCtx, v: &mut V, name: &str) -> Result<()
         },
     )
     .await?;
-    scenarios::check_in_leads(t, &[LEAD]);
     let mut expect = scenarios::provider_there(t);
     expect.insert(LEAD.into(), (cli::LEAD_BUNDLE.into(), team::ROOT.into()));
     expect.insert(
@@ -529,7 +504,7 @@ pub async fn ssh_create_run(t: &mut TeamCtx, v: &mut V, name: &str) -> Result<()
     b.publish(t)?;
     let text = format!("{}{}{END}", ssh::wiring(t, &b), ssh_task(name));
     let mut w = play_text(t, v, LEAD, &text, "").await;
-    check_ins_ran(t, v, "").await;
+    no_schedule_left(t, v, "").await;
     lead_on_default(t, v, "").await;
     workers_on_model(t, v, "").await;
     let (ok, why) = cli::solved(t, &t.repo);
@@ -579,7 +554,7 @@ pub async fn ssh_precreated_run(
     b.publish(t)?;
     let text = format!("{}{}{END}", ssh::wiring(t, &b), ssh_task(name));
     let mut w = play_text(t, v, LEAD, &text, "").await;
-    check_ins_ran(t, v, "").await;
+    no_schedule_left(t, v, "").await;
     lead_on_default(t, v, "").await;
     workers_on_model(t, v, "").await;
     scenarios::precreated_end(t, v, &before).await;
@@ -587,4 +562,34 @@ pub async fn ssh_precreated_run(
     report(t, Some(&mut w)).await;
     b.removed(v, "");
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_done_ends_the_run_when_two_checks_in_a_row_changed_nothing() {
+        let answer = || json!({"kind": "assistant", "role": "assistant", "head": "ok"});
+        let from = |who: &str, head: &str| json!({"kind": "user", "role": "user", "head": head, "attributes": {"source": who}});
+        let check = || from("cadencer", "[from cadencer] Check:");
+        let team = || from("cadencer", "[from cadencer] [team] The team of `lead` changed.");
+        let reply = || from("lead", "[reply to 5 · w1 send]");
+        assert!(answers_two_checks(&[answer(), check(), answer(), check(), answer()]));
+        assert!(answers_two_checks(&[check(), answer(), check(), reply(), answer()]));
+        assert!(!answers_two_checks(&[reply(), answer(), check(), answer()]), "one check");
+        assert!(!answers_two_checks(&[check(), answer(), check(), answer(), reply(), answer()]), "work after them");
+        assert!(!answers_two_checks(&[team(), answer(), team(), answer()]), "the team's change");
+        assert!(!answers_two_checks(&[check(), answer(), check(), answer(), check()]), "a third, not answered yet");
+        assert!(!answers_two_checks(&[]));
+    }
+
+    #[test]
+    fn an_answer_is_done_when_its_own_row_holds_the_call() {
+        let row = json!({"id": 7, "role": "assistant", "content": "All fixed.\n{\"name\":\"done\",\"arguments\":{}}"});
+        assert!(holds_done(&row, 7));
+        assert!(!holds_done(&row, 6), "another row");
+        assert!(!holds_done(&json!({"id": 7, "content": "done"}), 7), "the word alone");
+        assert!(!holds_done(&Value::Null, 7), "no such row");
+    }
 }

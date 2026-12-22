@@ -6,7 +6,7 @@
 //! by its scripted turns. `setup:` in a test's `test.yaml` names the steps, in
 //! order; no record file is written.
 
-use crate::cli::{self, CHECK_INS, EXEC, LEAD};
+use crate::cli::{self, EXEC, LEAD};
 use crate::ctx::TeamCtx;
 use crate::ssh::{AUTHOR, GIT, GIT_ENV, GIT_REF, GIT_STORE};
 use crate::team;
@@ -71,16 +71,17 @@ pub async fn run(t: &mut TeamCtx, key: &str) -> Result<()> {
             "github_git" => github_git(t).await?,
             "github_personal" => github_personal(t).await?,
             "team_forge" => team_forge(t).await?,
-            "lead_single" | "lead_create_ssh" => lead(t, false).await?,
-            "lead_create" | "lead_create_gpu_ssh" => lead(t, true).await?,
+            "lead_single" | "lead_create" | "lead_create_ssh" | "lead_create_gpu_ssh" => {
+                lead(t).await?;
+            }
             "verify_lead" => verify_lead(t).await?,
             "merge_lead" => merge_lead(t).await?,
             "lead_one_two" => {
-                lead(t, true).await?;
+                lead(t).await?;
                 by_lead(t, ONE_TWO_ASK, 3, &crate::scenarios::ONE_TWO[1..]).await?;
             }
             "lead_tree" => {
-                lead(t, true).await?;
+                lead(t).await?;
                 // the registry gives the sub-lead its lines (its line on itself among them)
                 by_lead(t, TREE_ASK, 4, &crate::scenarios::TREE[1..]).await?;
             }
@@ -124,15 +125,16 @@ async fn cli_base(t: &mut TeamCtx) -> Result<()> {
     Ok(())
 }
 
-/// A cadencer under the lead (its scope the team, by position, team #491), with its line on the
-/// lead's tree.
+/// The seeded cadencer switched off, for a scripted test that counts every request or row: a beat
+/// of its own clock would add one.
 async fn cadencer(t: &mut TeamCtx) -> Result<()> {
-    team::create(
-        t.team(),
-        json!({"id": "cadencer", "parent_id": LEAD, "handler_module": "team_cadencer.tools",
-               "can": {LEAD: {"call": ["send", "status"]}}}),
-    )
-    .await?;
+    let r = t
+        .team()
+        .send("cadencer", json!({"type": "set", "enabled": false}))
+        .await;
+    if r["result"]["enabled"] != false {
+        return Err(format!("setup: the seeded cadencer is not switched off: {r}").into());
+    }
     Ok(())
 }
 
@@ -221,10 +223,16 @@ async fn team_forge(t: &mut TeamCtx) -> Result<()> {
 /// chat carries no request knob: the plug's knobs (`max_tokens`, `temperature`, `top_p`, ...) are
 /// the shipped provider's (fantastic#632), written with its other fields.
 async fn lead_chat(t: &TeamCtx) -> Result<()> {
-    let mut f = chat_fields(&var(t, "model_name"));
-    f.retain(|k, _| LEAD_FIELDS.contains(&k.as_str()));
-    team::update(t.team(), LEAD, f).await?;
+    team::update(t.team(), LEAD, lead_fields(&var(t, "model_name"))).await?;
     Ok(())
+}
+
+/// What the run writes on the lead: its provider, its model and its call form.
+#[must_use]
+pub fn lead_fields(model: &str) -> Map<String, Value> {
+    let mut f = chat_fields(model);
+    f.retain(|k, _| LEAD_FIELDS.contains(&k.as_str()));
+    f
 }
 
 /// A lead that verifies on the forge: it reads pull requests and issues only, through a
@@ -275,18 +283,10 @@ fn chat_fields(model: &str) -> Map<String, Value> {
     f
 }
 
-/// The lead on the run's provider and model; `check_ins` its check-ins paragraph (a model test
-/// only); the registry's rules for the test cards (who starts them, their lines).
-async fn lead(t: &mut TeamCtx, check_ins: bool) -> Result<()> {
+/// The shipped lead, its directive its own, on the run's provider and model; the registry's rules
+/// for the test cards (who starts them, their lines).
+async fn lead(t: &mut TeamCtx) -> Result<()> {
     lead_chat(t).await?;
-    if check_ins && cli::check_ins_on(t) {
-        team::update(
-            t.team(),
-            LEAD,
-            obj(json!({"post_system_prompt": CHECK_INS})),
-        )
-        .await?;
-    }
     let chat = |more: Value| {
         let mut l = json!({"$parent": {"call": ["send"]}, "$provider": {"call": ["complete", "watch", "models"]},
                            "$store": {"call": ["append", "read", "search"]}, "worker_exec": {"call": ["run", "start", "status", "tail", "grep", "output", "write", "resize", "interrupt", "stop"]}});
@@ -386,16 +386,11 @@ async fn by_lead(t: &TeamCtx, what: &str, turns: usize, made: &[(&str, &str)]) -
     }
 }
 
-/// A cadencer under the lead (its scope the team, by position, team #491) that reads the
-/// registry and the tasks for its digests.
+/// The seeded cadencer, on as it is seeded, reads the registry and the tasks for its digests.
 async fn bundles_cadencer(t: &mut TeamCtx) -> Result<()> {
-    team::create(
-        t.team(),
-        json!({"id": "cadencer", "parent_id": LEAD, "handler_module": "team_cadencer.tools",
-               "bundles": "bundles", "task_registry_id": "tasks",
-               "can": {LEAD: {"call": ["send", "status"]},
-                       "tasks": {"call": ["list"]}, team::ROOT: {"call": ["reflect"]}}}),
-    )
-    .await?;
+    let st = t.team().result("cadencer", json!({"type": "status"})).await;
+    if st["settings"]["enabled"] != true {
+        return Err(format!("setup: the seeded cadencer is not on: {st}").into());
+    }
     Ok(())
 }

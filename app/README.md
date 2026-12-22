@@ -10,7 +10,7 @@ The window shows the team's web UI: fantastic's own canvas page, served by
 `fantastic_team webui` (`kernels | agents | canvas`, with the `fit | col |
 spatial` switch). A click on an agent shows it on the right. The task registry,
 the cadencer, the github connector and the bundles registry each draw there
-through their own renderer, which calls only its own agent (`web_call`). The
+through their own renderer, which calls only its own agent's verbs. The
 team keeps no page of its own.
 
 ## Build locally
@@ -20,10 +20,10 @@ kernel IN ITS OWN PROCESS (the fantastic crates are linked in; there is no
 `fantastic_team` subprocess) and serves its page on loopback:
 
 - `fantastic_team_app` seeds the folder when it is fresh, boots its kernel with
-  the team's bundles, serves the page on port 8765 (the port the packaged
-  window loads) and prints `web UI at http://127.0.0.1:8765/<page>/file/index.html?canvas=<id>`
+  the team's bundles, serves the page on port 8765, or on a free
+  port when another program holds that one, and prints `web UI at http://127.0.0.1:8765/<page>/file/index.html?canvas=<id>`
   (the main canvas on the canvas page its web host holds, both found by bundle).
-- `--port <n>` picks another port (1-65535; the window still loads 8765).
+- `--port <n>` picks another port (1-65535).
 - `--dir <path>` is the team folder (the current directory without it). A
   folder another kernel holds is refused with the lock error.
 

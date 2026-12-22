@@ -1,7 +1,7 @@
 //! The STOCK BUNDLES of the coder team, as EMBEDDED META BUNDLES over the AI agent
-//! (`base: ai_chat.tools`): each is its directive (`record.post_system_prompt`) and its
-//! lines (`record.can`, grant model v9), and names no provider and no model (the chat's own
-//! `provider_id` and `model`, set at create). Registered from here into the kernel's bundle
+//! (`base: ai_chat.tools`): each is its directive (`record.post_system_prompt`), and
+//! names no lines (the registry's `rules` give them), no provider and no model (the chat's
+//! own `provider_id` and `model`, set at create). Registered from here into the kernel's bundle
 //! registry, in RAM ([`register`]): nothing is written to a team's folder. A team's own
 //! `.fantastic/bundles/<name>/bundle.yaml` overrides a stock bundle of that name, or adds a
 //! new one; the bundles registry reads whatever meta bundles the kernel holds.
@@ -67,6 +67,28 @@ pub(crate) fn parse_card(text: &str, name: &str) -> Result<Card, String> {
     })
 }
 
+/// The whole calls a card shows: each one's target and payload.
+#[cfg(test)]
+pub(crate) fn sends(d: &str) -> Vec<(String, serde_json::Value)> {
+    use fantastic_ai::dialect::{by_id, split, Seg, DEFAULT_ID};
+    split(by_id(DEFAULT_ID).grammar, d)
+        .into_iter()
+        .filter_map(|seg| match seg {
+            Seg::Calls(calls, _) => Some(calls),
+            Seg::Text(_) => None,
+        })
+        .flatten()
+        .filter(|c| c.name == "send")
+        .map(|c| {
+            let target = c.arguments["routing"]["target_id"].as_str();
+            (
+                target.unwrap_or_default().to_string(),
+                c.arguments["payload"].clone(),
+            )
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -119,40 +141,53 @@ mod tests {
     }
 
     /// Custom-code agents go through the registry's `create`; delete is final, pause keeps,
-    /// a copy is made with `from`.
+    /// a copy is made with `from`. The worker starts no agent (its rules give it no line on the
+    /// registry), so its card says none of it (team #508).
     #[test]
-    fn lead_and_worker_cards_route_custom_code_through_bundles_create() {
-        for file in ["lead", "worker"] {
-            let d = card(file).directive;
-            for want in [
-                "An agent of your own code (a tools bundle) is made with BUNDLES `create`",
-                "`create_agent` creates only installed bundles",
-                "`delete_agent` is final and purges the agent's memory; a pause keeps it",
-                "`from: {agent, at}`",
-            ] {
-                assert!(d.contains(want), "{file}: lacks {want}");
-            }
+    fn the_lead_card_routes_custom_code_through_bundles_create() {
+        let d = card("lead").directive;
+        for want in [
+            "An agent of your own code (a tools bundle) is made with `bundles` `create`",
+            "`create_agent` creates only installed bundles",
+            "`delete_agent` is final and purges the agent's memory; a pause keeps it",
+            "`bundles` `create` and `from`, an object with `agent` and `at`",
+        ] {
+            assert!(d.contains(want), "lead: lacks {want}");
         }
+        let w = card("worker").directive;
+        assert!(
+            !w.contains("`bundles` `create`") && !w.contains("create_agent"),
+            "{w}"
+        );
+        assert!(w.contains("you start no agent and delete none"), "{w}");
     }
 
     #[test]
     fn the_lead_deletes_a_worker_that_is_done() {
         // the registry never deletes a finished worker (agentic_resources: "NO CLEANUP",
         // `delete_agent` is the only way out), so the asker must: the worker card says
-        // the asker deletes, and the lead card must say it does so as soon as the
-        // worker is done, not only at the end of the queue.
+        // the asker deletes, and the lead card must say it does so once the worker's task
+        // ended (its review may send it back), not only at the end of the queue; after the
+        // report's reply (calls of one answer have no order, and a report from an agent that
+        // is gone is refused); and with its conversation kept.
         let lead = card("lead").directive;
         let (_, end) = lead
             .split_once("## The end")
             .expect("lead card has an end section");
         assert!(
-            end.contains("deleted by you, as soon as you know it")
+            end.contains("is deleted by you once its task ended")
+                && end.contains("passed its review")
                 && end.contains("`delete_agent`"),
             "lead card must say who deletes a finished worker"
         );
         assert!(
-            end.contains("`done`") && end.contains("in that same turn"),
-            "the lead deletes when the worker sends done, in that same turn"
+            end.contains("only once the reply to `report` came"),
+            "the lead deletes after the report is recorded"
+        );
+        assert_eq!(
+            end.matches("`keep_memory` true").count(),
+            2,
+            "both deletes keep the worker's conversation"
         );
         assert!(card("worker")
             .directive
@@ -175,26 +210,29 @@ mod tests {
     }
 
     #[test]
-    fn the_five_check_in_copies_say_the_same() {
-        // the lead and project_lead bundles, the e2e helper's CHECK_INS and the two sub-lead cards
-        // of cli/leads_create_leads carry one paragraph; a copy that drifts is a lead that waits differently
+    fn the_four_check_in_copies_say_the_same() {
+        // the lead and project_lead bundles and the two sub-lead cards of the e2e's
+        // cli/leads_create_leads carry one paragraph; a copy that drifts is a lead that waits differently
         let copies = [
             LEAD,
             PROJECT_LEAD,
-            include_str!("../../../e2e/src/cli.rs"),
             include_str!("../../../e2e/tests/cli/leads_create_leads/bundles/sublead/bundle.yaml"),
             include_str!(
                 "../../../e2e/tests/cli/leads_create_leads/bundles/remote_sublead/bundle.yaml"
             ),
         ];
         let rule = "Never end your run while an agent under you is still working; its report or your next check-in wakes you. To wait, end your pass with the `done` call; never start a timer or sleep job to wait.";
-        let schedule = r#"`send → SCHEDULER: {"type": "schedule", "target": "YOUR_ID", "payload": {"type": "send", "text": "[check-in agents] check your agents. If the status is unchanged since your last check-in, do nothing.", "client_id": "YOUR_ID"}, "interval_seconds": 120}`"#;
+        // the cards' check-in asks `tasks` first (#482); the e2e's leads keep no tasks there
+        let call = r#"{"name":"send","arguments":{"routing":{"target_id":"SCHEDULER"},"payload":{"type":"schedule","target":"YOUR_ID","payload":{"type":"send","text":"[check-in agents] check your agents. If the status is unchanged since your last check-in, do nothing.","client_id":"YOUR_ID"},"interval_seconds":120"#;
+        let pending =
+            r#","only_if":{"target":"tasks","payload":{"type":"list","status":"running"}}"#;
+        let quiet = "An agent that is generating is busy; one that runs no pass and adds no row may be waiting for its own long command: ask it or leave it, never stop it for being quiet.";
         for (i, c) in copies.iter().enumerate() {
-            // the e2e's cli.rs escapes the quotes of its string: compare without the escapes
-            let flat = c.replace("\"\n    \"", "").replace("\\\"", "\"");
-            assert!(flat.contains(rule), "copy {i} lacks the check-in rule");
+            assert!(c.contains(rule), "copy {i} lacks the check-in rule");
+            let schedule = format!("{call}{}}}}}}}", if i < 2 { pending } else { "" });
+            assert!(c.contains(quiet), "copy {i} lacks the quiet agent's rule");
             assert!(
-                flat.contains(schedule),
+                c.contains(&schedule),
                 "copy {i} lacks the check-in schedule"
             );
         }
@@ -254,6 +292,28 @@ mod tests {
         );
     }
 
+    /// Team #509: the worker's card shows its report's payload form once, a `send` to its parent
+    /// with the verb `send` and the report as `text`, and says the other verbs are refused.
+    #[test]
+    fn the_worker_card_shows_its_reports_payload_once() {
+        let d = card("worker").directive;
+        let forms: Vec<serde_json::Value> = sends(&d)
+            .into_iter()
+            .filter(|(target, _)| target == "PARENT")
+            .map(|(_, payload)| payload)
+            .collect();
+        assert_eq!(
+            forms,
+            [serde_json::json!({"type": "send", "text": "done TASK: RESULT"})]
+        );
+        for s in [
+            "`client_id` is filled in for you",
+            "any other verb is refused",
+        ] {
+            assert!(d.contains(s), "worker card lacks {s}");
+        }
+    }
+
     fn words(s: &str) -> Vec<String> {
         s.to_lowercase()
             .split(|c: char| !c.is_ascii_alphanumeric())
@@ -304,14 +364,14 @@ mod tests {
         }
         // the lead fills, takes, hands out and records the tasks on the registry
         for s in [
-            "\"type\": \"pull\"",
-            "\"type\": \"list\"",
-            "\"type\": \"get\"",
-            "\"type\": \"assign\"",
-            "\"status\": \"running\"",
+            "the verb `pull`",
+            "the verb `list`",
+            "the verb `get`",
+            "the verb `assign`",
+            "`status` `running`",
             "replaces its holder",
-            "\"type\": \"issue_view\"",
-            "\"type\": \"report\"",
+            "the verb `issue_view`",
+            "the verb `report`",
             "gh:owner/name#N",
             "delete_agent",
             "A long job's end message wakes you",
@@ -418,14 +478,14 @@ mod tests {
         let end = l.find("## Handing out tasks").unwrap();
         let section = &l[start..end];
         assert!(section.contains("Read the bundles you may start first"));
-        assert!(section.contains("\"type\": \"create\""));
-        assert!(section.contains("\"handler_modules\": [\"worker\"]"));
+        assert!(section.contains("`send` `bundles` the verb `create`"));
+        assert!(section.contains("`handler_modules` the list `worker`"));
         assert!(section.contains("read who runs below you"));
-        assert!(section.contains("\"text\": \"Your parent is YOUR_ID"));
+        assert!(section.contains("\"text\":\"Your parent is YOUR_ID"));
         assert!(section.contains("Your task is TASK. Its instructions: INSTRUCTIONS."));
         assert!(!section.contains("\"task\""));
         assert!(l.contains(
-            "Read the bundles you may start (`reflect` on BUNDLES) before starting an agent"
+            "Read the bundles you may start (`reflect` on `bundles`) before starting an agent"
         ));
         let g = rule("lead");
         assert_eq!(
@@ -476,6 +536,26 @@ mod tests {
         }
     }
 
+    /// A project lead opens no worktree (its rules give it no git agent), so its card says who
+    /// does, and hands each worker the worktree `push` needs the path of.
+    #[test]
+    fn a_project_lead_gets_its_workers_worktrees_from_its_parent() {
+        let d = card("project_lead.md").directive;
+        let s = section(&d, "The flow");
+        for want in [
+            "ask your parent for them",
+            "hand each worker the PATH and BRANCH",
+            "Work only inside PATH",
+            "`push` the branch (`path` PATH, `branch` BRANCH)",
+        ] {
+            assert!(s.contains(want), "project_lead card lacks {want}");
+        }
+        let lead = card("lead").directive;
+        assert!(
+            section(&lead, "Worktrees (the main lead)").contains("a project lead one per issue")
+        );
+    }
+
     #[test]
     fn project_lead_card_records_versions_and_checks_staleness() {
         let c = card("project_lead.md");
@@ -489,8 +569,7 @@ mod tests {
             "source_version",
             "fork_from",
             "Code gives the facts",
-            "5 minutes",
-            "1-hour",
+            "says it of each mark (`warm`)",
             "burst",
             "fork_points",
             "cache_read_tokens",
@@ -551,31 +630,19 @@ mod tests {
         }
     }
 
-    /// Every call a card names (a backtick span `send → TARGET: {payload}`, `…` placeholders aside)
-    /// carries a payload that is one JSON object with its `type`; cards name calls, they never
-    /// write a call form (the dialect layer renders that per model).
+    /// Every whole call a card shows has its target and a payload with its `type`: the dialect
+    /// of the chat that reads the card writes it in the chat's own form.
     #[test]
-    fn every_call_a_card_names_has_a_json_payload_with_its_type() {
+    fn every_call_a_card_shows_is_whole() {
         let mut seen = 0;
         for (file, _) in ALL {
-            let d = card(file).directive;
-            for span in d.split('`').skip(1).step_by(2) {
-                let Some(rest) = span.strip_prefix("send → ") else {
-                    continue;
-                };
-                if span.contains('…') {
-                    continue;
-                }
-                let (_, payload) = rest
-                    .split_once(": ")
-                    .unwrap_or_else(|| panic!("{file}: {span}"));
-                let v: serde_json::Value =
-                    serde_json::from_str(payload).unwrap_or_else(|e| panic!("{file}: {span}: {e}"));
-                assert!(v.get("type").is_some(), "{file}: {span}");
+            for (target, payload) in sends(&card(file).directive) {
+                assert!(!target.is_empty(), "{file}: {payload}");
+                assert!(payload["type"].is_string(), "{file}: {target}: {payload}");
                 seen += 1;
             }
         }
-        assert!(seen > 20, "{seen} calls");
+        assert!(seen > 8, "{seen} calls");
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -605,11 +672,28 @@ mod tests {
         kernel.stop().await;
     }
 
-    /// The "how the system works" brief: every card carries it, with the agents by their role
-    /// (their ids are in the agent's own `can`), what each tool agent is for, who creates and
-    /// deletes, and who grants keys.
+    /// The "how the system works" brief: every card carries it, with the agents it works with
+    /// by id, what each tool agent is for, who creates and deletes, and who grants keys. A card
+    /// names an agent (a code span holding its id, in its brief or its calls) exactly when the
+    /// registry's rules for its bundle grant it (team #508; the lead's card also the main lead's).
     #[test]
     fn every_card_carries_the_how_the_system_works_brief() {
+        use crate::new_team::{BUNDLES, GITHUB, TASKS, WORKER_EXEC, WORKER_FILES};
+        // each id the blueprint lays and the rules target that grants it
+        let ids = [
+            (BUNDLES, "bundles"),
+            (TASKS, "bundle:task_registry.tools"),
+            (GITHUB, "github"),
+            (WORKER_EXEC, "bundle:exec_bridge.tools"),
+            (WORKER_FILES, "bundle:file_bridge.tools"),
+            (fantastic_kernel::bootstrap::DEFAULT_ROOT_ID, "@root"),
+        ];
+        let names = |text: &str, id: &str| {
+            text.split('`').skip(1).step_by(2).any(|span| {
+                span.split(|c: char| !(c.is_alphanumeric() || c == '_'))
+                    .any(|x| x == id)
+            })
+        };
         for (file, text) in ALL {
             let d = parse_card(text, file).unwrap().directive;
             let at = d
@@ -617,20 +701,12 @@ mod tests {
                 .unwrap_or_else(|| panic!("{file} has no brief"));
             let rest = &d[at + 3..];
             let brief = &d[at..at + 3 + rest.find("\n## ").unwrap_or(rest.len())];
-            // the roles, each one's placeholder, and what each is for; the ids are the `can`'s
-            for id in [
-                "The main lead",
-                "BUNDLES, the bundles registry",
-                "TASKS, the task registry",
-                "`pull`",
-                "The cadencer",
-                "EXEC, the worker's exec",
-                "FILES, the worker's file bridge",
-                "ROOT, the kernel's root",
-                "a role's id from your `can`",
-            ] {
-                assert!(brief.contains(id), "{file}: the brief lacks {id}");
+            let granted = rule(file);
+            for (id, grant) in ids {
+                let has = granted.contains_key(grant);
+                assert_eq!(names(&d, id), has, "{file}: {id} named: {}", !has);
             }
+            assert!(brief.contains("- The main lead"), "{file}");
             // who creates, who deletes (the asker, its own decision), what keys do
             assert!(brief.contains("`create`"), "{file}");
             assert!(
@@ -642,16 +718,17 @@ mod tests {
                 brief.contains("there is nothing to grant or to ask for"),
                 "{file}: the brief says keys reach every agent"
             );
-            assert!(
-                brief.contains("The cadencer is not there at the start: a lead makes it when it judges it useful."),
+            assert_eq!(
+                brief.contains("`cadencer` runs from the start under the main lead"),
+                granted.contains_key("bundle:task_registry.tools"),
                 "{file}"
             );
             assert!(brief.len() < 2500, "{file}: the brief stays short");
         }
         // the worker's card never names the connector (it has no git or github words)
         assert!(!card("worker.md").directive.contains("`github`"));
-        for file in ["lead.md", "project_lead.md", "issue_keeper.md"] {
-            assert!(card(file).directive.contains("- GITHUB, "), "{file}");
+        for file in ["lead.md", "project_lead.md"] {
+            assert!(card(file).directive.contains("- `github`, "), "{file}");
         }
     }
 
@@ -668,15 +745,11 @@ mod tests {
         let rest = &l[start + 3..];
         let section = &rest[..rest.find("\n## ").unwrap_or(rest.len())];
         assert!(section.contains("in your own context"));
-        // the registry is there from the start; the cadencer it may make is named with its module
-        assert!(section.contains("TASKS, the task registry, which is there from the start"));
+        // the registry and the cadencer are there from the start
+        assert!(section.contains("`tasks`, the task registry, which is there from the start"));
         assert!(booted.bundles.get("task_registry.tools").is_some());
-        let module = "team_cadencer.tools";
-        assert!(section.contains(module), "{module}");
-        assert!(
-            booted.bundles.get(module).is_some(),
-            "{module} is registered"
-        );
+        assert!(section.contains("`cadencer` runs from the start under the main lead"));
+        assert!(booted.bundles.get("team_cadencer.tools").is_some());
         for v in ["pull", "list", "get", "assign", "status", "report"] {
             assert!(section.contains(&format!("`{v}`")), "the section names {v}");
         }
@@ -735,7 +808,7 @@ mod tests {
     }
 
     /// #402: a worker reports a blocker at once in one fixed first line and ends its pass;
-    /// a lead relays it at once to whoever sent its first message and goes on.
+    /// a lead relays it at once to its parent, or to the person, and goes on.
     #[test]
     fn a_blocker_is_reported_at_once_and_relayed_to_the_person() {
         const LINE: &str = "blocked: <what> — <why> — <what would unblock it>";
@@ -754,7 +827,7 @@ mod tests {
             let d = card(file).directive;
             assert!(d.contains(LINE), "{file}: the blocker line");
             assert!(
-                d.contains("at once to whoever sent your first message"),
+                d.contains("at once to your parent when it is a lead"),
                 "{file}"
             );
             assert!(d.contains("keep going on the other tasks"), "{file}");
@@ -774,9 +847,9 @@ mod tests {
         let r = section(&lead, "After a restart or a refused key");
         for s in [
             "your ledger",
-            "TASKS is the truth",
-            "\"type\": \"list\"",
-            "\"handler_modules\": [\"worker\", \"lead\"]",
+            "`tasks` is the truth",
+            "the verb `list`",
+            "`handler_modules` the list `worker`, `lead`",
             "`[restart]`",
             "your first check-in after a restart",
             "`wake: you hold T, continue`",
@@ -785,6 +858,7 @@ mod tests {
             "never a second `assign` of a task whose holder is alive",
             "the slacking push of The cycle",
             "`pr_status`",
+            "the Clean up of Worktrees",
             "write the reconciled ledger",
         ] {
             assert!(r.contains(s), "the section lacks {s}: {r}");
@@ -794,6 +868,179 @@ mod tests {
         assert!(lead.find("## After a restart or a refused key") < lead.find("## The cycle"));
     }
 
+    /// The cadencer may write to a lead before anyone else does: a lead reads its place in the
+    /// tree from its own reflect, never from who wrote first.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_lead_reads_its_place_from_its_own_reflect() {
+        let lead = card("lead").directive;
+        let place = section(&lead, "Your place in the tree");
+        for s in ["the `parent_id` in your own `reflect`", "`kernel_state`"] {
+            assert!(place.contains(s), "the section lacks {s}");
+        }
+        // what the main lead reads there
+        let dir = tempfile::TempDir::new().unwrap();
+        let k = boot_at(dir.path(), Seed::Team, &[], None).await;
+        let r =
+            crate::test_boot::as_caller(&k, "lead", "lead", serde_json::json!({"type": "reflect"}))
+                .await;
+        assert_eq!(r["parent_id"], "kernel_state", "{r}");
+        k.stop().await;
+    }
+
+    /// The reviewer marks every change of the diff, and no call it holds returns changed lines:
+    /// a lead hands it a file with the whole diff, and its card says it reads that file.
+    #[test]
+    fn the_reviewer_is_handed_the_whole_diff() {
+        for file in ["lead", "project_lead"] {
+            let d = card(file).directive;
+            assert!(
+                section(&d, "Done when").contains("write the whole diff to a file FILE"),
+                "{file}"
+            );
+        }
+        let r = card("spec_reviewer").directive;
+        assert!(section(&r, "What you receive").contains("the file that holds its whole diff"));
+    }
+
+    /// Every agent a card says to `send` to is one the blueprint lays, or a name in capitals
+    /// that the text explains (an agent made later has no id a card could know).
+    #[test]
+    fn every_agent_a_card_sends_to_is_laid_or_a_name_it_explains() {
+        fn ids(v: &serde_json::Value, out: &mut BTreeSet<String>) {
+            match v {
+                serde_json::Value::Object(o) => {
+                    if let Some(id) = o.get("id").and_then(serde_json::Value::as_str) {
+                        out.insert(id.to_string());
+                    }
+                    o.values().for_each(|x| ids(x, out));
+                }
+                serde_json::Value::Array(a) => a.iter().for_each(|x| ids(x, out)),
+                _ => {}
+            }
+        }
+        let doc: serde_json::Value = serde_yaml::from_str(crate::hydrate::BLUEPRINT).unwrap();
+        let mut laid = BTreeSet::from([fantastic_kernel::bootstrap::DEFAULT_ROOT_ID.to_string()]);
+        ids(&doc, &mut laid);
+        let mut seen = 0;
+        for (file, _) in ALL {
+            let d = card(file).directive;
+            for to in d
+                .split("`send` `")
+                .chain(d.split("`send` to `"))
+                .filter_map(|s| s.split_once('`'))
+                .filter(|(_, rest)| rest.starts_with(" the verb"))
+                .map(|(to, _)| to)
+            {
+                assert!(
+                    laid.contains(to) || to.contains(|c: char| c.is_ascii_uppercase()),
+                    "{file} sends to `{to}`, which no team has"
+                );
+                seen += 1;
+            }
+        }
+        assert!(seen > 20, "{seen} sends");
+    }
+
+    /// A sub-lead's directive is its bundle's, in its system block: a lead sends it only its
+    /// instructions, and no card says its directive came in a message.
+    #[test]
+    fn a_lead_sends_a_sub_lead_its_instructions_only() {
+        let d = card("lead").directive;
+        let s = section(
+            &d,
+            "Starting other leads (only when your instructions say so)",
+        );
+        assert!(
+            s.contains("send it its instructions and nothing else")
+                && s.contains("it has this directive already"),
+            "{s}"
+        );
+        assert!(d.contains("Your instructions come in the message that starts you"));
+    }
+
+    /// Each event the issue keeper reacts to names the call that serves it, and the registry's
+    /// rules grant that call.
+    #[test]
+    fn the_issue_keeper_holds_the_call_of_each_event() {
+        let k = card("issue_keeper").directive;
+        let granted = rule("issue_keeper")["github"]["call"].clone();
+        let events: Vec<&str> = section(&k, "Events you receive")
+            .lines()
+            .filter(|l| l.starts_with("- "))
+            .collect();
+        assert!(events.len() >= 3, "{events:?}");
+        for e in events {
+            let (_, reaction) = e.split_once(": ").expect("an event and its reaction");
+            let calls: Vec<&str> = reaction.split('`').skip(1).step_by(2).collect();
+            assert!(!calls.is_empty(), "no call serves it: {e}");
+            for c in calls {
+                assert!(
+                    granted.as_array().unwrap().contains(&serde_json::json!(c)),
+                    "{c} is refused: {e}"
+                );
+            }
+        }
+    }
+
+    /// A worker that waits (for a job it started, for an answer to a blocker) ends its pass with
+    /// `done` while it holds its task: the rule against ending the run with a task says so.
+    #[test]
+    fn the_worker_may_end_its_pass_while_it_waits() {
+        let w = card("worker").directive;
+        let rule = w
+            .lines()
+            .find(|l| l.contains("Never end your run (the `done` call) while you hold a task"))
+            .expect("the rule");
+        assert!(
+            rule.contains("unless a job you started still runs or your `blocked:` message is sent"),
+            "{rule}"
+        );
+    }
+
+    /// The main lead brings a task to its end: the reviewed pull request merged and the issue
+    /// closed, and only then are the worktree and the agents that know the code gone.
+    #[test]
+    fn the_main_leads_task_is_done_when_it_is_merged_and_its_issue_closed() {
+        let d = card("lead").directive;
+        let merged = section(&d, "Done when")
+            .lines()
+            .find(|l| l.starts_with("- (main lead)") && l.contains("`merge`"))
+            .expect("a merge criterion");
+        assert!(
+            merged.contains("the issue is closed (`issue_state`)"),
+            "{merged}"
+        );
+        let clean = section(&d, "Worktrees (the main lead)")
+            .lines()
+            .find(|l| l.contains("**Clean up.**"))
+            .expect("the clean-up step");
+        assert!(
+            clean.contains("Once a task's pull request is merged"),
+            "{clean}"
+        );
+    }
+
+    /// `rows` with a limit starts at the oldest row: the lead reads how an agent ended from
+    /// `history` (the newest page), then the whole text of those rows with `rows` and `after`.
+    #[test]
+    fn the_lead_reads_an_agents_newest_rows() {
+        let d = card("lead").directive;
+        let read = d
+            .split_once("When you need to see how it ended")
+            .expect("how a stopped agent is read")
+            .1
+            .lines()
+            .next()
+            .unwrap();
+        let newest = read.find("the verb `history`").expect("the newest page");
+        assert!(
+            newest
+                < read
+                    .find("the verb `rows` with `after`")
+                    .expect("whole rows")
+        );
+    }
+
     #[test]
     fn lead_card_starting_an_agent_section_names_create_agent_only_as_the_wrong_route() {
         let l = card("lead.md").directive;
@@ -801,5 +1048,133 @@ mod tests {
         let end = l.find("## Handing out tasks").unwrap();
         let sec = &l[start..end];
         assert!(sec.contains("never with a direct `create_agent` on the kernel"));
+    }
+
+    /// The project lead's card lists for each tool agent exactly the verbs the registry's rules
+    /// grant it, and says what it may do with a clone of itself: the clone sits beside it, so
+    /// it only messages it and its parent stops it.
+    #[test]
+    fn the_project_lead_card_lists_the_verbs_it_holds() {
+        let d = card("project_lead").directive;
+        let intro = d.lines().find(|l| l.contains("Your tools are")).unwrap();
+        let g = rule("project_lead");
+        for (id, grant) in [
+            ("github", "github"),
+            ("bundles", "bundles"),
+            ("tasks", "bundle:task_registry.tools"),
+        ] {
+            let (_, list) = intro.split_once(&format!("`{id}` (")).expect(id);
+            let (list, _) = list.split_once(')').unwrap();
+            let named: BTreeSet<&str> = list.split('`').skip(1).step_by(2).collect();
+            let held: BTreeSet<&str> = g[grant]["call"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter_map(serde_json::Value::as_str)
+                .collect();
+            assert_eq!(named, held, "{id}");
+        }
+        let flow = section(&d, "The flow");
+        assert!(
+            flow.contains("A clone sits beside you, not under you")
+                && flow.contains("ask your parent to stop it"),
+            "{flow}"
+        );
+        // one rule on deletes: the asker deletes, here only when the user asks
+        assert!(section(&d, "How the system works")
+            .contains("a finished one you delete only when the user asks"));
+    }
+
+    /// Only the main lead holds the create line for a connector pair; every lead reads the
+    /// same card, so the section says whose it is and what a sub-lead does.
+    #[test]
+    fn the_lead_card_gives_the_connector_pair_to_the_main_lead_alone() {
+        let root = &rule("lead")["@root"];
+        assert!(
+            root.get("create").is_none(),
+            "a sub-lead makes no connector: {root}"
+        );
+        let d = card("lead").directive;
+        let s = section(&d, "One repo, one git and github pair (the main lead)");
+        assert!(
+            s.contains("A sub-lead holds no such line: it asks its parent"),
+            "{s}"
+        );
+    }
+
+    /// `create` answers `{id, bundle, status: "running"}` before the agent exists: the lead
+    /// sends the task once the registry's done message came.
+    #[test]
+    fn the_lead_sends_a_task_once_the_create_is_done() {
+        let d = card("lead").directive;
+        let s = section(&d, "Starting an agent");
+        let step = &s[s.find("2. Start it").unwrap()..s.find("3. After every").unwrap()];
+        assert!(
+            step.contains("answers at once with `id`, `bundle` and `status` `running`"),
+            "{step}"
+        );
+        let done = step
+            .find("`[bundles create done]`")
+            .expect("the done message");
+        assert!(done < step.find("kick it off").unwrap(), "{step}");
+        assert!(step.contains("`[bundles create error]`"), "{step}");
+    }
+
+    /// Base re-asks an answer with no call in it: every card that speaks of a call's form says so.
+    #[test]
+    fn the_leads_end_an_answer_with_a_call() {
+        for file in ["lead", "project_lead"] {
+            let d = card(file).directive;
+            let s = section(&d, "Rules, and why they hold");
+            assert!(
+                s.contains("an answer with no call in it is asked again")
+                    && s.contains("with the `done` call"),
+                "{file}: {s}"
+            );
+        }
+    }
+
+    /// A directive reaches a team on any product: it cites no ticket, and its blocker line is
+    /// the form alone.
+    #[test]
+    fn a_directive_cites_no_ticket_and_no_case_of_its_own() {
+        for (file, _) in ALL {
+            let d = card(file).directive;
+            for (at, _) in d.match_indices('#') {
+                assert!(
+                    !d[at + 1..].starts_with(|c: char| c.is_ascii_digit()),
+                    "{file} cites a ticket: {}",
+                    d[at..].lines().next().unwrap()
+                );
+            }
+            for (at, m) in d.match_indices("blocked: ") {
+                assert!(
+                    d[at + m.len()..].starts_with('<'),
+                    "{file}: a blocker's case"
+                );
+            }
+        }
+    }
+
+    /// A refused or malformed call is the agent's own to write again: the lead sends it the form
+    /// and never stops it or fails its task for that.
+    #[test]
+    fn the_lead_stops_no_agent_for_a_refused_call() {
+        let d = card("lead").directive;
+        let s = section(&d, "The cycle");
+        let at = s
+            .find("**Its calls are refused or malformed**")
+            .expect("the case of a refused call");
+        assert!(at < s.find("**It is off the rails**").unwrap());
+        let line = s[at..].lines().next().unwrap();
+        assert!(
+            line.contains("send it the correct form") && line.contains("never a reason to stop it"),
+            "{line}"
+        );
+        // a worker that repeats a refused call may still be generating: the check-in meets it first
+        let c = section(&d, "Check-ins");
+        let halt = &c[c.find("one that loops").expect("the check-in's halt")..];
+        let halt = &halt[..halt.find("you halt (`stop`)").unwrap()];
+        assert!(halt.contains("refused or malformed call"), "{halt}");
     }
 }

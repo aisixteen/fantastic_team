@@ -110,12 +110,13 @@ mod tests {
 
     /// The blueprint's ids with their parents, in order: the lead and the provider at the top,
     /// under the root, and everything else of the team under the lead (team #491).
-    const TREE: [(&str, &str); 10] = [
+    const TREE: [(&str, &str); 11] = [
         (LEAD, DEFAULT_ROOT_ID),
         ("git_credentials", LEAD),
         (GITHUB, LEAD),
         (BUNDLES, LEAD),
         (TASKS, LEAD),
+        ("cadencer", LEAD),
         (WORKER_EXEC, LEAD),
         (WORKER_FILES, LEAD),
         ("github_credentials", LEAD),
@@ -219,6 +220,31 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// Every bundle a create line of the blueprint names is one the program ships.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_blueprints_create_lines_name_shipped_bundles_only() {
+        fn named(v: &Value, out: &mut std::collections::BTreeSet<String>) {
+            match v {
+                Value::Object(o) => {
+                    if let Some(what) = o.get("create").and_then(|c| c["what"].as_object()) {
+                        out.extend(what.keys().cloned());
+                    }
+                    o.values().for_each(|v| named(v, out));
+                }
+                Value::Array(a) => a.iter().for_each(|v| named(v, out)),
+                _ => {}
+            }
+        }
+        let mut names = std::collections::BTreeSet::new();
+        named(&declared(Path::new("/team")), &mut names);
+        assert!(names.contains("worker"), "{names:?}");
+        let dir = tempfile::TempDir::new().unwrap();
+        let k = boot_at(dir.path(), Seed::Team, &[], None).await;
+        names.retain(|n| k.bundles.get(n).is_none() && k.bundles.meta_record(n).is_none());
+        k.stop().await;
+        assert!(names.is_empty(), "not shipped: {names:?}");
     }
 
     #[test]

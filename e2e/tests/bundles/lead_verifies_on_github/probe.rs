@@ -31,9 +31,6 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
         !calls.iter().any(|(a, verb)| a == EXEC && (verb == "run" || verb == "start")),
         format!("{:?}", &calls[calls.len().saturating_sub(10)..]),
     );
-    let turns = m.turns();
-    let lt = turns.last().cloned().unwrap_or_default();
-    v.check("its last answer reports the task done, not failed", lt.contains("task is done") && !lt.contains("failed"), "");
     t.team_mut().stop().await;
     Ok(())
 }

@@ -1,15 +1,15 @@
 # Task templates
 
-A task is one Markdown file a worker carries out alone, start to finish: what to read, what to change, how to check it, and how to deliver it. The worker's directive says how to claim a task and hand it back; the task says everything else. Unattended work is only as good as its task, so tasks are exact.
+A task is one Markdown file a worker carries out alone, start to finish: what to read, what to change, how to check it, and how to deliver it. The worker's directive says how to work on a task and hand it back; the task says everything else. Unattended work is only as good as its task, so tasks are exact.
 
 ## The kinds
 
 | Kind | For | Delivers |
 |---|---|---|
-| `code-git` | a code change in a git repository | a pushed branch, through the `git` connector |
-| `code-github` | a code change for a GitHub issue | a draft pull request, through the `github` connector |
+| `code-git` | a code change in a git repository | a commit on the task's branch; the lead pushes it |
+| `code-github` | a code change for a GitHub issue | a commit on the task's branch; the lead pushes it and opens the draft pull request |
 | `research` | a question answered from sources | a report file |
-| `docs` | documentation written or updated | a pushed branch |
+| `docs` | documentation written or updated | a commit on the task's branch; the lead pushes it |
 | `triage` | open issues sorted and prioritised | a report file; nothing is changed on GitHub |
 
 Each template has three parts: **Rules** (what the worker must never do), **The cycle** (the steps, in order, from the start to the report) and **The task** (what you write).

@@ -11,7 +11,7 @@ const VIEW = fileURLToPath(new URL("../src/cadencer/view.html", import.meta.url)
 const ME = "cadencer";
 let enabled = false;
 const reply = (_t, p) => (p.type === "status"
-  ? { settings: { enabled, quiet: false, cadence: 60, stall_after: 300, off: [] }, ticks: 0, digests_sent: 0, delivery_errors: 0, load: {} }
+  ? { settings: { enabled, quiet: false, cadence: 60, off: [] }, ticks: 0, digests_sent: 0, delivery_errors: 0, load: {} }
   : { enabled });
 
 test("the view watches its own cadencer once and sets no timer", async () => {
@@ -50,6 +50,8 @@ test("an event while a number is typed waits until the field is left", async () 
   const v = runView(VIEW, ME, reply);
   await v.settle();
   const input = v.document.createElement("input");
+  input.defaultValue = "60";
+  input.value = "9";
   input.focus();
   const before = v.sends.length;
   await v.publish(ME, { type: "ticked", ticks: 2, sent: 1, delivery_errors: 0 });
@@ -58,6 +60,17 @@ test("an event while a number is typed waits until the field is left", async () 
   v.document.getElementById("pg").dispatch("focusout");
   await v.settle();
   assert.deepEqual(verbsSince(v, before, ME), ["status"], "read once the field is left");
+});
+
+test("a field that holds the focus with nothing typed yet holds no read back", async () => {
+  const v = runView(VIEW, ME, reply);
+  await v.settle();
+  const input = v.document.createElement("input");
+  input.defaultValue = input.value = "60";
+  input.focus();
+  const before = v.sends.length;
+  await v.publish(ME, { type: "ticked", ticks: 2, sent: 1, delivery_errors: 0 });
+  assert.deepEqual(verbsSince(v, before, ME), ["status"]);
 });
 
 test("copies of its own calls, and another client's reads, read nothing (the kernel mirrors every call to a watcher)", async () => {

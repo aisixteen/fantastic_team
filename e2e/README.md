@@ -41,7 +41,8 @@ sets `exclusive: true` in its `test.yaml`: it runs after the others, alone.
 ## What is the team's own (`src/`)
 
 - `scripted.rs`: the scripted Messages plug with LANES (a script per agent, `after` holds,
-  `{{minted:N}}`, `{{parent}}`), on base's loopback transport. A team notice, a
+  `{{minted:N}}`, `{{parent}}`, message turns that a wake by the lane's own calls' replies alone
+  does not play), on base's loopback transport. A team notice, a
   context rebuild and a finished lane's late wake are answered `done` outside the script; a lead's
   own check-in tick wakes its lane when the lane's next turn is ready (grant model v9, everything
   async: a `send`'s ack gives the sender no pass, a report or a check-in does).

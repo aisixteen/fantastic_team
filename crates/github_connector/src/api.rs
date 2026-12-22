@@ -6,6 +6,9 @@ use reqwest::Method;
 use serde_json::{json, Value};
 use team_git_connector::git::redact_all;
 
+/// The entries GitHub gives in one page of a list, at most.
+const PAGE: usize = 100;
+
 /// A client bound to one API root and one timeout.
 pub(crate) struct Api {
     http: reqwest::Client,
@@ -48,17 +51,18 @@ impl Api {
         if let Some(b) = body {
             req = req.json(b);
         }
+        let unreachable = |e: String| {
+            (
+                0,
+                json!({
+                    "error": redact_all(&format!("team_github {verb}: GitHub unreachable: {e}"), &[bearer]),
+                    "transport": true,
+                }),
+            )
+        };
         let resp = match req.send().await {
             Ok(r) => r,
-            Err(e) => {
-                return Err((
-                    0,
-                    json!({
-                        "error": redact_all(&format!("team_github {verb}: GitHub unreachable: {e}"), &[bearer]),
-                        "transport": true,
-                    }),
-                ))
-            }
+            Err(e) => return Err(unreachable(e.to_string())),
         };
         let status = resp.status();
         let hdr = |n: &str| {
@@ -74,15 +78,16 @@ impl Api {
         ) {
             crate::callog::set_rate(&self.base, l, r, t);
         }
-        let text = resp.text().await.unwrap_or_default();
-        let parsed: Value = if text.trim().is_empty() {
-            Value::Null
-        } else {
-            serde_json::from_str(&text).unwrap_or(Value::Null)
-        };
+        let text = resp.text().await.map_err(|e| e.to_string());
+        let parsed = text.and_then(|t| match t.trim() {
+            "" => Ok(Value::Null),
+            t => serde_json::from_str(t).map_err(|e| format!("the answer is not JSON: {e}")),
+        });
+        // a success cut off in the middle is no empty answer: nothing is known of what GitHub did
         if status.is_success() {
-            return Ok(parsed);
+            return parsed.map_err(unreachable);
         }
+        let parsed = parsed.unwrap_or(Value::Null);
         let code = status.as_u16();
         let message: String = parsed
             .get("message")
@@ -101,5 +106,38 @@ impl Api {
                 "status": code,
             }),
         ))
+    }
+
+    /// Every entry of a list, page after page until one is not full. `key` names the array
+    /// inside an answer that is an object.
+    pub(crate) async fn list(
+        &self,
+        verb: &str,
+        path: &str,
+        query: &[(&str, String)],
+        bearer: &str,
+        key: Option<&str>,
+    ) -> Result<Vec<Value>, (u16, Value)> {
+        let mut all = Vec::new();
+        let mut page = 1;
+        loop {
+            let mut q = query.to_vec();
+            q.push(("per_page", PAGE.to_string()));
+            q.push(("page", page.to_string()));
+            let mut got = self.call(verb, Method::GET, path, &q, bearer, None).await?;
+            if let Some(key) = key {
+                got = got[key].take();
+            }
+            let got = match got {
+                Value::Array(a) => a,
+                _ => Vec::new(),
+            };
+            let last = got.len() < PAGE;
+            all.extend(got);
+            if last {
+                return Ok(all);
+            }
+            page += 1;
+        }
     }
 }
