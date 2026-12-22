@@ -1049,4 +1049,38 @@ mod tests {
         let sec = &l[start..end];
         assert!(sec.contains("never with a direct `create_agent` on the kernel"));
     }
+
+    /// The project lead's card lists for each tool agent exactly the verbs the registry's rules
+    /// grant it, and says what it may do with a clone of itself: the clone sits beside it, so
+    /// it only messages it and its parent stops it.
+    #[test]
+    fn the_project_lead_card_lists_the_verbs_it_holds() {
+        let d = card("project_lead").directive;
+        let intro = d.lines().find(|l| l.contains("Your tools are")).unwrap();
+        let g = rule("project_lead");
+        for (id, grant) in [
+            ("github", "github"),
+            ("bundles", "bundles"),
+            ("tasks", "bundle:task_registry.tools"),
+        ] {
+            let (_, list) = intro.split_once(&format!("`{id}` (")).expect(id);
+            let (list, _) = list.split_once(')').unwrap();
+            let named: BTreeSet<&str> = list.split('`').skip(1).step_by(2).collect();
+            let held: BTreeSet<&str> = g[grant]["call"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter_map(serde_json::Value::as_str)
+                .collect();
+            assert_eq!(named, held, "{id}");
+        }
+        let flow = section(&d, "The flow");
+        assert!(
+            flow.contains("A clone sits beside you, not under you")
+                && flow.contains("ask your parent to stop it"),
+            "{flow}"
+        );
+        // one rule on deletes: the asker deletes, here only when the user asks
+        assert!(section(&d, "How the system works").contains("a finished one you delete only when the user asks"));
+    }
 }
