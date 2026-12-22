@@ -42,8 +42,8 @@
 //! - no wake goes by a cadencer whose timer is off (it beats no more), none to an agent in a
 //!   nested cadencer's scope, and none to an agent that got a digest in the same beat.
 //!
-//! THE CHECK. On every beat the cadencer asks each lead that runs no pass one question
-//! ([`CHECK`]): is everything that was pending completed, by it and by its workers. When a
+//! THE CHECK. On every beat the cadencer asks each lead that runs no pass and is not
+//! paused one question ([`CHECK`]): is everything that was pending completed, by it and by its workers. When a
 //! digest or a wake goes to that lead in the same beat, the question is a line of it.
 //!
 //! WHAT IT PUBLISHES (the kernel's `emit` on its own id, so every watcher of the agent
@@ -400,7 +400,7 @@ fn wakes(
 
 /// THE CHECK (see the module text): every lead that runs no pass is asked, in this beat's
 /// message to it when `got` holds one, else in one of its own. `skip`: a nested cadencer's
-/// scope.
+/// scope and the paused leads.
 fn check(tree: &[Node], got: &mut Vec<(String, Digest)>, skip: &BTreeSet<String>) {
     for n in tree.iter().filter(|n| n.lead && !n.generating) {
         let Some(to) = target_of(n).filter(|_| !skip.contains(&n.id)) else {
@@ -687,7 +687,14 @@ fn beat(inner: &mut Inner) -> Vec<Digest> {
     let fresh = std::mem::take(&mut inner.fresh);
     let woken = wakes(&inner.tree, &got, &skip, &mut inner.quiet_beats, fresh);
     got.extend(woken);
-    check(&inner.tree, &mut got, &skip);
+    // a paused lead holds every message until it is resumed: a question each beat would pile up
+    let mut unasked = skip;
+    if let Some(k) = &inner.kernel {
+        let held = |to: String| fantastic_ai::pause::held(k, &AgentId::from(to.as_str()));
+        let paused = inner.tree.iter().filter(|n| target_of(n).is_some_and(held));
+        unasked.extend(paused.map(|n| n.id.clone()));
+    }
+    check(&inner.tree, &mut got, &unasked);
     for (lead, _) in &got {
         inner.last_digest_s.insert(lead.clone(), now);
     }
@@ -2669,6 +2676,43 @@ mod tests {
             sent.iter().filter(|t| t.contains(CHECK.trim_end())).count()
         };
         assert_eq!((asked("pl"), asked("sub"), asked("w1")), (3, 0, 0));
+    }
+
+    /// A paused lead holds what it is sent until it is resumed: it is not asked meanwhile.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_paused_lead_is_not_asked_until_it_is_resumed() {
+        use fantastic_kernel::bootstrap::DEFAULT_ROOT_ID;
+        use fantastic_kernel::Item;
+        let dir = tempfile::tempdir().unwrap();
+        let kernel =
+            crate::test_boot::boot_at(dir.path(), crate::test_boot::Seed::Stock, &[], None).await;
+        let call = |to: &str, payload: Value| {
+            let (k, item) = (kernel.kernel(), Item::new(to, payload));
+            async move {
+                let r = fantastic_kernel::test_support::send_settled(&k, vec![item]).await;
+                assert!(r[0].result.get("error").is_none(), "{}", r[0].result);
+            }
+        };
+        let mk = json!({"type": "create_agent", "id": "mem", "parent_id": DEFAULT_ROOT_ID,
+            "handler_module": "ram_store.tools"});
+        call(DEFAULT_ROOT_ID, mk).await;
+        let mk = json!({"type": "create_agent", "id": "L", "parent_id": DEFAULT_ROOT_ID,
+            "handler_module": "ai_chat.tools", "memory_store_id": "mem",
+            "can": {"mem": {"call": ["append", "read", "search"]}}});
+        call(DEFAULT_ROOT_ID, mk).await;
+        // its boot sets the pause its store says as its last step: a boot sent as a call settles then
+        call("L", json!({"type": "boot"})).await;
+        let mut i = lone("", false);
+        i.kernel = Some(kernel.kernel());
+        assert_eq!(checks_to(&beat(&mut i), "L"), 1);
+        call("L", json!({"type": "pause"})).await;
+        for _ in 0..3 {
+            assert_eq!(checks_to(&beat(&mut i), "L"), 0, "paused");
+        }
+        call("L", json!({"type": "resume"})).await;
+        assert_eq!(checks_to(&beat(&mut i), "L"), 1, "resumed");
+        i.kernel = None;
+        kernel.stop().await;
     }
 
     /// THE DIGEST MEMORY (#450).
