@@ -1131,4 +1131,26 @@ mod tests {
             );
         }
     }
+
+    /// A directive reaches a team on any product: it cites no ticket, and its blocker line is
+    /// the form alone.
+    #[test]
+    fn a_directive_cites_no_ticket_and_no_case_of_its_own() {
+        for (file, _) in ALL {
+            let d = card(file).directive;
+            for (at, _) in d.match_indices('#') {
+                assert!(
+                    !d[at + 1..].starts_with(|c: char| c.is_ascii_digit()),
+                    "{file} cites a ticket: {}",
+                    d[at..].lines().next().unwrap()
+                );
+            }
+            for (at, m) in d.match_indices("blocked: ") {
+                assert!(
+                    d[at + m.len()..].starts_with('<'),
+                    "{file}: a blocker's case"
+                );
+            }
+        }
+    }
 }
