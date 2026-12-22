@@ -167,23 +167,6 @@ pub struct Start {
     pub records: Vec<(String, Map<String, Value>)>,
 }
 
-/// THE CHECK-INS paragraph a lead's record carries on a model test (a script follows no prompt).
-pub const CHECK_INS: &str = "Check-ins: each task you take, before its first create or message to an agent, has your check-in scheduled: make your own scheduler once with \
-`send` `bundles` the verb `create` with `bundle` `scheduler.tools` (YOUR_ID is your own id; the `id` in its `[bundles create done]` message is SCHEDULER: schedule once that message came) and schedule your check-in on it with\n\
-{\"name\":\"send\",\"arguments\":{\"routing\":{\"target_id\":\"SCHEDULER\"},\"payload\":{\"type\":\"schedule\",\"target\":\"YOUR_ID\",\"payload\":{\"type\":\"send\",\"text\":\"[check-in agents] check your agents. If the status is unchanged since your last check-in, do nothing.\",\"client_id\":\"YOUR_ID\"},\"interval_seconds\":120}}}\n\
-Start every schedule's text with `[check-in <name>]` so you know what ticked, and change an interval when the pace changes (`unschedule`, then `schedule`). \
-On each check-in look at every agent under you (one you started or one made for you): one that loops (the same step or error over and over) you halt (`stop`) and report `task failed: <agent>: <why>` to your parent. \
-An agent that is generating is busy; one that runs no pass and adds no row may be waiting for its own long command: ask it or leave it, never stop it for being quiet. \
-Keep the check-ins until your task is complete: unscheduling every schedule (`unschedule`) is your very last call, \
-after every other step and wait, right before you end; the scheduler agent stays. \
-Never end your run while an agent under you is still working; its report or your next check-in wakes you. To wait, end your pass with the `done` call; never start a timer or sleep job to wait.";
-
-/// Leads get [`CHECK_INS`] on a model test, unless `E2E_CHECK_INS=0`.
-#[must_use]
-pub fn check_ins_on(t: &TeamCtx) -> bool {
-    t.costs() == "gpu" && crate::env("E2E_CHECK_INS").as_deref() != Some("0")
-}
-
 /// The workers' model (`E2E_WORKER_MODEL`), or none: every agent runs the lead's own.
 #[must_use]
 pub fn worker_model() -> Option<String> {
@@ -202,7 +185,8 @@ pub fn bundles_dir(name: &str) -> PathBuf {
     cli_test(name).join("bundles")
 }
 
-/// The bundles of a create scenario: the shared worker cards, then the scenario's own.
+/// The bundles of a create scenario: the box's worker card, then the scenario's own (the worker
+/// here is the shipped card).
 #[must_use]
 pub fn create_bundles(name: &str) -> Vec<PathBuf> {
     let own = bundles_dir(name);
@@ -213,8 +197,7 @@ pub fn create_bundles(name: &str) -> Vec<PathBuf> {
     v
 }
 
-/// Copy the bundle folders into `.fantastic/bundles/`; without check-ins a sub-lead bundle's
-/// check-ins paragraph goes.
+/// Copy the bundle folders into `.fantastic/bundles/`.
 ///
 /// # Errors
 /// A copy that fails.
@@ -233,12 +216,6 @@ pub fn lay_bundles(t: &TeamCtx, srcs: &[PathBuf]) -> Result<Vec<String>> {
                 .map(|n| n.to_string_lossy().to_string())
                 .unwrap_or_default();
             fantastic_e2e::oslayer::copy_tree(&e, &dst.join(&name))?;
-            if !check_ins_on(t) {
-                let y = dst.join(&name).join("bundle.yaml");
-                if let Ok(text) = std::fs::read_to_string(&y) {
-                    std::fs::write(&y, text.replace(&format!("\n\n    {CHECK_INS}"), ""))?;
-                }
-            }
             names.push(name);
         }
     }
@@ -767,6 +744,9 @@ pub async fn boot(t: &mut TeamCtx, b: Boot) -> Result<crate::ctx::Keys> {
     }
     t.team = Some(team);
     crate::setup::run(t, "setup").await?;
+    if let Plug::Real(r) = &t.plug {
+        r.watch(t.team());
+    }
     t.lead = LEAD.into();
     Ok(keys)
 }

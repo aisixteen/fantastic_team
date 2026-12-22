@@ -210,13 +210,12 @@ mod tests {
     }
 
     #[test]
-    fn the_five_check_in_copies_say_the_same() {
-        // the lead and project_lead bundles, the e2e helper's CHECK_INS and the two sub-lead cards
-        // of cli/leads_create_leads carry one paragraph; a copy that drifts is a lead that waits differently
+    fn the_four_check_in_copies_say_the_same() {
+        // the lead and project_lead bundles and the two sub-lead cards of the e2e's
+        // cli/leads_create_leads carry one paragraph; a copy that drifts is a lead that waits differently
         let copies = [
             LEAD,
             PROJECT_LEAD,
-            include_str!("../../../e2e/src/cli.rs"),
             include_str!("../../../e2e/tests/cli/leads_create_leads/bundles/sublead/bundle.yaml"),
             include_str!(
                 "../../../e2e/tests/cli/leads_create_leads/bundles/remote_sublead/bundle.yaml"
@@ -229,16 +228,14 @@ mod tests {
             r#","only_if":{"target":"tasks","payload":{"type":"list","status":"running"}}"#;
         let quiet = "An agent that is generating is busy; one that runs no pass and adds no row may be waiting for its own long command: ask it or leave it, never stop it for being quiet.";
         for (i, c) in copies.iter().enumerate() {
-            // the e2e's cli.rs escapes the quotes of its string: compare without the escapes
-            let flat = c.replace("\"\n    \"", "").replace("\\\"", "\"");
-            assert!(flat.contains(rule), "copy {i} lacks the check-in rule");
+            assert!(c.contains(rule), "copy {i} lacks the check-in rule");
             let schedule = format!("{call}{}}}}}}}", if i < 2 { pending } else { "" });
             assert!(
-                flat.contains(quiet),
+                c.contains(quiet),
                 "copy {i} lacks the quiet agent's rule"
             );
             assert!(
-                flat.contains(&schedule),
+                c.contains(&schedule),
                 "copy {i} lacks the check-in schedule"
             );
         }

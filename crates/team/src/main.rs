@@ -2,9 +2,9 @@
 //! bundles added to the registry (the `extras` of `fantastic_tui::main_with`).
 //! The team's bundles sit on top of fantastic: no config file of its own.
 //!
-//! The binary takes fantastic's words: `--headless`, `run …`,
-//! `system`, `mcp`, `send`, `import`, `migrate-home` and `readme`. Fantastic runs in the directory it is started in.
-//! `fantastic_team readme` prints fantastic's readme followed by this repo's. One recipe word is the team's own, `webui [--port N] [--host ADDR]`: the team page from the binary (`webui.rs`), which passes its flags to fantastic's `--headless --port --host`.
+//! The binary takes fantastic's words: `--headless`, `canvas`, `run …`,
+//! `mcp` and `send`. Fantastic runs in the directory it is started in.
+//! With no words and no terminal on its output it prints fantastic's readme followed by this repo's. One recipe word is the team's own, `webui [--port N] [--host ADDR]`: the team page from the binary (`webui.rs`), which passes its flags to fantastic's `--headless --port --host`.
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -149,7 +149,7 @@ mod tests {
     #[test]
     fn ai_readme_names_fantastic_s_command_line_and_the_removed_flags_only_as_removed() {
         let text = fantastic_team::AI_README;
-        for word in ["readme", "webui", "--port", "--headless", "import", "send"] {
+        for word in ["canvas", "webui", "--port", "--headless", "mcp", "send"] {
             assert!(text.contains(word), "missing {word}");
         }
         for gone in ["--tui", "--instructions", "--resend-instructions", "--dir"] {

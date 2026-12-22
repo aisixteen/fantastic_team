@@ -5,7 +5,7 @@ You are reading the text of the `fantastic_team` binary, the team's start-up. Us
 ## 1. Build and check
 
 - Build: `cargo build --workspace`. The binary is `fantastic_team`.
-- Check: `fantastic_team readme` prints fantastic's readme followed by this file (the command line is fantastic's).
+- Check: `fantastic_team | cat` (no words, its output not a terminal) starts nothing and prints fantastic's readme followed by this file (the command line is fantastic's).
 - Tests: `cargo test --workspace`.
 - e2e: `cargo run --manifest-path e2e/Cargo.toml -- --free --no-model` runs the binary on a scripted model and a fake forge (no network, no key). See `e2e/README.md`.
 
@@ -13,7 +13,7 @@ You are reading the text of the `fantastic_team` binary, the team's start-up. Us
 
 Run it from the directory the team lives in (`cd` there first).
 
-- The command line is fantastic's, unchanged (`fantastic readme` documents it): `--headless` (no screen; the page's `web` host listens on its recorded or a free 127.0.0.1 port), `webui [--port N] [--host ADDR]` (serves the team page; the team's own word, refused with `canvas`), `run …`, `system`, `mcp`, `send`, `import`, `migrate-home`, `readme`. It runs in the directory it is started in: there is no `--dir`. `--tui`, a bare `--port`, `--instructions` and `--resend-instructions` are gone; fantastic refuses them.
+- The command line is fantastic's, unchanged: `--headless`, `canvas`, `run …`, `mcp` and `send` are fantastic's words, and `webui` is the team's own. `--headless` (no screen; the page's `web` host listens on its recorded or a free 127.0.0.1 port), `webui [--port N] [--host ADDR]` (serves the team page; refused with `canvas`). It runs in the directory it is started in: there is no `--dir`. `--tui`, a bare `--port`, `--instructions` and `--resend-instructions` are gone; fantastic refuses them.
 
 Nothing is read from a config file: the team is the agent records in `.fantastic/agents/`. Make them with `send` (`create_agent` payloads, under ids you choose; see section 3). The team uses no blueprints.
 
@@ -39,7 +39,7 @@ Work comes from GitHub issues. Every open issue of the tracker is work; the issu
 
 - Never put a key, token or password in a file, an argument, a commit or a log. Keys come from the credential store.
 - Never push to the default branch (`main`), and never force-push. Workers push work branches through the git connector only.
-- Merging is the maintainer's decision.
+- The shipped main lead holds the connector's `merge`: it merges an open pull request into the default branch, names the state of its checks and reads no review. Only GitHub's branch protection requires an approval.
 
 ## 6. Troubleshooting
 

@@ -2,11 +2,11 @@
 
 Program: `fantastic_team`. The long install guide is docs/install.md.
 
-**A software factory on [fantastic](https://github.com/aisixteen/fantastic).** Work comes in as a queue of tasks (an issue, a bug, a feature request). A lead plans and splits each task, workers do the parts in parallel on isolated branches and worktrees, checks and tests run, and the result goes to git or GitHub as a pull request. A human reviews and merges. Any model, self-hosted. You come back to done work, not to a chat.
+**A software factory on [fantastic](https://github.com/aisixteen/fantastic).** Work comes in as a queue of tasks (an issue, a bug, a feature request). A lead plans and splits each task, workers do the parts in parallel on isolated branches and worktrees, checks and tests run, and the result goes to git or GitHub as a pull request. A person reviews it, and a person or the main lead merges it. Any model, self-hosted. You come back to done work, not to a chat.
 
 ```
 issue / task in -> lead plans and splits -> workers code in parallel (own branches)
-  -> tests and checks -> pull request -> human merge
+  -> tests and checks -> pull request -> review and merge
 ```
 
 It is not only for code. A task is any piece of work that can be described exactly and checked: code, documentation, research, triage, data, review, translation or ports. Delivery to git/GitHub is optional and pluggable.
@@ -19,10 +19,10 @@ You need `git`, a Rust toolchain with `cargo`, and Linux or macOS. `gh` is optio
 git clone https://github.com/aisixteen/fantastic_team
 cd fantastic_team
 sh scripts/build.sh
-./target/release/fantastic_team --help
+./target/release/fantastic_team | cat
 ```
 
-The script ends with two lines: `sha256: <hash>  <name>` and `built: <path>`. The `built:` path is a versioned copy, `target/release/fantastic_team-<version>-<target>`, with the same bytes as the plain binary.
+The last command prints the guide and starts nothing: that is what the program does with no words when its output is not a terminal. The script ends with two lines: `sha256: <hash>  <name>` and `built: <path>`. The `built:` path is a versioned copy, `target/release/fantastic_team-<version>-<target>`, with the same bytes as the plain binary.
 
 The binary is `target/release/fantastic_team`. There are no releases yet, so build from source. On macOS the build needs `MACOSX_DEPLOYMENT_TARGET=14.0`; `.cargo/config.toml.example` sets it under `[env]`.
 
@@ -152,14 +152,14 @@ fantastic_team --headless                       # no screen; the page's web host
 fantastic_team webui --port 8123                # serves the team page on 127.0.0.1:8123
 fantastic_team run htop                         # a terminal cell running that command
 fantastic_team send '<item json>'               # one call into the team running here
-fantastic_team readme                           # fantastic's own readme
+fantastic_team | cat                            # the guide (no words, no terminal), nothing starts
 ```
 
-`run …`, `system`, `--headless`, `mcp`, `send`, `import`, `migrate-home` and `readme` are fantastic's words; `fantastic readme` documents them. The team page and the task registry are agents like any other: the bundles are registered, and an agent comes from a record. `webui [--port N] [--host ADDR]` is the team's own recipe word: it serves the team page (two columns and the agent list) and its socket from the binary, headless like `canvas` (the browser is the View), with the same `--port` and `--host`. Without `--port` it keeps the port recorded here, else picks a free one, and it prints `the team page: <url>` when `--port` is given. A recorded `web` boots in every mode, so a plain `--headless` listens on a free 127.0.0.1 port. `webui` and `canvas` together are refused: both mount a socket leg on the web host's one `/{host_id}/ws` route and the second would win, so run one. The team no longer has its own `--dir`, `--port`, `--tui`, `--instructions` or `--resend-instructions`; they are refused as unknown. Ctrl-C to stop.
+`run …`, `canvas`, `--headless`, `mcp` and `send` are fantastic's words. No command moves an old home: move its folder by hand. The team page and the task registry are agents like any other: the bundles are registered, and an agent comes from a record. `webui [--port N] [--host ADDR]` is the team's own recipe word: it serves the team page (two columns and the agent list) and its socket from the binary, headless like `canvas` (the browser is the View), with the same `--port` and `--host`. Without `--port` it keeps the port recorded here, else picks a free one, and it prints `the team page: <url>` when `--port` is given. A recorded `web` boots in every mode, so a plain `--headless` listens on a free 127.0.0.1 port. `webui` and `canvas` together are refused: both mount a socket leg on the web host's one `/{host_id}/ws` route and the second would win, so run one. The team no longer has its own `--dir`, `--port`, `--tui`, `--instructions` or `--resend-instructions`; they are refused as unknown. Ctrl-C to stop.
 
 The `prompt.md` in the team's folder is fantastic's: the lead and the agents it makes name no `system_prompt_file`, so an edit of it changes nothing for them. A directive for the lead is its record's `system_prompt_file`, or a message sent to it: `fantastic_team send '{"target": "lead", "payload": {"type": "send", "client_id": "cli", "text": "..."}}'`.
 
-`fantastic_team readme` prints fantastic's readme followed by [docs/ai-readme.md](docs/ai-readme.md), the same guide for AI agents.
+`fantastic_team | cat` prints fantastic's readme followed by [docs/ai-readme.md](docs/ai-readme.md), the same guide for AI agents.
 
 The build packs fantastic's canvas page with a pinned esbuild. With no vendored binary it compiles esbuild itself, which needs Go on PATH. CI installs Go 1.23.4 (`setup-go` in `.github/workflows/ci.yml`).
 
@@ -179,7 +179,7 @@ The build packs fantastic's canvas page with a pinned esbuild. With no vendored 
 - Workers run commands through an exec agent the team configures (`crates/team/src/worker_exec.rs`): HOME is a sandbox folder in the team (no forge login, no git credential helper, no SSH keys), the environment is a fixed list of names (no token, no key, no SSH agent). It is not an OS sandbox: a worker runs as your user, so run the team as a separate user or in a container to keep it away from files your user can read (`~/.ssh`, the login keychain).
 - Workers hold no credentials. Delivering (pushing a branch, opening a pull request, posting a comment) goes through a connector that owns the credentials and the rules.
 - Delivery agents enforce the rules themselves: no pushes to the default branch, no force-pushes, pull requests as drafts, an allowlist of repositories.
-- You review and merge. The team's GitHub directive says never merge (`templates/code-github.md`), and docs/install.md step 6 says merging stays human. The fence is that directive: the main lead's grants still name the connector's `merge`.
+- You review. The shipped main lead holds the connector's `merge`: it merges an open pull request into the default branch, names the state of its checks and reads no review. No agent it creates holds `merge`. To let nothing in without your approval, require it in GitHub's branch protection, or take `merge` out of the lead's `github` line.
 
 ## The lead
 

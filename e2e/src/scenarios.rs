@@ -67,9 +67,9 @@ pub fn provider_there(t: &TeamCtx) -> Shape {
     m
 }
 
-/// The leads whose records carry the check-ins paragraph (a model test).
+/// The leads a model test holds to their directive's check-ins (a script plays its own).
 pub fn check_in_leads(t: &mut TeamCtx, leads: &[&str]) {
-    if cli::check_ins_on(t) {
+    if t.costs() == "gpu" {
         t.check_in_leads = leads.iter().map(|s| (*s).to_string()).collect();
     }
 }

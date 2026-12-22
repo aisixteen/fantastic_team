@@ -28,7 +28,9 @@ with the reporter.
   a log, a record, a PR or a commit is a vulnerability.
 - **Remote keys stay in memory.** On a remote box, keys arrive over SSH stdin into the
   process environment only; never on its disk, in argv or in shell history.
-- **Merges need the maintainer's approval on the current head.** A way for the team to
-  merge a PR without it is a vulnerability.
+- **Only the main lead can merge.** Its grants name the connector's `merge`, which merges an
+  open PR into the default branch and reads no review. An agent without that grant merging a
+  PR is a vulnerability. The code does not ask for an approval: require it in GitHub's
+  branch protection.
 - Connections between teams, and from the app, go through our relay as it is; this repo
   adds no auth layer of its own.

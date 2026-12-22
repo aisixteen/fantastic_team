@@ -25,6 +25,8 @@ Granted (per `crates/github_connector/src/readme.md:13`): contents write, pull r
 
 No call in the inventory uses a PUT, a merge endpoint, a ref-delete or a force-ref update.
 
+Since the reviewed commit the connector has the verb `merge`, and the main lead holds it: it merges an open pull request that targets the default branch, names the state of its checks and reads no review. An approval is required by GitHub's branch protection only.
+
 ## Threat model
 
 Assets: the GitHub App private key (PEM) and the installation tokens minted from it; the protected default branch; the repos on the allowlist.
@@ -48,7 +50,7 @@ Trust boundaries:
 | Keys in RAM only | `app.rs:43`: the key is read from the credential store and used as this agent; `app.rs:3`: tokens are never cached, returned, stored or logged; no `fs::write`, `println!` or logging in non-test `github_connector/src` (grep). Disk writes exist only in tests (`tests.rs:30`, `143`). | holds for the connector code. Not verified: whether `git::run` (`push.rs` auth argument) leaves the token in process arguments or the git config; see gap 2. |
 | Workers hold no credentials | `worker_exec.rs:26-29`: `GH_TOKEN` and `GITHUB_TOKEN` are not in the worker env list. | holds for the environment and home. The real boundary is that no credential is reachable. |
 | Main protected | `git.rs:469-474`: force is refused; `git.rs:483-485`: the default branch, `main` and `master` are refused; `git.rs:512`: the refspec is `refs/heads/<b>:refs/heads/<b>` (no `+`); `push.rs:54`: the GitHub push calls the same `git::check_push`. | holds for the push path. Protection is by name (the record's default branch plus literal `main` and `master`), not by GitHub branch protection. |
-| No merge verb | no merge endpoint in the inventory; `tests.rs:416` sends a `merge` type and expects refusal; `directives.rs:173` lists "never merge" as a directive. | holds |
+| No merge verb | no merge endpoint in the inventory; `tests.rs:416` sends a `merge` type and expects refusal; `directives.rs:173` lists "never merge" as a directive. | held at the reviewed commit; no longer (see above) |
 
 ## Gaps and risks, ranked
 

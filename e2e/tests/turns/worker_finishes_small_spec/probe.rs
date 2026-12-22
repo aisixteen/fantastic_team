@@ -66,6 +66,6 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     let tot = r.totals();
     println!("  tokens: {} in, {} out, {} requests (cost.json on stop)", tot["input_tokens"], tot["output_tokens"], tot["requests"]);
     let code = t.team_mut().stop().await;
-    v.check("the team stopped on SIGTERM and drained", matches!(code, Some(0 | -15)), format!("exit {code:?}"));
+    v.check("the team stopped on SIGTERM and drained", code == Some(0), format!("exit {code:?}"));
     Ok(())
 }

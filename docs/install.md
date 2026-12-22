@@ -24,9 +24,9 @@ The binary is `target/release/fantastic_team`. The github connector is in it.
 
 Check it runs:
 
-    ./target/release/fantastic_team readme
+    ./target/release/fantastic_team | cat
 
-It prints fantastic's readme (the command line is fantastic's, unchanged). The team's own first words are listed in step 5. There is no `--version` flag and no `--help`: fantastic refuses an unknown word and prints its usage line.
+With no words and no terminal on its output it prints fantastic's readme, then the team's, and starts nothing (the command line is fantastic's, unchanged). The team's own first words are listed in step 5. There is no `--version` flag and no `--help`: fantastic refuses an unknown word and prints its usage line.
 
 There is no `--version` flag.
 
@@ -82,10 +82,6 @@ The terminal UI (needs a terminal):
 
     ./target/release/fantastic_team
 
-`fantastic_team readme` prints fantastic's readme followed by the team's:
-
-    fantastic_team readme
-
 `--dir`, `--port` outside `canvas` and `webui`, `--tui`, `--instructions` and `--resend-instructions` are not flags any more; fantastic refuses them.
 
 ## 6. Open a first issue, watch, review
@@ -93,7 +89,7 @@ The terminal UI (needs a terminal):
 1. In the target repo, open an issue. The issue's text is the task; every open issue of the tracker becomes a task on the next pull.
 2. The team's task registry (`tasks`, `task_registry.tools`) reads it with `pull` and adds it as a waiting task; `list` shows every task with its holder and state.
 3. The lead hands the task to a worker, which reads the issue through the `github` connector.
-4. The team opens a **draft** pull request. Review it on GitHub. Merging stays human.
+4. The team opens a **draft** pull request. Review it on GitHub. The shipped main lead holds the connector's `merge`: it merges an open pull request into the default branch, names the state of its checks and reads no review. To let nothing in without your approval, require it in GitHub's branch protection.
 
 ## 7. Troubleshooting
 
@@ -104,4 +100,4 @@ The terminal UI (needs a terminal):
 
 ## Tested on
 
-Linux, this box: built with `cargo build -p fantastic-team --bin fantastic_team` (exit 0), and ran `readme` (above). Not run: `canvas --port`, the terminal UI, a live GitHub app, real keys. macOS: not yet verified.
+Linux, this box: built with `cargo build -p fantastic-team --bin fantastic_team` (exit 0), and ran the check of step 2. Not run: `canvas --port`, the terminal UI, a live GitHub app, real keys. macOS: not yet verified.

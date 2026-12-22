@@ -91,7 +91,7 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     let code = team.stop().await;
     v.check(
         "the team stops on SIGTERM",
-        matches!(code, Some(0 | -15)),
+        code == Some(0),
         format!("exit {code:?}"),
     );
     let gone =
