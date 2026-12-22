@@ -71,6 +71,25 @@ fn row_id(r: &Value) -> i64 {
     r["id"].as_i64().unwrap_or(0)
 }
 
+async fn cadencer_on(team: &Team) -> bool {
+    team.result("cadencer", json!({"type": "status"})).await["settings"]["enabled"] == true
+}
+
+/// Did a check of the cadencer (not its note that the team changed) reach the lead between its
+/// last two answers?
+fn answers_a_check(rows: &[Value]) -> bool {
+    let answer = |r: &&Value| r["kind"] == "assistant" || r["role"] == "assistant";
+    rows.iter()
+        .rev()
+        .skip_while(|r| !answer(r))
+        .skip(1)
+        .take_while(|r| !answer(r))
+        .any(|r| {
+            r["attributes"]["source"] == "cadencer"
+                && !r["head"].as_str().unwrap_or("").contains("[team]")
+        })
+}
+
 /// Is `row` the answer `id`, and does it hold the done call?
 fn holds_done(row: &Value, id: i64) -> bool {
     row_id(row) == id && row["content"].as_str().is_some_and(|c| c.contains(DONE_CALL))
@@ -234,6 +253,12 @@ pub async fn wait_done(t: &mut TeamCtx, w: &mut Lead, wait_s: f64) -> &'static s
             crate::sleep(DONE_HOLD_S).await;
             w.refresh(t.team()).await;
             if w.last_answer().map(row_id) != last {
+                continue;
+            }
+            // A QUIET TEAM MAY ONLY WAIT: while the cadencer is on, its next check wakes the lead,
+            // so the run is finished on the `done` that answers such a check
+            if cadencer_on(t.team()).await && !answers_a_check(&w.rows) {
+                crate::sleep(POLL_S).await;
                 continue;
             }
             // A LEAD'S `done` IS ALSO HOW IT WAITS (its card: "to wait, end your pass with the
@@ -572,6 +597,20 @@ pub async fn ssh_precreated_run(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_done_ends_the_run_when_it_answers_the_cadencers_check() {
+        let answer = json!({"kind": "assistant", "role": "assistant", "head": "ok"});
+        let from = |who: &str, head: &str| json!({"kind": "user", "role": "user", "head": head, "attributes": {"source": who}});
+        let check = from("cadencer", "[from cadencer] lead: idle");
+        let team = from("cadencer", "[from cadencer] [team] The team of `lead` changed.");
+        let reply = from("lead", "[reply to 5 · w1 send]");
+        assert!(answers_a_check(&[answer.clone(), check.clone(), answer.clone()]));
+        assert!(answers_a_check(&[check.clone(), reply.clone(), answer.clone()]));
+        assert!(!answers_a_check(&[check.clone(), answer.clone(), reply, answer.clone()]), "an earlier check");
+        assert!(!answers_a_check(&[answer.clone(), team, answer.clone()]), "the team's change");
+        assert!(!answers_a_check(&[answer, check]), "not answered yet");
+    }
 
     #[test]
     fn an_answer_is_done_when_its_own_row_holds_the_call() {
