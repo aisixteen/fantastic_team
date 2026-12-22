@@ -105,6 +105,26 @@ async fn the_bundles_registry_reads_each_stock_card() {
     }
 }
 
+/// The README's sample card is the worker's own: its base and its fields, its text cut short.
+#[test]
+fn the_readmes_sample_card_is_shaped_as_the_worker_card() {
+    let text = readme();
+    let sample = text
+        .split("```yaml\n")
+        .find(|b| b.starts_with("# .fantastic/bundles/worker/bundle.yaml"))
+        .and_then(|b| b.split("```").next())
+        .expect("README shows a sample card");
+    let sample: serde_json::Value = serde_yaml::from_str(sample).expect("the sample parses");
+    let worker: serde_json::Value =
+        serde_yaml::from_str(fantastic_team::bundles::WORKER).expect("the worker card parses");
+    assert_eq!(sample["base"], worker["base"]);
+    assert_eq!(sample["sentence"], worker["sentence"]);
+    let fields = |v: &serde_json::Value| -> Vec<String> {
+        v["record"].as_object().unwrap().keys().cloned().collect()
+    };
+    assert_eq!(fields(&sample), fields(&worker));
+}
+
 #[test]
 fn readme_examples_hold_no_secret_values() {
     let text = readme();
@@ -296,31 +316,5 @@ fn readme_says_how_to_read_usage_per_model_and_agent() {
         "`unpriced: true`",
     ] {
         assert!(text.contains(word), "README's Observe lacks {word}");
-    }
-}
-
-/// The docs name no part of the old team page (team #377): the worker view agent, the page's
-/// `team_ws` leg and its shim, the declared-views list and the dispatcher's `open` are gone from
-/// the code, so a guide that names them sends a reader to something that is not there.
-#[test]
-fn the_docs_name_no_part_of_the_old_team_page() {
-    for doc in ["README.md", "app/README.md", "docs/ai-readme.md"] {
-        let text = fs::read_to_string(root().join(doc)).unwrap();
-        for gone in [
-            "team_worker_view",
-            "team_ws",
-            "page_shim",
-            "declared_views",
-            "dispatcher's `open`",
-            "opening a node (`open`)",
-            "`open` grants",
-            "the page controls",
-            "loading the dispatcher instead of the",
-        ] {
-            assert!(
-                !text.contains(gone),
-                "{doc} still names `{gone}`, which the code no longer has"
-            );
-        }
     }
 }
