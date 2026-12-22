@@ -326,12 +326,6 @@ impl Team {
             .is_some_and(|c| matches!(c.try_wait(), Ok(None)))
     }
 
-    /// The pid of the running team.
-    #[must_use]
-    pub fn pid(&self) -> Option<u32> {
-        self.child.as_ref().and_then(tokio::process::Child::id)
-    }
-
     /// ONE call: its settled row `{pid, status, result}` — `{status: failed, result: {error}}`
     /// when it was not accepted or never settled.
     pub async fn send_t(&self, target: &str, payload: Value, timeout: f64) -> Value {
