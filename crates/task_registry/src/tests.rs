@@ -1433,6 +1433,16 @@ impl Handler for TrackerBundle {
             .resolve_target(agent_id.as_str())
             .map(|a| a.record().meta)
             .unwrap_or_default();
+        // a repo `o/slow` lists only after another agent's write went through
+        if payload["repo"] == "o/slow" {
+            let add = json!({"type": "add", "id": "meanwhile", "source": "src"});
+            let k = Arc::clone(kernel);
+            let write = fantastic_kernel::test_support::as_agent("lead", async move {
+                send(&k, "tr", add).await
+            });
+            let wrote = tokio::time::timeout(std::time::Duration::from_secs(5), write).await;
+            assert!(wrote.is_ok(), "a write waits for the tracker's answer");
+        }
         Ok(Some(match verb.as_str() {
             "reflect" => {
                 json!({"id": agent_id.as_str(), "repos": meta.get("repos").cloned().unwrap_or(json!([]))})
@@ -1569,6 +1579,22 @@ async fn pull_skips_a_repo_whose_listing_fails_and_keeps_the_others() {
         skipped[0][1].as_str().unwrap().contains("no such repo"),
         "{out}"
     );
+}
+
+#[tokio::test]
+async fn a_write_goes_through_while_a_pull_waits_for_the_tracker() {
+    let tmp = TempDir::new().unwrap();
+    let r = rig(&tmp).await;
+    r.make_tracker(
+        "gh_slow",
+        json!(["o/slow"]),
+        json!({"o/slow": [{"number": 1}]}),
+    )
+    .await;
+    let out = r.call("lead", json!({"type": "pull"})).await;
+    assert_eq!(out["created"], json!(["o/slow#1"]), "{out}");
+    let all = r.call("lead", json!({"type": "list"})).await;
+    assert_eq!(all["tasks"].as_array().unwrap().len(), 2, "{all}");
 }
 
 #[tokio::test]

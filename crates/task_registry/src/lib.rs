@@ -458,7 +458,7 @@ impl Handler for TaskRegistryBundle {
             write => {
                 // one write at a time per registry: the read-modify-append of two leads
                 // cannot race. The guard lives until the flow's last step.
-                let held = self.lock_of(agent_id).lock_owned().await;
+                let lock = self.lock_of(agent_id);
                 let caller = current_origin();
                 let verb = match &write {
                     verbs::Call::Add(_) => "add",
@@ -470,14 +470,29 @@ impl Handler for TaskRegistryBundle {
                 };
                 let me = agent_id.clone();
                 let em = Arc::clone(&k);
-                let done = then(move |r: Result<Value, Value>| async move {
-                    let reply = flat(r);
-                    if let Some(ev) = changed_event(verb, &reply) {
-                        em.emit(&me, ev).await;
-                    }
-                    drop(held);
-                    settle(reply).await;
-                });
+                let finish = move |held| {
+                    then(move |r: Result<Value, Value>| async move {
+                        let reply = flat(r);
+                        if let Some(ev) = changed_event(verb, &reply) {
+                            em.emit(&me, ev).await;
+                        }
+                        drop(held);
+                        settle(reply).await;
+                    })
+                };
+                // the tracker's answer may take long: a pull asks it before it takes the lock
+                if let (verbs::Call::Pull(_), Some(t)) = (&write, &tracker) {
+                    let listed = then(move |r: Result<Listed, Value>| async move {
+                        let done = finish(lock.lock_owned().await);
+                        match r {
+                            Ok(l) => pull(k, store, l, done).await,
+                            Err(e) => done(Err(e)).await,
+                        }
+                    });
+                    list_issues(Arc::clone(kernel), t.clone(), listed).await;
+                    return Ok(None);
+                }
+                let done = finish(lock.lock_owned().await);
                 match write {
                     verbs::Call::Add(a) => add(k, store, caller, a, done).await,
                     verbs::Call::Assign(a) => {
@@ -486,17 +501,14 @@ impl Handler for TaskRegistryBundle {
                     }
                     verbs::Call::Status(a) => status(k, store, a, done).await,
                     verbs::Call::Report(a) => report(k, store, caller, a, done).await,
-                    verbs::Call::Pull(_) => match tracker {
-                        Some(t) => pull(k, store, t, done).await,
-                        None => {
-                            done(Ok(refusal::refusal_hint(
-                                refusal::DISABLED,
-                                "pull is disabled: the record has no task_tracker_id".to_string(),
-                                "set task_tracker_id on the record",
-                            )))
-                            .await;
-                        }
-                    },
+                    verbs::Call::Pull(_) => {
+                        done(Ok(refusal::refusal_hint(
+                            refusal::DISABLED,
+                            "pull is disabled: the record has no task_tracker_id".to_string(),
+                            "set task_tracker_id on the record",
+                        )))
+                        .await;
+                    }
                     _ => done(Ok(Value::Null)).await,
                 }
             }
@@ -571,29 +583,17 @@ fn add(
     })
 }
 
-/// What one `pull` pass carries from step to step.
-struct Pull {
-    kernel: Arc<Kernel>,
-    store: String,
-    tracker: String,
-    repos: std::collections::VecDeque<String>,
+/// The tracker's open issues, as task ids, and the repos whose listing failed.
+#[derive(Default)]
+struct Listed {
     issues: std::collections::VecDeque<String>,
-    tasks: Tasks,
-    created: Vec<String>,
     skipped: Vec<(String, String)>,
 }
 
-/// One pass over the tracker: the repos its `reflect` lists, each one's open issues
-/// (no label filter), and a waiting task with no holder per issue that is not a
-/// task yet (id `owner/name#N`, source and update_to `gh:owner/name#N`). A repo whose
-/// listing fails is skipped with the tracker's error as the reason; an issue that is a
-/// task already is skipped `already a task`.
-fn pull(
-    kernel: Arc<Kernel>,
-    store: String,
-    tracker: String,
-    done: Then<Result<Value, Value>>,
-) -> Fut {
+/// The first half of a `pull`: the repos the tracker's `reflect` lists and each one's
+/// open issues (no label filter). A repo whose listing fails is skipped with the
+/// tracker's error as the reason.
+fn list_issues(kernel: Arc<Kernel>, tracker: String, next: Then<Result<Listed, Value>>) -> Fut {
     Box::pin(async move {
         let k = Arc::clone(&kernel);
         let tr = tracker.clone();
@@ -603,7 +603,7 @@ fn pull(
             json!({"type": "reflect"}),
             then(move |refl: Value| async move {
                 if let Some(e) = refl.get("error") {
-                    return done(Err(refusal::refusal(
+                    return next(Err(refusal::refusal(
                         refusal::NOT_FOUND,
                         format!("pull: tracker {} did not reflect: {e}", quote_str(&tr)),
                     )))
@@ -616,88 +616,120 @@ fn pull(
                     .flatten()
                     .filter_map(|r| r.as_str().map(str::to_string))
                     .collect();
-                let (k2, st) = (Arc::clone(&k), store.clone());
-                load(
-                    k,
-                    store,
-                    None,
-                    then(move |r: Result<Tasks, Value>| async move {
-                        let tasks = match r {
-                            Ok(t) => t,
-                            Err(e) => return done(Err(e)).await,
-                        };
-                        let p = Pull {
-                            kernel: k2,
-                            store: st,
-                            tracker: tr,
-                            repos,
-                            issues: std::collections::VecDeque::new(),
-                            tasks,
-                            created: Vec::new(),
-                            skipped: Vec::new(),
-                        };
-                        pull_step(p, done).await;
-                    }),
-                )
-                .await;
+                list_step(k, tr, repos, Listed::default(), next).await;
             }),
         )
         .await;
     })
 }
 
-/// The next issue to save, else the next repo to list, else the pass's answer.
-fn pull_step(mut p: Pull, done: Then<Result<Value, Value>>) -> Fut {
+/// The next repo to list, else what was listed.
+fn list_step(
+    kernel: Arc<Kernel>,
+    tracker: String,
+    mut repos: std::collections::VecDeque<String>,
+    mut l: Listed,
+    next: Then<Result<Listed, Value>>,
+) -> Fut {
     Box::pin(async move {
-        if let Some(id) = p.issues.pop_front() {
-            if p.tasks.contains_key(&id) {
-                p.skipped.push((id, "already a task".to_string()));
-                return pull_step(p, done).await;
-            }
-            let source = format!("gh:{id}");
-            let entry = json!({
-                "id": id, "parent": null, "source": source, "update_to": source,
-                "holder": null, "history": [], "status": State::Waiting.as_str(), "report": null,
-                "versions": [], "source_version": null, "fork_from": null, "usage": null,
-            });
-            let (k, st) = (Arc::clone(&p.kernel), p.store.clone());
-            return save(
-                k,
-                st,
-                entry,
-                then(move |r: Result<Value, Value>| async move {
-                    match r {
-                        Ok(entry) => {
-                            p.tasks.insert(id.clone(), entry);
-                            p.created.push(id);
-                            pull_step(p, done).await;
-                        }
-                        Err(e) => done(Err(e)).await,
-                    }
-                }),
-            )
-            .await;
-        }
-        let Some(repo) = p.repos.pop_front() else {
-            return done(Ok(json!({"created": p.created, "skipped": p.skipped}))).await;
+        let Some(repo) = repos.pop_front() else {
+            return next(Ok(l)).await;
         };
-        let k = Arc::clone(&p.kernel);
-        let tracker = p.tracker.clone();
+        let (k, tr) = (Arc::clone(&kernel), tracker.clone());
         peer_call(
-            &k,
+            &kernel,
             &tracker,
             json!({"type": "issues", "repo": repo, "state": "open"}),
             then(move |listed: Value| async move {
                 match listed.get("issues").and_then(Value::as_array) {
-                    None => p.skipped.push((repo.clone(), format!("issues: {listed}"))),
-                    Some(issues) => p.issues.extend(
+                    None => l.skipped.push((repo.clone(), format!("issues: {listed}"))),
+                    Some(issues) => l.issues.extend(
                         issues
                             .iter()
                             .filter_map(|i| i.get("number").and_then(Value::as_u64))
                             .map(|n| format!("{repo}#{n}")),
                     ),
                 }
-                pull_step(p, done).await;
+                list_step(k, tr, repos, l, next).await;
+            }),
+        )
+        .await;
+    })
+}
+
+/// What one `pull` pass carries from step to step.
+struct Pull {
+    kernel: Arc<Kernel>,
+    store: String,
+    listed: Listed,
+    tasks: Tasks,
+    created: Vec<String>,
+}
+
+/// The second half of a `pull`: a waiting task with no holder per listed issue that is not
+/// a task yet (id `owner/name#N`, source and update_to `gh:owner/name#N`). An issue that is
+/// a task already is skipped `already a task`.
+fn pull(
+    kernel: Arc<Kernel>,
+    store: String,
+    listed: Listed,
+    done: Then<Result<Value, Value>>,
+) -> Fut {
+    let (k, st) = (Arc::clone(&kernel), store.clone());
+    load(
+        kernel,
+        store,
+        None,
+        then(move |r: Result<Tasks, Value>| async move {
+            let tasks = match r {
+                Ok(t) => t,
+                Err(e) => return done(Err(e)).await,
+            };
+            let p = Pull {
+                kernel: k,
+                store: st,
+                listed,
+                tasks,
+                created: Vec::new(),
+            };
+            pull_step(p, done).await;
+        }),
+    )
+}
+
+/// The next issue to save, else the pass's answer.
+fn pull_step(mut p: Pull, done: Then<Result<Value, Value>>) -> Fut {
+    Box::pin(async move {
+        let Some(id) = p.listed.issues.pop_front() else {
+            return done(Ok(
+                json!({"created": p.created, "skipped": p.listed.skipped}),
+            ))
+            .await;
+        };
+        if p.tasks.contains_key(&id) {
+            p.listed.skipped.push((id, "already a task".to_string()));
+            return pull_step(p, done).await;
+        }
+        let source = format!("gh:{id}");
+        let entry = json!({
+            "id": id, "parent": null, "source": source, "update_to": source,
+            "holder": null, "history": [], "status": State::Waiting.as_str(), "report": null,
+            "versions": [], "source_version": null, "fork_from": null, "usage": null,
+        });
+        let (k, st) = (Arc::clone(&p.kernel), p.store.clone());
+        save(
+            k,
+            st,
+            entry,
+            then(move |r: Result<Value, Value>| async move {
+                match r {
+                    Ok(entry) => {
+                        p.tasks.insert(id.clone(), entry);
+                        p.created.push(id);
+                        pull_step(p, done).await;
+                    }
+                    Err(e) => done(Err(e)).await,
+                }
             }),
         )
         .await;
