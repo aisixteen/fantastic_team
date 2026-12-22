@@ -230,10 +230,7 @@ mod tests {
         for (i, c) in copies.iter().enumerate() {
             assert!(c.contains(rule), "copy {i} lacks the check-in rule");
             let schedule = format!("{call}{}}}}}}}", if i < 2 { pending } else { "" });
-            assert!(
-                c.contains(quiet),
-                "copy {i} lacks the quiet agent's rule"
-            );
+            assert!(c.contains(quiet), "copy {i} lacks the quiet agent's rule");
             assert!(
                 c.contains(&schedule),
                 "copy {i} lacks the check-in schedule"
