@@ -414,6 +414,12 @@ where
             ev["type"] = json!(AGENT_STARTED);
             kernel.emit(reg, ev).await;
             let picked = asker_lines(kernel, reg, caller.as_ref(), &lines);
+            // a clone sits beside its source: of the asker itself it is out of the asker's tree,
+            // where no cap of the asker's reaches it, so the lines are cut to the asker's here
+            let lines = match &caller {
+                Some(me) if *me == source.id => still_held(kernel, &source, lines),
+                _ => lines,
+            };
             let (k, reg) = (Arc::clone(kernel), reg.clone());
             let end = move |result: Value| async move { finish(&k, &reg, asker, result).await };
             let src = (c.from.agent, c.from.at);
@@ -917,6 +923,69 @@ impl Verbs {
     }
 }
 
+/// The rules' lines for a clone of `asker`, each cut to what the asker's own written line on that
+/// target holds now; a line it holds nothing of is left out. The resource kinds stay as they are:
+/// [`asker_lines`] cuts those.
+fn still_held(
+    kernel: &Kernel,
+    asker: &fantastic_kernel::Agent,
+    lines: Map<String, Value>,
+) -> Map<String, Value> {
+    let meta = asker.record().meta;
+    let part = |line: &Value, level: &str| {
+        Verbs::of_call(line[level].as_array().map_or(&[], Vec::as_slice))
+    };
+    lines
+        .into_iter()
+        .filter_map(|(target, line)| {
+            if kind_of(&target).is_some() {
+                return Some((target, line));
+            }
+            let held = &meta.get("can")?[target_of(kernel, &target, &meta, asker.id.as_str())?];
+            let mut cut = Map::new();
+            let fields = part(&line, "update").meet(part(held, "update")).into_list();
+            if fields.is_empty() {
+                let verbs = Verbs::of_line(&line).meet(Verbs::of_line(held)).into_list();
+                if !verbs.is_empty() {
+                    cut.insert("call".into(), Value::Array(verbs));
+                }
+                if let Some(create) = line.get("create").filter(|c| held.get("create") == Some(c)) {
+                    cut.insert("create".into(), create.clone());
+                }
+            } else {
+                cut.insert("update".into(), Value::Array(fields));
+            }
+            (!cut.is_empty()).then_some((target, Value::Object(cut)))
+        })
+        .collect()
+}
+
+/// The agent a rules target names for `who` (its record `fields`): `$provider` and `$store` its
+/// provider and memory store (none when it has none), `$self` itself, `@root` the kernel's root,
+/// any other as written.
+fn target_of(
+    kernel: &Kernel,
+    target: &str,
+    fields: &Map<String, Value>,
+    who: &str,
+) -> Option<String> {
+    let field = |k: &str| {
+        fields
+            .get(k)
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+    };
+    match target {
+        "$provider" => field(fantastic_ai::remote_provider::PROVIDER_FIELD),
+        "$store" => field("memory_store_id"),
+        // the child's own tree: what it makes below it (a lead's `update can` to admit a worker)
+        "$self" => Some(who.to_string()),
+        "@root" => Some(kernel.root()?.id.as_str().to_string()),
+        _ => Some(target.to_string()),
+    }
+}
+
 /// The child's `can`: its bundle's lines from the rules, `$provider` and `$store` made the
 /// child's provider and memory store (a line naming one the child has none of is left out),
 /// `$self` the child's own id, `@root` the kernel's root (as in a blueprint line), `$parent`
@@ -929,27 +998,10 @@ fn resolve_lines(
     child: &str,
     picked: Vec<(String, Value)>,
 ) -> Map<String, Value> {
-    let field = |k: &str| {
-        fields
-            .get(k)
-            .and_then(Value::as_str)
-            .filter(|s| !s.is_empty())
-            .map(str::to_string)
-    };
     let mut can: Map<String, Value> = lines
         .into_iter()
         .filter(|(target, _)| kind_of(target).is_none())
-        .filter_map(|(target, line)| {
-            let target = match target.as_str() {
-                "$provider" => field(fantastic_ai::remote_provider::PROVIDER_FIELD)?,
-                "$store" => field("memory_store_id")?,
-                // the child's own tree: what it makes below it (a lead's `update can` to admit a worker)
-                "$self" => child.to_string(),
-                "@root" => kernel.root()?.id.as_str().to_string(),
-                _ => target,
-            };
-            Some((target, line))
-        })
+        .filter_map(|(target, line)| Some((target_of(kernel, &target, fields, child)?, line)))
         .collect();
     for (target, line) in picked {
         let Some(have) = can.get_mut(&target) else {
@@ -978,7 +1030,7 @@ fn resolve_lines(
 
 /// `create {from:{agent, at}}`: `subagent {fork, at}` of `src`, sent by the registry as itself, makes a CLONE
 /// of it — same bundle, same record, BESIDE it, under the source's parent (its conversation copied up to `at`). Its `can` is then the registry's `lines` for the bundle (resolved for the clone, its
-/// `$self` the clone's id, with the asker's lines on the resource kinds), never the source's copy; whatever the fork or that write refuses
+/// `$self` the clone's id, with the asker's lines on the resource kinds; cut to the asker's own lines when it clones itself), never the source's copy; whatever the fork or that write refuses
 /// passes through (a refused write with the clone's id).
 async fn create_from<F, Fut>(
     kernel: &Arc<Kernel>,

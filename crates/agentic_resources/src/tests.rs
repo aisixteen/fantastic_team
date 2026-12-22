@@ -1525,6 +1525,43 @@ async fn create_from_meets_the_rules_and_never_copies_the_sources_lines() {
     assert_eq!(forks_of(&r, &src).len(), before, "nothing forked");
 }
 
+/// An agent that clones itself gives the clone, made beside it, no line it does not hold now:
+/// a line taken from it stays off the clone, a narrowed one stays narrowed.
+#[tokio::test]
+async fn a_clone_of_the_asker_gets_only_the_lines_the_asker_still_holds() {
+    let tmp = TempDir::new().unwrap();
+    let r = rig(
+        &tmp,
+        &["lead"],
+        &[("sublead.md", SUBLEAD), ("writer.md", WRITER)],
+    )
+    .await;
+    let lead = &r.callers[0];
+    let mut rules = r.meta(&r.reg)["rules"].clone();
+    rules["lines"]["sublead"]["$self"] = json!({"update": ["can"]});
+    let sub = {
+        let up = json!({"type": "update_agent", "id": r.reg, "rules": rules});
+        let up = send(&r.kernel, "kernel_state", up).await;
+        assert!(up.get("error").is_none(), "{up}");
+        id_of(&r.create_as(lead, json!({"bundle": "sublead"})).await)
+    };
+    let whole = r.meta(&sub)["can"].clone();
+    assert!(whole.get(NOTES).is_some(), "the rules give it: {whole}");
+    // its lead takes the notes away and leaves the registry's `create` alone
+    let mut can = whole.clone();
+    can.as_object_mut().unwrap().remove(NOTES);
+    can[r.reg.as_str()] = json!({"call": ["create"]});
+    let up = json!({"type": "update_agent", "id": sub, "can": can.clone()});
+    let up = send(&r.kernel, "kernel_state", up).await;
+    assert!(up.get("error").is_none(), "{up}");
+    let id = id_of(&r.create_as(&sub, json!({"from": from(&sub, 5)})).await);
+    assert_eq!(r.parent(&id), r.parent(&sub), "beside it");
+    // its own lines, the one on itself made the clone's
+    let own = can.as_object_mut().unwrap().remove(sub.as_str()).unwrap();
+    can[id.as_str()] = own;
+    assert_eq!(r.meta(&id)["can"], can);
+}
+
 #[tokio::test]
 async fn create_from_with_a_bundle_is_refused_by_the_declaration() {
     let tmp = TempDir::new().unwrap();
