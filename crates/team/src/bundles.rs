@@ -1100,4 +1100,22 @@ mod tests {
             "{s}"
         );
     }
+
+    /// `create` answers `{id, bundle, status: "running"}` before the agent exists: the lead
+    /// sends the task once the registry's done message came.
+    #[test]
+    fn the_lead_sends_a_task_once_the_create_is_done() {
+        let d = card("lead").directive;
+        let s = section(&d, "Starting an agent");
+        let step = &s[s.find("2. Start it").unwrap()..s.find("3. After every").unwrap()];
+        assert!(
+            step.contains("answers at once with `id`, `bundle` and `status` `running`"),
+            "{step}"
+        );
+        let done = step
+            .find("`[bundles create done]`")
+            .expect("the done message");
+        assert!(done < step.find("kick it off").unwrap(), "{step}");
+        assert!(step.contains("`[bundles create error]`"), "{step}");
+    }
 }
