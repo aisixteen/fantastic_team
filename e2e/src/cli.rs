@@ -638,6 +638,32 @@ pub async fn history_rows(team: &Team, agent: &str) -> Vec<Value> {
     }
 }
 
+/// Every row an agent holds, WHOLE (`rows`, page by page; `history` keeps only a 120-character
+/// head).
+pub async fn whole_rows(team: &Team, agent: &str) -> Vec<Value> {
+    let mut out = Vec::new();
+    let mut after: Option<i64> = None;
+    loop {
+        let mut p = json!({"type": "rows", "limit": 200});
+        if let Some(a) = after {
+            p["after"] = json!(a);
+        }
+        let res = team.send_t(agent, p, 60.0).await;
+        let rows = res["result"]["rows"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default();
+        if rows.is_empty() {
+            return out;
+        }
+        after = rows.last().and_then(|r| r["id"].as_i64());
+        out.extend(rows);
+        if after.is_none() {
+            return out;
+        }
+    }
+}
+
 /// Send the lead (`lead`, default `t.lead`) its message and wait until the scripted model has
 /// played `upto` turns (default: every turn).
 pub async fn hand_over(
