@@ -726,3 +726,36 @@ async fn a_removed_worktrees_branch_is_opened_again_with_its_commits() {
         "{main}"
     );
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn worktrees_opened_at_the_same_moment_all_carry_the_author() {
+    let f = Arc::new(fx(json!({}), None).await);
+    // as an older git: a config file another git is writing is an error at once
+    sh_git(&f.repo, &["config", "core.configLockTimeout", "0"]);
+    let calls: Vec<_> = (0..16)
+        .map(|i| {
+            let f = Arc::clone(&f);
+            let add = json!({"type": "worktree_add", "path": format!("w{i}"),
+                             "branch": format!("work/{i}"), "base": "origin/main"});
+            tokio::spawn(async move { f.call(add).await })
+        })
+        .collect();
+    for (i, c) in calls.into_iter().enumerate() {
+        let r = c.await.unwrap();
+        assert_eq!(r["created"], true, "w{i}: {r}");
+        assert_eq!(
+            bare_git(&f.ws.join(format!("w{i}")), &["config", "user.email"]).as_deref(),
+            Some("bot@team.test")
+        );
+    }
+}
+
+#[test]
+fn a_git_command_has_no_time_limit_unless_the_record_names_one() {
+    let limit = |meta: Value| {
+        let v = crate::record::RECORD.get(meta.as_object().unwrap(), "timeout_s");
+        v.and_then(|v| v.as_u64())
+    };
+    assert_eq!(limit(json!({})), None);
+    assert_eq!(limit(json!({"timeout_s": 900})), Some(900));
+}

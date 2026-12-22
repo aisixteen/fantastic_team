@@ -95,4 +95,4 @@ Commit author and sign-off email (with author_name).
 GIT_SSH_COMMAND for SSH remotes.
 
 @@ record.Record.timeout_s
-Seconds one git command may run.
+Seconds one git command may run; absent = no limit.

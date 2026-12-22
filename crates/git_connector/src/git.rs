@@ -2,9 +2,10 @@
 //! the child's environment, read by a one-shot credential helper. It never
 //! appears in argv, a URL, a config file or a reply.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 
 use fantastic_ai::credentials::key_reader;
@@ -209,10 +210,15 @@ pub async fn run(
         .stderr(Stdio::piped())
         .kill_on_drop(true);
 
-    let out = tokio::time::timeout(Duration::from_secs(cfg.timeout_s), cmd.output())
-        .await
-        .map_err(|_| json!({"error": format!("team_git {verb}: git timed out after {}s", cfg.timeout_s)}))?
-        .map_err(|e| json!({"error": redact(&format!("team_git {verb}: could not run git: {e}"), auth)}))?;
+    let out = match cfg.timeout_s {
+        Some(s) => tokio::time::timeout(Duration::from_secs(s), cmd.output())
+            .await
+            .map_err(|_| json!({"error": format!("team_git {verb}: git timed out after {s}s")}))?,
+        None => cmd.output().await,
+    }
+    .map_err(
+        |e| json!({"error": redact(&format!("team_git {verb}: could not run git: {e}"), auth)}),
+    )?;
 
     if !out.status.success() {
         let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
@@ -410,6 +416,10 @@ fn protected(cfg: &Cfg, branch: &str) -> bool {
     branch == cfg.default_branch.as_str() || branch == "main" || branch == "master"
 }
 
+/// One lock per repository (its common dir): [`worktree_add`] takes it.
+static ADDS: LazyLock<Mutex<HashMap<PathBuf, Arc<tokio::sync::Mutex<()>>>>> =
+    LazyLock::new(Mutex::default);
+
 /// Make a worktree `path` on `branch`: a new one from `base`, or the one there is.
 pub(crate) async fn worktree_add(cfg: &Cfg, a: &WorktreeAdd) -> Result<Value, Value> {
     const V: &str = "worktree_add";
@@ -424,6 +434,13 @@ pub(crate) async fn worktree_add(cfg: &Cfg, a: &WorktreeAdd) -> Result<Value, Va
         })?;
     }
     let path = inside_root(&cfg.workspace_root, raw, V)?;
+    // one at a time per repository: git writes the branch's upstream and the worktree
+    // extension into the one config file, and refuses the second of two writers
+    let repo = common_dir(&cfg.repo_dir)
+        .await
+        .unwrap_or_else(|| cfg.repo_dir.clone());
+    let lock = Arc::clone(ADDS.lock().expect("adds poisoned").entry(repo).or_default());
+    let _held = lock.lock().await;
     if path.exists() {
         return Err(bad(
             format!("team_git worktree_add: `{raw}` already exists"),

@@ -76,8 +76,8 @@ pub struct Cfg {
     pub author: Option<(String, String)>,
     /// GIT_SSH_COMMAND for SSH remotes.
     pub ssh_command: String,
-    /// Seconds one git command may run.
-    pub timeout_s: u64,
+    /// Seconds one git command may run; `None` = no limit.
+    pub timeout_s: Option<u64>,
     /// Whether the record names a credential store ref.
     pub has_credentials: bool,
 }
@@ -112,8 +112,7 @@ impl GitConnectorBundle {
             ssh_command: field_text(meta, "ssh_command").unwrap_or_default(),
             timeout_s: record::RECORD
                 .get(meta, "timeout_s")
-                .and_then(|v| v.as_u64())
-                .unwrap_or_default(),
+                .and_then(|v| v.as_u64()),
             has_credentials: meta
                 .get("credentials")
                 .map(|c| !c.is_null())

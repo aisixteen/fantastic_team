@@ -1107,6 +1107,43 @@ async fn issue_edit_replaces_exactly_the_one_matching_line() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn two_edits_of_one_issue_at_the_same_moment_both_stay() {
+    let f = fx(json!({})).await;
+    mock_app(&f.gh).await;
+    let p = "/repos/acme/widgets/issues/5";
+    // a GitHub that keeps the body, and is slow enough for the two edits to overlap
+    let body = Arc::new(std::sync::Mutex::new("- [ ] a\n- [ ] b".to_string()));
+    let slow = std::time::Duration::from_millis(100);
+    let kept = Arc::clone(&body);
+    Mock::given(method("GET"))
+        .and(path(p))
+        .respond_with(move |_: &wiremock::Request| {
+            let now = kept.lock().unwrap().clone();
+            ResponseTemplate::new(200)
+                .set_body_json(json!({"number": 5, "body": now}))
+                .set_delay(slow)
+        })
+        .mount(&f.gh)
+        .await;
+    let kept = Arc::clone(&body);
+    Mock::given(method("PATCH"))
+        .and(path(p))
+        .respond_with(move |r: &wiremock::Request| {
+            let sent: Value = serde_json::from_slice(&r.body).unwrap();
+            *kept.lock().unwrap() = sent["body"].as_str().unwrap().to_string();
+            ResponseTemplate::new(200).set_body_json(json!({"number": 5}))
+        })
+        .mount(&f.gh)
+        .await;
+    let (a, b) = tokio::join!(
+        f.call(edit("- [ ] a", "- [x] a")),
+        f.call(edit("- [ ] b", "- [x] b"))
+    );
+    assert_eq!((&a["line"], &b["line"]), (&json!(1), &json!(2)), "{a} {b}");
+    assert_eq!(*body.lock().unwrap(), "- [x] a\n- [x] b");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn issue_edit_refuses_when_no_line_matches() {
     let f = fx(json!({})).await;
     mock_app(&f.gh).await;
