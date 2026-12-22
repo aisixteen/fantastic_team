@@ -416,14 +416,18 @@ fn calls_as_json(d: &fantastic_ai::dialect::Dialect, text: &str) -> String {
         .collect()
 }
 
-/// A message with the body of each reply in it (what stands under a `[…]` line) as JSON.
+/// A message with the body of each reply in it (what stands under a `[…]` line, or after
+/// a `[…]` head on its own line) as JSON.
 fn replies_as_json(d: &fantastic_ai::dialect::Dialect, text: &str) -> String {
     static HEAD: OnceLock<Regex> = OnceLock::new();
     static NEXT: OnceLock<Regex> = OnceLock::new();
-    let head = re(
-        r#"(?m)^\[[^\n]*\]\n(?:\[[^\n]*\]\n)?(<parameter name=")"#,
-        &HEAD,
-    );
+    let head = HEAD.get_or_init(|| {
+        let opens = regex::escape(d.grammar.argument_open());
+        Regex::new(&format!(
+            r"(?m)^\[[^\n]*\](?: |\n(?:\[[^\n]*\]\n)?)({opens})"
+        ))
+        .expect("a valid pattern")
+    });
     let next = re(r"\n+\[(?:reply to|from) ", &NEXT);
     let (mut out, mut at) = (String::with_capacity(text.len()), 0);
     while let Some(c) = head.captures_at(text, at) {
