@@ -85,7 +85,7 @@
     "target": "worker_exec",
     "type": "run",
     "args": {
-     "command": "ls -la /"
+     "command": "cd / && echo LINE-OK | cat"
     }
    }
   ]

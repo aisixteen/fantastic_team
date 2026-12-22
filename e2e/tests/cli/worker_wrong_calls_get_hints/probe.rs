@@ -37,7 +37,7 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     // form's, which names the `}` to remove): the call ran, once
     v.check("a stray `}` after a JSON call: the call still ran", has(2, &["worker_exec run", "\"exit_code\":0"]) && !has(2, &["your own call was wrong"]), tail_of(2));
     v.check("`run` with `timeout`: refused, naming the args `run` takes", has(3, &["unknown argument 'timeout'", "bad_arg", "run takes"]), tail_of(3));
-    v.check("`run` with a shell line: refused, saying `command` is the executable alone (sh -c)", has(4, &["bad_arg", "is the executable alone", "-c"]), tail_of(4));
+    v.check("`run` with a shell line as `command`: it ran", has(4, &["worker_exec run", "\"exit_code\":0", "LINE-OK"]) && !has(4, &["your own call was wrong"]), tail_of(4));
     v.check("`tail` past its cap: refused, naming the cap (500)", has(5, &["bad_arg", "<= 500"]), tail_of(5));
     cli::reports_reached(t, v, &["done: HINTS-OK every wrong call was refused with its fix"], "main");
     scenarios::created_cleaned_up(t, v, &before).await;

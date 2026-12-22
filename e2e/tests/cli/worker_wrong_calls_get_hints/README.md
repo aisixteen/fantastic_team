@@ -8,7 +8,7 @@ in the refusal the worker reads next, so a model can correct itself in one step:
 | `message` to its lead | `unknown verb 'message'` | the verbs the lead answers (`send`) |
 | a JSON call with a stray `}` after it | (live: the xml form refused it, naming the `}`) | nothing: the call runs |
 | `run` with `timeout` | `run takes command/args/tail/pty` | the args `run` takes |
-| `run` with a shell line as `command` | a spawn failure | `command` is one word (`sh -c`) |
+| `run` with a shell line as `command` | a spawn failure | nothing: the line runs |
 | `tail` with `lines: 1000` | `max 500` | the cap |
 
 Then the worker's corrected `send` reaches the lead (`done: HINTS-OK …`).
