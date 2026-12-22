@@ -218,7 +218,6 @@ pub(crate) async fn world(
         team: None,
         secrets: crate::ctx::Keys::default(),
         lead: "lead".into(),
-        check_in_leads: Vec::new(),
         elapsed: 0.0,
         run_dir,
     }

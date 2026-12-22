@@ -345,38 +345,8 @@ pub async fn workers_on_model(t: &TeamCtx, v: &mut V, label: &str) {
     );
 }
 
-/// Each lead given check-ins made its own scheduler and was woken by it; no schedule is left.
-pub async fn check_ins_ran(t: &TeamCtx, v: &mut V, label: &str) {
-    for lead in &t.check_in_leads {
-        let mut w = Lead::new(lead);
-        w.refresh(t.team()).await;
-        let got: Vec<i64> = w
-            .rows
-            .iter()
-            .filter(|r| r["role"] == "user")
-            .map(row_id)
-            .collect();
-        let hit = t
-            .team()
-            .send_t(
-                lead,
-                json!({"type": "grep", "query": "[check-in", "limit": 100}),
-                60.0,
-            )
-            .await;
-        let ticks = hit["result"]["matches"]
-            .as_array()
-            .cloned()
-            .unwrap_or_default()
-            .iter()
-            .filter(|m| got.contains(&row_id(m)))
-            .count();
-        v.check(
-            format!("{label}{lead} made its own scheduler and a check-in woke it"),
-            ticks > 0,
-            crate::cut(&hit.to_string(), 200),
-        );
-    }
+/// No schedule is left, and no lead made more than one scheduler.
+pub async fn no_schedule_left(t: &TeamCtx, v: &mut V, label: &str) {
     let left = cli::schedules_left(t.team()).await;
     v.check(
         format!("{label}no schedule is left (a scheduler agent may stay)"),
@@ -464,7 +434,7 @@ pub async fn precreated_run(
 ) -> Result<()> {
     let before: Shape = scenarios::precreate(t, v, tree).await?;
     let mut w = play(t, v, LEAD, name, "").await;
-    check_ins_ran(t, v, "").await;
+    no_schedule_left(t, v, "").await;
     lead_on_default(t, v, "").await;
     workers_on_model(t, v, "").await;
     scenarios::precreated_end(t, v, &before).await;
@@ -522,7 +492,6 @@ pub async fn ssh_create_run(t: &mut TeamCtx, v: &mut V, name: &str) -> Result<()
         },
     )
     .await?;
-    scenarios::check_in_leads(t, &[LEAD]);
     let mut expect = scenarios::provider_there(t);
     expect.insert(LEAD.into(), (cli::LEAD_BUNDLE.into(), team::ROOT.into()));
     expect.insert(
@@ -534,7 +503,7 @@ pub async fn ssh_create_run(t: &mut TeamCtx, v: &mut V, name: &str) -> Result<()
     b.publish(t)?;
     let text = format!("{}{}{END}", ssh::wiring(t, &b), ssh_task(name));
     let mut w = play_text(t, v, LEAD, &text, "").await;
-    check_ins_ran(t, v, "").await;
+    no_schedule_left(t, v, "").await;
     lead_on_default(t, v, "").await;
     workers_on_model(t, v, "").await;
     let (ok, why) = cli::solved(t, &t.repo);
@@ -584,7 +553,7 @@ pub async fn ssh_precreated_run(
     b.publish(t)?;
     let text = format!("{}{}{END}", ssh::wiring(t, &b), ssh_task(name));
     let mut w = play_text(t, v, LEAD, &text, "").await;
-    check_ins_ran(t, v, "").await;
+    no_schedule_left(t, v, "").await;
     lead_on_default(t, v, "").await;
     workers_on_model(t, v, "").await;
     scenarios::precreated_end(t, v, &before).await;

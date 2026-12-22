@@ -136,8 +136,6 @@ pub struct TeamCtx {
     pub work: PathBuf,
     /// The fixture repo (`cli::start`).
     pub repo: PathBuf,
-    /// The leads whose check-ins are checked (a model test).
-    pub check_in_leads: Vec<String>,
     /// Seconds the real model took (the report).
     pub elapsed: f64,
 }
@@ -280,7 +278,6 @@ impl TeamCtx {
             team: None,
             secrets: Keys::default(),
             lead: "lead".into(),
-            check_in_leads: Vec::new(),
             elapsed: 0.0,
         })
     }

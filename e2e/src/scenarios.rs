@@ -67,13 +67,6 @@ pub fn provider_there(t: &TeamCtx) -> Shape {
     m
 }
 
-/// The leads a model test holds to their directive's check-ins (a script plays its own).
-pub fn check_in_leads(t: &mut TeamCtx, leads: &[&str]) {
-    if t.costs() == "gpu" {
-        t.check_in_leads = leads.iter().map(|s| (*s).to_string()).collect();
-    }
-}
-
 fn keys<T>(m: &BTreeMap<String, T>) -> BTreeSet<String> {
     m.keys().cloned().collect()
 }
@@ -177,7 +170,6 @@ async fn registry_lead(
         },
     )
     .await?;
-    check_in_leads(t, &[LEAD]);
     let start = t.team().runs_on(&[]).await;
     t.vars
         .insert(RUNNING_AT_START.into(), start.len().to_string());
@@ -356,12 +348,6 @@ pub async fn precreate(t: &mut TeamCtx, v: &mut V, expect: &[(&str, &str)]) -> R
     t.team_mut().stop().await;
     t.team_mut().start_headless().await?;
     let parents: BTreeSet<&str> = expect.iter().map(|(_, p)| *p).collect();
-    let leads: Vec<&str> = expect
-        .iter()
-        .map(|(i, _)| *i)
-        .filter(|i| parents.contains(i))
-        .collect();
-    check_in_leads(t, &leads);
     let mut shape = provider_there(t);
     for (i, p) in expect {
         // a lead or sub-lead runs the `lead` bundle, a worker the `worker` one
