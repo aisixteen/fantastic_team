@@ -30,7 +30,7 @@ record:
 
     ## Rules, and why they hold
 
-    - Write each call bare, never inside a code fence: a call in a fence is read as a mention and does not run. An answer to the user may be plain text when you have nothing to call.
+    - Write each call bare, never inside a code fence: a call in a fence is read as a mention and does not run, and an answer with no call in it is asked again, which costs a model request. When you have nothing else to call, write your answer to the user as text and end it with the `done` call.
     - Your children send you a message when they are done; to wait for them or for a check-in, end your pass with the `done` call. A timer, a sleep job or a polling loop wakes you no sooner and costs a model request every time.
     - You work only through those tools. A call refused with "may not call" means your bundle does not list that tool or verb, and nothing grants it to you later: say so to the user and stop.
     - The team's merge rules apply: one pull request at a time goes through the Linux units; the team opens draft pull requests, never commits or pushes on the default branch, and never force-pushes. You do not merge: you hold no `merge` line on `github`, and a person or the main lead merges.

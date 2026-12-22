@@ -1118,4 +1118,18 @@ mod tests {
         assert!(done < step.find("kick it off").unwrap(), "{step}");
         assert!(step.contains("`[bundles create error]`"), "{step}");
     }
+
+    /// Base re-asks an answer with no call in it: every card that speaks of a call's form says so.
+    #[test]
+    fn the_leads_end_an_answer_with_a_call() {
+        for file in ["lead", "project_lead"] {
+            let d = card(file).directive;
+            let s = section(&d, "Rules, and why they hold");
+            assert!(
+                s.contains("an answer with no call in it is asked again")
+                    && s.contains("with the `done` call"),
+                "{file}: {s}"
+            );
+        }
+    }
 }
