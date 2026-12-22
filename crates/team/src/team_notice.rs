@@ -1,5 +1,5 @@
-//! TEAM NOTICE: when an AI agent (an AI chat, by its handler's base) is added under a
-//! lead, or removed from it, that lead and the agent added get the team's structure (who leads, every member
+//! TEAM NOTICE: when an AI agent (an AI chat, by its handler's base) or a bridge to another
+//! kernel is added under a lead, or removed from it, that lead and the AI agent added get the team's structure (who leads, every member
 //! with its parent and bundle). A create sends nothing, so
 //! without it a member cannot tell whom it reports to. Nobody else is told: a message starts a
 //! pass over the reader's whole conversation, and a colleague that came or went is no work for
@@ -21,6 +21,9 @@ use tokio::task::JoinHandle;
 /// A burst of adds and removes within this is one notice per lead.
 pub const DEBOUNCE: Duration = Duration::from_millis(1000);
 
+/// The bundles of a bridge to another kernel.
+const BRIDGES: [&str; 2] = ["ws_bridge.tools", "relay_connector.tools"];
+
 /// One change seen on the state stream: `added` (with its parent) or `removed`.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Change {
@@ -34,6 +37,13 @@ pub(crate) fn is_chat(kernel: &Kernel, handler: Option<&str>) -> bool {
     handler.is_some_and(|h| {
         kernel.bundles.base_of(h) == fantastic_ai_core::chat_bundle::HANDLER_MODULE
     })
+}
+
+/// Whether a handler makes a member of a team: an AI chat, or a bridge (the agents of another
+/// machine are reached through it).
+fn is_member(kernel: &Kernel, handler: Option<&str>) -> bool {
+    is_chat(kernel, handler)
+        || handler.is_some_and(|h| BRIDGES.contains(&kernel.bundles.base_of(h).as_str()))
 }
 
 /// An AI agent: an AI chat, by its handler's base.
@@ -52,13 +62,13 @@ fn is_ai(kernel: &Kernel, id: &str) -> bool {
 pub(crate) fn leads_of(
     batch: Vec<Change>,
     parents: &mut BTreeMap<String, String>,
-    is_ai: impl Fn(&str) -> Option<bool>,
+    is_member: impl Fn(&str) -> Option<bool>,
 ) -> BTreeMap<String, BTreeSet<String>> {
     let mut leads: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     for c in batch {
         match c {
             Change::Added { id, parent } => {
-                if is_ai(&id) != Some(false) {
+                if is_member(&id) != Some(false) {
                     parents.insert(id.clone(), parent.clone());
                     leads.entry(parent).or_default().insert(id);
                 }
@@ -73,17 +83,17 @@ pub(crate) fn leads_of(
     leads
 }
 
-/// Whether `id` is an AI agent, or `None` when it is gone.
-fn ai_now(kernel: &Kernel, id: &str) -> Option<bool> {
+/// Whether `id` is a member of a team, or `None` when it is gone.
+fn member_now(kernel: &Kernel, id: &str) -> Option<bool> {
     kernel
         .resolve_target(id)
-        .map(|a| is_chat(kernel, a.handler_module.as_deref()))
+        .map(|a| is_member(kernel, a.handler_module.as_deref()))
 }
 
 /// A member of a team: its id, its parent and its bundle (its `handler_module`).
 pub(crate) type Member = (String, String, String);
 
-/// The AI agents in `lead`'s subtree (the lead itself not included).
+/// The AI agents and the bridges in `lead`'s subtree (the lead itself not included).
 pub(crate) fn members(kernel: &Kernel, lead: &str) -> Vec<Member> {
     let Some(a) = kernel.resolve_target(lead) else {
         return Vec::new();
@@ -98,9 +108,11 @@ pub(crate) fn members(kernel: &Kernel, lead: &str) -> Vec<Member> {
         ids.push(id.0);
     }
     ids.into_iter()
-        .filter(|id| is_ai(kernel, id))
         .filter_map(|id| {
             let a = kernel.resolve_target(&id)?;
+            if !is_member(kernel, a.handler_module.as_deref()) {
+                return None;
+            }
             let parent = a
                 .parent_id
                 .as_ref()
@@ -133,7 +145,7 @@ pub(crate) fn message(lead: &str, members: &[Member]) -> String {
 }
 
 /// Who gets `lead`'s notice and what it says: the lead (when it is an AI) and each of `added`
-/// that is still a member, one text for all. Empty when there is nobody to tell.
+/// that is still a member (a bridge takes no message), one text for all. Empty when there is nobody to tell.
 pub(crate) fn plan(kernel: &Kernel, lead: &str, added: &BTreeSet<String>) -> (Vec<String>, String) {
     if !kernel.exists(lead) {
         return (Vec::new(), String::new());
@@ -142,7 +154,7 @@ pub(crate) fn plan(kernel: &Kernel, lead: &str, added: &BTreeSet<String>) -> (Ve
     let mut to: Vec<String> = ms
         .iter()
         .map(|m| m.0.clone())
-        .filter(|id| added.contains(id))
+        .filter(|id| added.contains(id) && is_ai(kernel, id))
         .collect();
     if is_ai(kernel, lead) {
         to.insert(0, lead.to_string());
@@ -224,29 +236,29 @@ pub fn start(kernel: &Arc<Kernel>, me: &str) -> (SubscriberToken, JoinHandle<()>
     }));
     let weak = Arc::downgrade(kernel);
     let task = fantastic_kernel::spawn_inherit(async move {
-        // the AI members that exist already, so their removal is seen too
+        // the members that exist already, so their removal is seen too
         let mut parents: BTreeMap<String, String> = match weak.upgrade() {
             Some(k) => k
                 .agent_ids()
                 .into_iter()
                 .filter_map(|id| k.resolve_target(id.as_str()))
-                .filter(|a| is_chat(&k, a.handler_module.as_deref()))
+                .filter(|a| is_member(&k, a.handler_module.as_deref()))
                 .filter_map(|a| Some((a.id.0.clone(), a.parent_id.as_ref()?.0.clone())))
                 .collect(),
             None => return,
         };
-        // EACH CHANGE IS READ THE MOMENT IT ARRIVES: whether the agent is an AI (and so
+        // EACH CHANGE IS READ THE MOMENT IT ARRIVES: whether the agent is a member (and so
         // whose team it changes) is looked up then, while it still exists. Only the notice
         // waits (the debounce), so an agent added and removed inside one window (a worker
         // created, done and deleted within it) still changes its lead's team.
         while let Some(first) = rx.recv().await {
             let Some(k) = weak.upgrade() else { return };
-            let mut leads = leads_of(vec![first], &mut parents, |id| ai_now(&k, id));
+            let mut leads = leads_of(vec![first], &mut parents, |id| member_now(&k, id));
             drop(k);
             let window = tokio::time::Instant::now() + DEBOUNCE;
             while let Ok(Some(c)) = tokio::time::timeout_at(window, rx.recv()).await {
                 let Some(k) = weak.upgrade() else { return };
-                for (lead, added) in leads_of(vec![c], &mut parents, |id| ai_now(&k, id)) {
+                for (lead, added) in leads_of(vec![c], &mut parents, |id| member_now(&k, id)) {
                     leads.entry(lead).or_default().extend(added);
                 }
             }
@@ -600,6 +612,47 @@ mod tests {
         let (to, text) = plan(&k, "L", &BTreeSet::from(["p1".to_string()]));
         assert!(!to.contains(&"p1".to_string()), "{to:?}");
         assert!(!text.contains("`p1`"), "{text}");
+        k.stop().await;
+    }
+
+    /// A bridge reaches the agents of another machine: its coming and going changes the team of
+    /// the lead it sits under, and that lead is told; the bridge itself takes no message.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_bridge_added_and_then_removed_is_told_to_its_lead() {
+        let (_dir, k) = tree().await;
+        let mk = json!({"type": "create_agent", "id": crate::tree::CADENCER_ID, "parent_id": DEFAULT_ROOT_ID,
+            "handler_module": "ram_store.tools",
+            "can": {"L": {"call": ["send"]}, "M": {"call": ["send"]}}});
+        fantastic_kernel::test_support::send_settled(&k, vec![Item::new(DEFAULT_ROOT_ID, mk)])
+            .await;
+        let mut heard = Heard::listen(&k);
+        let _tap = fantastic_kernel::test_support::as_agent(crate::tree::CADENCER_ID, async {
+            Some(start(&k, crate::tree::CADENCER_ID))
+        })
+        .await;
+        let mk = json!({"type": "create_agent", "id": "far", "parent_id": "L", "handler_module": "ws_bridge.tools",
+            "transport": "ws", "host": "127.0.0.1", "port": 1});
+        let made =
+            fantastic_kernel::test_support::send_settled(&k, vec![Item::new(DEFAULT_ROOT_ID, mk)])
+                .await
+                .remove(0)
+                .result;
+        assert!(made.get("error").is_none(), "{made}");
+        let line = "`far` (ws_bridge.tools), parent `L`";
+        let notices = |h: &Heard, with: bool| {
+            let seen = h.seen.lock().unwrap();
+            seen.iter()
+                .filter(|(a, t)| a == "L" && t.contains(line) == with)
+                .count()
+        };
+        heard.until(|h| notices(h, true) > 0).await;
+        assert!(notices(&heard, true) > 0, "the bridge added is told");
+        let rm = json!({"type": "delete_agent", "id": "far"});
+        fantastic_kernel::test_support::send_settled(&k, vec![Item::new(DEFAULT_ROOT_ID, rm)])
+            .await;
+        heard.until(|h| notices(h, false) > 0).await;
+        assert!(notices(&heard, false) > 0, "the bridge removed is told");
+        assert!(!heard.told("far") && !heard.told("a") && !heard.told("M"));
         k.stop().await;
     }
 }
