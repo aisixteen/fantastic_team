@@ -673,6 +673,41 @@ async fn state_survives_a_registry_restart() {
     assert_eq!(after["tasks"].as_array().unwrap().len(), 2);
 }
 
+/// Every change is a new copy of the task, so its newest state is on the last page of a long
+/// history: a read goes on past the first page.
+#[tokio::test]
+async fn a_task_changed_more_often_than_one_page_reads_its_last_state() {
+    let tmp = TempDir::new().unwrap();
+    let r = rig(&tmp).await;
+    let first = r.add("lead", "t1", json!({})).await;
+    // a page of earlier changes, written as the registry writes each one
+    let row = json!({"kind": "task", "task_id": "t1", "content": first});
+    let wrote = r
+        .call_on(
+            &r.reg,
+            &r.store,
+            json!({"type": "append", "rows": vec![row; PAGE as usize]}),
+        )
+        .await;
+    assert!(wrote.get("error").is_none(), "{wrote}");
+    r.call(
+        "lead",
+        json!({"type": "assign", "id": "t1", "holder": "worker"}),
+    )
+    .await;
+    r.call(
+        "lead",
+        json!({"type": "status", "id": "t1", "status": "blocked"}),
+    )
+    .await;
+    let one = r.call("lead", json!({"type": "get", "id": "t1"})).await;
+    let all = r.call("lead", json!({"type": "list"})).await;
+    for t in [&one, &all["tasks"][0]] {
+        assert_eq!(t["holder"], "worker", "{t}");
+        assert_eq!(t["status"], "blocked", "{t}");
+    }
+}
+
 #[tokio::test]
 async fn two_registries_on_one_store_do_not_mix() {
     let tmp = TempDir::new().unwrap();
