@@ -1871,3 +1871,35 @@ async fn reflect_lists_the_cards_the_asker_may_start() {
     assert!(w.get("directive").is_none(), "{w}");
     assert!(all["bundles"][0]["directive"].is_string(), "{all}");
 }
+
+/// A folder's bundle that failed to load is a row of the page's list with its `error`, as base's
+/// own catalog lists it: a broken one of a name nobody else has, and one that would override a
+/// bundle of the kernel's own, which stays live. An agent the rules name is told of neither.
+#[tokio::test]
+async fn reflect_lists_a_bundle_that_failed_to_load_with_its_error() {
+    let tmp = TempDir::new().unwrap();
+    let r = rig(&tmp, &["lead"], &[("writer.md", WRITER), ("bad.md", "x")]).await;
+    let own = "base: forkable.tools\nsentence: Shipped.\nrecord:\n  post_system_prompt: shipped\n";
+    r.kernel.bundles.register_meta_yaml("own", own).unwrap();
+    write_cards(&r.kernel, &[], &[("own.md", "x")]);
+    let failed = |v: &Value| -> Vec<Value> {
+        let rows = v["bundles"].as_array().unwrap_or_else(|| panic!("{v}"));
+        let bad = rows.iter().filter(|b| b.get("error").is_some());
+        bad.cloned().collect()
+    };
+    let all = r.op(json!({"type": "reflect"})).await;
+    assert_eq!(
+        failed(&all),
+        [
+            json!({"name": "bad", "error": "card bad.md: missing header"}),
+            json!({"name": "own", "error": "card own.md: missing header"}),
+        ],
+        "{all}"
+    );
+    let live = |b: &Value| b["name"] == "own" && b["directive"] == "shipped";
+    assert!(all["bundles"].as_array().unwrap().iter().any(live), "{all}");
+    let mine = r
+        .call(&r.callers[0], &r.reg, json!({"type": "reflect"}))
+        .await;
+    assert!(failed(&mine).is_empty(), "{mine}");
+}

@@ -22,8 +22,9 @@
 //!
 //! THE DIGEST MEMORY (team #450). With a `memory_store_id` on its record (the field every
 //! record may carry) and its line on that store, the cadencer appends one row
-//! `{kind: "digest", tree, leads, at}` after every beat that built digests: the tree it
-//! compared against and the leads that got one, at that wall second. At boot it reads its last
+//! `{kind: "digest", tree, leads, at}` after a beat that built digests when the tree it
+//! compared changed (a beat that only asks an idle lead writes none): that
+//! tree and the leads that got one, at that wall second. At boot it reads its last
 //! such row back and takes the tree as the one the next beat compares against and `at` as
 //! those leads' last digest time, so the first digest after a restart carries only what changed
 //! since the last one sent. Without a store it keeps them in RAM only.
@@ -41,8 +42,8 @@
 //! - no wake goes by a cadencer whose timer is off (it beats no more), none to an agent in a
 //!   nested cadencer's scope, and none to an agent that got a digest in the same beat.
 //!
-//! THE CHECK. On every beat the cadencer asks each lead that runs no pass one question
-//! ([`CHECK`]): is everything that was pending completed, by it and by its workers. When a
+//! THE CHECK. On every beat the cadencer asks each lead that runs no pass and is not
+//! paused one question ([`CHECK`]): is everything that was pending completed, by it and by its workers. When a
 //! digest or a wake goes to that lead in the same beat, the question is a line of it.
 //!
 //! WHAT IT PUBLISHES (the kernel's `emit` on its own id, so every watcher of the agent
@@ -201,6 +202,15 @@ fn changed(now: &Node, prev: Option<&Node>) -> bool {
         None => true,
         Some(p) => p.state != now.state || p.task != now.task,
     }
+}
+
+/// Whether the next beat would find a change between `prev` and `now` ([`changed`], or an agent
+/// that is gone).
+fn tree_changed(now: &[Node], prev: &[Node]) -> bool {
+    now.len() != prev.len()
+        || now
+            .iter()
+            .any(|n| changed(n, prev.iter().find(|p| p.id == n.id)))
 }
 
 fn node_line(n: &Node) -> String {
@@ -390,7 +400,7 @@ fn wakes(
 
 /// THE CHECK (see the module text): every lead that runs no pass is asked, in this beat's
 /// message to it when `got` holds one, else in one of its own. `skip`: a nested cadencer's
-/// scope.
+/// scope and the paused leads.
 fn check(tree: &[Node], got: &mut Vec<(String, Digest)>, skip: &BTreeSet<String>) {
     for n in tree.iter().filter(|n| n.lead && !n.generating) {
         let Some(to) = target_of(n).filter(|_| !skip.contains(&n.id)) else {
@@ -677,7 +687,14 @@ fn beat(inner: &mut Inner) -> Vec<Digest> {
     let fresh = std::mem::take(&mut inner.fresh);
     let woken = wakes(&inner.tree, &got, &skip, &mut inner.quiet_beats, fresh);
     got.extend(woken);
-    check(&inner.tree, &mut got, &skip);
+    // a paused lead holds every message until it is resumed: a question each beat would pile up
+    let mut unasked = skip;
+    if let Some(k) = &inner.kernel {
+        let held = |to: String| fantastic_ai::pause::held(k, &AgentId::from(to.as_str()));
+        let paused = inner.tree.iter().filter(|n| target_of(n).is_some_and(held));
+        unasked.extend(paused.map(|n| n.id.clone()));
+    }
+    check(&inner.tree, &mut got, &unasked);
     for (lead, _) in &got {
         inner.last_digest_s.insert(lead.clone(), now);
     }
@@ -871,8 +888,10 @@ fn beat_once(shared: Arc<Mutex<Inner>>, next: Then<()>) -> Fut {
                             g.tree = tree;
                             g.load = load;
                         }
+                        // only the last row is ever read: the same tree again adds nothing
+                        let moved = tree_changed(&g.tree, &g.prev);
                         let digests = beat(&mut g);
-                        if !digests.is_empty() {
+                        if moved && !digests.is_empty() {
                             if let (Some(store), Some(p)) = (g.store.clone(), g.peers.clone()) {
                                 let row = digest_row(
                                     &g.prev,
@@ -2659,6 +2678,43 @@ mod tests {
         assert_eq!((asked("pl"), asked("sub"), asked("w1")), (3, 0, 0));
     }
 
+    /// A paused lead holds what it is sent until it is resumed: it is not asked meanwhile.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_paused_lead_is_not_asked_until_it_is_resumed() {
+        use fantastic_kernel::bootstrap::DEFAULT_ROOT_ID;
+        use fantastic_kernel::Item;
+        let dir = tempfile::tempdir().unwrap();
+        let kernel =
+            crate::test_boot::boot_at(dir.path(), crate::test_boot::Seed::Stock, &[], None).await;
+        let call = |to: &str, payload: Value| {
+            let (k, item) = (kernel.kernel(), Item::new(to, payload));
+            async move {
+                let r = fantastic_kernel::test_support::send_settled(&k, vec![item]).await;
+                assert!(r[0].result.get("error").is_none(), "{}", r[0].result);
+            }
+        };
+        let mk = json!({"type": "create_agent", "id": "mem", "parent_id": DEFAULT_ROOT_ID,
+            "handler_module": "ram_store.tools"});
+        call(DEFAULT_ROOT_ID, mk).await;
+        let mk = json!({"type": "create_agent", "id": "L", "parent_id": DEFAULT_ROOT_ID,
+            "handler_module": "ai_chat.tools", "memory_store_id": "mem",
+            "can": {"mem": {"call": ["append", "read", "search"]}}});
+        call(DEFAULT_ROOT_ID, mk).await;
+        // its boot sets the pause its store says as its last step: a boot sent as a call settles then
+        call("L", json!({"type": "boot"})).await;
+        let mut i = lone("", false);
+        i.kernel = Some(kernel.kernel());
+        assert_eq!(checks_to(&beat(&mut i), "L"), 1);
+        call("L", json!({"type": "pause"})).await;
+        for _ in 0..3 {
+            assert_eq!(checks_to(&beat(&mut i), "L"), 0, "paused");
+        }
+        call("L", json!({"type": "resume"})).await;
+        assert_eq!(checks_to(&beat(&mut i), "L"), 1, "resumed");
+        i.kernel = None;
+        kernel.stop().await;
+    }
+
     /// THE DIGEST MEMORY (#450).
     #[test]
     fn the_last_digest_row_restores_the_tree_and_the_digest_time() {
@@ -2737,5 +2793,37 @@ mod tests {
             .iter()
             .any(|(to, t)| to == "memory" && t == "append");
         assert!(appended, "{:?}", peers.asked.lock().unwrap());
+    }
+
+    /// A row is the tree the next beat compares against, so a beat that changed nothing of it
+    /// (the question to an idle lead alone) writes none.
+    #[tokio::test]
+    async fn a_beat_that_only_asks_an_idle_lead_appends_no_row() {
+        let peers = BundlesPeers::new(json!({"tasks": [running("t1", "w1", 5.0)]}));
+        let b = bundles_inner(peers.clone());
+        b.lock().unwrap().store = Some("memory".into());
+        let rows = || {
+            let asked = peers.asked.lock().unwrap();
+            let row = ("memory".to_string(), "append".to_string());
+            asked.iter().filter(|a| **a == row).count()
+        };
+        for _ in 0..3 {
+            crate::peers::run(|n| beat_once(Arc::clone(&b), n)).await;
+            // how long a task is held is no change
+            for n in &mut b.lock().unwrap().prev {
+                n.time_on_task_s += 60;
+            }
+        }
+        assert!(peers.sent_to("pl").len() == 3, "asked on every beat");
+        assert_eq!(rows(), 1, "the first tree, once");
+        // what a digest tells changed: the new tree is kept
+        b.lock().unwrap().prev[0].task = "t0".into();
+        crate::peers::run(|n| beat_once(Arc::clone(&b), n)).await;
+        assert_eq!(rows(), 2);
+        // an agent left: the row that still names it is no more the last
+        let gone = n("gone", Some("pl"), true, "idle");
+        b.lock().unwrap().prev.push(gone);
+        crate::peers::run(|n| beat_once(Arc::clone(&b), n)).await;
+        assert_eq!(rows(), 3);
     }
 }
