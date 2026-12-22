@@ -75,19 +75,20 @@ async fn cadencer_on(team: &Team) -> bool {
     team.result("cadencer", json!({"type": "status"})).await["settings"]["enabled"] == true
 }
 
-/// Did a check of the cadencer (not its note that the team changed) reach the lead between its
-/// last two answers?
-fn answers_a_check(rows: &[Value]) -> bool {
-    let answer = |r: &&Value| r["kind"] == "assistant" || r["role"] == "assistant";
-    rows.iter()
-        .rev()
-        .skip_while(|r| !answer(r))
-        .skip(1)
-        .take_while(|r| !answer(r))
-        .any(|r| {
-            r["attributes"]["source"] == "cadencer"
-                && !r["head"].as_str().unwrap_or("").contains("[team]")
-        })
+/// Did the last two checks of the cadencer (not its note that the team changed) change nothing:
+/// is each of the lead's last two answers one to a check? After one check a lead may still
+/// answer that it waits.
+fn answers_two_checks(rows: &[Value]) -> bool {
+    let answer = |r: &Value| r["kind"] == "assistant" || r["role"] == "assistant";
+    let check = |r: &Value| {
+        r["attributes"]["source"] == "cadencer"
+            && !r["head"].as_str().unwrap_or("").contains("[team]")
+    };
+    // what came before each answer, the last answer first
+    let mut before = rows.rsplit(answer);
+    before.next().is_some_and(|after| !after.iter().any(check))
+        && before.next().is_some_and(|b| b.iter().any(check))
+        && before.next().is_some_and(|b| b.iter().any(check))
 }
 
 /// Is `row` the answer `id`, and does it hold the done call?
@@ -256,8 +257,8 @@ pub async fn wait_done(t: &mut TeamCtx, w: &mut Lead, wait_s: f64) -> &'static s
                 continue;
             }
             // A QUIET TEAM MAY ONLY WAIT: while the cadencer is on, its next check wakes the lead,
-            // so the run is finished on the `done` that answers such a check
-            if cadencer_on(t.team()).await && !answers_a_check(&w.rows) {
+            // so the run is finished when two checks in a row changed nothing
+            if cadencer_on(t.team()).await && !answers_two_checks(&w.rows) {
                 crate::sleep(POLL_S).await;
                 continue;
             }
@@ -568,17 +569,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_done_ends_the_run_when_it_answers_the_cadencers_check() {
-        let answer = json!({"kind": "assistant", "role": "assistant", "head": "ok"});
+    fn a_done_ends_the_run_when_two_checks_in_a_row_changed_nothing() {
+        let answer = || json!({"kind": "assistant", "role": "assistant", "head": "ok"});
         let from = |who: &str, head: &str| json!({"kind": "user", "role": "user", "head": head, "attributes": {"source": who}});
-        let check = from("cadencer", "[from cadencer] lead: idle");
-        let team = from("cadencer", "[from cadencer] [team] The team of `lead` changed.");
-        let reply = from("lead", "[reply to 5 · w1 send]");
-        assert!(answers_a_check(&[answer.clone(), check.clone(), answer.clone()]));
-        assert!(answers_a_check(&[check.clone(), reply.clone(), answer.clone()]));
-        assert!(!answers_a_check(&[check.clone(), answer.clone(), reply, answer.clone()]), "an earlier check");
-        assert!(!answers_a_check(&[answer.clone(), team, answer.clone()]), "the team's change");
-        assert!(!answers_a_check(&[answer, check]), "not answered yet");
+        let check = || from("cadencer", "[from cadencer] Check:");
+        let team = || from("cadencer", "[from cadencer] [team] The team of `lead` changed.");
+        let reply = || from("lead", "[reply to 5 · w1 send]");
+        assert!(answers_two_checks(&[answer(), check(), answer(), check(), answer()]));
+        assert!(answers_two_checks(&[check(), answer(), check(), reply(), answer()]));
+        assert!(!answers_two_checks(&[reply(), answer(), check(), answer()]), "one check");
+        assert!(!answers_two_checks(&[check(), answer(), check(), answer(), reply(), answer()]), "work after them");
+        assert!(!answers_two_checks(&[team(), answer(), team(), answer()]), "the team's change");
+        assert!(!answers_two_checks(&[check(), answer(), check(), answer(), check()]), "a third, not answered yet");
+        assert!(!answers_two_checks(&[]));
     }
 
     #[test]
