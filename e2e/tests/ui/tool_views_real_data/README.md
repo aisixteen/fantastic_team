@@ -3,8 +3,7 @@
 The cadencer, the GitHub connector and the bundles registry, each opened from the agent list of the
 team page in a real Chrome (#377, the Rust twin of #351's Python UI test). Function only.
 
-Start: the shipped team on `webui --port`; a cadencer under the lead (a lead makes it under itself;
-here the CLI leg makes it, with `enabled`, `cadence` 60 and `quiet` false on its
+Start: the shipped team on `webui --port`; a cadencer under the lead (the CLI leg makes it, with `enabled`, `cadence` 60 and `quiet` false on its
 record: its own settings, for its whole scope, team #491 E9), and the connector's allowlist and api url set by the CLI leg (`update`).
 
 - cadencer: its switch reads on and its fields the record's (cadence 60 s, quiet

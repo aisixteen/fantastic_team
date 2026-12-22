@@ -1,6 +1,6 @@
 //! cli_ssh/checkins_busy_stuck: the ssh twin of `cli/checkins_busy_stuck`: the lead fixes muler.py
 //! on the box itself (ssh through its host exec) and pushes from there; then its two sub-leads
-//! here, one generating across both check-ins (left alone), one idle (stopped, `task failed: …`).
+//! here, one generating across both check-ins (left alone), one quiet (left alone too).
 
 use fantastic_team_e2e::prelude::*;
 use fantastic_team_e2e::ssh::{self, BoxRun};

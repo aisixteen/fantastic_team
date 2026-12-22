@@ -37,7 +37,7 @@ There is no config file. A team is agent records, and config is fantastic's: a r
 
 The agents are record files under `.fantastic/agents/` that the kernel loads at start; change one with `update_agent`.
 
-The first run of `fantastic_team` in a folder, from the CLI or the desktop app alike (`crates/team/src/hydrate.rs`), writes the blueprint's agents (the person is outside the kernel: there is no `user` agent): `lead` (the `lead` bundle) at the top, under the root, and everything else of the team under it (team #491): `github`, `bundles` (the registry), `tasks` (the task registry, its tracker `github`), `cadencer` (its digests and the check of an idle lead), `worker_exec`, `worker_files` and the connector's key store `github_credentials`, with the other end of each edge on the stock `memory`, `files` and the root. The lead reaches each by position, with every verb; a chat it makes sits beside them and reaches each only by the lines the registry hands it. And the bundles beside them (a bundle you have stays as it is). The ids are fixed, so the registry's lines by id (`github`, `bundles`) are true as written; the worker's exec and file bridge and the task registry it names by kind (`bundle:exec_bridge.tools`, `bundle:file_bridge.tools`, `bundle:task_registry.tools`), and a child copies its asker's lines on them. Edit the records afterwards with `update_agent`, as with any agent (replace `owner/name` in `github`). The `cadencer` is not seeded: the lead starts it through the registry (`create`, `bundle: team_cadencer.tools`) when it judges it useful (#292). The git connector is not made by the app, because it takes the absolute paths of your clone and your worktrees: make it with `send` (`create_agent`, `handler_module: team_git.tools`, `parent_id: lead`, `repo_dir`, `workspace_root`, `remote`, `default_branch`, and `author_name` with `author_email`, the author of every commit made in its worktrees). For a git connector the lead makes itself, name that author in the lead's instructions. The git agent goes in the lead's tree (`parent_id: lead`): the lead and the agents it creates reach it by position, and the CLI's leg hands out no line on an agent it makes. The github connector pushes through it: set `git: <its id>` on the `github` record (`update_agent`); a `github push` with no `git` is refused, naming that field. Its forge key store ships empty under the lead (id `git_credentials`, `credential_store.tools`, the `env` backend): add its ref (`refs`, by its record or `update_agent`), name it in the git agent's `credentials`, and the lead, which holds the line on it and a create line on the root that selects `team_git.tools` (so it writes a git agent's `can`), gives the git agent that line (`git_credentials: {call: [get]}`). The model's provider ships unconfigured at the top, under the root (id `provider`, with its settings store `provider_store`); the lead names it and holds the line on it that it hands to the chats it creates. It is a template: before the first start edit its record, its bundle (`handler_module`, `anthropic_backend.tools` by default; no update changes it later), `endpoint`, `credentials` (a key store and ref, e.g. a store you make under it) and `model` (these three also later with `update_agent`); until they are set a pass is refused naming the missing field.
+The first run of `fantastic_team` in a folder, from the CLI or the desktop app alike (`crates/team/src/hydrate.rs`), writes the blueprint's agents (the person is outside the kernel: there is no `user` agent): `lead` (the `lead` bundle) at the top, under the root, and everything else of the team under it (team #491): `github`, `bundles` (the registry), `tasks` (the task registry, its tracker `github`), `cadencer` (its digests and the check of an idle lead), `worker_exec`, `worker_files` and the connector's key store `github_credentials`, with the other end of each edge on the stock `memory`, `files` and the root. The lead reaches each by position, with every verb; a chat it makes sits beside them and reaches each only by the lines the registry hands it. And the bundles beside them (a bundle you have stays as it is). The ids are fixed, so the registry's lines by id (`github`, `bundles`) are true as written; the worker's exec and file bridge and the task registry it names by kind (`bundle:exec_bridge.tools`, `bundle:file_bridge.tools`, `bundle:task_registry.tools`), and a child copies its asker's lines on them. Edit the records afterwards with `update_agent`, as with any agent (replace `owner/name` in `github`). The git connector is not made by the app, because it takes the absolute paths of your clone and your worktrees: make it with `send` (`create_agent`, `handler_module: team_git.tools`, `parent_id: lead`, `repo_dir`, `workspace_root`, `remote`, `default_branch`, and `author_name` with `author_email`, the author of every commit made in its worktrees). For a git connector the lead makes itself, name that author in the lead's instructions. The git agent goes in the lead's tree (`parent_id: lead`): the lead and the agents it creates reach it by position, and the CLI's leg hands out no line on an agent it makes. The github connector pushes through it: set `git: <its id>` on the `github` record (`update_agent`); a `github push` with no `git` is refused, naming that field. Its forge key store ships empty under the lead (id `git_credentials`, `credential_store.tools`, the `env` backend): add its ref (`refs`, by its record or `update_agent`), name it in the git agent's `credentials`, and the lead, which holds the line on it and a create line on the root that selects `team_git.tools` (so it writes a git agent's `can`), gives the git agent that line (`git_credentials: {call: [get]}`). The model's provider ships unconfigured at the top, under the root (id `provider`, with its settings store `provider_store`); the lead names it and holds the line on it that it hands to the chats it creates. It is a template: before the first start edit its record, its bundle (`handler_module`, `anthropic_backend.tools` by default; no update changes it later), `endpoint`, `credentials` (a key store and ref, e.g. a store you make under it) and `model` (these three also later with `update_agent`); until they are set a pass is refused naming the missing field.
 
 Every bundle's directive starts with a short section, "How the system works": which agents exist and their ids, what each tool agent is for, that an agent is started with `create` and deleted by the agent that created it (its own decision, as in fantastic), and that API keys reach every agent on their own (the team runs on fantastic's god mode, `reach`), so there is nothing to grant.
 
@@ -53,12 +53,14 @@ A fresh team comes up on the blueprint's provider (`anthropic_backend.tools`) wi
    handler_module: openai_backend.tools
    endpoint: https://api.example.com/v1
    model: MODEL
+   temperature: TEMPERATURE
+   top_p: TOP_P
    credentials:
      store: provider_keys
      ref: model
    ```
 
-   `endpoint` is the server's base URL up to `/v1` (the provider appends `/chat/completions`); `model` is the model id the server takes. Keep the record's other fields (`id`, `memory_store_id`, `parent_id`).
+   `endpoint` is the server's base URL up to `/v1` (the provider appends `/chat/completions`); `model` is the model id the server takes. `temperature` and `top_p` are the values the model's own card recommends: without them nothing is sent and the server's defaults apply. Keep the record's other fields (`id`, `memory_store_id`, `parent_id`).
 
 2. **Its key store**, a new record under it (`.fantastic/agents/provider/agents/provider_keys/agent.yaml`), on the `env` backend: the key is read from an environment variable of the team's process at each call, and nothing is kept at rest. The provider reads it by position (it sits under the provider), so it needs no line:
 
@@ -76,11 +78,14 @@ A fresh team comes up on the blueprint's provider (`anthropic_backend.tools`) wi
 
    `host` is the endpoint's host (with its port when the URL names one): the key is sent to that host only. The provider's `credentials` line names the store and the ref. Export the variable (`MODEL_API_KEY` here, any name) in the shell that starts the team. The environment carries the key only: which provider and model run is the records', never a variable (owner decision of 2026-12-20). A keyless server (one on your own machine) takes no key store and no `credentials` line.
 
-3. **The lead's model** (`.fantastic/agents/lead/agent.yaml`), beside its other fields:
+3. **The lead's model and call form** (`.fantastic/agents/lead/agent.yaml`), beside its other fields:
 
    ```yaml
    model: MODEL
+   call_form: CALL_FORM
    ```
+
+   `call_form` is the form the model writes its calls in, `json` or `xml`, whichever its card shows; without it the form is `json`. A model whose own form fantastic knows keeps that one.
 
    A chat with no model is refused before anything is sent; the chats the lead creates take its model unless their `create` names one.
 
@@ -152,7 +157,7 @@ fantastic_team readme                           # fantastic's own readme
 
 `run …`, `system`, `--headless`, `mcp`, `send`, `import`, `migrate-home` and `readme` are fantastic's words; `fantastic readme` documents them. The team page and the task registry are agents like any other: the bundles are registered, and an agent comes from a record. `webui [--port N] [--host ADDR]` is the team's own recipe word: it serves the team page (two columns and the agent list) and its socket from the binary, headless like `canvas` (the browser is the View), with the same `--port` and `--host`. Without `--port` it keeps the port recorded here, else picks a free one, and it prints `the team page: <url>` when `--port` is given. A recorded `web` boots in every mode, so a plain `--headless` listens on a free 127.0.0.1 port. `webui` and `canvas` together are refused: both mount a socket leg on the web host's one `/{host_id}/ws` route and the second would win, so run one. The team no longer has its own `--dir`, `--port`, `--tui`, `--instructions` or `--resend-instructions`; they are refused as unknown. Ctrl-C to stop.
 
-A directive for the lead is its record's `system_prompt_file`, or a message sent to it: `fantastic_team send '{"target": "lead", "payload": {"type": "send", "client_id": "cli", "text": "..."}}'`.
+The `prompt.md` in the team's folder is fantastic's: the lead and the agents it makes name no `system_prompt_file`, so an edit of it changes nothing for them. A directive for the lead is its record's `system_prompt_file`, or a message sent to it: `fantastic_team send '{"target": "lead", "payload": {"type": "send", "client_id": "cli", "text": "..."}}'`.
 
 `fantastic_team readme` prints fantastic's readme followed by [docs/ai-readme.md](docs/ai-readme.md), the same guide for AI agents.
 
@@ -187,8 +192,8 @@ quiet lead that got no digest for three beats in a row, while a direct member is
 idle (no task in hand) and tasks are queued, gets one line:
 `heartbeat: N idle, M queued`. A regular digest restarts the count. A cadencer's scope is
 its position: its parent's subtree, every lead in it, and its own `cadence`,
-`quiet` and `enabled` (changed live by `set`) apply to that whole scope. A sub-lead that wants
-other settings makes its own cadencer under itself: the outer one then skips that subtree (the
+`quiet` and `enabled` (changed live by `set`) apply to that whole scope. A cadencer you make
+under a sub-lead gives it other settings: the outer one then skips that subtree (the
 nearest cadencer wins) and still shows the sub-lead as one rollup line.
 
 **The check.** On every beat the cadencer asks each lead that runs no pass: is everything that was

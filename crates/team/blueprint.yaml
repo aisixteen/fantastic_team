@@ -65,6 +65,9 @@ agents:
     provider_id: provider
     caching: provider_cache
     context_window: 1000000
+    # a rate limit, an overload or a dropped link is retried before the pass fails; every chat
+    # the lead starts takes it from the lead's record
+    transport_retries: 3
     memory_store_id: memory
     file_bridge_id: files
     can:
@@ -81,7 +84,8 @@ agents:
       # a chat's store verbs: its rows, `copy` of them to a fork it makes, `search` for its grep
       memory: {call: [append, read, copy, search]}
       files: {call: [read, read_stream, watch_path, unwatch_path, watch]}
-      # the project's system block, as every chat reads it
+      # fantastic's `prompt.md`: read by a chat whose record names it in `system_prompt_file`.
+      # The team's chats name none: they run on fantastic's built-in system block and their card.
       prompt_file: {call: [read, watch]}
       # the root: its reflect, the cap of a cadencer's tree read. It starts no AI agent itself:
       # the registry (`bundles`) makes every one, under the lead, by the registry's rules. Its one
@@ -160,8 +164,8 @@ agents:
       # team's lead holding a line on its own exec makes workers on that exec.
       rules:
         create:
-          lead: [lead, project_lead, worker, issue_keeper, issue_writer, spec_reviewer, team_cadencer.tools, scheduler.tools, py_agent.tools]
-          project_lead: [lead, project_lead, worker, issue_keeper, issue_writer, spec_reviewer, team_cadencer.tools, scheduler.tools, py_agent.tools]
+          lead: [lead, project_lead, worker, issue_keeper, issue_writer, spec_reviewer, scheduler.tools, py_agent.tools]
+          project_lead: [lead, project_lead, worker, issue_keeper, issue_writer, spec_reviewer, scheduler.tools, py_agent.tools]
         lines:
           lead:
             $parent: {call: [send]}
@@ -245,7 +249,7 @@ agents:
       # THE LEAD'S CADENCER, there from the start: on its cadence it tells each lead what changed
       # below it, and asks each idle lead whether everything that was pending is completed, by it
       # and by its workers. Its scope is its parent's subtree; its settings are its record's.
-      # Its lines are the ones the registry's rules give a cadencer a lead makes.
+      # Its lines are the ones the registry's rules name for a cadencer.
       handler_module: team_cadencer.tools
       bundles: bundles
       task_registry_id: tasks

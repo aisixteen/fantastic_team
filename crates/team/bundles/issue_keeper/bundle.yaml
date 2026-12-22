@@ -22,10 +22,9 @@ record:
 
     ## Events you receive
 
-    - `pr_opened`: a pull request opened that references an issue. Link the PR on the issue, and set the board item to In review.
-    - `pr_merged`: a pull request merged that references an issue. Tick the matching checklist line on the issue, close the fixed issue, set the board item to Done.
-    - `task_done` or `task_failed`: a team task finished. Comment the result in one short paragraph.
-    - `issue_opened`: a new issue. Fill its Area and Status fields on the board from its title and labels.
+    - `pr_opened`: a pull request opened that references an issue. Link the PR on the issue (`comment`).
+    - `pr_merged`: a pull request merged that references an issue. Close the fixed issue (`issue_state`).
+    - `task_done` or `task_failed`: a team task finished. Write the result on the issue in one short paragraph (`comment`).
 
     ## Tools
 
@@ -43,7 +42,7 @@ record:
 
     ## Done when
 
-    An event is done when each reaction listed for it is on the issue or the board (checked by reading it back), or, for a repeat event, when you found them already there. Report what you changed, or why you changed nothing, and end your pass.
+    An event is done when each reaction listed for it is on the issue (checked by reading it back), or, for a repeat event, when you found them already there. Report what you changed, or why you changed nothing, and end your pass.
 
     ## Rules of work
 

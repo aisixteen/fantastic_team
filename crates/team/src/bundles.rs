@@ -166,20 +166,28 @@ mod tests {
     fn the_lead_deletes_a_worker_that_is_done() {
         // the registry never deletes a finished worker (agentic_resources: "NO CLEANUP",
         // `delete_agent` is the only way out), so the asker must: the worker card says
-        // the asker deletes, and the lead card must say it does so as soon as the
-        // worker is done, not only at the end of the queue.
+        // the asker deletes, and the lead card must say it does so once the worker's task
+        // ended (its review may send it back), not only at the end of the queue; after the
+        // report's reply (calls of one answer have no order, and a report from an agent that
+        // is gone is refused); and with its conversation kept.
         let lead = card("lead").directive;
         let (_, end) = lead
             .split_once("## The end")
             .expect("lead card has an end section");
         assert!(
-            end.contains("deleted by you, as soon as you know it")
+            end.contains("is deleted by you once its task ended")
+                && end.contains("passed its review")
                 && end.contains("`delete_agent`"),
             "lead card must say who deletes a finished worker"
         );
         assert!(
-            end.contains("`done`") && end.contains("in that same turn"),
-            "the lead deletes when the worker sends done, in that same turn"
+            end.contains("only once the reply to `report` came"),
+            "the lead deletes after the report is recorded"
+        );
+        assert_eq!(
+            end.matches("`keep_memory` true").count(),
+            2,
+            "both deletes keep the worker's conversation"
         );
         assert!(card("worker")
             .directive
@@ -219,11 +227,16 @@ mod tests {
         let call = r#"{"name":"send","arguments":{"routing":{"target_id":"SCHEDULER"},"payload":{"type":"schedule","target":"YOUR_ID","payload":{"type":"send","text":"[check-in agents] check your agents. If the status is unchanged since your last check-in, do nothing.","client_id":"YOUR_ID"},"interval_seconds":120"#;
         let pending =
             r#","only_if":{"target":"tasks","payload":{"type":"list","status":"running"}}"#;
+        let quiet = "An agent that is generating is busy; one that runs no pass and adds no row may be waiting for its own long command: ask it or leave it, never stop it for being quiet.";
         for (i, c) in copies.iter().enumerate() {
             // the e2e's cli.rs escapes the quotes of its string: compare without the escapes
             let flat = c.replace("\"\n    \"", "").replace("\\\"", "\"");
             assert!(flat.contains(rule), "copy {i} lacks the check-in rule");
             let schedule = format!("{call}{}}}}}}}", if i < 2 { pending } else { "" });
+            assert!(
+                flat.contains(quiet),
+                "copy {i} lacks the quiet agent's rule"
+            );
             assert!(
                 flat.contains(&schedule),
                 "copy {i} lacks the check-in schedule"
@@ -529,6 +542,26 @@ mod tests {
         }
     }
 
+    /// A project lead opens no worktree (its rules give it no git agent), so its card says who
+    /// does, and hands each worker the worktree `push` needs the path of.
+    #[test]
+    fn a_project_lead_gets_its_workers_worktrees_from_its_parent() {
+        let d = card("project_lead.md").directive;
+        let s = section(&d, "The flow");
+        for want in [
+            "ask your parent for them",
+            "hand each worker the PATH and BRANCH",
+            "Work only inside PATH",
+            "`push` the branch (`path` PATH, `branch` BRANCH)",
+        ] {
+            assert!(s.contains(want), "project_lead card lacks {want}");
+        }
+        let lead = card("lead").directive;
+        assert!(
+            section(&lead, "Worktrees (the main lead)").contains("a project lead one per issue")
+        );
+    }
+
     #[test]
     fn project_lead_card_records_versions_and_checks_staleness() {
         let c = card("project_lead.md");
@@ -719,16 +752,11 @@ mod tests {
         let rest = &l[start + 3..];
         let section = &rest[..rest.find("\n## ").unwrap_or(rest.len())];
         assert!(section.contains("in your own context"));
-        // the registry and the cadencer are there from the start; the bundle of one a sub-lead makes
-        // is named
+        // the registry and the cadencer are there from the start
         assert!(section.contains("`tasks`, the task registry, which is there from the start"));
         assert!(booted.bundles.get("task_registry.tools").is_some());
-        let module = "team_cadencer.tools";
-        assert!(section.contains(module), "{module}");
-        assert!(
-            booted.bundles.get(module).is_some(),
-            "{module} is registered"
-        );
+        assert!(section.contains("`cadencer` runs from the start under the main lead"));
+        assert!(booted.bundles.get("team_cadencer.tools").is_some());
         for v in ["pull", "list", "get", "assign", "status", "report"] {
             assert!(section.contains(&format!("`{v}`")), "the section names {v}");
         }
@@ -863,6 +891,160 @@ mod tests {
                 .await;
         assert_eq!(r["parent_id"], "kernel_state", "{r}");
         k.stop().await;
+    }
+
+    /// The reviewer marks every change of the diff, and no call it holds returns changed lines:
+    /// a lead hands it a file with the whole diff, and its card says it reads that file.
+    #[test]
+    fn the_reviewer_is_handed_the_whole_diff() {
+        for file in ["lead", "project_lead"] {
+            let d = card(file).directive;
+            assert!(
+                section(&d, "Done when").contains("write the whole diff to a file FILE"),
+                "{file}"
+            );
+        }
+        let r = card("spec_reviewer").directive;
+        assert!(section(&r, "What you receive").contains("the file that holds its whole diff"));
+    }
+
+    /// Every agent a card says to `send` to is one the blueprint lays, or a name in capitals
+    /// that the text explains (an agent made later has no id a card could know).
+    #[test]
+    fn every_agent_a_card_sends_to_is_laid_or_a_name_it_explains() {
+        fn ids(v: &serde_json::Value, out: &mut BTreeSet<String>) {
+            match v {
+                serde_json::Value::Object(o) => {
+                    if let Some(id) = o.get("id").and_then(serde_json::Value::as_str) {
+                        out.insert(id.to_string());
+                    }
+                    o.values().for_each(|x| ids(x, out));
+                }
+                serde_json::Value::Array(a) => a.iter().for_each(|x| ids(x, out)),
+                _ => {}
+            }
+        }
+        let doc: serde_json::Value = serde_yaml::from_str(crate::hydrate::BLUEPRINT).unwrap();
+        let mut laid = BTreeSet::from([fantastic_kernel::bootstrap::DEFAULT_ROOT_ID.to_string()]);
+        ids(&doc, &mut laid);
+        let mut seen = 0;
+        for (file, _) in ALL {
+            let d = card(file).directive;
+            for to in d
+                .split("`send` `")
+                .chain(d.split("`send` to `"))
+                .filter_map(|s| s.split_once('`'))
+                .filter(|(_, rest)| rest.starts_with(" the verb"))
+                .map(|(to, _)| to)
+            {
+                assert!(
+                    laid.contains(to) || to.contains(|c: char| c.is_ascii_uppercase()),
+                    "{file} sends to `{to}`, which no team has"
+                );
+                seen += 1;
+            }
+        }
+        assert!(seen > 20, "{seen} sends");
+    }
+
+    /// A sub-lead's directive is its bundle's, in its system block: a lead sends it only its
+    /// instructions, and no card says its directive came in a message.
+    #[test]
+    fn a_lead_sends_a_sub_lead_its_instructions_only() {
+        let d = card("lead").directive;
+        let s = section(
+            &d,
+            "Starting other leads (only when your instructions say so)",
+        );
+        assert!(
+            s.contains("send it its instructions and nothing else")
+                && s.contains("it has this directive already"),
+            "{s}"
+        );
+        assert!(d.contains("Your instructions come in the message that starts you"));
+    }
+
+    /// Each event the issue keeper reacts to names the call that serves it, and the registry's
+    /// rules grant that call.
+    #[test]
+    fn the_issue_keeper_holds_the_call_of_each_event() {
+        let k = card("issue_keeper").directive;
+        let granted = rule("issue_keeper")["github"]["call"].clone();
+        let events: Vec<&str> = section(&k, "Events you receive")
+            .lines()
+            .filter(|l| l.starts_with("- "))
+            .collect();
+        assert!(events.len() >= 3, "{events:?}");
+        for e in events {
+            let (_, reaction) = e.split_once(": ").expect("an event and its reaction");
+            let calls: Vec<&str> = reaction.split('`').skip(1).step_by(2).collect();
+            assert!(!calls.is_empty(), "no call serves it: {e}");
+            for c in calls {
+                assert!(
+                    granted.as_array().unwrap().contains(&serde_json::json!(c)),
+                    "{c} is refused: {e}"
+                );
+            }
+        }
+    }
+
+    /// A worker that waits (for a job it started, for an answer to a blocker) ends its pass with
+    /// `done` while it holds its task: the rule against ending the run with a task says so.
+    #[test]
+    fn the_worker_may_end_its_pass_while_it_waits() {
+        let w = card("worker").directive;
+        let rule = w
+            .lines()
+            .find(|l| l.contains("Never end your run (the `done` call) while you hold a task"))
+            .expect("the rule");
+        assert!(
+            rule.contains("unless a job you started still runs or your `blocked:` message is sent"),
+            "{rule}"
+        );
+    }
+
+    /// The main lead brings a task to its end: the reviewed pull request merged and the issue
+    /// closed, and only then are the worktree and the agents that know the code gone.
+    #[test]
+    fn the_main_leads_task_is_done_when_it_is_merged_and_its_issue_closed() {
+        let d = card("lead").directive;
+        let merged = section(&d, "Done when")
+            .lines()
+            .find(|l| l.starts_with("- (main lead)") && l.contains("`merge`"))
+            .expect("a merge criterion");
+        assert!(
+            merged.contains("the issue is closed (`issue_state`)"),
+            "{merged}"
+        );
+        let clean = section(&d, "Worktrees (the main lead)")
+            .lines()
+            .find(|l| l.contains("**Clean up.**"))
+            .expect("the clean-up step");
+        assert!(
+            clean.contains("Once a task's pull request is merged"),
+            "{clean}"
+        );
+    }
+
+    /// `rows` with a limit starts at the oldest row: the lead reads how an agent ended from
+    /// `history` (the newest page), then the whole text of those rows with `rows` and `after`.
+    #[test]
+    fn the_lead_reads_an_agents_newest_rows() {
+        let d = card("lead").directive;
+        let read = d
+            .split_once("When you need to see how it ended")
+            .expect("how a stopped agent is read")
+            .1
+            .lines()
+            .next()
+            .unwrap();
+        let newest = read.find("the verb `history`").expect("the newest page");
+        assert!(
+            newest
+                < read
+                    .find("the verb `rows` with `after`")
+                    .expect("whole rows")
+        );
     }
 
     #[test]

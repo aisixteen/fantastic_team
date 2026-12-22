@@ -21,7 +21,7 @@ _Task kind: code-github · written {{DATE}} by {{AUTHOR}}._ Change code in `{{RE
 
 ## The cycle (do all of it, in order)
 1. **The issue.** Ask the `{{GITHUB}}` connector for issue #{{ISSUE}} of `{{REPO}}` (verb `issue_view`) and read it whole, with its comments.
-2. **Worktree.** Ask the `{{GIT}}` connector for a worktree on a new branch `{{BRANCH}}` from `{{BASE}}` (verb `worktree_add`; its `reflect` names the fields). Work only inside the path it returns (WT).
+2. **Worktree.** Ask the `{{GIT}}` connector to `fetch`; once it answered, ask it for a worktree on a new branch `{{BRANCH}}` from `origin/{{BASE}}` (verb `worktree_add`; its `reflect` names the fields). Work only inside the path it returns (WT).
 3. **Read, change, test** — the task below.
 4. **Check.** In WT run `{{CHECK}}`. It must pass. Fix what fails, then run it again.
 5. **Commit.** Ask the `{{GIT}}` connector to `commit` WT with the message the task gives.

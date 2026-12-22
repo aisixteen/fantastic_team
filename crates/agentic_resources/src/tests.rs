@@ -1174,14 +1174,24 @@ async fn fields_set_the_record_and_never_the_lines() {
     );
     assert_eq!(w, "w_named");
     assert_eq!(r.meta(&w)["temperature"], json!(0.4));
-    for k in ["can", "parent_id", "handler_module"] {
+    // `agents` would make more agents in the same call, of bundles the rules never judged
+    for (k, v) in [
+        ("can", json!({})),
+        ("parent_id", json!({})),
+        ("handler_module", json!({})),
+        (
+            "agents",
+            json!([{"id": "nested", "handler_module": "caller.tools"}]),
+        ),
+    ] {
         let mut f = Map::new();
-        f.insert(k.into(), json!({}));
+        f.insert(k.into(), v);
         let out = r
             .create_as(lead, json!({"bundle": "writer", "fields": f}))
             .await;
         assert_eq!(out["reason"], "bad_arg", "{k}: {out}");
     }
+    assert!(!r.kernel.exists("nested"), "no agent past the rules");
 }
 
 /// The ledger: per parent, how many agents run on each card.
@@ -1821,7 +1831,8 @@ async fn the_registrys_delete_removes_its_fleet_tap_from_the_kernel() {
 }
 
 /// The registry's `reflect`: an agent whose bundle the rules name sees only the cards it may
-/// start, each with its purpose and directive; the operator sees every card.
+/// start, each with its purpose; the operator sees every card, its directive too (the view
+/// draws it), which an agent's context would only carry along.
 #[tokio::test]
 async fn reflect_lists_the_cards_the_asker_may_start() {
     let tmp = TempDir::new().unwrap();
@@ -1857,5 +1868,6 @@ async fn reflect_lists_the_cards_the_asker_may_start() {
         .find(|b| b["name"] == "writer")
         .unwrap();
     assert_eq!(w["purpose"], "Writes the first draft of a text.");
-    assert_eq!(w["directive"], "You write clearly and briefly.");
+    assert!(w.get("directive").is_none(), "{w}");
+    assert!(all["bundles"][0]["directive"].is_string(), "{all}");
 }

@@ -359,7 +359,10 @@ mod tests {
                 .unwrap_or_else(|_| panic!("no agent_done for {ack}"))
                 .expect("inbox open");
             if item.payload["type"] == team_agentic_resources::AGENT_DONE
-                && (item.payload["result"]["id"] == ack["id"] || ack["id"].is_null())
+                && (item.payload["result"]["id"] == ack["id"]
+                    || ack["id"].is_null()
+                    // a refused make names no agent
+                    || item.payload["status"] == "error")
             {
                 return item.payload["result"].clone();
             }
@@ -445,6 +448,46 @@ mod tests {
             "the system block holds the lead bundle's directive: {}",
             sent["system"]
         );
+        kernel.stop().await;
+    }
+
+    /// The lead retries a dropped link, and so does every chat it starts (#517). A child on the
+    /// lead's model keeps its context window; one on another model runs on that model's own (#516).
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_leads_children_retry_and_keep_its_window_on_its_model_only() {
+        let _turn = REAL_LEAD.lock().await;
+        // no pass runs: nothing answers at the endpoint
+        let (_dir, kernel, _) = build(Some("http://127.0.0.1:9/v1/messages")).await;
+        let lead = meta(&kernel, LEAD);
+        let start = |model: &str| {
+            let p = json!({"type": "create", "bundle": "worker", "model": model});
+            create_done(
+                &kernel,
+                fantastic_kernel::test_support::as_agent(LEAD, ask(&kernel, BUNDLES, p)),
+            )
+        };
+        let same = start("claude-test-5").await;
+        let other = start("claude-other-5").await;
+        let of = |made: &Value| {
+            let id = made["id"].as_str().unwrap_or_else(|| panic!("{made}"));
+            meta(&kernel, id)
+        };
+        let (same, other) = (of(&same), of(&other));
+        for (who, m) in [("lead", &lead), ("same", &same), ("other", &other)] {
+            assert_eq!(m["transport_retries"], json!(3), "{who}");
+        }
+        assert_eq!(same["context_window"], lead["context_window"]);
+        assert_eq!(other["context_window"], Value::Null, "{other}");
+        // a lead that names no model runs its provider's: a child naming that one keeps the window
+        for p in [
+            json!({"type": "update_agent", "id": PROV, "model": "claude-test-5"}),
+            json!({"type": "update_agent", "id": LEAD, "model": null}),
+        ] {
+            let up = ask(&kernel, ROOT_ID, p).await;
+            assert!(up.get("error").is_none(), "{up}");
+        }
+        let named = of(&start("claude-test-5").await);
+        assert_eq!(named["context_window"], lead["context_window"], "{named}");
         kernel.stop().await;
     }
 
@@ -670,7 +713,7 @@ mod tests {
         assert!(own.get("error").is_some(), "{own}");
         assert!(!kernel.exists("w_by_hand"));
         // the lead lists the bundles it may start from the registry's `reflect`: the cards its
-        // rules name, each with its purpose and directive
+        // rules name, each with its purpose
         let all = call_as(&kernel, LEAD, BUNDLES, json!({"type": "reflect"})).await;
         let names: Vec<&str> = all["bundles"]
             .as_array()
@@ -682,7 +725,7 @@ mod tests {
             assert!(names.contains(&name), "{name}: {all}");
         }
         assert!(
-            all["bundles"][0]["directive"]
+            all["bundles"][0]["purpose"]
                 .as_str()
                 .is_some_and(|d| !d.is_empty()),
             "{all}"
@@ -965,8 +1008,36 @@ mod tests {
         )
         .await;
         assert!(wt.get("error").is_none(), "{wt}");
+        // the finished work, committed on its branch, and its whole diff written by the lead
+        std::fs::write(ws.join("t1/README"), "uno\n").unwrap();
+        for (target, p) in [
+            (
+                "git",
+                json!({"type": "commit", "path": "t1", "message": "work"}),
+            ),
+            (
+                WORKER_EXEC,
+                json!({"type": "run", "command": "sh",
+                "args": ["-c", "git -C wt/t1 diff main...HEAD > wt/t1.diff"]}),
+            ),
+        ] {
+            let r = call_as(&kernel, LEAD, target, p).await;
+            assert!(r.get("error").is_none(), "{target}: {r}");
+        }
         std::fs::write(ws.join("t1/README"), "one\ntwo\n").unwrap();
         let rev = create_as(&kernel, LEAD, "spec_reviewer").await;
+        let patch = call_as(
+            &kernel,
+            &rev,
+            WORKER_FILES,
+            json!({"type": "read", "path": "wt/t1.diff"}),
+        )
+        .await
+        .to_string();
+        assert!(
+            patch.contains("-one") && patch.contains("+uno"),
+            "{rev} reads what was removed and added: {patch}"
+        );
         let read = call_as(
             &kernel,
             &rev,
@@ -1111,6 +1182,107 @@ mod tests {
             assert_eq!(gh["repos"], json!([format!("owner/{name}")]), "{gh}");
             assert_eq!(gh["git"], format!("git_{name}"), "{gh}");
         }
+        kernel.stop().await;
+    }
+
+    /// The lead opens a task's worktree with the calls its card names, in their order, after the
+    /// remote moved on: the branch starts from the remote's newest commit, not from where the
+    /// clone was made.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_worktree_opened_as_the_lead_card_says_starts_from_the_remotes_newest_commit() {
+        let (dir, kernel) = team().await;
+        let git = |at: &Path, args: &[&str]| {
+            let out = std::process::Command::new("git")
+                .current_dir(at)
+                .args(["-c", "user.name=t", "-c", "user.email=t@t.test"])
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(
+                out.status.success(),
+                "git {args:?}: {}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+        };
+        let work = crate::worker_exec::work_dir(dir.path());
+        let origin = dir.path().join("origin");
+        for d in [&origin, &work.join("wt")] {
+            std::fs::create_dir_all(d).unwrap();
+        }
+        git(&origin, &["init", "-b", "main"]);
+        git(&origin, &["commit", "--allow-empty", "-m", "init"]);
+        git(&work, &["clone", &origin.to_string_lossy(), "alpha"]);
+        std::fs::write(origin.join("MERGED"), "later\n").unwrap();
+        git(&origin, &["add", "-A"]);
+        git(&origin, &["commit", "-m", "a merged pull request"]);
+        let made = call_as(
+            &kernel,
+            LEAD,
+            ROOT_ID,
+            json!({"type": "create_agent", "parent_id": LEAD, "id": "git_alpha",
+            "handler_module": "team_git.tools",
+            "repo_dir": work.join("alpha").to_string_lossy(),
+            "workspace_root": work.join("wt").to_string_lossy(),
+            "remote": "origin", "default_branch": "main"}),
+        )
+        .await;
+        assert_eq!(made["id"], "git_alpha", "{made}");
+        let card = bundles::parse_card(bundles::LEAD, "lead")
+            .unwrap()
+            .directive;
+        let open = card
+            .lines()
+            .find(|l| l.contains("**Open.**"))
+            .expect("the card says how a worktree is opened");
+        let after = |head: &str| -> Vec<&str> {
+            open.split(head)
+                .skip(1)
+                .filter_map(|s| s.split('`').next())
+                .collect()
+        };
+        let base = after("`base` `")[0].replace("MAIN", "main");
+        for verb in after("the verb `") {
+            let mut call = json!({"type": verb});
+            if verb == "worktree_add" {
+                call["path"] = json!("t1");
+                call["branch"] = json!("team/t1");
+                call["base"] = json!(base);
+            }
+            let r = call_as(&kernel, LEAD, "git_alpha", call).await;
+            assert!(r.get("error").is_none(), "{verb}: {r}");
+        }
+        assert!(
+            work.join("wt/t1/MERGED").is_file(),
+            "the worktree lacks what was merged after the clone"
+        );
+        kernel.stop().await;
+    }
+
+    /// A lead below the main one starts what the rules offer its bundle. One exception, said in
+    /// the card: a `project_lead`, which the main lead (on the same bundle) starts, holds more on
+    /// `github` than a sub-lead does.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_sub_lead_starts_what_the_rules_offer_it() {
+        let (_dir, kernel) = team().await;
+        let rules = meta(&kernel, BUNDLES)["rules"]["create"].clone();
+        for (card, refused) in [("lead", vec!["project_lead"]), ("project_lead", vec![])] {
+            let sub = create_as(&kernel, LEAD, card).await;
+            let mut got = Vec::new();
+            for b in rules[card].as_array().expect("the rules name the bundle") {
+                let ask_it = call_as(
+                    &kernel,
+                    &sub,
+                    BUNDLES,
+                    json!({"type": "create", "bundle": b}),
+                );
+                let r = create_done(&kernel, ask_it).await;
+                if r["reason"] == "not_allowed" {
+                    got.push(b.as_str().unwrap().to_string());
+                }
+            }
+            assert_eq!(got, refused, "{card}");
+        }
+        assert!(bundles::LEAD.contains("only the main lead or a project lead starts one"));
         kernel.stop().await;
     }
 

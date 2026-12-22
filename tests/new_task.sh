@@ -51,7 +51,7 @@ done
 sh "$G" code-github "Retry a dropped connection" --set REPO=owner/name --set ISSUE=42 \
     --set BRANCH=fix/42-retry --set "CHECK=cargo test -p x" --set AUTHOR=Ada --print >"$R" 2>&1
 if has "$R" "# Retry a dropped connection" && has "$R" "written $(date +%Y-%m-%d) by Ada." \
-    && has "$R" 'Change code in `owner/name` for issue #42' && has "$R" 'from `main`' \
+    && has "$R" 'Change code in `owner/name` for issue #42' && has "$R" 'from `origin/main`' \
     && has "$R" 'In WT run `cargo test -p x`.' && has "$R" 'Ask the `github` connector' \
     && has "$R" 'Ask the `git` connector' && has "$R" 'starts with `For #42.`'; then
     ok fields_and_defaults_are_filled
@@ -64,7 +64,7 @@ else bad a_value_is_used_literally "$(grep 'In WT run' "$R")"; fi
 
 # 5. a_default_can_be_overridden
 sh "$G" docs "x" --set BRANCH=b --set BASE=develop --set "CHECK=mdlint ." --print >"$R" 2>&1
-if has "$R" 'from `develop`' && has "$R" 'In WT run `mdlint .`.' && ! has "$R" 'git diff --check'; then
+if has "$R" 'from `origin/develop`' && has "$R" 'In WT run `mdlint .`.' && ! has "$R" 'git diff --check'; then
     ok a_default_can_be_overridden
 else bad a_default_can_be_overridden "$(grep -e 'from' -e 'In WT' "$R")"; fi
 

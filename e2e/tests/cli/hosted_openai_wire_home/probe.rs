@@ -14,6 +14,10 @@ const MODEL: &str = "hosted-wire-model";
 const KEY_VAR: &str = "MODEL_API_KEY";
 /// What the server answers the lead's first pass.
 const ANSWER: &str = "HOSTED-OK";
+/// The sampling values and the call form the records carry, as a model's card would give them.
+const TEMPERATURE: f64 = 0.7;
+const TOP_P: f64 = 0.9;
+const FORM: &str = fantastic_ai::dialect::XML_ID;
 /// The README's section the records come from.
 const SECTION: &str = "### A hosted model on the OpenAI wire";
 
@@ -46,7 +50,10 @@ fn documented(readme: &str, mock: &Mock) -> Result<Vec<Map<String, Value>>> {
         let text = text
             .replace("https://api.example.com/v1", &mock.url())
             .replace("api.example.com", &mock.host())
-            .replace("model: MODEL", &format!("model: {MODEL}"));
+            .replace("model: MODEL", &format!("model: {MODEL}"))
+            .replace(": TEMPERATURE", &format!(": {TEMPERATURE}"))
+            .replace(": TOP_P", &format!(": {TOP_P}"))
+            .replace(": CALL_FORM", &format!(": {FORM}"));
         let v: Value = serde_yaml::from_str(&text)?;
         out.push(
             v.as_object()
@@ -63,7 +70,7 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     let key = format!("{}-{}-{}", "e2e", "hosted", std::process::id());
     mock.require_key(Some(&key));
     // the answer in the model's call form: the text, then the `done` that ends the pass
-    let dialect = fantastic_ai::dialect::for_model(MODEL, None);
+    let dialect = fantastic_ai::dialect::for_model(MODEL, Some(FORM));
     let answer =
         dialect.render_text(&format!("{ANSWER}\n{}", fantastic_team_e2e::scripted::DONE))?;
     mock.reply(&[&answer]);
@@ -159,6 +166,33 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
         format!(
             "{:?}",
             pass.map(|p| (p.body_or_empty()["model"].clone(), p.path, p.answered))
+        ),
+    );
+    let body = mock
+        .passes()
+        .first()
+        .map(|p| p.body_or_empty())
+        .unwrap_or_default();
+    // the calls the how-to shows, as the lead's own form reads them: in another form they are none
+    let shown = body["messages"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .flat_map(|m| match &m["content"] {
+            Value::Array(blocks) => blocks.iter().filter_map(|b| b["text"].as_str()).collect(),
+            text => Vec::from_iter(text.as_str()),
+        })
+        .flat_map(|text| dialect.read(text))
+        .filter(|p| matches!(p.what, fantastic_ai::dialect::What::Calls(_)))
+        .count();
+    v.check(
+        "the request carries the documented sampling values, and its how-to the lead's call form",
+        body["temperature"] == json!(TEMPERATURE)
+            && body["top_p"] == json!(TOP_P)
+            && shown > 0,
+        format!(
+            "temperature {} top_p {} calls shown {shown}",
+            body["temperature"], body["top_p"]
         ),
     );
     let deadline = tokio::time::Instant::now() + Duration::from_secs(30);

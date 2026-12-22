@@ -16,7 +16,7 @@ _Task kind: docs · written {{DATE}} by {{AUTHOR}}._ Write or update documentati
 - The same failure after two honest fix attempts: stop, and hand the task back as failed with the step, the error and your diagnosis.
 
 ## The cycle (do all of it, in order)
-1. **Worktree.** Ask the `{{GIT}}` connector for a worktree on a new branch `{{BRANCH}}` from `{{BASE}}` (verb `worktree_add`). Work only inside the path it returns (WT).
+1. **Worktree.** Ask the `{{GIT}}` connector to `fetch`; once it answered, ask it for a worktree on a new branch `{{BRANCH}}` from `origin/{{BASE}}` (verb `worktree_add`). Work only inside the path it returns (WT).
 2. **Read** the documents and the code the task names, so what you write matches what is there.
 3. **Write** — the task below.
 4. **Check.** In WT run `{{CHECK}}`. It must pass. Each link to a file in the repo must name a file that exists.

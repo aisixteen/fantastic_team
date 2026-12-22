@@ -207,11 +207,12 @@ fn task_since(t: &Value) -> Option<f64> {
 pub type HasAi = Arc<dyn Fn(&str) -> bool + Send + Sync>;
 
 /// One row per agent of the created tree, in the shape `cadencer` reads (`id`, `parent`,
-/// `has_ai`, `driver`, `state`, `task`, `time_on_task_s`, `bundle`): the tree's top node is the root (`parent` null), every other
+/// `has_ai`, `driver`, `state`, `task`, `own_task`, `time_on_task_s`, `bundle`): the tree's top node is the root
+/// (`parent` null), every other
 /// agent has its asker as parent; `has_ai` is `has_ai` of its bundle. From the registries'
 /// replies and the clock in seconds.
 /// An agent holding a running, waiting or blocked task (itself, or by `{subtree}` of an
-/// ancestor) is `busy` with that task; one holding a paused task is `paused`; one whose tasks
+/// ancestor) is `busy` with that task, one it holds itself first (`own_task`); one holding a paused task is `paused`; one whose tasks
 /// are all done is `done`; the rest are `idle`. No tree, no rows.
 pub fn rows(tree: &Value, tasks: &Value, now: u64, has_ai: &dyn Fn(&str) -> bool) -> Vec<Value> {
     let rows: &[Value] = tasks
@@ -259,12 +260,18 @@ fn rows_of(
         })
         .collect();
     let paused = held.iter().any(|t| t["status"] == "paused");
-    // The task the agent is working on: a running one first.
-    let current = live
-        .iter()
-        .find(|t| t["status"] == "running")
-        .or_else(|| live.first())
-        .copied();
+    // The task the agent is working on: one it holds itself (its id, or as a subtree's root)
+    // before one of a subtree it is in; of either, a running one first.
+    let (own, above): (Vec<&Value>, Vec<&Value>) =
+        live.iter().partition(|t| holds(&t["holder"], &id, &[]));
+    let first = |l: &[&Value]| {
+        l.iter()
+            .find(|t| t["status"] == "running")
+            .or_else(|| l.first())
+            .map(|t| (*t).clone())
+    };
+    let current = first(&own).or_else(|| first(&above));
+    let current = current.as_ref();
     let statuses: Vec<&str> = held.iter().filter_map(|t| t["status"].as_str()).collect();
     let state = if !live.is_empty() {
         "busy"
@@ -283,6 +290,7 @@ fn rows_of(
         "driver": "",
         "state": state,
         "task": current.and_then(|t| t["id"].as_str()).unwrap_or(""),
+        "own_task": !own.is_empty(),
         "time_on_task_s": secs(current.and_then(task_since)),
         "bundle": bundle,
     }));

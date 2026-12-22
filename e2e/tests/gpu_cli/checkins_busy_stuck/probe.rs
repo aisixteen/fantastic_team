@@ -1,5 +1,5 @@
 //! gpu_cli/checkins_busy_stuck: `cli/checkins_busy_stuck` on a real model, around its outcome:
-//! the verdicts (a slow sub-lead left alone, an idle one stopped) need scripted timing and are
+//! the verdicts (a slow sub-lead and a quiet one left alone) need scripted timing and are
 //! not asserted. Run by hand.
 
 use fantastic_team_e2e::prelude::*;

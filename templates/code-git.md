@@ -16,7 +16,7 @@ _Task kind: code-git · written {{DATE}} by {{AUTHOR}}._ Change code in a git re
 - The same failure after two honest fix attempts: stop, and hand the task back as failed with the step, the error and your diagnosis.
 
 ## The cycle (do all of it, in order)
-1. **Worktree.** Ask the `{{GIT}}` connector for a worktree on a new branch `{{BRANCH}}` from `{{BASE}}` (verb `worktree_add`; its `reflect` names the fields). Work only inside the path it returns (WT).
+1. **Worktree.** Ask the `{{GIT}}` connector to `fetch`; once it answered, ask it for a worktree on a new branch `{{BRANCH}}` from `origin/{{BASE}}` (verb `worktree_add`; its `reflect` names the fields). Work only inside the path it returns (WT).
 2. **Read, change, test** — the task below.
 3. **Check.** In WT run `{{CHECK}}`. It must pass. Fix what fails, then run it again.
 4. **Commit.** Ask the `{{GIT}}` connector to `commit` WT with the message the task gives.
