@@ -51,11 +51,19 @@ done
 sh "$G" code-github "Retry a dropped connection" --set REPO=owner/name --set ISSUE=42 \
     --set BRANCH=fix/42-retry --set "CHECK=cargo test -p x" --set AUTHOR=Ada --print >"$R" 2>&1
 if has "$R" "# Retry a dropped connection" && has "$R" "written $(date +%Y-%m-%d) by Ada." \
-    && has "$R" 'Change code in `owner/name` for issue #42' && has "$R" 'from `origin/main`' \
-    && has "$R" 'In WT run `cargo test -p x`.' && has "$R" 'Ask the `github` connector' \
-    && has "$R" 'Ask the `git` connector' && has "$R" 'starts with `For #42.`'; then
+    && has "$R" 'Change code in `owner/name` for issue #42' && has "$R" 'branch `fix/42-retry`, made from `main`' \
+    && has "$R" 'In WT run `cargo test -p x`.' && has "$R" 'starts with `For #42.`'; then
     ok fields_and_defaults_are_filled
 else bad fields_and_defaults_are_filled "$(head -20 "$R")"; fi
+
+# 3b. a_workers_task_names_no_agent_a_worker_cannot_call — it holds no line on the git and
+# github connectors: its lead makes the worktree, pushes and opens the pull request.
+for k in code-git code-github docs; do
+    sh "$G" "$k" "x" --set BRANCH=b --set CHECK=c $([ "$k" = code-github ] && echo "--set REPO=o/n --set ISSUE=1") --print >"$R" 2>&1
+    if ! grep -q -e 'connector' -e '`git`' -e '`github`' "$R" && has "$R" 'Do not push: your lead' ; then
+        ok "a_worker_can_do_$k"
+    else bad "a_worker_can_do_$k" "$(grep -e 'connector' -e '`git' "$R")"; fi
+done
 
 # 4. a_value_is_used_literally — &, \, / and | in a value are not special.
 sh "$G" code-git "x" --set BRANCH=b --set 'CHECK=a && b | c \1 /d/' --print >"$R" 2>&1
@@ -64,7 +72,7 @@ else bad a_value_is_used_literally "$(grep 'In WT run' "$R")"; fi
 
 # 5. a_default_can_be_overridden
 sh "$G" docs "x" --set BRANCH=b --set BASE=develop --set "CHECK=mdlint ." --print >"$R" 2>&1
-if has "$R" 'from `origin/develop`' && has "$R" 'In WT run `mdlint .`.' && ! has "$R" 'git diff --check'; then
+if has "$R" 'made from `develop`' && has "$R" 'In WT run `mdlint .`.' && ! has "$R" 'git diff --check'; then
     ok a_default_can_be_overridden
 else bad a_default_can_be_overridden "$(grep -e 'from' -e 'In WT' "$R")"; fi
 
