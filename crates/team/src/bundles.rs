@@ -1083,4 +1083,21 @@ mod tests {
         // one rule on deletes: the asker deletes, here only when the user asks
         assert!(section(&d, "How the system works").contains("a finished one you delete only when the user asks"));
     }
+
+    /// Only the main lead holds the create line for a connector pair; every lead reads the
+    /// same card, so the section says whose it is and what a sub-lead does.
+    #[test]
+    fn the_lead_card_gives_the_connector_pair_to_the_main_lead_alone() {
+        let root = &rule("lead")["@root"];
+        assert!(
+            root.get("create").is_none(),
+            "a sub-lead makes no connector: {root}"
+        );
+        let d = card("lead").directive;
+        let s = section(&d, "One repo, one git and github pair (the main lead)");
+        assert!(
+            s.contains("A sub-lead holds no such line: it asks its parent"),
+            "{s}"
+        );
+    }
 }

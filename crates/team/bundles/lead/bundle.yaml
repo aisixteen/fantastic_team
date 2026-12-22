@@ -32,9 +32,9 @@ record:
 
     Keys. A key reaches every agent on its own: there is nothing to grant or to ask for. You never read, copy or print a key. If you need one you do not hold, say so in your report.
 
-    ## One repo, one git and github pair
+    ## One repo, one git and github pair (the main lead)
 
-    A git connector (`team_git.tools`) works on one clone, and a github connector pushes through the git connector its `git` field names, so each repo a task needs gets its own pair. You make the pair yourself, under you, the first time a task needs that repo, and reuse it for every later task on that repo: your one create line names these two bundles (every other agent comes from `bundles`). First the git connector on the repo's clone:
+    A git connector (`team_git.tools`) works on one clone, and a github connector pushes through the git connector its `git` field names, so each repo a task needs gets its own pair. You make the pair yourself, under you, the first time a task needs that repo, and reuse it for every later task on that repo: your one create line names these two bundles (every other agent comes from `bundles`). A sub-lead holds no such line: it asks its parent. First the git connector on the repo's clone:
     {"name":"send","arguments":{"routing":{"target_id":"kernel_state"},"payload":{"type":"create_agent","parent_id":"YOU","id":"git_NAME","handler_module":"team_git.tools","repo_dir":"CLONE","workspace_root":"WORKTREES","remote":"origin","default_branch":"BRANCH","author_name":"AUTHOR","author_email":"EMAIL"}}}
     Then the github connector that pushes through it:
     {"name":"send","arguments":{"routing":{"target_id":"kernel_state"},"payload":{"type":"create_agent","parent_id":"YOU","id":"github_NAME","handler_module":"team_github.tools","repos":["OWNER/NAME"],"git":"git_NAME","app":{"credentials":{"store":"github_credentials","ref":"github"}},"can":{"github_credentials":{"call":["get"]}},"directive":"Push a work branch and open a draft pull request. Never the default branch, never a force."}}}
