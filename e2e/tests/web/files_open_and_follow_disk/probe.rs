@@ -123,6 +123,27 @@ async fn picture(ui: &Ui<'_>, id: &str) -> Result<Value> {
     ui.cell(id).body().eval(&format!("(b) => {{ {IN} const i = all(b, '.pv-img img')[0]; if (!i || !i.complete || !i.naturalWidth) return null; const c = document.createElement('canvas'); c.width = i.naturalWidth; c.height = i.naturalHeight; const x = c.getContext('2d'); x.drawImage(i, 0, 0); return [c.width, c.height, ...x.getImageData(c.width >> 1, c.height >> 1, 1, 1).data.slice(0, 3)]; }}")).await.map_err(Into::into)
 }
 
+/// How wide the picture of cell `id` is on the screen, and the zoom of the page itself.
+async fn width(ui: &Ui<'_>, id: &str) -> Result<(f64, f64)> {
+    let v = ui.cell(id).body().eval(&format!("(b) => {{ {IN} return [all(b, '.pv-img img')[0].getBoundingClientRect().width, visualViewport.scale]; }}")).await?;
+    Ok((
+        v[0].as_f64().unwrap_or_default(),
+        v[1].as_f64().unwrap_or_default(),
+    ))
+}
+
+/// The picture of cell `id` comes to `want` px on the screen, the page itself not zoomed.
+async fn wide(ui: &Ui<'_>, id: &str, want: f64) -> Result<bool> {
+    Ok(ui
+        .until(SHOWN_S, || async {
+            width(ui, id)
+                .await
+                .map(|(w, page)| (w / want - 1.0).abs() < 0.02 && page == 1.0)
+                .map_err(|e| e.to_string().into())
+        })
+        .await?)
+}
+
 async fn drawn(ui: &Ui<'_>, id: &str, want: Value) -> Result<bool> {
     Ok(ui
         .until(SHOWN_S, || async {
@@ -275,6 +296,38 @@ async fn checks(ui: &Ui<'_>, folder: &Path, v: &mut V) -> Result<()> {
         );
     }
 
+    // a touchpad's pinch zooms the picture, not the page
+    if let Some(id) = &pic {
+        let (was, _) = width(ui, id).await?;
+        ui.cell(id).body().pinch(2.0).await?;
+        v.check(
+            "a touchpad's pinch over the picture zooms it, not the page",
+            wide(ui, id, 2.0 * was).await?,
+            format!(
+                "{was} px wide at first, then (px, page) {:?}",
+                width(ui, id).await?
+            ),
+        );
+        write("pic.png", &picture_file(50, 50, [250, 200, 0]))?;
+        let ok =
+            drawn(ui, id, json!([50, 50, 250, 200, 0])).await? && wide(ui, id, 2.0 * was).await?;
+        v.check(
+            "the picture changed on disk is drawn at the zoom it has",
+            ok,
+            format!(
+                "{:?}, (px, page) {:?}",
+                picture(ui, id).await,
+                width(ui, id).await?
+            ),
+        );
+        ui.cell(id).body().pinch(0.25).await?;
+        v.check(
+            "pinched back it has the size it opened at",
+            wide(ui, id, was).await?,
+            format!("(px, page) {:?}", width(ui, id).await?),
+        );
+    }
+
     // a folder opens in place, its Markdown rendered
     click_name(ui, "docs").await?;
     click_name(ui, "docs/plan.md").await?;
@@ -304,6 +357,26 @@ async fn checks(ui: &Ui<'_>, folder: &Path, v: &mut V) -> Result<()> {
             "{} of the page is its colour; {}",
             painted(ui, [0, 0, 255]).await?,
             now(ui).await
+        ),
+    );
+    // Chrome gives a pinch over a PDF to its own viewer (a frame of its own) as wheel events with Ctrl
+    let was = painted(ui, [0, 0, 255]).await?;
+    let r = ui.canvas().pane().rect().await?.ok_or("no pane")?;
+    for _ in 0..7 {
+        ui.page().cdp("Input.dispatchMouseEvent", json!({"type": "mouseWheel", "x": r.x + r.w / 2.0, "y": r.y + r.h / 2.0, "deltaX": 0, "deltaY": -10, "modifiers": 2})).await?;
+    }
+    let ok = ui
+        .until(SHOWN_S, || async {
+            Ok(painted(ui, [0, 0, 255]).await? > 2.0 * was)
+        })
+        .await?;
+    let page = ui.page().js("visualViewport.scale").await?;
+    v.check(
+        "a touchpad's pinch over the PDF zooms it, not the page",
+        ok && page == 1.0,
+        format!(
+            "{was} of the page was its colour, now {}; the page {page}",
+            painted(ui, [0, 0, 255]).await?
         ),
     );
     write("brief.pdf", pdf("0 1 0").as_bytes())?;

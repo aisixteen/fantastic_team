@@ -15,10 +15,13 @@ Checks:
 4. a click on `pic.png` draws the picture (its own size and colour);
 5. another picture written over it (60x20, blue) is drawn, with no reload; removed, the view says so;
    written again, it is drawn again;
-6. a click on `docs` opens the folder in place, a click on `docs/plan.md` shows it rendered;
-7. a click on `brief.pdf` draws it: the blue of its page is on the screen; rewritten in green, the green;
-8. a file made on disk is listed, with no reload, and opens;
-9. `notes.txt` clicked again shows the view it already has (one view per file);
-10. a file's open button (↗) opens it as the click does;
-11. a click on the lead shows its chat again;
-12. the page logged no error.
+6. a touchpad's pinch over the picture makes it twice as large and leaves the page as it is; another
+   picture written over it is drawn at that zoom; pinched back, it has the size it opened at;
+7. a click on `docs` opens the folder in place, a click on `docs/plan.md` shows it rendered;
+8. a click on `brief.pdf` draws it: the blue of its page is on the screen; a touchpad's pinch over it
+   zooms it (Chrome's own viewer does), not the page; rewritten in green, the green;
+9. a file made on disk is listed, with no reload, and opens;
+10. `notes.txt` clicked again shows the view it already has (one view per file);
+11. a file's open button (↗) opens it as the click does;
+12. a click on the lead shows its chat again;
+13. the page logged no error.
