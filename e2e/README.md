@@ -103,7 +103,8 @@ without it): `app/shell_serves_the_page` (no window: the kernel in the app's own
 address printed once the page answers) and `app/window_per_platform` (the
 packaged window, the kernel in the app's own process; a Skip without `E2E_APP_TAURI_BIN`, a display and xdotool). The team page in a
 real Chrome: `web/team_page_draws_its_views` (the page and its lists), `web/lead_create_shows_in_chat` (a click
-test: the lead's create in its chat), and the `ui` group, the four team views used (`tasks_view_counts_and_detail`,
+test: the lead's create in its chat), `web/files_open_and_follow_disk` (the folder's files opened by a click and
+following the disk), and the `ui` group, the four team views used (`tasks_view_counts_and_detail`,
 `tool_views_real_data`, `seeded_page_opens_agents`, `worker_view_opens`). They share `src/page.rs` (Chrome on the
 page, reads of a team view's own markup) over base's UI layer. Base's launcher caps browser tests by its own
-`CHROME_GROUPS`; `web` and `ui` are not in it and take ordinary lanes (six tests, under the Chrome lane ceiling).
+`CHROME_GROUPS`; `web` and `ui` are not in it and take ordinary lanes (seven tests, under the Chrome lane ceiling).

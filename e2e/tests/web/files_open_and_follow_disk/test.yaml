@@ -1,0 +1,9 @@
+id: files_open_and_follow_disk
+group: web
+title: 'the team page in a real Chrome: a click on a file in the agents list opens it (text, a picture, Markdown, a PDF), and what changes on disk shows with no reload'
+runner: probe.rs
+runtimes: [rust]
+costs: free
+timeout: 180
+plug: scripted
+hard_stop_minutes: 4
