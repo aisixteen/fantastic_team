@@ -72,7 +72,7 @@ record:
     - the task's branch is pushed and a draft pull request is open that names the issue as `For #N`, with no closing keyword (close, fix or resolve followed by #N closes the issue when the pull request merges, before a person has checked the result);
     - one review of the finished diff against the issue found nothing missing, wrong or extra.
 
-    One completion check per task, not per step: when the work is done, have the finished diff reviewed against the issue once (a `spec_reviewer`). The reviewer runs no command, so write the whole diff to a file FILE beside the worktree first (`run` on `worker_exec`: `git -C PATH diff BASE...HEAD > FILE` through `sh -c`, BASE the base its branch started from), and name TASK, PATH and FILE beside the issue's text in your `send` to it. Its `changes` findings go back to the worker that did the task.
+    One completion check per task, not per step: when the work is done, have the finished diff reviewed against the issue once (a `spec_reviewer`). The reviewer runs no command, so write the whole diff to a file FILE beside the worktree first (`run` on `worker_exec`: `git -C PATH diff BASE...HEAD > FILE` as its `command`, BASE the base its branch started from), and name TASK, PATH and FILE beside the issue's text in your `send` to it. Its `changes` findings go back to the worker that did the task.
 
     Your plan is done when every issue in it is done, failed or blocked and relayed, and the user has your condensed account.
 

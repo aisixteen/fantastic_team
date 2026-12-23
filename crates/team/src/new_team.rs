@@ -451,13 +451,17 @@ mod tests {
         kernel.stop().await;
     }
 
-    /// The lead retries a dropped link, and so does every chat it starts (#517). A child on the
+    /// The lead retries a dropped link, and so does every chat it starts (#517), and a child keeps
+    /// its conversation as the lead's is kept (`drop_corrected`, fantastic#1333). A child on the
     /// lead's model keeps its context window; one on another model runs on that model's own (#516).
     #[tokio::test(flavor = "multi_thread")]
     async fn the_leads_children_retry_and_keep_its_window_on_its_model_only() {
         let _turn = REAL_LEAD.lock().await;
         // no pass runs: nothing answers at the endpoint
         let (_dir, kernel, _) = build(Some("http://127.0.0.1:9/v1/messages")).await;
+        let up = json!({"type": "update_agent", "id": LEAD, "drop_corrected": true});
+        let up = ask(&kernel, ROOT_ID, up).await;
+        assert!(up.get("error").is_none(), "{up}");
         let lead = meta(&kernel, LEAD);
         let start = |model: &str| {
             let p = json!({"type": "create", "bundle": "worker", "model": model});
@@ -475,6 +479,7 @@ mod tests {
         let (same, other) = (of(&same), of(&other));
         for (who, m) in [("lead", &lead), ("same", &same), ("other", &other)] {
             assert_eq!(m["transport_retries"], json!(3), "{who}");
+            assert_eq!(m["drop_corrected"], json!(true), "{who}");
         }
         assert_eq!(same["context_window"], lead["context_window"]);
         assert_eq!(other["context_window"], Value::Null, "{other}");
