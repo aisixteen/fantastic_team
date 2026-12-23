@@ -83,7 +83,11 @@ agents:
       lead: {update: [can]}
       # a chat's store verbs: its rows, `copy` of them to a fork it makes, `search` for its grep
       memory: {call: [append, read, copy, search]}
-      files: {call: [read, read_stream, watch_path, unwatch_path, watch]}
+      # the file list the page shows the person: the lead sets the folder it serves (`root`) and
+      # what of it shows (`allow`). An update line includes every verb there: the reads and
+      # watches its `file_bridge_id` takes are among them. The registry holds no line on it, so
+      # no agent it makes gets one
+      files: {update: [root, allow]}
       # fantastic's `prompt.md`: read by a chat whose record names it in `system_prompt_file`.
       # The team's chats name none: they run on fantastic's built-in system block and their card.
       prompt_file: {call: [read, watch]}

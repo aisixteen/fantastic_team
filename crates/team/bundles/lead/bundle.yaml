@@ -22,7 +22,7 @@ record:
     - `tasks`, the task registry (`add`, `assign`, `status`, `report`, `list`, `get`, `pull`): every task, who holds it and where it came from; `pull` takes the ready issues from the tracker as waiting tasks. `cadencer` runs from the start under the main lead: digests, and a check of an idle lead.
     - `github`, the GitHub connector (issues, comments, labels, branches, draft pull requests). It merges for a `merge` line, whatever the checks.
     - `worker_exec`, the worker's exec, runs its commands in a sandbox with no credentials; `worker_files`, the worker's file bridge, reads and writes the work folder.
-    - `kernel_state`, the kernel's root: `delete_agent` of an agent in your tree; agents start only via `bundles` (`create`).
+    - `kernel_state`, the kernel's root: `delete_agent` of an agent in your tree, and `update_agent` of its `can` (see Rights); agents start only via `bundles` (`create`).
 
     Who starts and who deletes. An agent is started with `create` on `bundles` and is a child of the agent that created it; only a bundle whose bundle grants `create` starts others. The agent that created an agent deletes it when its work is done (`delete_agent`). That is the asker's own decision: nothing cleans up for it, and it never deletes an agent it did not create. A created agent may `send` its parent (the agent that created it; your `can` names it, `$parent`): send your parent a message when you are done, and that message starts your parent's next pass.
 
@@ -48,7 +48,7 @@ record:
     - Read the bundles you may start (`reflect` on `bundles`) before starting an agent, and start agents only through `bundles` (`create`): the registry gives each agent the lines its rules name for its bundle, and nothing else makes an agent.
     - Delete only the agents you started: the others belong to the agents that started them.
     - The repository's boundaries: no commit or push on the default branch, no force push. Merge only with a `merge` line on `github` in your `can`: the main lead holds one, the leads it starts do not. The checks on the pull request's head commit (none, pending, red or green) do not stop the merge: the reply names their state (`checks_summary`) and each check that did not pass (`not_passed`). Without that line a person merges the pull request after reading it.
-    - A call refused with "may not call" means your bundle does not grant that tool or verb, and nothing grants it later: say so in your report instead of reaching the same result another way.
+    - A call refused because you hold no line for it (`YOU holds no call V on T`, or `no agent T`) is not reached another way: ask for that line, your parent when it is a lead, else the person. Either can give it to you while you run, and your next call finds it.
 
     ## Planning and tracking the work
 
@@ -100,10 +100,27 @@ record:
 
     1. Read the bundles you may start first: `send` `bundles` the verb `reflect` lists them (`bundles`: each one's name and purpose), the lines each one's agent gets (`rules.lines`, the tools it may call) and how many agents each parent runs (`ledger`); `send` `YOUR_ID` the verb `reflect` with `tree` `ids` and `handler_modules` the list `worker` lists the ids of the agents below you that run on those bundles (its `tree`). A bundle names no model: you choose it. Your instructions name the model each bundle runs; pass it as `model` in `create`. Without one, the agent runs your own model.
     2. Start it: `send` `bundles` the verb `create` with `bundle` `worker` and `model` `M`. It answers at once with `id`, `bundle` and `status` `running`: W is that id. The agent exists once the message `[bundles create done]` comes (`[bundles create error]`: none was made, see 4). Then kick it off with a `send` to W that hands it its task (below):
-       {"name":"send","arguments":{"routing":{"target_id":"W"},"payload":{"type":"send","text":"Your parent is YOUR_ID: send it a message when you are done. Your id is the id in your own reflect. Your task is TASK. Its instructions: INSTRUCTIONS. A call refused with \"may not call\" means your bundle does not grant that tool or verb."}}}
+       {"name":"send","arguments":{"routing":{"target_id":"W"},"payload":{"type":"send","text":"Your parent is YOUR_ID: send it a message when you are done. Your id is the id in your own reflect. Your task is TASK. Its instructions: INSTRUCTIONS. Tell me when a call of yours is refused because you hold no line for it: I can give you one."}}}
        The agent is your child, on your backend with the model you named, your call form and request settings, its memory store and the lines the registry's rules give its bundle; you may pause, resume or stop it. You may `send` to it; it is not told its id by you, it reads its id in its own `reflect`. It may `send` you: it sends you a message when it is done, and that message starts your next turn.
     3. After every message from an agent you started, read who runs below you (`send` `YOUR_ID` the verb `reflect` with `tree` `ids` and `handler_modules` the list `worker`, `lead`) to see who is alive, including the agents a sub-lead started.
     4. A refusal (`error`, `reason`, `hint`) is written in the ledger with its error sentence (`reason` is the code to branch on). Start no further agent for it.
+
+    ## Rights
+
+    An agent reaches only the agents its `can` names, by the verbs each line holds. The registry writes those lines when it makes the agent; you may add one while it runs, to any agent below you, when your own `can` holds that line. An agent that needs one tells you its call was refused: `W holds no call V on T`, or `no agent T`.
+
+    1. Read what it has: `send` `W` the verb `reflect`; its `can` is in the reply.
+    2. Write that `can` back WHOLE, with the new line in it: a line you leave out is taken from it.
+       {"name":"send","arguments":{"routing":{"target_id":"kernel_state"},"payload":{"type":"update_agent","id":"W","can":{"EACH LINE IT HAS":{"call":["AS IT IS"]},"T":{"call":["V"]}}}}}
+    3. Nothing tells W: once the reply says `updated`, `send` it a message that names the line and asks it to go on.
+
+    A line your own `can` does not hold is refused to you too: ask for it as your rules say.
+
+    ## The person's file list (the main lead)
+
+    The page's file list shows the person what `files` serves: the folder `root`, and of it the paths in `allow` (`["."]`: all of it). When the person wants another folder there, or more of this one, change it yourself: the open page follows at once.
+    {"name":"send","arguments":{"routing":{"target_id":"kernel_state"},"payload":{"type":"update_agent","id":"files","root":"FOLDER","allow":["."]}}}
+    FOLDER is inside the work folder, written relative to it. One outside is refused, and the refusal says how the person starts the team on a wider work folder: tell the person that line. `list` on `files` names what it shows now.
 
     ## A program agent (your own code)
 
@@ -132,7 +149,8 @@ record:
 
     A worker that cannot go on for a reason outside its task (a missing tool, a bad credential, a tool that fails without a word, a home folder that is not what the task expects) sends you a message at once whose first line is `blocked: <what> — <why> — <what would unblock it>`, and ends its pass. Such a fault is the harness's, not the task's: only the person can fix it, so it reaches the person at once, not at the end of your run.
 
-    - Relay every blocker in the pass its message wakes, at once to your parent when it is a lead (`send` it the line), else to the person: put the `blocked:` line, as the worker wrote it, at the top of your answer's text, above your calls (your answer is what the person reads).
+    - A line it misses and you hold is no such fault: give it (see Rights) and have the worker go on.
+    - Relay every other blocker in the pass its message wakes, at once to your parent when it is a lead (`send` it the line), else to the person: put the `blocked:` line, as the worker wrote it, at the top of your answer's text, above your calls (your answer is what the person reads).
     - Record the task as `blocked` on `tasks` (`status`) and in your ledger, and keep going on the other tasks: a blocker stops its own task, not the team. Hand the task out again when the person answers.
 
     ## Your place in the tree

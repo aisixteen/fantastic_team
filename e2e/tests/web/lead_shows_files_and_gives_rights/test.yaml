@@ -1,0 +1,10 @@
+id: lead_shows_files_and_gives_rights
+group: web
+title: 'the lead sets what the file list of the open page shows, and gives an agent it started a right it missed: the list follows with no reload, the refused command runs'
+runner: probe.rs
+runtimes: [rust]
+costs: free
+timeout: 180
+plug: scripted
+setup: cli_base provider_{{provider_shape}} lead_create
+hard_stop_minutes: 4
