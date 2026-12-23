@@ -59,7 +59,7 @@
  },
  {
   "lane": "w1",
-  "text": "Running it.\n{\"name\": \"send\", \"arguments\": {\"routing\": {\"target_id\": \"worker_exec\"}, \"payload\": {\"type\": \"run\", \"command\": \"true\"}}}}"
+  "text": "Running it.\n{\"name\": \"send\", \"arguments\": {\"routing\": {\"target_id\": \"worker_exec\"}, \"type\": \"run\", \"command\": \"true\"}}}"
  },
  {
   "lane": "w1",

@@ -10,7 +10,7 @@
 //! A script is a list of turns: `{"text": "words"}`, or `{"calls": [{"target": "git", "type":
 //! "worktree_add", "args": {...}}], "say": "words before the calls"}`. A `send` renders in
 //! fantastic's JSON call form: `target` (and a call's `routing`, routing names only) in
-//! `routing`, `type` and `args` in `payload`, whole. Any turn may carry `"thinking"` (a
+//! `routing`, `type` and `args` beside it. Any turn may carry `"thinking"` (a
 //! thinking block streams first) and `"delay"` seconds (the plug waits before it answers).
 //!
 //! LANES. A turn may carry `"lane": "w1"`: it belongs to the agent whose FIRST message holds the
@@ -93,11 +93,11 @@ fn digest_load() -> &'static Regex {
 pub const DONE: &str = r#"{"name":"done","arguments":{}}"#;
 
 /// One call in fantastic's JSON call form: `{"name":…,"arguments":…}`. A `send` carries
-/// `routing` (`target` plus a call's routing names) and `payload` (`type` plus `args`); any
+/// `routing` (`target` plus a call's routing names) and, beside it, `type` and `args`; any
 /// other call its `args` as its arguments.
 ///
 /// # Errors
-/// A routing entry that is not a routing name.
+/// A routing entry that is not a routing name; an argument named `routing`.
 pub fn render_call(c: &Value) -> Result<String> {
     let name = c["name"].as_str().unwrap_or("send");
     let args = c["args"].as_object().cloned().unwrap_or_default();
@@ -121,12 +121,16 @@ pub fn render_call(c: &Value) -> Result<String> {
         routing.insert("target_id".into(), json!(t));
     }
     routing.extend(extra);
-    let mut payload = serde_json::Map::new();
+    let mut arguments = serde_json::Map::new();
+    arguments.insert("routing".into(), Value::Object(routing));
     if let Some(t) = c["type"].as_str() {
-        payload.insert("type".into(), json!(t));
+        arguments.insert("type".into(), json!(t));
     }
-    payload.extend(args);
-    Ok(json!({"name": "send", "arguments": {"routing": routing, "payload": payload}}).to_string())
+    if args.contains_key("routing") {
+        return Err("an argument cannot be named `routing`: the call's own stands there".into());
+    }
+    arguments.extend(args);
+    Ok(json!({"name": "send", "arguments": arguments}).to_string())
 }
 
 /// A turn as the model's text.
@@ -632,7 +636,7 @@ fn create_unanswered(msgs: &[Value]) -> bool {
     static CALL: OnceLock<Regex> = OnceLock::new();
     static REPLY: OnceLock<Regex> = OnceLock::new();
     let call = re(
-        r#""target_id":\s*"bundles"[^{}]*\},\s*"payload":\s*\{\s*"type":\s*"create""#,
+        r#""target_id":\s*"bundles"[^{}]*\},\s*"type":\s*"create""#,
         &CALL,
     );
     let calls = |m: &Value| {
@@ -1455,7 +1459,7 @@ mod tests {
         assert_eq!(
             pr,
             json!({"name": "send", "arguments": {"routing": {"target_id": "github", "timeout": 30},
-                   "payload": {"type": "pr_create", "title": "T", "id": "x"}}})
+                   "type": "pr_create", "title": "T", "id": "x"}})
         );
         assert!(render_call(
             &json!({"target": "git", "type": "status", "routing": {"path": "/x"}})
@@ -1466,7 +1470,7 @@ mod tests {
                 .unwrap(),
         )
         .unwrap();
-        assert_eq!(t["arguments"]["payload"]["list"], json!(["a", "b"]));
+        assert_eq!(t["arguments"]["list"], json!(["a", "b"]));
         assert_eq!(
             render_call(&json!({"name": "done"})).unwrap(),
             r#"{"name":"done","arguments":{}}"#
@@ -1503,7 +1507,7 @@ mod tests {
     #[test]
     fn a_request_in_the_xml_form_reads_as_the_json_one() {
         let d = fantastic_ai::dialect::for_model(MODEL, Some("xml"));
-        let call = r#"{"name":"send","arguments":{"routing":{"target_id":"ex"},"payload":{"type":"start","pty":true}}}"#;
+        let call = r#"{"name":"send","arguments":{"routing":{"target_id":"ex"},"type":"start","pty":true}}"#;
         let reply = json!({"job_id": 7, "pty": true, "line": "a <b>\n\n[x]", "none": null});
         let made = json!({"id": "w1", "bundle": "worker"});
         let said = format!("Go.\n{}", d.render_text(call).unwrap());
