@@ -36,7 +36,8 @@
   ],
   "after": [
    "w1"
-  ]
+  ],
+  "on_message": true
  },
  {
   "calls": [
