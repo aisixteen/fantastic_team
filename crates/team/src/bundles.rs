@@ -630,6 +630,45 @@ mod tests {
         }
     }
 
+    /// A lead may add a line to an agent below it while it runs, and its card says how: the whole
+    /// `can` written back, then a message (nothing else tells the agent). The worker's card and the
+    /// lead's first message have the agent say that a line is missing. Only the main lead sets what
+    /// the person's file list shows, and only the lead's card says how.
+    #[test]
+    fn the_cards_say_how_a_right_is_given_and_asked_for() {
+        for file in ["lead", "project_lead"] {
+            let d = card(file).directive;
+            let s = section(&d, "Rights");
+            let calls = sends(&s);
+            let [(target, call)] = calls.as_slice() else {
+                panic!("{file}: one call: {calls:?}")
+            };
+            assert_eq!(target, fantastic_kernel::bootstrap::DEFAULT_ROOT_ID);
+            assert_eq!(call["type"], "update_agent");
+            assert_eq!(call["id"], "W");
+            assert!(call["can"]["T"]["call"].is_array(), "{call}");
+            for want in [
+                "the verb `reflect`",
+                "WHOLE",
+                "Nothing tells W",
+                "while it runs",
+            ] {
+                assert!(s.contains(want), "{file}: Rights lacks {want}");
+            }
+            assert!(d.contains("can give it to you while you run"), "{file}");
+        }
+        let lead = card("lead").directive;
+        let calls = sends(&section(&lead, "The person's file list (the main lead)"));
+        assert_eq!(calls.len(), 1, "{calls:?}");
+        assert_eq!(calls[0].1["id"], crate::new_team::FILES);
+        for f in crate::new_team::LEAD_FILES_FIELDS {
+            assert!(!calls[0].1[f].is_null(), "{f}: {calls:?}");
+        }
+        assert!(lead.contains("refused because you hold no line for it: I can give you one"));
+        assert!(section(&card("worker").directive, "Blockers")
+            .contains("Your lead gives you a line it holds"));
+    }
+
     /// Every whole call a card shows has its target and a payload with its `type`: the dialect
     /// of the chat that reads the card writes it in the chat's own form.
     #[test]

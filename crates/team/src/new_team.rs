@@ -37,12 +37,10 @@ pub const FILES: &str = "files";
 /// start). Who runs is base's `reflect {tree: "ids", handler_modules}`.
 pub const LEAD_BUNDLES_VERBS: [&str; 2] = ["create", "reflect"];
 
-/// What the lead may call on the stock `files`: `read`,
-/// and the verbs its `system_prompt_file` is read and followed with through its
-/// `file_bridge_id` (fantastic's ai_core `prompt_file.rs`: `read_stream` at :290, `watch_path`
-/// at :232 and :253, `unwatch_path` at :340, and the bridge `watch` at :239).
-pub const LEAD_FILES_VERBS: [&str; 5] =
-    ["read", "read_stream", "watch_path", "unwatch_path", "watch"];
+/// What the lead may change on the stock `files`, the file list the page shows the person: the
+/// folder it serves and what of it shows. The line includes every verb there, so also the ones
+/// its `system_prompt_file` is read and followed with through its `file_bridge_id`.
+pub const LEAD_FILES_FIELDS: [&str; 2] = ["root", "allow"];
 
 #[cfg(test)]
 mod tests {
@@ -690,7 +688,7 @@ mod tests {
             "its refs are the person's: {shipped_git}"
         );
         assert_eq!(lead["can"]["bundles"], json!({"call": LEAD_BUNDLES_VERBS}));
-        assert_eq!(lead["can"]["files"], json!({"call": LEAD_FILES_VERBS}));
+        assert_eq!(lead["can"]["files"], json!({"update": LEAD_FILES_FIELDS}));
         let creates = |m: &Value| {
             m["can"]
                 .as_object()
@@ -891,6 +889,75 @@ mod tests {
                 json!({"call": ["status", "diff_stat"]})
             );
         }
+        kernel.stop().await;
+    }
+
+    /// An agent whose bundle's lines hold no exec gets one from the lead that started it: its call
+    /// is refused before and reaches the exec after, on the lead's word alone (`update_agent` with
+    /// the whole `can`), whether that lead is the main one or one it started. A lead hands out
+    /// only what its own lines hold.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_lead_gives_an_agent_it_started_a_line_of_its_own() {
+        let (_dir, kernel) = team().await;
+        let sub = create_as(&kernel, LEAD, "lead").await;
+        for lead in [LEAD, sub.as_str()] {
+            let a = create_as(&kernel, lead, "issue_writer").await;
+            let status = json!({"type": "status"});
+            let before = call_as(&kernel, &a, WORKER_EXEC, status.clone()).await;
+            assert!(
+                ["not_allowed", "unknown_agent"].contains(&before["reason"].as_str().unwrap_or("")),
+                "{lead}: {before}"
+            );
+            let mut can = meta(&kernel, &a)["can"].clone();
+            can[WORKER_EXEC] = json!({"call": ["run", "status"]});
+            let give = |can: &Value| json!({"type": "update_agent", "id": a, "can": can});
+            let given = call_as(&kernel, lead, ROOT_ID, give(&can)).await;
+            assert_eq!(given["updated"], json!(true), "{lead}: {given}");
+            assert_eq!(
+                meta(&kernel, &a)["can"],
+                can,
+                "every line it had, and the new one"
+            );
+            let after = call_as(&kernel, &a, WORKER_EXEC, status).await;
+            assert!(after["jobs"].is_array(), "{lead}: {after}");
+            can[GITHUB] = json!({"call": ["merge"]});
+            let wider = call_as(&kernel, &sub, ROOT_ID, give(&can)).await;
+            assert!(
+                wider["error"].is_string(),
+                "the sub-lead holds no merge: {wider}"
+            );
+        }
+        kernel.stop().await;
+    }
+
+    /// The main lead sets what the page's file list shows (`files`: its `root`, its `allow`); a
+    /// folder outside the work folder is refused at the write. No agent it starts gets a line there.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_main_lead_sets_what_the_file_list_shows() {
+        let (dir, kernel) = team().await;
+        std::fs::create_dir_all(dir.path().join("docs")).unwrap();
+        std::fs::write(dir.path().join("docs/plan.md"), "x").unwrap();
+        let set = |fields: Value| {
+            let mut p = json!({"type": "update_agent", "id": FILES});
+            for (k, v) in fields.as_object().unwrap() {
+                p[k] = v.clone();
+            }
+            p
+        };
+        let moved = call_as(&kernel, LEAD, ROOT_ID, set(json!({"root": "docs"}))).await;
+        assert_eq!(moved["updated"], json!(true), "{moved}");
+        let listed = call_as(&kernel, LEAD, FILES, json!({"type": "list"})).await;
+        assert!(listed.to_string().contains("plan.md"), "{listed}");
+        let out = call_as(&kernel, LEAD, ROOT_ID, set(json!({"root": "/"}))).await;
+        assert_eq!(out["reason"], "invalid_meta", "{out}");
+        assert_eq!(meta(&kernel, FILES)["root"], "docs");
+        let sub = create_as(&kernel, LEAD, "lead").await;
+        assert!(meta(&kernel, &sub)["can"].get(FILES).is_none());
+        let no = call_as(&kernel, &sub, ROOT_ID, set(json!({"root": "."}))).await;
+        assert!(
+            no["error"].is_string(),
+            "a sub-lead holds no line on it: {no}"
+        );
         kernel.stop().await;
     }
 

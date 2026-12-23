@@ -1190,6 +1190,13 @@ async fn fields_set_the_record_and_never_the_lines() {
             .create_as(lead, json!({"bundle": "writer", "fields": f}))
             .await;
         assert_eq!(out["reason"], "bad_arg", "{k}: {out}");
+        assert_eq!(
+            out["error"]
+                .as_str()
+                .is_some_and(|e| e.contains("`update_agent`")),
+            k == "can",
+            "a line is added after the create: {out}"
+        );
     }
     assert!(!r.kernel.exists("nested"), "no agent past the rules");
 }

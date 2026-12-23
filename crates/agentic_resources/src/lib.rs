@@ -456,12 +456,11 @@ where
     .into_iter()
     .find(|k| fields.contains_key(*k))
     {
-        return done(refusal::bad(
-            "create",
-            &format!("fields.{k}"),
-            "a record field the registry does not set itself",
-        ))
-        .await;
+        let want = match k {
+            "can" => LINES_LATER,
+            _ => "a record field the registry does not set itself",
+        };
+        return done(refusal::bad("create", &format!("fields.{k}"), want)).await;
     }
     // THE RULES (the registry's record): may the asker start `bundle`, and its lines
     let rules = rules_of(kernel, reg);
@@ -576,6 +575,9 @@ pub const AGENT_DONE: &str = "agent_done";
 /// The message text the asker reads at a make's end: the model reads it, so it lives in a
 /// resource (#760).
 const DONE_MESSAGE: &str = include_str!("res/done_message.txt");
+/// What a create that names the child's `can` is told: the lines are the rules', and how a line
+/// is added once the agent is there.
+const LINES_LATER: &str = include_str!("res/lines_later.txt");
 
 /// A MAKE ENDED: `result` (the child's `{id, bundle, …}`, or a refusal) is published on the
 /// registry as `agent_done` (`status` `done` or `error`) for every watcher, and reaches the

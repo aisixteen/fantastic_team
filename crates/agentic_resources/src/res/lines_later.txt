@@ -1,0 +1,1 @@
+left out: the registry gives the lines its rules name for the bundle. To give the agent one more of your own, let it be made, then send the kernel `update_agent` with its `id` and its whole `can`, the new line in it

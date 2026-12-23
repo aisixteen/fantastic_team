@@ -1,0 +1,17 @@
+[
+ {"calls": [{"target": "kernel", "type": "update_agent", "args": {"id": "files", "root": "../project"}}]},
+ {"calls": [{"name": "done"}]},
+ {"calls": [{"target": "kernel", "type": "update_agent", "args": {"id": "files", "root": "project"}}]},
+ {"calls": [{"name": "done"}]},
+ {"calls": [{"target": "bundles", "type": "create", "args": {"bundle": "issue_writer"}}]},
+ {"calls": [{"target": "{{minted:1}}", "type": "send", "args": {"text": "[lane:w1] Your parent is lead: send it a message when you are done. Your task is T1: run `echo RIGHT-OK` on worker_exec. Tell me when a call of yours is refused because you hold no line for it: I can give you one."}}, {"name": "done"}]},
+ {"on_message": true, "calls": [{"target": "{{minted:1}}", "type": "reflect"}]},
+ {"calls": [{"name": "done"}]},
+ {"calls": [{"target": "kernel", "type": "update_agent", "args": {"id": "{{w1}}", "can": "{{w1_can}}"}}]},
+ {"calls": [{"target": "{{w1}}", "type": "send", "args": {"text": "You hold `run` on worker_exec now: go on."}}, {"name": "done"}]},
+ {"on_message": true, "calls": [{"name": "done"}]},
+ {"lane": "w1", "calls": [{"target": "worker_exec", "type": "run", "args": {"command": "echo RIGHT-OK"}}]},
+ {"lane": "w1", "calls": [{"target": "{{parent}}", "type": "send", "args": {"text": "blocked: the command did not run — I hold no line on worker_exec — that line"}}, {"name": "done"}]},
+ {"lane": "w1", "on_message": true, "calls": [{"target": "worker_exec", "type": "run", "args": {"command": "echo RIGHT-OK"}}]},
+ {"lane": "w1", "calls": [{"target": "{{parent}}", "type": "send", "args": {"text": "done T1: the command ran"}}, {"name": "done"}]}
+]
