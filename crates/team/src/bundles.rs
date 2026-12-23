@@ -80,11 +80,13 @@ pub(crate) fn sends(d: &str) -> Vec<(String, serde_json::Value)> {
         .flatten()
         .filter(|c| c.name == "send")
         .map(|c| {
-            let target = c.arguments["routing"]["target_id"].as_str();
-            (
-                target.unwrap_or_default().to_string(),
-                c.arguments["payload"].clone(),
-            )
+            let mut payload = c.arguments;
+            let routing = payload
+                .as_object_mut()
+                .and_then(|a| a.remove("routing"))
+                .unwrap_or_default();
+            let target = routing["target_id"].as_str().unwrap_or_default();
+            (target.to_string(), payload)
         })
         .collect()
 }
@@ -223,13 +225,13 @@ mod tests {
         ];
         let rule = "Never end your run while an agent under you is still working; its report or your next check-in wakes you. To wait, end your pass with the `done` call; never start a timer or sleep job to wait.";
         // the cards' check-in asks `tasks` first (#482); the e2e's leads keep no tasks there
-        let call = r#"{"name":"send","arguments":{"routing":{"target_id":"SCHEDULER"},"payload":{"type":"schedule","target":"YOUR_ID","payload":{"type":"send","text":"[check-in agents] check your agents. If the status is unchanged since your last check-in, do nothing.","client_id":"YOUR_ID"},"interval_seconds":120"#;
+        let call = r#"{"name":"send","arguments":{"routing":{"target_id":"SCHEDULER"},"type":"schedule","target":"YOUR_ID","payload":{"type":"send","text":"[check-in agents] check your agents. If the status is unchanged since your last check-in, do nothing.","client_id":"YOUR_ID"},"interval_seconds":120"#;
         let pending =
             r#","only_if":{"target":"tasks","payload":{"type":"list","status":"running"}}"#;
         let quiet = "An agent that is generating is busy; one that runs no pass and adds no row may be waiting for its own long command: ask it or leave it, never stop it for being quiet.";
         for (i, c) in copies.iter().enumerate() {
             assert!(c.contains(rule), "copy {i} lacks the check-in rule");
-            let schedule = format!("{call}{}}}}}}}", if i < 2 { pending } else { "" });
+            let schedule = format!("{call}{}}}}}", if i < 2 { pending } else { "" });
             assert!(c.contains(quiet), "copy {i} lacks the quiet agent's rule");
             assert!(
                 c.contains(&schedule),
