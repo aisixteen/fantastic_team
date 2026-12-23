@@ -621,11 +621,12 @@ async fn finish(
 
 /// The chat fields a child takes from its asker: where its conversation lives and how it
 /// is kept. Never a provider's (model kind, endpoint, key, prices): those are its provider's.
-const CHAT_FIELDS: [&str; 4] = [
+const CHAT_FIELDS: [&str; 5] = [
     "memory_store_id",
     "context_window",
     "context_strategy",
     "caching",
+    "drop_corrected",
 ];
 
 /// The child's chat record: an AI chat (its bundle's base, `ai_chat.tools`) that
