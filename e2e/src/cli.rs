@@ -615,27 +615,21 @@ pub async fn settle(t: &TeamCtx, quiet: f64, cap: f64) {
     }
 }
 
-/// Every row of an agent's history, page by page, from the first: without `after` the reply is
-/// the NEWEST page, and its `next` leads to older rows.
+/// Every row of an agent's history in the order of the conversation: the newest page, then back
+/// with `before`, page by page.
 pub async fn history_rows(team: &Team, agent: &str) -> Vec<Value> {
-    let mut rows = Vec::new();
-    let mut after = json!(0);
+    let mut pages = Vec::new();
+    let mut p = json!({"type": "history"});
     loop {
-        let p = json!({"type": "history", "after": after});
-        let res = team.send_t(agent, p, 60.0).await;
-        rows.extend(
-            res["result"]["rows"]
-                .as_array()
-                .cloned()
-                .unwrap_or_default(),
-        );
-        match &res["result"]["next"] {
-            Value::Null => return rows,
-            Value::Bool(false) => return rows,
-            Value::String(s) if s.is_empty() => return rows,
-            n => after = n.clone(),
-        }
+        let res = team.send_t(agent, p.clone(), 60.0).await;
+        let rows = res["result"]["rows"].as_array().cloned();
+        pages.push(rows.unwrap_or_default());
+        let Some(first) = res["result"]["next"].as_i64() else {
+            break;
+        };
+        p["before"] = json!(first);
     }
+    pages.into_iter().rev().flatten().collect()
 }
 
 /// Every row an agent holds, WHOLE (`rows`, page by page; `history` keeps only a 120-character
