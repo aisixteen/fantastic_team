@@ -196,7 +196,7 @@ nearest cadencer wins) and still shows the sub-lead as one rollup line.
 **The check.** On every beat the cadencer asks each lead that runs no pass: is everything that was
 pending completed, by you and by your workers.
 
-The first run seeds the cadencer under the lead, on by default. It works with or without a bundles registry. A cadencer record with `enabled: false` is switched off. The
+The first run seeds the cadencer under the lead, on by default, with `delete_lock` on its record: a delete is refused until `update_agent` clears the lock, and its settings change as before. It works with or without a bundles registry. A cadencer record with `enabled: false` is switched off. The
 team page has a "Digests (cadencer)" switch in its header that calls `set
 {enabled}`; the state is kept in the cadencer's record and shown again after a restart.
 With a `bundles:` section the digest tree is the created tree of its scope (read from the
