@@ -581,6 +581,25 @@ mod tests {
         }
     }
 
+    /// The lead deletes the agents below it, but not its cadencer, which the blueprint locks:
+    /// the lead changes the settings all the same (#536).
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_lead_sets_its_cadencer_and_deletes_it_not() {
+        let dir = tempfile::TempDir::new().unwrap();
+        seed(dir.path()).unwrap();
+        let k = boot_at(dir.path(), Seed::Team, &[], None).await;
+        let cadencer = crate::tree::CADENCER_ID;
+        let rm = |id: &str| json!({"type": "delete_agent", "id": id, "keep_memory": true});
+        let gone = as_caller(&k, LEAD, DEFAULT_ROOT_ID, rm(cadencer)).await;
+        assert_eq!(gone["reason"], "locked", "{gone}");
+        let set = json!({"type": "set", "cadence": 90});
+        let set = as_caller(&k, LEAD, cadencer, set).await;
+        assert_eq!(set["cadence"], 90, "{set}");
+        let other = as_caller(&k, LEAD, DEFAULT_ROOT_ID, rm(WORKER_FILES)).await;
+        assert_eq!(other["deleted"], true, "{other}");
+        k.stop().await;
+    }
+
     /// A field changed on disk stays as it is at the next boot (the blueprint is not read
     /// again): a team agent's declared field and line, the same as a stock agent's.
     #[tokio::test(flavor = "multi_thread")]

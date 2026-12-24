@@ -177,6 +177,7 @@ The inventory is `gh issue list --state closed` on aisixteen/fantastic_team (144
 | #531 | The main lead sets what the page's file list shows, the folder and what of it; the open page follows, and a folder outside the work folder is refused | `crates/team/src/new_team.rs::the_main_lead_sets_what_the_file_list_shows` | `e2e/tests/web/lead_shows_files_and_gives_rights` | covered |
 | #532 | A lead gives an agent it started a line it holds while that agent runs, and its card, the worker's and the registry's refusal say so | `crates/team/src/new_team.rs::a_lead_gives_an_agent_it_started_a_line_of_its_own`, `crates/team/src/bundles.rs::the_cards_say_how_a_right_is_given_and_asked_for`, `crates/agentic_resources/src/tests.rs::fields_set_the_record_and_never_the_lines` | `e2e/tests/web/lead_shows_files_and_gives_rights` | covered |
 | #534 | The calls the cards show and the script plug writes hold the verb and its arguments beside the routing, the base's one form | `crates/team/src/bundles.rs::every_call_a_card_shows_is_whole`, `e2e/src/scripted.rs::a_send_renders_in_the_json_call_form` | `e2e/tests/cli/worker_wrong_calls_get_hints` | covered |
+| #536 | The cadencer the first run seeds carries `delete_lock`: the lead changes its settings, and its delete is refused until an update clears the lock | `crates/team/src/hydrate.rs::the_lead_sets_its_cadencer_and_deletes_it_not` | n/a (the kernel's own lock, base tests it) | units only |
 
 ### Inventory: closing PRs
 
