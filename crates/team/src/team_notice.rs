@@ -275,7 +275,7 @@ pub fn start(kernel: &Arc<Kernel>, me: &str) -> (SubscriberToken, JoinHandle<()>
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::test_boot::{boot_at, Booted, Seed};
     use fantastic_kernel::bootstrap::DEFAULT_ROOT_ID;
@@ -362,13 +362,13 @@ mod tests {
     /// removes a row once the store has it, and a settled call is not what it was), so a test that
     /// reads the rows afterwards sees a notice or not by the flusher's timing. This listens to the row
     /// tail from before the tap starts and keeps each notice (target, text), so what was heard stays.
-    struct Heard {
-        seen: Arc<std::sync::Mutex<Vec<(String, String)>>>,
+    pub(crate) struct Heard {
+        pub(crate) seen: Arc<std::sync::Mutex<Vec<(String, String)>>>,
         changed: tokio::sync::watch::Receiver<usize>,
     }
 
     impl Heard {
-        fn listen(k: &Arc<Kernel>) -> Heard {
+        pub(crate) fn listen(k: &Arc<Kernel>) -> Heard {
             let after = k.rows.ids().last().copied().unwrap_or(0);
             let mut tail = k.tail_rows(after);
             let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
@@ -397,8 +397,17 @@ mod tests {
         }
 
         /// Whether agent `id` was sent the team's notice.
-        fn told(&self, id: &str) -> bool {
+        pub(crate) fn told(&self, id: &str) -> bool {
             self.seen.lock().unwrap().iter().any(|(a, _)| a == id)
+        }
+
+        /// What agent `id` was sent, one text per notice.
+        pub(crate) fn texts(&self, id: &str) -> Vec<String> {
+            let seen = self.seen.lock().unwrap();
+            seen.iter()
+                .filter(|(a, _)| a == id)
+                .map(|(_, t)| t.clone())
+                .collect()
         }
 
         /// Whether agent `id` was sent a notice that its team changed.
@@ -413,7 +422,7 @@ mod tests {
 
         /// Wait until `cond` holds, re-checked on each notice heard; the 20 s bound is a failure
         /// guard only.
-        async fn until(&mut self, cond: impl Fn(&Heard) -> bool) {
+        pub(crate) async fn until(&mut self, cond: impl Fn(&Heard) -> bool) {
             let _ = tokio::time::timeout(Duration::from_secs(20), async {
                 while !cond(self) {
                     if self.changed.changed().await.is_err() {
