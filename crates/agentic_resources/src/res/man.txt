@@ -1,0 +1,1 @@
+A registry of cards (meta bundles): create an agent from one as a child of the caller (`reflect` lists the cards the caller may start). A card is a meta bundle whose record carries a directive; the registry's rules give each child its lines; a child runs on its asker's provider, and the caller controls it.

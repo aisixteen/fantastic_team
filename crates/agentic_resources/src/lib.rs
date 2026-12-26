@@ -77,7 +77,7 @@ pub const HANDLER_MODULE: &str = "agentic_resources.tools";
 
 /// What the bundle is for: its one short man text; how to call it is rendered from its
 /// declared verbs (`docs`, `reflect`).
-pub const MAN: &str = "A registry of cards (meta bundles): create an agent from one as a child of the caller (`reflect` lists the cards the caller may start). A card is a meta bundle whose record carries a directive; the registry's rules give each child its lines; a child runs on its asker's provider, and the caller controls it.";
+pub const MAN: &str = include_str!("res/man.txt");
 
 /// The registry's own view (`view.html`): [`team_agent_view::renderer`] makes the module the page mounts.
 const VIEW: &str = include_str!("view.html");
@@ -389,7 +389,7 @@ where
             let Some(source) = source else {
                 return done(refusal::refusal(
                     refusal::NOT_FOUND,
-                    format!("agent {} not found", quote_str(&c.from.agent)),
+                    text("agent_not_found", &[("agent", &quote_str(&c.from.agent))]),
                 ))
                 .await;
             };
@@ -397,7 +397,7 @@ where
             if !cards.iter().any(|k| k.name == bundle) {
                 return done(refusal::refusal(
                     refusal::NOT_FOUND,
-                    format!("bundle {} not found", quote_str(&bundle)),
+                    text("bundle_not_found", &[("bundle", &quote_str(&bundle))]),
                 ))
                 .await;
             }
@@ -408,7 +408,7 @@ where
                 return done(r).await;
             }
             let Some(lines) = rules.lines.get(&bundle).cloned() else {
-                return done(not_ruled(&bundle, REFUSAL_TEXTS.text("no_lines"))).await;
+                return done(not_ruled(&bundle, &text("no_lines", &[]))).await;
             };
             let asker = fantastic_kernel::Asker::current();
             let started = json!({"bundle": bundle, "from": {"agent": c.from.agent, "at": c.from.at}, "status": "running"});
@@ -437,7 +437,7 @@ where
     if card.is_none() && kernel.bundles.get(&bundle).is_none() {
         return done(refusal::refusal(
             refusal::NOT_FOUND,
-            format!("bundle {} not found", quote_str(&bundle)),
+            text("bundle_not_found", &[("bundle", &quote_str(&bundle))]),
         ))
         .await;
     }
@@ -455,10 +455,10 @@ where
     .find(|k| fields.contains_key(*k))
     {
         let want = match k {
-            "can" => LINES_LATER,
-            _ => "a record field the registry does not set itself",
+            "can" => LINES_LATER.to_string(),
+            _ => text("field_not_set", &[]),
         };
-        return done(refusal::bad("create", &format!("fields.{k}"), want)).await;
+        return done(refusal::bad("create", &format!("fields.{k}"), &want)).await;
     }
     // THE RULES (the registry's record): may the asker start `bundle`, and its lines
     let rules = rules_of(kernel, reg);
@@ -466,7 +466,7 @@ where
         return done(r).await;
     }
     let Some(lines) = rules.lines.get(&bundle).cloned() else {
-        return done(not_ruled(&bundle, REFUSAL_TEXTS.text("no_lines"))).await;
+        return done(not_ruled(&bundle, &text("no_lines", &[]))).await;
     };
     let parent = match place(kernel, caller.as_ref(), reg, fresh.parent_id.as_deref()) {
         Ok(p) => p,
@@ -665,10 +665,7 @@ fn chat_of(
         .clone()
         .or_else(|| own(fantastic_ai::remote_provider::PROVIDER_FIELD))
     else {
-        return Err(refusal::missing(
-            "create",
-            "provider (the provider agent the child completes through; a chat asker's is its own)",
-        ));
+        return Err(refusal::missing("create", &text("provider_missing", &[])));
     };
     out.insert(
         fantastic_ai::remote_provider::PROVIDER_FIELD.into(),
@@ -754,7 +751,7 @@ fn place(
         Err(refusal::bad(
             "create",
             "parent_id",
-            "you, or an agent in your tree",
+            &text("parent_in_tree", &[]),
         ))
     }
 }
@@ -780,7 +777,7 @@ fn not_ruled(bundle: &str, why: &str) -> Value {
 }
 
 fn not_ruled_text(bundle: &str, why: &str) -> String {
-    REFUSAL_TEXTS.render("not_ruled", &[("bundle", &quote_str(bundle)), ("why", why)])
+    text("not_ruled", &[("bundle", &quote_str(bundle)), ("why", why)])
 }
 
 /// May `asker` start `bundle`: its bundle's `rules.create` names it. The operator (no asker)
@@ -826,10 +823,7 @@ fn may_start(
         .collect();
     Err(refusal::refusal_hint(
         refusal::NOT_ALLOWED,
-        not_ruled_text(
-            bundle,
-            &REFUSAL_TEXTS.render("not_named", &[("mine", &mine)]),
-        ),
+        not_ruled_text(bundle, &text("not_named", &[("mine", &mine)])),
         start_hint(reg, &mine, &starts, &held),
     ))
 }
@@ -844,16 +838,16 @@ fn start_hint(reg: &AgentId, mine: &str, starts: &[&str], held: &[String]) -> St
             .join(", ")
     };
     let mut out = if starts.is_empty() {
-        REFUSAL_TEXTS.text("hint_starts_none").to_string()
+        text("hint_starts_none", &[])
     } else {
-        REFUSAL_TEXTS.render("hint_starts", &[("bundles", &ticked(starts))])
+        text("hint_starts", &[("bundles", &ticked(starts))])
     };
     if held.is_empty() {
         let registry = ticked(&[reg.as_str()]);
-        out += &REFUSAL_TEXTS.render("hint_ask", &[("mine", mine), ("registry", &registry)]);
+        out += &text("hint_ask", &[("mine", mine), ("registry", &registry)]);
     } else {
         let held: Vec<&str> = held.iter().map(String::as_str).collect();
-        out += &REFUSAL_TEXTS.render("hint_held", &[("agents", &ticked(&held))]);
+        out += &text("hint_held", &[("agents", &ticked(&held))]);
     }
     out
 }
@@ -1188,6 +1182,11 @@ pub(crate) static SCHEMA_TEXTS: fantastic_kernel::texts::Texts =
 /// The refusals of this crate and their hints, by key (#760): the model reads them.
 static REFUSAL_TEXTS: fantastic_kernel::texts::Texts =
     fantastic_kernel::texts::Texts::new(include_str!("res/refusals.txt"));
+
+/// This crate's refusal text `key` with its parameters filled.
+fn text(key: &str, params: &[(&str, &str)]) -> String {
+    REFUSAL_TEXTS.render(key, params)
+}
 
 #[cfg(test)]
 mod tests;
