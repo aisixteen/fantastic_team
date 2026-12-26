@@ -11,14 +11,7 @@ const TASK: &str = "Have a worker run a command, write a note and report.";
 const REPORT: &str = "done T1: TOOLS-OK the exec ran and note.txt is written";
 
 async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
-    cli::start(
-        t,
-        Start {
-            registry: true,
-            ..Start::default()
-        },
-    )
-    .await?;
+    cli::start(t, Start::default()).await?;
     let ok = cli::hand_over(t, TASK, 150.0, Some(LEAD), None).await;
     let m = t.model().clone();
     v.check(

@@ -36,7 +36,7 @@ fn set_up_on_disk(t: &TeamCtx) -> bool {
 }
 
 async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
-    cli::boot(t, Boot::default()).await?;
+    cli::boot(t).await?;
     let played = cli::hand_over(t, "Open the draft pull request of team/issue-1.", 120.0, None, Some(2)).await;
     v.check("the first message played its pr_create and its done", played, format!("served {}", t.model().served()));
     v.check("the forge recorded one POST /pulls", t.forge.pulls().len() == 1, format!("{}", t.forge.pulls().len()));

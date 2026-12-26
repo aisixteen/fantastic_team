@@ -78,7 +78,7 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     let folder = t.run_dir.join("team");
     std::fs::create_dir_all(&folder)?;
     t.work = folder.clone();
-    let env = vec![("E2E_MODEL_KEY".to_string(), keys.model_key.clone()), ("FANTASTIC_AGENTIC_RESOURCES".to_string(), "1".to_string())];
+    let env = vec![("E2E_MODEL_KEY".to_string(), keys.model_key.clone())];
     let mut probe = Team::new(&t.binary, &folder, &env);
     let port = seed(&mut probe, v).await?;
     // the app runs the team kernel in its own process (#377): no --binary

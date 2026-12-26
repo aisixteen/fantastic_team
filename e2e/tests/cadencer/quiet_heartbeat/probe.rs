@@ -8,7 +8,7 @@ const HEARTBEAT: &str = "heartbeat: 2 idle, 1 queued";
 fantastic_team_e2e::probe!("quiet_heartbeat", body);
 
 async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
-    cli::boot(t, Boot { cards: true }).await?;
+    cli::boot(t).await?;
     let made = cli::create_project_lead(t).await?;
     let pl = made["id"].as_str().unwrap_or("").to_string();
     v.check("the registry created the project_lead", !pl.is_empty(), made.to_string());

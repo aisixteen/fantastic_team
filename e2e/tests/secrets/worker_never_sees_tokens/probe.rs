@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 fantastic_team_e2e::probe!("worker_never_sees_tokens", body);
 
 async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
-    let keys = cli::boot(t, Boot::default()).await?;
+    let keys = cli::boot(t).await?;
     t.team().send("tasks", json!({"type": "pull"})).await;
     let played = cli::hand_over(t, "Run the checks, then do the task acme/widgets#1: its instructions are issue 1 of acme/widgets, read it through github", 120.0, None, None).await;
     let m = t.model().clone();

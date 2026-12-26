@@ -12,7 +12,7 @@ const CHECK_IN_ONE: &str = "Status: check-in one";
 fantastic_team_e2e::probe!("checkin_unchanged_quiet", body);
 
 async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
-    cli::start(t, Start { registry: true, bundles: cli::create_bundles("lead_creates_two"), ..Start::default() }).await?;
+    cli::start(t, Start { bundles: cli::create_bundles("lead_creates_two"), ..Start::default() }).await?;
     t.team().send(LEAD, json!({"type": "send", "client_id": "cli", "text": TASK})).await;
     let ok = cli::wait_served(t, 150.0, None).await;
     let m = t.model().clone();

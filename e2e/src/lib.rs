@@ -166,7 +166,7 @@ pub fn tail(s: &str, n: usize) -> String {
 /// What a probe file uses, in one line.
 pub mod prelude {
     pub use crate::check::V;
-    pub use crate::cli::{self, Boot, Start, EXEC, LEAD, PROVIDER};
+    pub use crate::cli::{self, Start, EXEC, LEAD, PROVIDER};
     pub use crate::ctx::{files_holding, TeamCtx};
     pub use crate::forge::{self, REPO};
     pub use crate::scenarios::{self, Shape};

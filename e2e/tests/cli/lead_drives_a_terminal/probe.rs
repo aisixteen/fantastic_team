@@ -34,7 +34,7 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
         ("SHELL".to_string(), "/bin/sh".to_string()),
         ("E2E_TERMINAL_MARK".to_string(), "inherited".to_string()),
     ];
-    cli::start(t, Start { registry: true, env, ..Start::default() }).await?;
+    cli::start(t, Start { env, ..Start::default() }).await?;
     let before = cli::tree(t.team()).await;
     let played = cli::hand_over(t, "Open a terminal and do what the script says.", 120.0, None, Some(BEFORE)).await;
     let m = t.model().clone();

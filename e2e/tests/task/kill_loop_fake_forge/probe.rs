@@ -88,7 +88,7 @@ async fn realign(t: &TeamCtx) {
 }
 
 async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
-    cli::boot(t, Boot::default()).await?;
+    cli::boot(t).await?;
     let state = t.team().state();
     let landed = fantastic_e2e::fswatch::until(&state, || set_up_on_disk(t), 60.0).await;
     v.check("the records the setup wrote are on disk before the first kill", landed, "");

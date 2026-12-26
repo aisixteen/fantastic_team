@@ -26,7 +26,7 @@ fn on_disk(t: &TeamCtx, worker: &str) -> bool {
 }
 
 async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
-    cli::boot(t, Boot { cards: true }).await?;
+    cli::boot(t).await?;
     let played = cli::hand_over(t, "Start a worker.", 120.0, None, Some(2)).await;
     let workers = t.team().runs_on(&["worker"]).await;
     v.check("the lead started one worker", played && workers.len() == 1, format!("{workers:?}"));
