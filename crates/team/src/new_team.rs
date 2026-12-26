@@ -46,7 +46,7 @@ pub const LEAD_FILES_FIELDS: [&str; 2] = ["root", "allow"];
 mod tests {
     use super::*;
     use crate::bundles;
-    use crate::test_boot::{boot_at, Booted, Seed};
+    use crate::test_boot::{as_caller, boot_at, Booted, Seed};
     use crate::tree::ROOT_ID;
     use fantastic_kernel::{AgentId, Item, Kernel};
     use serde_json::{json, Value};
@@ -78,8 +78,9 @@ mod tests {
         booted.stop().await;
     }
 
-    /// An agent that makes the call it is told to AS ITSELF, so the gate and `create`
-    /// see a real lead (the lead and the strong tier are backends that need a model).
+    /// An agent that stands for a lead or a worker (the real ones are backends that need a
+    /// model): a test makes its calls AS IT ([`as_caller`]), so the gate and `create` see a
+    /// real lead.
     struct CallerBundle;
 
     type SentLog = Arc<std::sync::Mutex<Vec<(String, Value)>>>;
@@ -115,7 +116,6 @@ mod tests {
 
     fantastic_kernel::stand_in_verbs!(caller_verbs {
         SendV "send" { text: Option<String>, client_id: String },
-        CallV "call" { target: String, payload: serde_json::Value },
         SubagentV "subagent" {
             id: Option<String>, fields: Option<serde_json::Map<String, serde_json::Value>>,
         },
@@ -145,19 +145,6 @@ mod tests {
                         .unwrap()
                         .push((agent_id.as_str().to_string(), payload.clone()));
                     Ok(Some(json!({"ok": true})))
-                }
-                // a test stand-in: the call is this agent's own, its settle handed back
-                Some("call") => {
-                    let out = fantastic_kernel::test_support::settled(
-                        kernel,
-                        vec![Item::new(
-                            payload["target"].as_str().unwrap_or(""),
-                            payload["payload"].clone(),
-                        )],
-                    )
-                    .await
-                    .remove(0);
-                    Ok(Some(out.result))
                 }
                 // a test stand-in for base's `subagent`: a child of this agent made as a
                 // copy of its record (minus its own keys) with `fields` over it, for the asker
@@ -367,15 +354,6 @@ mod tests {
         }
     }
 
-    async fn call_as(kernel: &Arc<Kernel>, caller: &str, target: &str, p: Value) -> Value {
-        ask(
-            kernel,
-            caller,
-            json!({"type": "call", "target": target, "payload": p}),
-        )
-        .await
-    }
-
     /// The scripted model's answer: a text that ends the chain with `done`.
     fn answer(text: &str) -> String {
         [
@@ -580,12 +558,12 @@ mod tests {
         assert!(up.get("error").is_none(), "{up}");
         let sub = create_as(&kernel, LEAD, "lead_stand_in").await;
         let w = create_as(&kernel, &sub, "worker").await;
-        let seen = call_as(&kernel, &sub, ROOT_ID, json!({"type": "reflect"})).await;
+        let seen = as_caller(&kernel, &sub, ROOT_ID, json!({"type": "reflect"})).await;
         assert!(
             seen.get("error").is_none(),
             "the lead's lines reflect the kernel: {seen}"
         );
-        let gone = call_as(
+        let gone = as_caller(
             &kernel,
             &sub,
             ROOT_ID,
@@ -650,7 +628,7 @@ mod tests {
             "{sub} may send its parent"
         );
         let text = format!("{sub}: my branch is done, the test passes");
-        let out = call_as(
+        let out = as_caller(
             &kernel,
             &sub,
             LEAD,
@@ -688,7 +666,7 @@ mod tests {
         assert_eq!(tasks["task_store_id"], MEMORY);
         assert_eq!(tasks["task_tracker_id"], GITHUB);
         assert_eq!(tasks["can"][GITHUB], json!({"call": ["reflect", "issues"]}));
-        let refl = call_as(&kernel, LEAD, TASKS, json!({"type": "reflect"})).await;
+        let refl = as_caller(&kernel, LEAD, TASKS, json!({"type": "reflect"})).await;
         assert_eq!(refl["enabled"], true, "{refl}");
         assert_eq!(refl["tracker"], GITHUB, "{refl}");
         let lead = meta(&kernel, LEAD);
@@ -759,7 +737,7 @@ mod tests {
             "the registry holds the team's create line"
         );
         // a plain `create_agent` by the lead is refused, even under itself
-        let own = call_as(
+        let own = as_caller(
             &kernel,
             LEAD,
             "kernel",
@@ -771,7 +749,7 @@ mod tests {
         assert!(!kernel.exists("w_by_hand"));
         // the lead lists the bundles it may start from the registry's `reflect`: the cards its
         // rules name, each with its purpose
-        let all = call_as(&kernel, LEAD, BUNDLES, json!({"type": "reflect"})).await;
+        let all = as_caller(&kernel, LEAD, BUNDLES, json!({"type": "reflect"})).await;
         let names: Vec<&str> = all["bundles"]
             .as_array()
             .unwrap_or_else(|| panic!("{all}"))
@@ -813,7 +791,7 @@ mod tests {
     async fn create_as(kernel: &Arc<Kernel>, caller: &str, bundle: &str) -> String {
         let r = create_done(
             kernel,
-            call_as(
+            as_caller(
                 kernel,
                 caller,
                 BUNDLES,
@@ -835,7 +813,7 @@ mod tests {
     async fn the_lead_creates_a_worker_and_a_project_lead_through_the_registry() {
         let (_dir, kernel) = team().await;
         let create = |bundle: &'static str| json!({"type": "create", "bundle": bundle, "model": "claude-haiku-5-5"});
-        let w = create_done(&kernel, call_as(&kernel, LEAD, BUNDLES, create("worker"))).await;
+        let w = create_done(&kernel, as_caller(&kernel, LEAD, BUNDLES, create("worker"))).await;
         let worker = w["id"]
             .as_str()
             .unwrap_or_else(|| panic!("worker: {w}"))
@@ -893,7 +871,7 @@ mod tests {
         std::fs::create_dir_all(&work).unwrap();
         let made = |who: String, p: Value| {
             let kernel = &kernel;
-            async move { create_done(kernel, call_as(kernel, &who, BUNDLES, p)).await }
+            async move { create_done(kernel, as_caller(kernel, &who, BUNDLES, p)).await }
         };
         let mut terminals = Vec::new();
         for who in [LEAD, &sub, &pl] {
@@ -939,7 +917,7 @@ mod tests {
             let plain = json!({"type": "update_agent", "id": id, "env": {"SHELL": "/bin/sh"}});
             let set = ask(&kernel, ROOT_ID, plain).await;
             assert!(set.get("error").is_none(), "{set}");
-            let call = |p: Value| call_as(&kernel, owner, id, p);
+            let call = |p: Value| as_caller(&kernel, owner, id, p);
             let refused = call(json!({"type": "start", "command": "ls"})).await;
             assert!(refused.get("error").is_some(), "no command line: {refused}");
             let on = call(json!({"type": "start", "pty": {"cols": 200, "rows": 24}})).await;
@@ -964,7 +942,7 @@ mod tests {
             let stopped = call(json!({"type": "stop", "job_id": job})).await;
             assert!(stopped.get("error").is_none(), "{stopped}");
             let gone = json!({"type": "delete_agent", "id": id});
-            let gone = call_as(&kernel, owner, ROOT_ID, gone).await;
+            let gone = as_caller(&kernel, owner, ROOT_ID, gone).await;
             assert!(gone.get("error").is_none(), "{gone}");
             assert!(!kernel.exists(id), "{id}");
         }
@@ -988,7 +966,7 @@ mod tests {
             let set = ask(&kernel, ROOT_ID, line).await;
             assert!(set.get("error").is_none(), "{set}");
             let p = json!({"type": "create", "bundle": "exec_bridge.tools"});
-            let r = call_as(&kernel, &who, BUNDLES, p).await;
+            let r = as_caller(&kernel, &who, BUNDLES, p).await;
             assert_eq!(r["reason"], "not_allowed", "{name}: {r}");
             let way = match name {
                 "worker" => format!("a line on `{WORKER_EXEC}`"),
@@ -1082,7 +1060,7 @@ mod tests {
         for lead in [LEAD, sub.as_str()] {
             let a = create_as(&kernel, lead, "issue_writer").await;
             let status = json!({"type": "status"});
-            let before = call_as(&kernel, &a, WORKER_EXEC, status.clone()).await;
+            let before = as_caller(&kernel, &a, WORKER_EXEC, status.clone()).await;
             assert!(
                 ["not_allowed", "unknown_agent"].contains(&before["reason"].as_str().unwrap_or("")),
                 "{lead}: {before}"
@@ -1090,17 +1068,17 @@ mod tests {
             let mut can = meta(&kernel, &a)["can"].clone();
             can[WORKER_EXEC] = json!({"call": ["run", "status"]});
             let give = |can: &Value| json!({"type": "update_agent", "id": a, "can": can});
-            let given = call_as(&kernel, lead, ROOT_ID, give(&can)).await;
+            let given = as_caller(&kernel, lead, ROOT_ID, give(&can)).await;
             assert_eq!(given["updated"], json!(true), "{lead}: {given}");
             assert_eq!(
                 meta(&kernel, &a)["can"],
                 can,
                 "every line it had, and the new one"
             );
-            let after = call_as(&kernel, &a, WORKER_EXEC, status).await;
+            let after = as_caller(&kernel, &a, WORKER_EXEC, status).await;
             assert!(after["jobs"].is_array(), "{lead}: {after}");
             can[GITHUB] = json!({"call": ["merge"]});
-            let wider = call_as(&kernel, &sub, ROOT_ID, give(&can)).await;
+            let wider = as_caller(&kernel, &sub, ROOT_ID, give(&can)).await;
             assert!(
                 wider["error"].is_string(),
                 "the sub-lead holds no merge: {wider}"
@@ -1123,16 +1101,16 @@ mod tests {
             }
             p
         };
-        let moved = call_as(&kernel, LEAD, ROOT_ID, set(json!({"root": "docs"}))).await;
+        let moved = as_caller(&kernel, LEAD, ROOT_ID, set(json!({"root": "docs"}))).await;
         assert_eq!(moved["updated"], json!(true), "{moved}");
-        let listed = call_as(&kernel, LEAD, FILES, json!({"type": "list"})).await;
+        let listed = as_caller(&kernel, LEAD, FILES, json!({"type": "list"})).await;
         assert!(listed.to_string().contains("plan.md"), "{listed}");
-        let out = call_as(&kernel, LEAD, ROOT_ID, set(json!({"root": "/"}))).await;
+        let out = as_caller(&kernel, LEAD, ROOT_ID, set(json!({"root": "/"}))).await;
         assert_eq!(out["reason"], "invalid_meta", "{out}");
         assert_eq!(meta(&kernel, FILES)["root"], "docs");
         let sub = create_as(&kernel, LEAD, "lead").await;
         assert!(meta(&kernel, &sub)["can"].get(FILES).is_none());
-        let no = call_as(&kernel, &sub, ROOT_ID, set(json!({"root": "."}))).await;
+        let no = as_caller(&kernel, &sub, ROOT_ID, set(json!({"root": "."}))).await;
         assert!(
             no["error"].is_string(),
             "a sub-lead holds no line on it: {no}"
@@ -1160,7 +1138,7 @@ mod tests {
             fantastic_kernel::send::as_operator(kernel.watch(&AgentId::from(sched.as_str()), w))
                 .await;
         assert!(watched.is_none(), "{watched:?}");
-        let r = call_as(&kernel, LEAD, &sched, call).await;
+        let r = as_caller(&kernel, LEAD, &sched, call).await;
         assert!(r.get("error").is_none(), "{r}");
         let fired = |item: &Value| item["type"] == "schedule_fired";
         // two ticks with no running task: none fires
@@ -1200,7 +1178,7 @@ mod tests {
         for (name, _) in bundles::ALL {
             let r = create_done(
                 &kernel,
-                call_as(
+                as_caller(
                     &kernel,
                     LEAD,
                     BUNDLES,
@@ -1251,7 +1229,7 @@ mod tests {
         )
         .await;
         assert_eq!(made["id"], "git", "{made}");
-        let wt = call_as(
+        let wt = as_caller(
             &kernel,
             LEAD,
             "git",
@@ -1272,12 +1250,12 @@ mod tests {
                 "args": ["-c", "git -C wt/t1 diff main...HEAD > wt/t1.diff"]}),
             ),
         ] {
-            let r = call_as(&kernel, LEAD, target, p).await;
+            let r = as_caller(&kernel, LEAD, target, p).await;
             assert!(r.get("error").is_none(), "{target}: {r}");
         }
         std::fs::write(ws.join("t1/README"), "one\ntwo\n").unwrap();
         let rev = create_as(&kernel, LEAD, "spec_reviewer").await;
-        let patch = call_as(
+        let patch = as_caller(
             &kernel,
             &rev,
             WORKER_FILES,
@@ -1289,7 +1267,7 @@ mod tests {
             patch.contains("-one") && patch.contains("+uno"),
             "{rev} reads what was removed and added: {patch}"
         );
-        let read = call_as(
+        let read = as_caller(
             &kernel,
             &rev,
             WORKER_FILES,
@@ -1300,7 +1278,7 @@ mod tests {
             read.to_string().contains("two"),
             "{rev} reads a file: {read}"
         );
-        let st = call_as(
+        let st = as_caller(
             &kernel,
             &rev,
             "git",
@@ -1308,7 +1286,7 @@ mod tests {
         )
         .await;
         assert_eq!(st["clean"], false, "{rev} reads the status: {st}");
-        let diff = call_as(
+        let diff = as_caller(
             &kernel,
             &rev,
             "git",
@@ -1333,7 +1311,7 @@ mod tests {
                 json!({"type": "run", "command": "sh", "args": ["-c", "echo x > wt/t1/README"]}),
             ),
         ] {
-            let r = call_as(&kernel, &rev, target, p.clone()).await;
+            let r = as_caller(&kernel, &rev, target, p.clone()).await;
             assert!(r.get("error").is_some(), "{rev} is refused {p}: {r}");
         }
         assert_eq!(
@@ -1372,7 +1350,7 @@ mod tests {
             git(&clone, &["commit", "-m", "init"]);
             let wt = work.join("wt").join(name);
             std::fs::create_dir_all(&wt).unwrap();
-            let made = call_as(
+            let made = as_caller(
                 &kernel,
                 LEAD,
                 ROOT_ID,
@@ -1383,7 +1361,7 @@ mod tests {
             )
             .await;
             assert_eq!(made["id"], format!("git_{name}"), "{made}");
-            let made = call_as(
+            let made = as_caller(
                 &kernel,
                 LEAD,
                 ROOT_ID,
@@ -1397,7 +1375,7 @@ mod tests {
             assert_eq!(made["id"], format!("github_{name}"), "{made}");
             // the key store sits in the lead's tree (team #491): the lead reaches it by
             // position, so it hands the connector it made the line on its key
-            let given = call_as(
+            let given = as_caller(
                 &kernel,
                 LEAD,
                 ROOT_ID,
@@ -1408,7 +1386,7 @@ mod tests {
             assert!(given.get("error").is_none(), "{given}");
         }
         for name in ["alpha", "beta"] {
-            let wt = call_as(
+            let wt = as_caller(
                 &kernel,
                 LEAD,
                 &format!("git_{name}"),
@@ -1423,7 +1401,7 @@ mod tests {
                 format!("{name}\n"),
                 "each git agent works on its own repo"
             );
-            let gh = call_as(
+            let gh = as_caller(
                 &kernel,
                 LEAD,
                 &format!("github_{name}"),
@@ -1466,7 +1444,7 @@ mod tests {
         std::fs::write(origin.join("MERGED"), "later\n").unwrap();
         git(&origin, &["add", "-A"]);
         git(&origin, &["commit", "-m", "a merged pull request"]);
-        let made = call_as(
+        let made = as_caller(
             &kernel,
             LEAD,
             ROOT_ID,
@@ -1499,7 +1477,7 @@ mod tests {
                 call["branch"] = json!("team/t1");
                 call["base"] = json!(base);
             }
-            let r = call_as(&kernel, LEAD, "git_alpha", call).await;
+            let r = as_caller(&kernel, LEAD, "git_alpha", call).await;
             assert!(r.get("error").is_none(), "{verb}: {r}");
         }
         assert!(
@@ -1520,7 +1498,7 @@ mod tests {
             let sub = create_as(&kernel, LEAD, card).await;
             let mut got = Vec::new();
             for b in rules[card].as_array().expect("the rules name the bundle") {
-                let ask_it = call_as(
+                let ask_it = as_caller(
                     &kernel,
                     &sub,
                     BUNDLES,
