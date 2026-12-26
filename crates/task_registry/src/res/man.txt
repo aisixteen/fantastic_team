@@ -1,0 +1,1 @@
+The team's tasks: who holds each one and where it came from, pulled from the tracker its record names; it keeps its tables in the store agent its record names.
