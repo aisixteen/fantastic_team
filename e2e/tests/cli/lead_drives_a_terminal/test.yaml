@@ -1,0 +1,10 @@
+id: lead_drives_a_terminal
+group: cli
+title: 'on a freshly seeded team the lead makes a terminal through bundles, starts its shell in the work folder, types into it, reads it, is woken when the shell exits; after a restart the terminal is still there and starts a shell again; the lead stops and deletes it, no call refused'
+runner: probe.rs
+runtimes: [rust]
+costs: free
+timeout: 240
+plug: scripted
+setup: cli_base provider_{{provider_shape}} lead_create
+hard_stop_minutes: 6

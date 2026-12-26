@@ -671,6 +671,59 @@ mod tests {
             .contains("Your lead gives you a line it holds"));
     }
 
+    /// Team #540: both leads' cards take a terminal step by step, in the order of its life, and say
+    /// when the worker's exec is enough and what the shell inherits. The create names
+    /// the work folder, the whole environment and the login shell, and no other card tells of it.
+    #[test]
+    fn the_leads_cards_take_a_terminal_step_by_step() {
+        let title = "A terminal (a shell in the person's environment)";
+        let of = |file: &str| section(&card(file).directive, title).to_string();
+        let lead = of("lead");
+        assert_eq!(lead, of("project_lead"), "one text in both cards");
+        let steps: Vec<(String, String)> = sends(&lead)
+            .iter()
+            .map(|(to, p)| {
+                (
+                    to.clone(),
+                    p["type"].as_str().unwrap_or_default().to_string(),
+                )
+            })
+            .collect();
+        let want = [
+            ("bundles", "create"),
+            ("TERMINAL", "start"),
+            ("TERMINAL", "write"),
+            ("TERMINAL", "tail"),
+            ("TERMINAL", "stop"),
+            ("kernel_state", "delete_agent"),
+        ];
+        let want: Vec<(String, String)> = want.map(|(a, b)| (a.into(), b.into())).to_vec();
+        assert_eq!(steps, want);
+        let calls = sends(&lead);
+        assert_eq!(calls[0].1["bundle"], "exec_bridge.tools");
+        assert!(calls[0].1.get("id").is_none(), "{:?}", calls[0]);
+        let fields = serde_json::json!({"cwd": "work", "inherit_env": ["*"], "shell": "login"});
+        assert_eq!(calls[0].1["fields"], fields);
+        assert!(calls[1].1["pty"]["cols"].is_number(), "{:?}", calls[1]);
+        for words in [
+            "`worker_exec` is enough for nearly every command",
+            "`start` with a `pty`",
+            "`[bundles create done]`",
+            "inherits the whole environment the team was started with, keys included",
+            "the work folder to start in, the whole environment, the person's login shell",
+            "the page lists the terminal under you",
+        ] {
+            assert!(lead.contains(words), "lacks {words}");
+        }
+        for file in ["lead", "project_lead"] {
+            assert!(creates(file).contains(&"exec_bridge.tools".to_string()));
+        }
+        for (file, _) in ALL {
+            let told = card(file).directive.contains("exec_bridge.tools");
+            assert_eq!(told, ["lead", "project_lead"].contains(&file), "{file}");
+        }
+    }
+
     /// Every whole call a card shows has its target and a payload with its `type`: the dialect
     /// of the chat that reads the card writes it in the chat's own form.
     #[test]

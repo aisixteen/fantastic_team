@@ -15,7 +15,7 @@
 # agent calls its own tree by position, with no line. A line on an agent reaches that agent's
 # whole tree, and every ancestor whose tree does not hold the target must allow the call too
 # (the cap). An agent hands out (to a child it makes) only what its own written lines hold.
-# Nothing in the team's code writes a line. A line a `bundle:` entry adds to a stock record is
+# Nothing in the team's code makes up a line. A line a `bundle:` entry adds to a stock record is
 # checked by the seed writer as the kernel checks a line handed out: each ancestor of that
 # record whose tree does not hold the target holds the line too (the `web.tools` entry adds
 # the cap of the page leg's lines below).
@@ -168,8 +168,8 @@ agents:
       # team's lead holding a line on its own exec makes workers on that exec.
       rules:
         create:
-          lead: [lead, project_lead, worker, issue_keeper, issue_writer, spec_reviewer, scheduler.tools, py_agent.tools]
-          project_lead: [lead, project_lead, worker, issue_keeper, issue_writer, spec_reviewer, scheduler.tools, py_agent.tools]
+          lead: [lead, project_lead, worker, issue_keeper, issue_writer, spec_reviewer, scheduler.tools, py_agent.tools, exec_bridge.tools]
+          project_lead: [lead, project_lead, worker, issue_keeper, issue_writer, spec_reviewer, scheduler.tools, py_agent.tools, exec_bridge.tools]
         lines:
           lead:
             $parent: {call: [send]}
@@ -239,6 +239,9 @@ agents:
             '@root': {call: [reflect]}
           # a program agent (custom code, run by `py_agent`): it is called, it calls nothing
           py_agent.tools: {}
+          # a lead's terminal (#540): it is called, it calls nothing. Its lead reaches it by
+          # position; no rule above hands it on (a child copies its asker's written lines only)
+          exec_bridge.tools: {}
     - id: tasks
       # the team's one tasks agent: its tables in the stock `memory`, its tracker the github
       # connector (`pull` reads the ready issues through it: its `reflect` for the repos, then
@@ -315,6 +318,7 @@ agents:
 # line on the agent) and the verbs each view calls on its own agent (#1125): a chat's (`history`,
 # `rows`, `status`, `send`, `stop`, `context_clear`, `inquiries`) and the cadencer's (`status`, `set`)
 # on the lead's tree, the task registry's `list` and `get`, the connector's `pr_status`.
+# Its line on the leads' terminals is under `after_seed`, at the end.
 - bundle: web_ws.tools
   can:
     lead: {call: [reflect, watch, history, rows, status, send, stop, context_clear, inquiries, set]}
@@ -380,3 +384,21 @@ agents:
     bundles: {update: [rules]}
     tasks: {call: [pull, add, list, get]}
     memory: {call: [append, read, search]}
+
+# WRITTEN AFTER THE SEED, by `hydrate.rs`: each entry's `can` is merged into the record of every
+# agent of its bundle. The page's line on the leads' terminals (#540) is here because the seed
+# writer takes a `create` line from a `bundle:` entry only when the agent above holds the very
+# same one on that target, and `web` holds an `update` on the lead there. The kernel judges a
+# line by what it holds: `web`'s create line on the root covers the page's, which is narrower.
+after_seed:
+# A lead's terminal is the person's too: they open it in the page, watch it, start its shell and
+# type into it. Its verbs (`write`, `start`) are the worker's tools' as well, so no call line on
+# the lead's tree may name them. This create line reaches the terminals alone, by the id the
+# registry mints for them (`exec_bridge_…`); with no field named it makes none that runs.
+- bundle: web_ws.tools
+  can:
+    lead: {create: {who: ['exec_bridge_*'], what: {exec_bridge.tools: {}}}}
+# its cap, on the web host above it
+- bundle: web.tools
+  can:
+    '@root': {create: {what: {exec_bridge.tools: {}}}}

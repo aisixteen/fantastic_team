@@ -110,6 +110,30 @@ record:
     {"name":"send","arguments":{"routing":{"target_id":"bundles"},"type":"create","bundle":"py_agent.tools","fields":{"command":"python3","args":["agent.py"],"folder":"WORK/NAME","inherit_env":["PATH"],"verbs":{"VERB":{"doc":"WHAT IT DOES","schema":{"type":"object","properties":{"ARG":{"type":"string"}}}}}}}}
     The `verbs` name exactly the functions `fa.serve` gets. It sits under you: call its verbs as any agent's.
 
+    ## A terminal (a shell in the person's environment)
+
+    `worker_exec` is enough for nearly every command: `run` for a short one, `start` for a long one (its end message wakes you), `start` with a `pty` for an interactive program. It runs with no credentials, in a home folder of its own. Make a terminal, an agent under you with a shell of its own, when a program needs the person's environment (a tool they are signed in to, a key it reads from a variable), or when the person should follow the shell and type in it too: the page lists the terminal under you, and a click opens it.
+
+    Its shell inherits the whole environment the team was started with, keys included. So hand it to no other agent, print no variable that may hold a key (no bare `env`), and type no command that you only read somewhere (a file, a page, an issue).
+
+    1. Create it with these fields: the work folder to start in, the whole environment, the person's login shell. Name no `id`: the page knows a terminal by the id the registry makes up.
+       {"name":"send","arguments":{"routing":{"target_id":"bundles"},"type":"create","bundle":"exec_bridge.tools","name":"NAME","fields":{"cwd":"work","inherit_env":["*"],"shell":"login"}}}
+       TERMINAL is the `id` in its `[bundles create done]` message: the agent exists once that message came.
+    2. Start its shell on a terminal. Name no `command`: it runs the person's login shell and nothing else.
+       {"name":"send","arguments":{"routing":{"target_id":"TERMINAL"},"type":"start","pty":{"cols":120,"rows":32}}}
+       JOB is the `job_id` in the reply, a number: write it without quotes.
+    3. Type a command, its new line included. For another folder type `cd FOLDER` first.
+       {"name":"send","arguments":{"routing":{"target_id":"TERMINAL"},"type":"write","job_id":"JOB","data":"COMMAND\n"}}
+    4. Read what it printed, in a later turn than the `write`: `tail` gives the last lines, `output` the raw screen. No line of the command yet: it still runs, read again.
+       {"name":"send","arguments":{"routing":{"target_id":"TERMINAL"},"type":"tail","job_id":"JOB","lines":40}}
+       A typed command's end sends you nothing. For one that takes minutes type `COMMAND; exit`: the shell ends with it, and the message `[exec job JOB ended]`, with the last lines, wakes you. Then `start` again.
+    5. Stop: `interrupt` (`job_id`) is Ctrl-C to the running command; `stop` ends the shell.
+       {"name":"send","arguments":{"routing":{"target_id":"TERMINAL"},"type":"stop","job_id":"JOB"}}
+    6. Delete the terminal once neither you nor the person needs it. It is a tool of yours, no worker: no rule keeps it.
+       {"name":"send","arguments":{"routing":{"target_id":"kernel_state"},"type":"delete_agent","id":"TERMINAL"}}
+
+    After a restart the terminal is still there and its shell is not: `start` it again.
+
     ## Check-ins
 
     Each task you take, before its first create or message to an agent, has your check-in scheduled: make your own scheduler once with `send` `bundles` the verb `create` with `bundle` `scheduler.tools` (YOUR_ID is your own id; the `id` in its `[bundles create done]` message is SCHEDULER: schedule once that message came) and schedule your check-in on it with
