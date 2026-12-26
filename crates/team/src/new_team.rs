@@ -523,8 +523,7 @@ mod tests {
         let text = heard.texts(&own).concat();
         assert!(text.contains("Report to your parent"), "{text}");
         let rm = json!({"type": "delete_agent", "id": own});
-        let gone =
-            fantastic_kernel::test_support::as_agent(LEAD, ask(&kernel, ROOT_ID, rm)).await;
+        let gone = fantastic_kernel::test_support::as_agent(LEAD, ask(&kernel, ROOT_ID, rm)).await;
         assert!(gone.get("error").is_none(), "{gone}");
         // somebody else's change comes after both: a notice of the lead's own two would be there
         // by the time this one is

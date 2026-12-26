@@ -1481,6 +1481,34 @@ async fn create_from_makes_a_clone_of_its_source() {
     assert_eq!(r.meta(&src)["task"]["label"], "old task");
 }
 
+/// The registry makes a child as itself; who asked for it is known when the kernel says the child
+/// is added (a clone too), and forgotten once the make ended.
+#[tokio::test]
+async fn who_asked_is_known_while_a_child_is_made() {
+    let tmp = TempDir::new().unwrap();
+    let (r, src) = fork_rig(&tmp, &["lead"], &[("writer.md", WRITER)]).await;
+    let lead = r.callers[0].as_str();
+    let makes = Makes::of(&r.kernel);
+    let seen: Arc<std::sync::Mutex<Vec<(String, Option<AgentId>)>>> = Arc::default();
+    let (keep, at) = (Arc::clone(&seen), Arc::clone(&makes));
+    let _tap = r.kernel.add_state_subscriber(Arc::new(move |ev, _| {
+        if ev["kind"] == "added" {
+            let id = ev["agent_id"].as_str().unwrap_or("").to_string();
+            let asker = at.asker(&id);
+            keep.lock().unwrap().push((id, asker));
+        }
+    }));
+    let fresh = id_of(&r.create_as(lead, json!({"bundle": "writer"})).await);
+    let clone = id_of(&r.create_as(lead, json!({"from": from(&src, 5)})).await);
+    let by = Some(AgentId::from(lead));
+    assert_eq!(
+        *seen.lock().unwrap(),
+        [(fresh.clone(), by.clone()), (clone.clone(), by)]
+    );
+    assert_eq!(makes.asker(&fresh), None);
+    assert_eq!(makes.asker(&clone), None);
+}
+
 /// A clone meets the rules as a fresh child does: its bundle must be one the asker may start,
 /// and a line the source holds on its own id is no line of the clone (it would reach the
 /// source's tree from below); a `$self` rule line names the clone.
