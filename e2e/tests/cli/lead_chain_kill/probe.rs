@@ -47,12 +47,17 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     let running = format!("{EXEC} call run by {LEAD}");
     let team_log = || t.team().log();
     let chain = m.until(|m| taken(m, "main") >= 4 && taken(m, "w1") >= 1 && m.in_flight() >= 1, 90.0).await;
-    // the call is stored in the team's store as it goes out: a file event resumes the wait
+    // the kernel says the call as it goes out: a file event resumes the wait
     let out = fantastic_e2e::fswatch::until(&t.team().state(), || team_log().contains(&running), 30.0).await;
     v.check("the chain is in flight: the lead's slow call is out and the worker's pass waits on the model", chain && out, format!("main {} · w1 {} · in flight {} · call out {out}", taken(&m, "main"), taken(&m, "w1"), m.in_flight()));
     let state = t.team().state();
     let landed = fantastic_e2e::fswatch::until(&state, || on_disk(t, &w1), 60.0).await;
     v.check("the cadencer's cadence and the worker's record are on disk before the kill", landed, format!("{:?}", t.team().disk_records().get("cadencer").map(|c| c["cadence"].clone())));
+    // THE CALL'S ROW IS WRITTEN BEHIND ITS LINE IN THE LOG (team #501): what a restart reads is the
+    // row, so a kill between the two leaves a call the notice cannot name
+    let kernel_db = state.join("kernel_memory.db");
+    let stored = fantastic_e2e::fswatch::until(&state, || scenarios::call_stored(&kernel_db, LEAD, EXEC, "run"), 60.0).await;
+    v.check("the lead's slow call is in the kernel's store before the kill", stored, kernel_db.display().to_string());
     let code = t.team_mut().kill().await;
     v.check("the team was killed (SIGKILL, no drain)", code == Some(-9), format!("{code:?}"));
 

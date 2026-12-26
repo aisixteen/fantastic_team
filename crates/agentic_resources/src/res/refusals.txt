@@ -1,0 +1,20 @@
+@@ not_ruled
+create: the registry starts no {bundle}: {why}
+
+@@ not_named
+`rules.create.{mine}` does not name it
+
+@@ no_lines
+no lines for it in the registry's rules (`rules.lines`)
+
+@@ hint_starts
+you start: {bundles}
+
+@@ hint_starts_none
+you start no agent
+
+@@ hint_held
+. You need no new one: you hold a line on {agents}, of that bundle; call it
+
+@@ hint_ask
+. An agent of another bundle is started by one whose rules name it: ask your parent when it is an agent, else the person, who adds it to `rules.create.{mine}` of {registry}

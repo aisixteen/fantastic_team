@@ -1115,6 +1115,45 @@ async fn create_refuses_a_bundle_the_rules_do_not_name_and_makes_nothing() {
     assert_eq!(r.kernel.agent_ids().len(), before, "nothing was created");
 }
 
+/// A refused start names the way that works (team #540): the bundles the asker starts, the agent
+/// of the refused bundle it already calls, and with none whom to ask for it. An asker the rules
+/// name none for is told it starts no agent.
+#[tokio::test]
+async fn a_refused_start_names_the_way_that_works() {
+    let tmp = TempDir::new().unwrap();
+    let (r, worker_exec, _) = exec_rig(&tmp, &["run"]).await;
+    let (lead, bare) = (&r.callers[0], &r.callers[2]);
+    hold(&r, lead, &worker_exec, json!({"call": ["run"]})).await;
+    let ask = json!({"bundle": "exec_bridge.tools"});
+    let hint = |out: &Value| {
+        assert_eq!(out["reason"], "not_allowed", "{out}");
+        out["hint"]
+            .as_str()
+            .unwrap_or_else(|| panic!("no hint: {out}"))
+            .to_string()
+    };
+    let held = hint(&r.create_as(lead, ask.clone()).await);
+    assert!(held.contains("you start: `writer`"), "{held}");
+    assert!(
+        held.contains(&format!("a line on `{worker_exec}`")),
+        "{held}"
+    );
+    assert!(!held.contains("ask your parent"), "{held}");
+    let none = hint(&r.create_as(bare, ask.clone()).await);
+    assert!(none.contains("ask your parent"), "{none}");
+    assert!(
+        none.contains(&format!("`rules.create.caller.tools` of `{}`", r.reg)),
+        "{none}"
+    );
+    let w = id_of(&r.create_as(bare, json!({"bundle": "writer"})).await);
+    hold(&r, &w, &r.reg, json!({"call": ["create"]})).await;
+    let starts_none = hint(&r.create_as(&w, ask).await);
+    assert!(
+        starts_none.starts_with("you start no agent"),
+        "{starts_none}"
+    );
+}
+
 /// The asker holds no create line, yet makes an agent of a card it is not ruled to start
 /// only through the registry: the registry refuses it, whatever the asker's own lines.
 #[tokio::test]
@@ -1479,6 +1518,34 @@ async fn create_from_makes_a_clone_of_its_source() {
     assert_eq!(r.parent(&id), r.parent(&src));
     // the source is untouched
     assert_eq!(r.meta(&src)["task"]["label"], "old task");
+}
+
+/// The registry makes a child as itself; who asked for it is known when the kernel says the child
+/// is added (a clone too), and forgotten once the make ended.
+#[tokio::test]
+async fn who_asked_is_known_while_a_child_is_made() {
+    let tmp = TempDir::new().unwrap();
+    let (r, src) = fork_rig(&tmp, &["lead"], &[("writer.md", WRITER)]).await;
+    let lead = r.callers[0].as_str();
+    let makes = Makes::of(&r.kernel);
+    let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let (keep, at) = (Arc::clone(&seen), Arc::clone(&makes));
+    let _tap = r.kernel.add_state_subscriber(Arc::new(move |ev, _| {
+        if ev["kind"] == "added" {
+            let id = ev["agent_id"].as_str().unwrap_or("").to_string();
+            let asker = at.asker(&id);
+            keep.lock().unwrap().push((id, asker));
+        }
+    }));
+    let fresh = id_of(&r.create_as(lead, json!({"bundle": "writer"})).await);
+    let clone = id_of(&r.create_as(lead, json!({"from": from(&src, 5)})).await);
+    let by = Some(AgentId::from(lead));
+    assert_eq!(
+        *seen.lock().unwrap(),
+        [(fresh.clone(), by.clone()), (clone.clone(), by)]
+    );
+    assert_eq!(makes.asker(&fresh), None);
+    assert_eq!(makes.asker(&clone), None);
 }
 
 /// A clone meets the rules as a fresh child does: its bundle must be one the asker may start,

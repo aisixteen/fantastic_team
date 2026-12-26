@@ -228,6 +228,26 @@ pub fn stored_rows(db: &std::path::Path) -> i64 {
         .unwrap_or(-1)
 }
 
+/// Whether the kernel's own store (`kernel_memory.db`) holds the call `caller` made of `verb` on
+/// `target`: the row a restart reads. The kernel prints a call when it goes out and writes its row
+/// behind it, so the team's log says a call that a kill at that moment leaves no row of
+/// (team #501). A store that cannot be read holds none.
+#[must_use]
+pub fn call_stored(db: &std::path::Path, caller: &str, target: &str, verb: &str) -> bool {
+    let read = || {
+        let c =
+            rusqlite::Connection::open_with_flags(db, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        c.busy_timeout(std::time::Duration::from_secs(10))?;
+        c.query_row(
+            "SELECT count(*) FROM rows WHERE doc ->> 'kind' = 'call' AND doc ->> 'caller' = ?1 \
+             AND doc ->> 'agent' = ?2 AND doc ->> 'verb' = ?3",
+            [caller, target, verb],
+            |r| r.get::<_, i64>(0),
+        )
+    };
+    read().is_ok_and(|n| n > 0)
+}
+
 /// Every stored row that holds a create's end, as its JSON text; the store is read while the
 /// team still writes it, so a busy moment waits.
 fn stored_ends(db: &std::path::Path) -> rusqlite::Result<Vec<String>> {
@@ -305,33 +325,85 @@ pub async fn create_two_end(t: &TeamCtx, v: &mut V, before: &Shape) {
         json!(running.len()) == running_at_start(t),
         format!("{running:?}"),
     );
-    // the cadencer's word comes on its own clock, after the team changed: it wakes the lead, a
-    // request the plug answers as a notice (the plug's event); 10 s is a failure guard
-    if let crate::ctx::Plug::Scripted(m) = &t.plug {
-        cli::wait_model_body(m, "[team] The team of `lead` changed", 10.0, true).await;
-    }
-    let rows = cli::history_rows(t.team(), LEAD).await;
-    let told = rows
-        .iter()
-        .any(|r| r.to_string().contains("[team] The team of `lead` changed"));
-    if !told {
-        for r in rows
-            .iter()
-            .filter(|r| r.to_string().contains("cadencer") || r.to_string().contains("team"))
-            .take(4)
-            .chain(rows.iter().take(2))
-        {
-            println!(
-                "  (debug) a cadencer row: {}",
-                crate::cut(&r.to_string(), 400)
-            );
-        }
-    }
+    others_changes_told(t, v).await;
+}
+
+/// THE TEAM NOTICE (team #539): the workers the lead made and deleted itself gave it no notice;
+/// a worker added and removed under the lead by somebody else (this probe, as the coding CLI) is
+/// named to the lead both times, and gets a notice of its own.
+async fn others_changes_told(t: &TeamCtx, v: &mut V) {
+    const HEAD: &str = "[team] The team of `lead` changed";
+    const REPORT: &str = "Report to your parent";
+    const THEIRS: &str = "added_by_cli";
+    let made_by_lead = creates_of(t);
+    // it holds its store and no line on the provider: it keeps what it is sent and asks no model
+    let made = json!({"id": THEIRS, "parent_id": LEAD, "handler_module": "worker", "provider_id": PROVIDER,
+        "memory_store_id": "memory", "can": {"memory": {"call": ["append", "read", "search"]}}});
+    let made = team::create(t.team(), made).await;
     v.check(
-        "the cadencer told the lead its team when the team changed",
-        told,
-        format!("{} rows", rows.len()),
+        "somebody else adds a worker under the lead",
+        made.is_ok(),
+        format!("{made:?}"),
     );
+    // each notice comes on the cadencer's own clock, after the team changed
+    let line = format!("Added: `{THEIRS}` (worker).");
+    let added = notice(t, LEAD, &line).await;
+    v.check(
+        "the cadencer told the lead its team when somebody else added a worker, by its name",
+        added.contains(HEAD) && !added.contains(REPORT),
+        crate::cut(&added, 400),
+    );
+    let own = notice(t, THEIRS, &line).await;
+    v.check(
+        "the worker added got its own notice, which says whom to report to",
+        own.contains(HEAD) && own.contains(REPORT),
+        crate::cut(&own, 400),
+    );
+    let gone = t
+        .team()
+        .send("kernel", json!({"type": "delete_agent", "id": THEIRS}))
+        .await;
+    v.check(
+        "and removes it",
+        gone["status"] == "completed",
+        gone.to_string(),
+    );
+    let removed = notice(t, LEAD, &format!("Removed: `{THEIRS}` (worker).")).await;
+    v.check(
+        "the lead was told the worker removed by its name",
+        removed.contains(HEAD) && !removed.contains(REPORT),
+        crate::cut(&removed, 400),
+    );
+    // the two came after every change of the lead's own, so a notice of those would be there
+    let told: Vec<String> = cli::whole_rows(t.team(), LEAD)
+        .await
+        .iter()
+        .map(Value::to_string)
+        .filter(|r| r.contains(HEAD))
+        .collect();
+    v.check(
+        "the lead was told nothing of the workers it made and deleted itself",
+        !made_by_lead.is_empty()
+            && !told
+                .iter()
+                .any(|r| made_by_lead.iter().any(|id| r.contains(id))),
+        format!("{made_by_lead:?}: {told:?}"),
+    );
+}
+
+/// The row of `agent` holding `needle`, whole; empty when none came within 20 s (a failure guard).
+async fn notice(t: &TeamCtx, agent: &str, needle: &str) -> String {
+    let end = crate::now() + 20.0;
+    loop {
+        let rows = cli::whole_rows(t.team(), agent).await;
+        if let Some(r) = rows.iter().find(|r| r.to_string().contains(needle)) {
+            return r.to_string();
+        }
+        if crate::now() > end {
+            return String::new();
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    }
 }
 
 // ---- precreated_1_2 and precreated_tree ---------------------------------------------------
@@ -607,7 +679,7 @@ pub async fn created_cleaned_up(t: &TeamCtx, v: &mut V, before: &Shape) {
 
 #[cfg(test)]
 mod tests {
-    use super::{created_ids, stored_ends};
+    use super::{call_stored, created_ids, stored_ends};
     use serde_json::json;
 
     #[test]
@@ -634,6 +706,45 @@ mod tests {
             stored_ends(&dir.join("none.db")).is_err(),
             "a missing store is an error"
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_call_is_stored_once_the_kernels_store_holds_its_row() {
+        let dir = std::env::temp_dir().join(format!("call_stored_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let db = dir.join("kernel_memory.db");
+        let _ = std::fs::remove_file(&db);
+        let held = || call_stored(&db, "lead", "worker_exec", "run");
+        assert!(!held(), "no store holds no call");
+        let c = rusqlite::Connection::open(&db).unwrap();
+        c.execute_batch("CREATE TABLE rows (owner TEXT NOT NULL, id INTEGER NOT NULL, doc TEXT NOT NULL, PRIMARY KEY (owner, id))").unwrap();
+        let put = |id: i64, doc: serde_json::Value| {
+            c.execute(
+                "INSERT INTO rows VALUES ('kernel', ?1, ?2)",
+                rusqlite::params![id, doc.to_string()],
+            )
+            .unwrap();
+        };
+        put(
+            1,
+            json!({"kind": "call", "verb": "run", "caller": "w1", "agent": "worker_exec"}),
+        );
+        put(
+            2,
+            json!({"kind": "call", "verb": "status", "caller": "lead", "agent": "worker_exec"}),
+        );
+        put(
+            3,
+            json!({"kind": "task", "verb": "run", "caller": "lead", "agent": "worker_exec"}),
+        );
+        assert!(!held(), "another caller's, another verb, no call");
+        put(
+            4,
+            json!({"kind": "call", "verb": "run", "caller": "lead", "agent": "worker_exec"}),
+        );
+        assert!(held());
+        drop(c);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

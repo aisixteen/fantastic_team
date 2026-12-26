@@ -494,6 +494,60 @@ mod tests {
         kernel.stop().await;
     }
 
+    /// THE TEAM NOTICE on the shipped team (team #539): a lead that makes a worker through the
+    /// registry and deletes it is told nothing; the worker gets its own notice; a worker made or
+    /// deleted under the lead by somebody else is named to the lead.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_lead_is_told_what_others_changed_in_its_team_and_not_what_it_did() {
+        let _turn = REAL_LEAD.lock().await;
+        // no pass runs: nothing answers at the endpoint
+        let (_dir, kernel, _) = build(Some("http://127.0.0.1:9/v1/messages")).await;
+        let mut heard = crate::team_notice::tests::Heard::listen(&kernel);
+        let made = create_done(
+            &kernel,
+            fantastic_kernel::test_support::as_agent(
+                LEAD,
+                ask(
+                    &kernel,
+                    BUNDLES,
+                    json!({"type": "create", "bundle": "worker"}),
+                ),
+            ),
+        )
+        .await;
+        let own = made["id"]
+            .as_str()
+            .unwrap_or_else(|| panic!("{made}"))
+            .to_string();
+        heard.until(|h| h.told(&own)).await;
+        let text = heard.texts(&own).concat();
+        assert!(text.contains("Report to your parent"), "{text}");
+        let rm = json!({"type": "delete_agent", "id": own});
+        let gone = fantastic_kernel::test_support::as_agent(LEAD, ask(&kernel, ROOT_ID, rm)).await;
+        assert!(gone.get("error").is_none(), "{gone}");
+        // somebody else's change comes after both: a notice of the lead's own two would be there
+        // by the time this one is
+        let mk = json!({"type": "create_agent", "id": "theirs", "parent_id": LEAD, "handler_module": "worker", "provider_id": PROV});
+        let made = ask(&kernel, ROOT_ID, mk).await;
+        assert!(made.get("error").is_none(), "{made}");
+        heard
+            .until(|h| h.texts(LEAD).iter().any(|t| t.contains("theirs")))
+            .await;
+        let told = heard.texts(LEAD);
+        assert!(told.iter().all(|t| !t.contains(&own)), "{own}: {told:?}");
+        assert_eq!(told.len(), 1, "{told:?}");
+        assert!(told[0].contains("Added: `theirs` (worker)."), "{told:?}");
+        assert!(!told[0].contains("Report to your parent"), "{told:?}");
+        let rm = json!({"type": "delete_agent", "id": "theirs"});
+        let gone = ask(&kernel, ROOT_ID, rm).await;
+        assert!(gone.get("error").is_none(), "{gone}");
+        heard.until(|h| h.texts(LEAD).len() > 1).await;
+        let told = heard.texts(LEAD);
+        assert_eq!(told.len(), 2, "{told:?}");
+        assert!(told[1].contains("Removed: `theirs` (worker)."), "{told:?}");
+        kernel.stop().await;
+    }
+
     /// A created child tells its parent with a plain `send` (team#247): its `can` holds
     /// `$parent: {call: [send]}`, the gate admits it, and the message starts the AI parent's
     /// pass (the app's real lead, its model scripted on 127.0.0.1). The create is the lead's
@@ -818,6 +872,131 @@ mod tests {
         let mut want = vec![worker.clone(), pl.clone()];
         want.sort();
         assert_eq!(running(&kernel).await, want);
+        kernel.stop().await;
+    }
+
+    /// The verbs that drive a terminal's shell.
+    const TERMINAL_VERBS: [&str; 6] = ["start", "write", "output", "tail", "interrupt", "stop"];
+
+    /// Team #540: the main lead, a sub-lead and a project lead each make a terminal through the
+    /// registry with the very call its card shows. It starts in the work folder, inherits the whole
+    /// environment, runs the login shell and no command line, and the rules give it no line. Its
+    /// maker drives its shell and deletes it; a worker and another sub-lead reach none of its verbs.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_lead_makes_a_terminal_and_drives_its_shell() {
+        let (dir, kernel) = team().await;
+        let sub = create_as(&kernel, LEAD, "lead").await;
+        let pl = create_as(&kernel, LEAD, "project_lead").await;
+        let worker = create_as(&kernel, LEAD, "worker").await;
+        let work = crate::worker_exec::work_dir(dir.path());
+        // a team's first run makes it (`hydrate::seed_at`)
+        std::fs::create_dir_all(&work).unwrap();
+        let made = |who: String, p: Value| {
+            let kernel = &kernel;
+            async move { create_done(kernel, call_as(kernel, &who, BUNDLES, p)).await }
+        };
+        let mut terminals = Vec::new();
+        for who in [LEAD, &sub, &pl] {
+            let card = if who == pl { "project_lead" } else { "lead" };
+            let (_, text) = bundles::ALL.iter().find(|(n, _)| *n == card).unwrap();
+            let directive = bundles::parse_card(text, card).unwrap().directive;
+            let (to, ask_for) = bundles::sends(&directive)
+                .into_iter()
+                .find(|(_, p)| p["bundle"] == "exec_bridge.tools")
+                .unwrap_or_else(|| panic!("{card} shows no create of a terminal"));
+            assert_eq!(to, BUNDLES);
+            let r = made(who.to_string(), ask_for).await;
+            let id = r["id"].as_str().unwrap_or_else(|| panic!("{who}: {r}"));
+            let m = meta(&kernel, id);
+            assert_eq!(m["cwd"], "work", "{who}: {m}");
+            assert_eq!(m["inherit_env"], json!(["*"]), "{who}: {m}");
+            assert_eq!(m["shell"], "login", "{who}: {m}");
+            assert!(m.get("allowed").is_none(), "no command line: {m}");
+            let lines = m.get("can").and_then(Value::as_object);
+            assert!(
+                lines.is_none_or(serde_json::Map::is_empty),
+                "it calls nothing: {m}"
+            );
+            let parent = kernel.resolve_target(id).unwrap().parent_id.clone();
+            assert_eq!(parent.unwrap().as_str(), who);
+            terminals.push((who.to_string(), id.to_string()));
+        }
+
+        let may = |who: &str, verb: &str, id: &str| {
+            kernel.may_call(&AgentId::from(who), verb, &AgentId::from(id))
+        };
+        for (owner, id) in &terminals {
+            for verb in TERMINAL_VERBS {
+                assert!(may(owner, verb, id), "{owner} -> {id} {verb}");
+                assert!(may(LEAD, verb, id), "the main lead's tree: {id} {verb}");
+                for other in [&sub, &pl, &worker].into_iter().filter(|o| *o != owner) {
+                    assert!(!may(other, verb, id), "{other} -> {id} {verb}");
+                }
+            }
+        }
+        // each maker drives its own shell; the test names a plain one, not the machine's
+        for (owner, id) in &terminals {
+            let plain = json!({"type": "update_agent", "id": id, "env": {"SHELL": "/bin/sh"}});
+            let set = ask(&kernel, ROOT_ID, plain).await;
+            assert!(set.get("error").is_none(), "{set}");
+            let call = |p: Value| call_as(&kernel, owner, id, p);
+            let refused = call(json!({"type": "start", "command": "ls"})).await;
+            assert!(refused.get("error").is_some(), "no command line: {refused}");
+            let on = call(json!({"type": "start", "pty": {"cols": 200, "rows": 24}})).await;
+            let job = on["job_id"].clone();
+            assert!(job.is_number(), "{owner}: {on}");
+            // cargo sets the variable for a test's process: the shell has it by inheritance
+            let line = "echo \"IN=$PWD ENV=$CARGO_PKG_NAME\"\n";
+            let typed = call(json!({"type": "write", "job_id": job, "data": line})).await;
+            assert!(typed.get("error").is_none(), "{typed}");
+            let folder = work.canonicalize().unwrap();
+            let want = format!("IN={} ENV={}", folder.display(), env!("CARGO_PKG_NAME"));
+            let mut screen = Value::Null;
+            for _ in 0..200 {
+                screen = call(json!({"type": "output", "job_id": job})).await;
+                if screen["output"].as_str().is_some_and(|s| s.contains(&want)) {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            }
+            let shown = screen["output"].as_str().unwrap_or_default();
+            assert!(shown.contains(&want), "{want}: {screen}");
+            let stopped = call(json!({"type": "stop", "job_id": job})).await;
+            assert!(stopped.get("error").is_none(), "{stopped}");
+            let gone = json!({"type": "delete_agent", "id": id});
+            let gone = call_as(&kernel, owner, ROOT_ID, gone).await;
+            assert!(gone.get("error").is_none(), "{gone}");
+            assert!(!kernel.exists(id), "{id}");
+        }
+        kernel.stop().await;
+    }
+
+    /// Team #540: only a lead and a project lead start a terminal. A worker is refused and told
+    /// of the exec it has; every other bundle of the team, which has none, is told whom to ask.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_worker_is_refused_a_terminal_and_told_of_its_exec() {
+        let (_dir, kernel) = team().await;
+        for (name, _) in bundles::ALL {
+            if ["lead", "project_lead"].contains(&name) {
+                continue;
+            }
+            let who = create_as(&kernel, LEAD, name).await;
+            // the rules give these no line on the registry; one here, so its refusal is read
+            let mut can = meta(&kernel, &who)["can"].clone();
+            can[BUNDLES] = json!({"call": ["create"]});
+            let line = json!({"type": "update_agent", "id": who, "can": can});
+            let set = ask(&kernel, ROOT_ID, line).await;
+            assert!(set.get("error").is_none(), "{set}");
+            let p = json!({"type": "create", "bundle": "exec_bridge.tools"});
+            let r = call_as(&kernel, &who, BUNDLES, p).await;
+            assert_eq!(r["reason"], "not_allowed", "{name}: {r}");
+            let way = match name {
+                "worker" => format!("a line on `{WORKER_EXEC}`"),
+                _ => "ask your parent".to_string(),
+            };
+            let hint = r["hint"].as_str().unwrap_or_default();
+            assert!(hint.contains(&way), "{name}: {r}");
+        }
         kernel.stop().await;
     }
 

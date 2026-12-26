@@ -58,6 +58,7 @@
 #![deny(missing_docs)]
 
 pub mod cards;
+pub mod makes;
 pub mod record;
 pub mod verbs;
 
@@ -66,6 +67,7 @@ use fantastic_bundle::quote_str;
 use fantastic_kernel::bundle::{BundleError, Handler, Reply};
 use fantastic_kernel::refusal;
 use fantastic_kernel::{current_origin, AgentId, Item, Kernel, Outcome, SubscriberToken};
+use makes::Makes;
 use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -402,15 +404,11 @@ where
             // a clone is started by the rules as a fresh child is: may the asker start its
             // bundle, and the lines it gets are the bundle's (never the source's copied ones)
             let rules = rules_of(kernel, reg);
-            if let Err(r) = may_start(kernel, &rules, caller.as_ref(), &bundle) {
+            if let Err(r) = may_start(kernel, reg, &rules, caller.as_ref(), &bundle) {
                 return done(r).await;
             }
             let Some(lines) = rules.lines.get(&bundle).cloned() else {
-                return done(not_ruled(
-                    &bundle,
-                    "no lines for it in the registry's rules (`rules.lines`)",
-                ))
-                .await;
+                return done(not_ruled(&bundle, REFUSAL_TEXTS.text("no_lines"))).await;
             };
             let asker = fantastic_kernel::Asker::current();
             let started = json!({"bundle": bundle, "from": {"agent": c.from.agent, "at": c.from.at}, "status": "running"});
@@ -428,7 +426,7 @@ where
             let (k, reg) = (Arc::clone(kernel), reg.clone());
             let end = move |result: Value| async move { finish(&k, &reg, asker, result).await };
             let src = (c.from.agent, c.from.at);
-            return create_from(kernel, bundle, (lines, picked), src, end).await;
+            return create_from(kernel, bundle, (lines, picked), src, caller, end).await;
         }
         verbs::Create::Fresh(f) => f,
     };
@@ -464,15 +462,11 @@ where
     }
     // THE RULES (the registry's record): may the asker start `bundle`, and its lines
     let rules = rules_of(kernel, reg);
-    if let Err(r) = may_start(kernel, &rules, caller.as_ref(), &bundle) {
+    if let Err(r) = may_start(kernel, reg, &rules, caller.as_ref(), &bundle) {
         return done(r).await;
     }
     let Some(lines) = rules.lines.get(&bundle).cloned() else {
-        return done(not_ruled(
-            &bundle,
-            "no lines for it in the registry's rules (`rules.lines`)",
-        ))
-        .await;
+        return done(not_ruled(&bundle, REFUSAL_TEXTS.text("no_lines"))).await;
     };
     let parent = match place(kernel, caller.as_ref(), reg, fresh.parent_id.as_deref()) {
         Ok(p) => p,
@@ -530,11 +524,15 @@ where
     let mut ev = started;
     ev["type"] = json!(AGENT_STARTED);
     kernel.emit(reg, ev).await;
-    // THE REGISTRY MAKES IT, as itself: its create line and its lines are the ones judged
+    // THE REGISTRY MAKES IT, as itself: its create line and its lines are the ones judged; who
+    // asked for it is kept while it is made (`makes`)
+    let makes = Makes::of(kernel);
+    makes.open(&child, caller);
     let k = Arc::clone(kernel);
     let reg = reg.clone();
     kernel
         .call_then(make, move |out| async move {
+            makes.close(&child);
             let made = out.result;
             // A REFUSED MAKE (#514): its refusal may carry the id of the agent that exists, and
             // that agent is not the registry's to write
@@ -778,41 +776,86 @@ fn in_tree(kernel: &Kernel, asker: Option<&AgentId>, id: &str) -> bool {
 
 /// The refusal of a start the rules do not allow.
 fn not_ruled(bundle: &str, why: &str) -> Value {
-    refusal::refusal(
-        refusal::NOT_ALLOWED,
-        format!(
-            "create: the registry starts no {}: {why}",
-            quote_str(bundle)
-        ),
-    )
+    refusal::refusal(refusal::NOT_ALLOWED, not_ruled_text(bundle, why))
+}
+
+fn not_ruled_text(bundle: &str, why: &str) -> String {
+    REFUSAL_TEXTS.render("not_ruled", &[("bundle", &quote_str(bundle)), ("why", why)])
 }
 
 /// May `asker` start `bundle`: its bundle's `rules.create` names it. The operator (no asker)
-/// starts any.
+/// starts any. A refusal's hint names the way that works ([`start_hint`]).
 fn may_start(
     kernel: &Kernel,
+    reg: &AgentId,
     rules: &RulesNow,
     asker: Option<&AgentId>,
     bundle: &str,
 ) -> Result<(), Value> {
     let Some(asker) = asker else { return Ok(()) };
-    let mine = kernel
-        .resolve_target(asker.as_str())
+    let me = kernel.resolve_target(asker.as_str());
+    let mine = me
+        .as_ref()
         .and_then(|a| a.handler_module.clone())
         .unwrap_or_default();
-    let named = rules
+    let starts: Vec<&str> = rules
         .create
         .get(&mine)
         .and_then(Value::as_array)
-        .is_some_and(|l| l.iter().any(|b| b.as_str() == Some(bundle)));
-    if named {
-        Ok(())
-    } else {
-        Err(not_ruled(
-            bundle,
-            &format!("`rules.create.{mine}` does not name it"),
-        ))
+        .map(|l| l.iter().filter_map(Value::as_str).collect())
+        .unwrap_or_default();
+    if starts.contains(&bundle) {
+        return Ok(());
     }
+    let held: Vec<String> = me
+        .and_then(|a| {
+            a.record()
+                .meta
+                .get("can")
+                .and_then(Value::as_object)
+                .cloned()
+        })
+        .unwrap_or_default()
+        .into_iter()
+        .map(|(target, _)| target)
+        .filter(|t| {
+            kernel
+                .resolve_target(t)
+                .is_some_and(|a| a.handler_module.as_deref() == Some(bundle))
+        })
+        .collect();
+    Err(refusal::refusal_hint(
+        refusal::NOT_ALLOWED,
+        not_ruled_text(
+            bundle,
+            &REFUSAL_TEXTS.render("not_named", &[("mine", &mine)]),
+        ),
+        start_hint(reg, &mine, &starts, &held),
+    ))
+}
+
+/// What a refused start is told to do instead: the bundles its asker (of bundle `mine`) starts,
+/// the agents of the refused bundle it already calls (`held`), and else whom to ask.
+fn start_hint(reg: &AgentId, mine: &str, starts: &[&str], held: &[String]) -> String {
+    let ticked = |l: &[&str]| {
+        l.iter()
+            .map(|x| format!("`{x}`"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    let mut out = if starts.is_empty() {
+        REFUSAL_TEXTS.text("hint_starts_none").to_string()
+    } else {
+        REFUSAL_TEXTS.render("hint_starts", &[("bundles", &ticked(starts))])
+    };
+    if held.is_empty() {
+        let registry = ticked(&[reg.as_str()]);
+        out += &REFUSAL_TEXTS.render("hint_ask", &[("mine", mine), ("registry", &registry)]);
+    } else {
+        let held: Vec<&str> = held.iter().map(String::as_str).collect();
+        out += &REFUSAL_TEXTS.render("hint_held", &[("agents", &ticked(&held))]);
+    }
+    out
 }
 
 /// The prefix of a rules target naming a BUNDLE, not an agent: `bundle:<handler_module>`, the
@@ -1045,6 +1088,7 @@ async fn create_from<F, Fut>(
     bundle: String,
     (lines, picked): (Map<String, Value>, Vec<(String, Value)>),
     (src, at): (String, i64),
+    asker: Option<AgentId>,
     done: F,
 ) where
     F: FnOnce(Value) -> Fut + Send + 'static,
@@ -1056,12 +1100,18 @@ async fn create_from<F, Fut>(
         .resolve_target(src.as_str())
         .and_then(|a| a.parent_id.clone())
         .map_or_else(|| "kernel".to_string(), |p| p.as_str().to_string());
+    // the clone's id is minted here, as a fresh child's is, so who asked for it is known while it
+    // is made (`makes`)
+    let id = fantastic_kernel::lifecycle::mint_id(&bundle);
     let item = Item::new(
         AgentId::from(src.as_str()),
-        json!({"type": "subagent", "fork": true, "at": at, "parent_id": beside}),
+        json!({"type": "subagent", "id": id, "fork": true, "at": at, "parent_id": beside}),
     );
+    let makes = Makes::of(kernel);
+    makes.open(&id, asker);
     kernel
         .call_then(item, move |out| async move {
+            makes.close(&id);
             let out = out.result;
             if out.get("error").is_some() {
                 return done(out).await;
@@ -1135,6 +1185,9 @@ async fn own_cards(
 /// The descriptions of this crate's verb and record schemas, by key (#760).
 pub(crate) static SCHEMA_TEXTS: fantastic_kernel::texts::Texts =
     fantastic_kernel::texts::Texts::new(include_str!("res/schema.txt"));
+/// The refusals of this crate and their hints, by key (#760): the model reads them.
+static REFUSAL_TEXTS: fantastic_kernel::texts::Texts =
+    fantastic_kernel::texts::Texts::new(include_str!("res/refusals.txt"));
 
 #[cfg(test)]
 mod tests;
