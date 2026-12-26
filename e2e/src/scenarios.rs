@@ -228,6 +228,26 @@ pub fn stored_rows(db: &std::path::Path) -> i64 {
         .unwrap_or(-1)
 }
 
+/// Whether the kernel's own store (`kernel_memory.db`) holds the call `caller` made of `verb` on
+/// `target`: the row a restart reads. The kernel prints a call when it goes out and writes its row
+/// behind it, so the team's log says a call that a kill at that moment leaves no row of
+/// (team #501). A store that cannot be read holds none.
+#[must_use]
+pub fn call_stored(db: &std::path::Path, caller: &str, target: &str, verb: &str) -> bool {
+    let read = || {
+        let c =
+            rusqlite::Connection::open_with_flags(db, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        c.busy_timeout(std::time::Duration::from_secs(10))?;
+        c.query_row(
+            "SELECT count(*) FROM rows WHERE doc ->> 'kind' = 'call' AND doc ->> 'caller' = ?1 \
+             AND doc ->> 'agent' = ?2 AND doc ->> 'verb' = ?3",
+            [caller, target, verb],
+            |r| r.get::<_, i64>(0),
+        )
+    };
+    read().is_ok_and(|n| n > 0)
+}
+
 /// Every stored row that holds a create's end, as its JSON text; the store is read while the
 /// team still writes it, so a busy moment waits.
 fn stored_ends(db: &std::path::Path) -> rusqlite::Result<Vec<String>> {
@@ -607,7 +627,7 @@ pub async fn created_cleaned_up(t: &TeamCtx, v: &mut V, before: &Shape) {
 
 #[cfg(test)]
 mod tests {
-    use super::{created_ids, stored_ends};
+    use super::{call_stored, created_ids, stored_ends};
     use serde_json::json;
 
     #[test]
@@ -634,6 +654,45 @@ mod tests {
             stored_ends(&dir.join("none.db")).is_err(),
             "a missing store is an error"
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_call_is_stored_once_the_kernels_store_holds_its_row() {
+        let dir = std::env::temp_dir().join(format!("call_stored_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let db = dir.join("kernel_memory.db");
+        let _ = std::fs::remove_file(&db);
+        let held = || call_stored(&db, "lead", "worker_exec", "run");
+        assert!(!held(), "no store holds no call");
+        let c = rusqlite::Connection::open(&db).unwrap();
+        c.execute_batch("CREATE TABLE rows (owner TEXT NOT NULL, id INTEGER NOT NULL, doc TEXT NOT NULL, PRIMARY KEY (owner, id))").unwrap();
+        let put = |id: i64, doc: serde_json::Value| {
+            c.execute(
+                "INSERT INTO rows VALUES ('kernel', ?1, ?2)",
+                rusqlite::params![id, doc.to_string()],
+            )
+            .unwrap();
+        };
+        put(
+            1,
+            json!({"kind": "call", "verb": "run", "caller": "w1", "agent": "worker_exec"}),
+        );
+        put(
+            2,
+            json!({"kind": "call", "verb": "status", "caller": "lead", "agent": "worker_exec"}),
+        );
+        put(
+            3,
+            json!({"kind": "task", "verb": "run", "caller": "lead", "agent": "worker_exec"}),
+        );
+        assert!(!held(), "another caller's, another verb, no call");
+        put(
+            4,
+            json!({"kind": "call", "verb": "run", "caller": "lead", "agent": "worker_exec"}),
+        );
+        assert!(held());
+        drop(c);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
