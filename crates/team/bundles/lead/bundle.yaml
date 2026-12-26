@@ -144,7 +144,7 @@ record:
        JOB is the `job_id` in the reply, a number: write it without quotes.
     3. Type a command, its new line included. For another folder type `cd FOLDER` first.
        {"name":"send","arguments":{"routing":{"target_id":"TERMINAL"},"type":"write","job_id":"JOB","data":"COMMAND\n"}}
-    4. Read what it printed, in a later turn than the `write`: `tail` gives the last lines, `output` the raw screen. No line of the command yet: it still runs, read again.
+    4. Read what it printed, in a later answer than the `write`: `tail` gives the last lines, `output` the raw screen. No line of the command yet: it still runs, read again.
        {"name":"send","arguments":{"routing":{"target_id":"TERMINAL"},"type":"tail","job_id":"JOB","lines":40}}
        A typed command's end sends you nothing. For one that takes minutes type `COMMAND; exit`: the shell ends with it, and the message `[exec job JOB ended]`, with the last lines, wakes you. Then `start` again.
     5. Stop: `interrupt` (`job_id`) is Ctrl-C to the running command; `stop` ends the shell.
