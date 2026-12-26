@@ -683,6 +683,36 @@ mod tests {
         k.stop().await;
     }
 
+    /// The lock is on the cadencer's stored record (#536): a stop and a new start of the
+    /// same folder keep it, so the lead's delete is still refused. Once an update clears
+    /// the lock the lead deletes the cadencer, and the next start does not seed it again.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_cadencers_lock_outlives_a_restart_and_a_deleted_cadencer_stays_deleted() {
+        let dir = tempfile::TempDir::new().unwrap();
+        seed(dir.path()).unwrap();
+        let k = boot_at(dir.path(), Seed::Team, &[], None)
+            .await
+            .restart()
+            .await;
+        let cadencer = crate::tree::CADENCER_ID;
+        let rm = json!({"type": "delete_agent", "id": cadencer, "keep_memory": true});
+        let gone = as_caller(&k, LEAD, DEFAULT_ROOT_ID, rm.clone()).await;
+        assert_eq!(gone["reason"], "locked", "{gone}");
+        assert!(live_metas(&k).contains_key(cadencer), "refused, so kept");
+        let clear = json!({"type": "update_agent", "id": cadencer, "delete_lock": null});
+        let cleared = as_caller(&k, LEAD, DEFAULT_ROOT_ID, clear).await;
+        assert_eq!(cleared["updated"], true, "{cleared}");
+        let gone = as_caller(&k, LEAD, DEFAULT_ROOT_ID, rm).await;
+        assert_eq!(gone["deleted"], true, "{gone}");
+        let k = k.restart().await;
+        assert!(
+            !live_metas(&k).contains_key(cadencer),
+            "the next start made the deleted cadencer again"
+        );
+        assert!(live_metas(&k).contains_key(LEAD), "the lead is there");
+        k.stop().await;
+    }
+
     /// A field changed on disk stays as it is at the next boot (the blueprint is not read
     /// again): a team agent's declared field and line, the same as a stock agent's.
     #[tokio::test(flavor = "multi_thread")]
