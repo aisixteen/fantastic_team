@@ -18,4 +18,8 @@ awaits (held until both lanes are served), then deletes both. The lead's kick-of
 Checks: solved; two `create` calls; both workers asked the model; each report reached the lead and gave it a turn; the record set after is the record
 set before (both workers deleted); the registry counts none running.
 
+The team notice (#539): the lead got none for the two workers it made and deleted itself. The probe, as the
+coding CLI, adds a worker under the lead and deletes it: the cadencer names it to the lead both times, and the
+worker gets its own notice, which says whom to report to.
+
 Mutation: drop the lead's two `delete_agent` turns from `script.json` and the record set differs.

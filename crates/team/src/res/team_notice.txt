@@ -1,0 +1,14 @@
+@@ changed
+[team] The team of `{lead}` changed. `{lead}` leads it.
+
+@@ added
+Added: {names}.
+
+@@ removed
+Removed: {names}.
+
+@@ report
+Report to your parent (below) with `send` when you are done.
+
+@@ members
+Members:{members}
