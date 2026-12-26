@@ -1115,6 +1115,45 @@ async fn create_refuses_a_bundle_the_rules_do_not_name_and_makes_nothing() {
     assert_eq!(r.kernel.agent_ids().len(), before, "nothing was created");
 }
 
+/// A refused start names the way that works (team #540): the bundles the asker starts, the agent
+/// of the refused bundle it already calls, and with none whom to ask for it. An asker the rules
+/// name none for is told it starts no agent.
+#[tokio::test]
+async fn a_refused_start_names_the_way_that_works() {
+    let tmp = TempDir::new().unwrap();
+    let (r, worker_exec, _) = exec_rig(&tmp, &["run"]).await;
+    let (lead, bare) = (&r.callers[0], &r.callers[2]);
+    hold(&r, lead, &worker_exec, json!({"call": ["run"]})).await;
+    let ask = json!({"bundle": "exec_bridge.tools"});
+    let hint = |out: &Value| {
+        assert_eq!(out["reason"], "not_allowed", "{out}");
+        out["hint"]
+            .as_str()
+            .unwrap_or_else(|| panic!("no hint: {out}"))
+            .to_string()
+    };
+    let held = hint(&r.create_as(lead, ask.clone()).await);
+    assert!(held.contains("you start: `writer`"), "{held}");
+    assert!(
+        held.contains(&format!("a line on `{worker_exec}`")),
+        "{held}"
+    );
+    assert!(!held.contains("ask your parent"), "{held}");
+    let none = hint(&r.create_as(bare, ask.clone()).await);
+    assert!(none.contains("ask your parent"), "{none}");
+    assert!(
+        none.contains(&format!("`rules.create.caller.tools` of `{}`", r.reg)),
+        "{none}"
+    );
+    let w = id_of(&r.create_as(bare, json!({"bundle": "writer"})).await);
+    hold(&r, &w, &r.reg, json!({"call": ["create"]})).await;
+    let starts_none = hint(&r.create_as(&w, ask).await);
+    assert!(
+        starts_none.starts_with("you start no agent"),
+        "{starts_none}"
+    );
+}
+
 /// The asker holds no create line, yet makes an agent of a card it is not ruled to start
 /// only through the registry: the registry refuses it, whatever the asker's own lines.
 #[tokio::test]

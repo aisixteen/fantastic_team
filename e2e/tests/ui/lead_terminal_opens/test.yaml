@@ -1,0 +1,10 @@
+id: lead_terminal_opens
+group: ui
+title: 'the terminal a lead made is listed under the lead in the team page and opens on a click: it shows the lead''s command and its output, takes what the person types, and the lead reads that'
+runner: probe.rs
+runtimes: [rust]
+costs: free
+timeout: 240
+plug: scripted
+setup: cli_base provider_{{provider_shape}} lead_create
+hard_stop_minutes: 6

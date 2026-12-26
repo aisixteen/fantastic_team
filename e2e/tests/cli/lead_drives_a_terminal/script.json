@@ -1,0 +1,17 @@
+[
+ {"calls": [{"target": "bundles", "type": "create", "args": {"bundle": "exec_bridge.tools", "name": "shell", "fields": {"cwd": "work", "inherit_env": ["*"], "shell": "login"}}}]},
+ {"calls": [{"target": "{{minted:1}}", "type": "start", "args": {"pty": {"cols": 200, "rows": 24}}}]},
+ {"calls": [{"target": "{{minted:1}}", "type": "write", "args": {"job_id": "{{job}}", "data": "echo \"SUM-$((20+22)) $E2E_TERMINAL_MARK in $PWD\"\n"}}]},
+ {"delay": 1, "calls": [{"target": "{{minted:1}}", "type": "tail", "args": {"job_id": "{{job}}", "lines": 40}}]},
+ {"delay": 1, "calls": [{"target": "{{minted:1}}", "type": "tail", "args": {"job_id": "{{job}}", "lines": 40}}]},
+ {"calls": [{"target": "{{minted:1}}", "type": "write", "args": {"job_id": "{{job}}", "data": "echo LAST-$((40+2)); exit\n"}}]},
+ {"on_message": true, "calls": [{"name": "done"}]},
+
+ {"on_message": true, "calls": [{"target": "{{minted:1}}", "type": "start", "args": {"pty": {"cols": 200, "rows": 24}}}]},
+ {"calls": [{"target": "{{minted:1}}", "type": "write", "args": {"job_id": "{{job}}", "data": "echo AGAIN-$((40+3))\n"}}]},
+ {"delay": 1, "calls": [{"target": "{{minted:1}}", "type": "tail", "args": {"job_id": "{{job}}", "lines": 40}}]},
+ {"delay": 1, "calls": [{"target": "{{minted:1}}", "type": "tail", "args": {"job_id": "{{job}}", "lines": 40}}]},
+ {"calls": [{"target": "{{minted:1}}", "type": "stop", "args": {"job_id": "{{job}}"}}]},
+ {"on_message": true, "calls": [{"target": "kernel_state", "type": "delete_agent", "args": {"id": "{{minted:1}}"}}]},
+ {"calls": [{"name": "done"}]}
+]

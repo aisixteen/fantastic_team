@@ -65,10 +65,73 @@ fn fill(v: &mut Value, dir: &Path) {
     }
 }
 
-/// The blueprint as the text `seed_dir_with` takes, the placeholders of `dir` filled in.
+/// The blueprint's key of the lines [`seed_at`] writes itself, once the tree is there.
+const AFTER_SEED: &str = "after_seed";
+
+/// The blueprint as the text `seed_dir_with` takes, the placeholders of `dir` filled in. Its
+/// `after_seed` lines are no part of it.
 pub fn blueprint_text(dir: &Path) -> Result<String, String> {
-    let doc = filled(BLUEPRINT, dir)?;
+    let mut doc = filled(BLUEPRINT, dir)?;
+    if let Some(o) = doc.as_object_mut() {
+        o.remove(AFTER_SEED);
+    }
     serde_yaml::to_string(&doc).map_err(|e| format!("blueprint: {e}"))
+}
+
+/// Merge the blueprint's `after_seed` lines into the records of the state folder `state` just
+/// seeded: each entry's `can` into every agent whose `handler_module` is its `bundle`.
+fn write_after_seed(state: &Path) -> Result<(), String> {
+    let doc: Value = serde_yaml::from_str(BLUEPRINT).map_err(|e| format!("blueprint: {e}"))?;
+    let entries = doc[AFTER_SEED].as_array().cloned().unwrap_or_default();
+    let mut dirs = vec![state.join("agents")];
+    while let Some(dir) = dirs.pop() {
+        let named = |e: std::io::Error| format!("{}: {e}", dir.display());
+        for entry in std::fs::read_dir(&dir).map_err(named)? {
+            let path = entry.map_err(named)?.path();
+            if path.is_dir() {
+                dirs.push(path);
+            } else if path.file_name().is_some_and(|n| n == "agent.yaml") {
+                add_lines(&path, &entries)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The record at `path` with the `can` of each of `entries` on its bundle merged in; a record no
+/// entry names is not written.
+fn add_lines(path: &Path, entries: &[Value]) -> Result<(), String> {
+    let named = |e: String| format!("{}: {e}", path.display());
+    let text = std::fs::read_to_string(path).map_err(|e| named(e.to_string()))?;
+    let mut rec: Value = serde_yaml::from_str(&text).map_err(|e| named(e.to_string()))?;
+    let mine: Vec<&Value> = entries
+        .iter()
+        .filter(|e| e["bundle"] == rec["handler_module"])
+        .collect();
+    if mine.is_empty() {
+        return Ok(());
+    }
+    for (target, line) in mine.iter().filter_map(|e| e["can"].as_object()).flatten() {
+        let target = match target.as_str() {
+            "@root" => fantastic_kernel::bootstrap::DEFAULT_ROOT_ID,
+            t => t,
+        };
+        merge(&mut rec["can"][target], line);
+    }
+    let text = serde_yaml::to_string(&rec).map_err(|e| named(e.to_string()))?;
+    std::fs::write(path, text).map_err(|e| named(e.to_string()))
+}
+
+/// `more` over `into`: a map key by key, anything else as given.
+fn merge(into: &mut Value, more: &Value) {
+    match (into, more) {
+        (Value::Object(a), Value::Object(b)) => {
+            for (k, v) in b {
+                merge(a.entry(k.clone()).or_insert(Value::Null), v);
+            }
+        }
+        (a, b) => *a = b.clone(),
+    }
 }
 
 /// Make the worker tools' folders (on every start), then, on the FIRST RUN, write the team's agents into the state folder `state` after fantastic's stock
@@ -86,7 +149,11 @@ pub fn seed_at(state: &Path, work: &Path) -> Result<bool, String> {
     // the stock bundles are the kernel's own (embedded, `crate::bundles::register`): nothing
     // of them is written here
     let text = blueprint_text(work)?;
-    fantastic_tui::seed_dir_with(state, &[&text])
+    let wrote = fantastic_tui::seed_dir_with(state, &[&text])?;
+    if wrote {
+        write_after_seed(state)?;
+    }
+    Ok(wrote)
 }
 
 /// [`seed_at`] for a team folder `dir`: its state folder is `dir/.fantastic`.
@@ -242,6 +309,8 @@ mod tests {
         assert!(names.contains("worker"), "{names:?}");
         let dir = tempfile::TempDir::new().unwrap();
         let k = boot_at(dir.path(), Seed::Team, &[], None).await;
+        // `*` is every bundle, not one's name
+        names.remove("*");
         names.retain(|n| k.bundles.get(n).is_none() && k.bundles.meta_record(n).is_none());
         k.stop().await;
         assert!(names.is_empty(), "not shipped: {names:?}");
@@ -339,9 +408,10 @@ mod tests {
 
     fn on_disk(dir: &Path, id: &str) -> std::path::PathBuf {
         let mut path = vec![id.to_string()];
-        // the stock leg sits under the stock web host
-        let mut at = if id == WS_ID { WEB_ID } else { id };
-        if id == WS_ID {
+        // the stock legs sit under the stock web host
+        let leg = [WS_ID, "mcp"].contains(&id);
+        let mut at = if leg { WEB_ID } else { id };
+        if leg {
             path.push(WEB_ID.to_string());
         }
         while let Some((_, parent)) = TREE.iter().find(|(i, p)| *i == at && *p != DEFAULT_ROOT_ID) {
@@ -456,7 +526,8 @@ mod tests {
         let leg = disk_record(dir.path(), WS_ID);
         assert_eq!(
             leg["can"][LEAD],
-            json!({"call": ["reflect", "watch", "history", "rows", "status", "send", "stop", "context_clear", "inquiries", "set"]})
+            json!({"call": ["reflect", "watch", "history", "rows", "status", "send", "stop", "context_clear", "inquiries", "set"],
+                "create": {"who": ["exec_bridge_*"], "what": {"exec_bridge.tools": {}}}})
         );
         assert_eq!(
             leg["can"][TASKS],
@@ -476,6 +547,18 @@ mod tests {
         assert!(
             web["can"]["canvas_root"].is_object(),
             "the stock lines stay: {web}"
+        );
+        // the cap of the page's line on the leads' terminals (#540): beside what `web` holds
+        // there already, and no line of the coding CLI's leg
+        let mut makes = web["can"][DEFAULT_ROOT_ID]["create"].clone();
+        let terminals = makes["what"]
+            .as_object_mut()
+            .unwrap()
+            .remove("exec_bridge.tools");
+        assert_eq!(terminals, Some(json!({})), "{web}");
+        assert_eq!(
+            makes,
+            disk_record(dir.path(), "mcp")["can"][DEFAULT_ROOT_ID]["create"]
         );
         // no second seed
         assert!(!seed(dir.path()).unwrap());
@@ -713,6 +796,8 @@ mod tests {
     /// The page leg is the stock `canvas_ws`: its stock lines stay and the team adds its lines on the
     /// lead (whose tree holds every chat it creates and the agents a lead makes under itself) and on
     /// the lead's tools beside it: each `reflect`, `watch` and the verbs its view calls (#1125).
+    /// On the leads' terminals alone (#540) it holds the terminal's own verbs, by a create line that
+    /// names no field.
     /// Nothing else and never `*` from the team. The seed checks that the stock `web` above it holds the cap.
     #[test]
     fn the_seeded_page_leg_holds_exactly_its_stock_and_team_lines() {
@@ -720,7 +805,8 @@ mod tests {
         seed(dir.path()).unwrap();
         let can = disk_record(dir.path(), WS_ID)["can"].clone();
         let mut want = stock_leg();
-        want.insert(LEAD.to_string(), json!({"call": ["reflect", "watch", "history", "rows", "status", "send", "stop", "context_clear", "inquiries", "set"]}));
+        want.insert(LEAD.to_string(), json!({"call": ["reflect", "watch", "history", "rows", "status", "send", "stop", "context_clear", "inquiries", "set"],
+            "create": {"who": ["exec_bridge_*"], "what": {"exec_bridge.tools": {}}}}));
         want.insert(
             TASKS.to_string(),
             json!({"call": ["reflect", "watch", "list", "get"]}),
@@ -898,6 +984,82 @@ mod tests {
         .await;
         assert!(page.get("error").is_some(), "{page}");
         assert_eq!(read().await["fields"]["api_key"], "k2");
+        k.stop().await;
+    }
+
+    /// Team #540: the person opens a lead's terminal in the page and types into it. The page's leg
+    /// holds every verb the terminal's view calls on the terminal a lead made, wherever the lead
+    /// stands, none of the running ones on the worker's exec or the stock `exec`, and makes no
+    /// terminal itself.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_page_leg_drives_a_leads_terminal_and_no_other_exec() {
+        let dir = tempfile::TempDir::new().unwrap();
+        assert!(seed(dir.path()).unwrap());
+        let k = boot_at(dir.path(), Seed::Team, &[], None).await;
+        let made = |parent: &'static str, id: &'static str, bundle: &'static str| {
+            let p = json!({"type": "create_agent", "parent_id": parent, "id": id,
+                "handler_module": bundle});
+            as_caller(&k, BUNDLES, DEFAULT_ROOT_ID, p)
+        };
+        for (parent, id, bundle) in [
+            (LEAD, "lead_two", "lead"),
+            (LEAD, "exec_bridge_aaaaaa", "exec_bridge.tools"),
+            ("lead_two", "exec_bridge_bbbbbb", "exec_bridge.tools"),
+        ] {
+            let r = made(parent, id, bundle).await;
+            assert_eq!(r["id"], id, "{r}");
+        }
+        let may = |verb: &str, target: &str| {
+            k.may_call(&AgentId::from(WS_ID), verb, &AgentId::from(target))
+        };
+        for verb in [
+            "reflect",
+            "watch",
+            "status",
+            "start",
+            "output",
+            "write",
+            "ack",
+            "resize",
+            "paste_image",
+        ] {
+            for terminal in ["exec_bridge_aaaaaa", "exec_bridge_bbbbbb"] {
+                assert!(may(verb, terminal), "{terminal} {verb}");
+            }
+        }
+        for verb in ["run", "start", "write", "output"] {
+            for exec in [WORKER_EXEC, "exec"] {
+                assert!(!may(verb, exec), "{exec} {verb}");
+            }
+        }
+        // the person types into it: the page's leg starts the shell and writes to it
+        let fields = json!({"type": "update_agent", "id": "exec_bridge_aaaaaa", "cwd": "work",
+            "shell": "login", "env": {"SHELL": "/bin/sh"}});
+        let set = fantastic_kernel::test_support::send_settled(
+            &k,
+            vec![fantastic_kernel::Item::new(DEFAULT_ROOT_ID, fields)],
+        )
+        .await
+        .remove(0)
+        .result;
+        assert!(set.get("error").is_none(), "{set}");
+        let on = json!({"type": "start", "pty": {"cols": 80, "rows": 24}});
+        let on = as_caller(&k, WS_ID, "exec_bridge_aaaaaa", on).await;
+        let typed = json!({"type": "write", "job_id": on["job_id"], "data": "exit\n"});
+        let typed = as_caller(&k, WS_ID, "exec_bridge_aaaaaa", typed).await;
+        assert!(typed["written"].is_number(), "{on}: {typed}");
+        // a create line on no field is no way to a shell of the page's own
+        let r = as_caller(
+            &k,
+            WS_ID,
+            DEFAULT_ROOT_ID,
+            json!({"type": "create_agent", "parent_id": LEAD,
+            "id": "exec_bridge_cccccc", "handler_module": "exec_bridge.tools",
+            "cwd": "/", "inherit_env": ["*"], "shell": "login"}),
+        )
+        .await;
+        assert!(r.get("error").is_some(), "{r}");
+        assert!(!k.exists("exec_bridge_cccccc"));
         k.stop().await;
     }
 

@@ -1,0 +1,9 @@
+[
+ {"calls": [{"target": "bundles", "type": "create", "args": {"bundle": "exec_bridge.tools", "name": "shell", "fields": {"cwd": "work", "inherit_env": ["*"], "shell": "login"}}}]},
+ {"calls": [{"target": "{{minted:1}}", "type": "start", "args": {"pty": {"cols": 100, "rows": 24}}}]},
+ {"calls": [{"target": "{{minted:1}}", "type": "write", "args": {"job_id": "{{job}}", "data": "echo LEAD-$((40+2))\n"}}]},
+ {"calls": [{"name": "done"}]},
+
+ {"on_message": true, "calls": [{"target": "{{minted:1}}", "type": "tail", "args": {"job_id": "{{job}}", "lines": 40}}]},
+ {"calls": [{"name": "done"}]}
+]
