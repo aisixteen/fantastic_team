@@ -494,6 +494,60 @@ mod tests {
         kernel.stop().await;
     }
 
+    /// THE TEAM NOTICE on the shipped team (team #539): a lead that makes a worker through the
+    /// registry and deletes it is told nothing; the worker gets its own notice; a worker made or
+    /// deleted under the lead by somebody else is named to the lead.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_lead_is_told_what_others_changed_in_its_team_and_not_what_it_did() {
+        let _turn = REAL_LEAD.lock().await;
+        // no pass runs: nothing answers at the endpoint
+        let (_dir, kernel, _) = build(Some("http://127.0.0.1:9/v1/messages")).await;
+        let mut heard = crate::team_notice::tests::Heard::listen(&kernel);
+        let made = create_done(
+            &kernel,
+            fantastic_kernel::test_support::as_agent(
+                LEAD,
+                ask(
+                    &kernel,
+                    BUNDLES,
+                    json!({"type": "create", "bundle": "worker"}),
+                ),
+            ),
+        )
+        .await;
+        let own = made["id"]
+            .as_str()
+            .unwrap_or_else(|| panic!("{made}"))
+            .to_string();
+        heard.until(|h| h.told(&own)).await;
+        let text = heard.texts(&own).concat();
+        assert!(text.contains("Report to your parent"), "{text}");
+        let rm = json!({"type": "delete_agent", "id": own});
+        let gone = fantastic_kernel::test_support::as_agent(LEAD, ask(&kernel, ROOT_ID, rm)).await;
+        assert!(gone.get("error").is_none(), "{gone}");
+        // somebody else's change comes after both: a notice of the lead's own two would be there
+        // by the time this one is
+        let mk = json!({"type": "create_agent", "id": "theirs", "parent_id": LEAD, "handler_module": "worker", "provider_id": PROV});
+        let made = ask(&kernel, ROOT_ID, mk).await;
+        assert!(made.get("error").is_none(), "{made}");
+        heard
+            .until(|h| h.texts(LEAD).iter().any(|t| t.contains("theirs")))
+            .await;
+        let told = heard.texts(LEAD);
+        assert!(told.iter().all(|t| !t.contains(&own)), "{own}: {told:?}");
+        assert_eq!(told.len(), 1, "{told:?}");
+        assert!(told[0].contains("Added: `theirs` (worker)."), "{told:?}");
+        assert!(!told[0].contains("Report to your parent"), "{told:?}");
+        let rm = json!({"type": "delete_agent", "id": "theirs"});
+        let gone = ask(&kernel, ROOT_ID, rm).await;
+        assert!(gone.get("error").is_none(), "{gone}");
+        heard.until(|h| h.texts(LEAD).len() > 1).await;
+        let told = heard.texts(LEAD);
+        assert_eq!(told.len(), 2, "{told:?}");
+        assert!(told[1].contains("Removed: `theirs` (worker)."), "{told:?}");
+        kernel.stop().await;
+    }
+
     /// A created child tells its parent with a plain `send` (team#247): its `can` holds
     /// `$parent: {call: [send]}`, the gate admits it, and the message starts the AI parent's
     /// pass (the app's real lead, its model scripted on 127.0.0.1). The create is the lead's

@@ -58,6 +58,7 @@
 #![deny(missing_docs)]
 
 pub mod cards;
+pub mod makes;
 pub mod record;
 pub mod verbs;
 
@@ -66,6 +67,7 @@ use fantastic_bundle::quote_str;
 use fantastic_kernel::bundle::{BundleError, Handler, Reply};
 use fantastic_kernel::refusal;
 use fantastic_kernel::{current_origin, AgentId, Item, Kernel, Outcome, SubscriberToken};
+use makes::Makes;
 use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -428,7 +430,7 @@ where
             let (k, reg) = (Arc::clone(kernel), reg.clone());
             let end = move |result: Value| async move { finish(&k, &reg, asker, result).await };
             let src = (c.from.agent, c.from.at);
-            return create_from(kernel, bundle, (lines, picked), src, end).await;
+            return create_from(kernel, bundle, (lines, picked), src, caller, end).await;
         }
         verbs::Create::Fresh(f) => f,
     };
@@ -530,11 +532,15 @@ where
     let mut ev = started;
     ev["type"] = json!(AGENT_STARTED);
     kernel.emit(reg, ev).await;
-    // THE REGISTRY MAKES IT, as itself: its create line and its lines are the ones judged
+    // THE REGISTRY MAKES IT, as itself: its create line and its lines are the ones judged; who
+    // asked for it is kept while it is made (`makes`)
+    let makes = Makes::of(kernel);
+    makes.open(&child, caller);
     let k = Arc::clone(kernel);
     let reg = reg.clone();
     kernel
         .call_then(make, move |out| async move {
+            makes.close(&child);
             let made = out.result;
             // A REFUSED MAKE (#514): its refusal may carry the id of the agent that exists, and
             // that agent is not the registry's to write
@@ -1045,6 +1051,7 @@ async fn create_from<F, Fut>(
     bundle: String,
     (lines, picked): (Map<String, Value>, Vec<(String, Value)>),
     (src, at): (String, i64),
+    asker: Option<AgentId>,
     done: F,
 ) where
     F: FnOnce(Value) -> Fut + Send + 'static,
@@ -1056,12 +1063,18 @@ async fn create_from<F, Fut>(
         .resolve_target(src.as_str())
         .and_then(|a| a.parent_id.clone())
         .map_or_else(|| "kernel".to_string(), |p| p.as_str().to_string());
+    // the clone's id is minted here, as a fresh child's is, so who asked for it is known while it
+    // is made (`makes`)
+    let id = fantastic_kernel::lifecycle::mint_id(&bundle);
     let item = Item::new(
         AgentId::from(src.as_str()),
-        json!({"type": "subagent", "fork": true, "at": at, "parent_id": beside}),
+        json!({"type": "subagent", "id": id, "fork": true, "at": at, "parent_id": beside}),
     );
+    let makes = Makes::of(kernel);
+    makes.open(&id, asker);
     kernel
         .call_then(item, move |out| async move {
+            makes.close(&id);
             let out = out.result;
             if out.get("error").is_some() {
                 return done(out).await;
