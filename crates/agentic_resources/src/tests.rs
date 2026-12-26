@@ -1489,7 +1489,7 @@ async fn who_asked_is_known_while_a_child_is_made() {
     let (r, src) = fork_rig(&tmp, &["lead"], &[("writer.md", WRITER)]).await;
     let lead = r.callers[0].as_str();
     let makes = Makes::of(&r.kernel);
-    let seen: Arc<std::sync::Mutex<Vec<(String, Option<AgentId>)>>> = Arc::default();
+    let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
     let (keep, at) = (Arc::clone(&seen), Arc::clone(&makes));
     let _tap = r.kernel.add_state_subscriber(Arc::new(move |ev, _| {
         if ev["kind"] == "added" {
