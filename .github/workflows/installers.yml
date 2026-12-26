@@ -63,9 +63,6 @@ jobs:
             *) echo "::error::rustc is $(rustc -V), not the pin $pin"; exit 1 ;;
           esac
           rustup target add "$TARGET"
-      - name: zip (the canvas packer's; not on the Windows image)
-        if: runner.os == 'Windows'
-        run: choco install zip --no-progress -y
       - name: webview libraries (Linux)
         if: runner.os == 'Linux'
         run: |
