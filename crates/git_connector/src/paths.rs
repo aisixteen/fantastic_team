@@ -7,14 +7,18 @@ use std::path::{Component, Path, PathBuf};
 use serde_json::{json, Value};
 
 use crate::git;
-use crate::{bad, Cfg};
+use crate::{bad, text, Cfg};
 
 /// Refusal: the path is outside the workspace root.
 pub(crate) fn outside(verb: &str, path: &str, root: &Path) -> Value {
     bad(
-        format!(
-            "team_git {verb}: path `{path}` is outside the workspace root `{}`",
-            root.display()
+        text(
+            "outside",
+            &[
+                ("verb", verb),
+                ("path", path),
+                ("root", &root.display().to_string()),
+            ],
         ),
         "path",
         json!(path),
@@ -24,9 +28,13 @@ pub(crate) fn outside(verb: &str, path: &str, root: &Path) -> Value {
 /// Refusal: the path is not a worktree of `repo_dir`.
 pub(crate) fn not_worktree(verb: &str, path: &str, repo_dir: &Path) -> Value {
     bad(
-        format!(
-            "team_git {verb}: `{path}` is not a worktree of `{}`",
-            repo_dir.display()
+        text(
+            "not_worktree",
+            &[
+                ("verb", verb),
+                ("path", path),
+                ("repo", &repo_dir.display().to_string()),
+            ],
         ),
         "path",
         json!(path),
@@ -88,9 +96,9 @@ pub(crate) fn inside_root(root: &Path, raw: &str, verb: &str) -> Result<PathBuf,
     } else {
         root.join(raw)
     };
-    let canon_root = canon(root).ok_or_else(|| {
-        json!({"error": format!("team_git: workspace_root `{}` does not exist", root.display())})
-    })?;
+    let canon_root = canon(root).ok_or_else(
+        || json!({"error": text("root_missing", &[("root", &root.display().to_string())])}),
+    )?;
     // Canonicalize the nearest existing ancestor, then re-join the missing tail.
     let mut existing = abs.clone();
     let mut tail: Vec<std::ffi::OsString> = Vec::new();

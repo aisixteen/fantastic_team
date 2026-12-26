@@ -45,13 +45,19 @@ pub const HANDLER_MODULE: &str = "team_git.tools";
 const NAME: &str = "team_git";
 /// What the bundle is for: its one short man text; how to call it is rendered from its
 /// declared verbs (`docs`, `reflect`).
-pub const MAN: &str = "git connector — worktrees, commits and pushes of work branches to one remote; never the default branch, never a force. One agent is one local clone and one remote (SSH, HTTPS or a local path); an HTTPS token is read from the credential store at each fetch and push and never leaves the agent.";
+pub const MAN: &str = include_str!("res/man.txt");
 
 /// The event a write that took emits on the connector's own id.
 pub const REPO_CHANGED: &str = "repo_changed";
 
-/// Refusal text: the record's remote carries a user or password.
-pub(crate) const URL_CREDS: &str = "team_git: the remote URL carries a user or password — remove it and name a credential store ref in credentials instead";
+/// The refusals of this crate, by key (#760): the model reads them.
+static REFUSAL_TEXTS: fantastic_kernel::texts::Texts =
+    fantastic_kernel::texts::Texts::new(include_str!("res/refusals.txt"));
+
+/// This crate's refusal text `key` with its parameters filled.
+pub(crate) fn text(key: &str, params: &[(&str, &str)]) -> String {
+    REFUSAL_TEXTS.render(key, params)
+}
 
 /// The git connector bundle.
 #[derive(Default)]
@@ -134,7 +140,7 @@ pub fn default_workspace_root(id: &str) -> PathBuf {
 pub fn cfg_of(kernel: &Kernel, id: &AgentId) -> Result<Cfg, Value> {
     let entry = kernel
         .resolve_target(id.as_str())
-        .ok_or_else(|| json!({"error": format!("team_git: no agent `{id}`")}))?;
+        .ok_or_else(|| json!({"error": text("no_agent", &[("id", id.as_str())])}))?;
     Ok(GitConnectorBundle::cfg(id.as_str(), &entry.record().meta))
 }
 
@@ -175,31 +181,31 @@ impl Handler for GitConnectorBundle {
         for key in ["repo_dir", "workspace_root"] {
             if let Some(s) = meta.get(key).and_then(|v| v.as_str()) {
                 if !std::path::Path::new(s).is_absolute() {
-                    return Some(format!("team_git: `{key}` must be an absolute path"));
+                    return Some(text("absolute_path", &[("key", key)]));
                 }
             }
         }
         if let Some(s) = meta.get("remote").and_then(|v| v.as_str()) {
             if s.is_empty() || s.starts_with('-') {
-                return Some("team_git: `remote` must be a remote name or a URL".into());
+                return Some(text("bad_remote", &[]));
             }
             let lower = s.to_ascii_lowercase();
             if lower.starts_with("http://") || lower.starts_with("https://") {
                 let rest = &s[s.find("//").unwrap() + 2..];
                 let authority = rest.split('/').next().unwrap_or("");
                 if authority.contains('@') {
-                    return Some(URL_CREDS.to_string());
+                    return Some(text("url_creds", &[]));
                 }
             }
         }
         if let Some(s) = meta.get("default_branch").and_then(|v| v.as_str()) {
             if s.is_empty() || s.starts_with('-') {
-                return Some("team_git: `default_branch` must be a branch name".into());
+                return Some(text("bad_default_branch", &[]));
             }
         }
         for key in ["username", "ssh_command"] {
             if meta.get(key).and_then(|v| v.as_str()) == Some("") {
-                return Some(format!("team_git: `{key}` must be a non-empty string"));
+                return Some(text("non_empty", &[("key", key)]));
             }
         }
         // Checked on the merged record: the record plus the write.
@@ -208,10 +214,7 @@ impl Handler for GitConnectorBundle {
                 || record.get(k).filter(|v| !v.is_null()).is_some()
         };
         if set("author_name") != set("author_email") {
-            return Some(
-                "team_git: `author_name` and `author_email` go together — set both or neither"
-                    .into(),
-            );
+            return Some(text("author_pair", &[]));
         }
         None
     }

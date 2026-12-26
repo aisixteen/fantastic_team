@@ -1,0 +1,125 @@
+@@ unreachable
+team_github {verb}: GitHub unreachable: {error}
+
+@@ not_json
+the answer is not JSON: {error}
+
+@@ answered
+team_github {verb}: GitHub answered {code} to {method} {path}: {message}
+
+@@ local_only
+no GitHub credential defined: local work only (set `GH_TOKEN`, or an app id + key)
+
+@@ credential
+team_github: credential `{cred}` in `{store}`: {what}
+
+@@ store_refused_read
+the store refused the read
+
+@@ key_not_pem
+`private_key` is neither PEM text nor a readable .pem file
+
+@@ both_modes
+holds `token` and app fields — keep one mode: `token` (personal) or `app_id` + `private_key` (app)
+
+@@ no_private_key
+has `app_id` but no `private_key` — app mode needs both
+
+@@ no_app_id
+has `private_key` but no `app_id` — app mode needs both
+
+@@ no_mode
+has no `token` (personal) and no `app_id` + `private_key` (app)
+
+@@ not_rsa
+private_key is not an RSA private key in PEM form
+
+@@ not_signed
+could not sign the JWT
+
+@@ no_installation
+team_github {verb}: no installation id for {repo}
+
+@@ no_token
+team_github {verb}: GitHub minted no token
+
+@@ bad_repos
+team_github: `repos` must be a non-empty list of "owner/name"
+
+@@ bad_api_url
+team_github: `api_url` must be an https URL (or http to 127.0.0.1, ::1 or localhost)
+
+@@ url_withheld
+[url withheld]
+
+@@ push_no_git
+team_github push: no `git` on the record — set `git: <id of a git agent>` on this github agent (update_agent); a push without a git agent has no credential path
+
+@@ push_not_git
+team_github push: `{git}` is not a git connector agent (team_git.tools)
+
+@@ push_not_https
+team_github push: the git agent's remote must be an https URL of a GitHub repository
+
+@@ push_other_host
+team_github push: the git agent's remote is on `{remote}`, not on `{host}` — a token is sent only to the GitHub that minted it
+
+@@ push_no_repo
+team_github push: the git agent's remote does not name a repository as owner/name
+
+@@ repo_not_listed
+team_github {verb}: `{repo}` is not in this connector's repos ({repos})
+
+@@ label_args
+team_github label: give `add` and/or `remove` — each a non-empty list of label names
+
+@@ draft_only
+team_github pr_create: pull requests are opened as drafts only — a person marks one ready
+
+@@ read_file_path
+team_github read_file: `path` must be relative, with no empty or `..` segments
+
+@@ not_base64
+team_github {verb}: `{path}` is not valid base64 in GitHub's answer
+
+@@ no_base64
+team_github {verb}: `{path}` has no base64 content (a directory or a link?)
+
+@@ not_utf8
+team_github {verb}: `{path}` is not UTF-8 text
+
+@@ base_branch
+team_github pr_create: `{branch}` is a base branch (the default branch, main or master) — open the pull request from a work branch
+
+@@ merge_not_open
+team_github merge: #{number} is {state}, not open
+
+@@ merge_other_base
+team_github merge: #{number} targets `{base}`, not the default branch `{default}`
+
+@@ merge_not_ready
+team_github merge: #{number} could not be marked ready: {errors}
+
+@@ merge_refused
+team_github merge: GitHub did not merge #{number}: {message}
+
+@@ no_message
+no message
+
+@@ edit_no_line
+team_github issue_edit: no line of #{number} matches `{old}`
+
+@@ edit_many_lines
+team_github issue_edit: {count} lines of #{number} match `{old}` — give a unique line
+
+@@ field_set_errors
+team_github project_field_set: {errors}
+
+@@ not_on_board
+team_github issue_create: #{number} was created but not added to the board: {errors}
+
+@@ state_is_pr
+team_github issue_state: #{number} is a pull request, not an issue
+
+@@ state_epic
+team_github issue_state: #{number} is labelled `epic`; only the maintainer closes it, on GitHub

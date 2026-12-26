@@ -16,11 +16,6 @@ use crate::api::Api;
 use crate::verbs::{self, Call};
 use crate::{app, bad, push, Cfg, MAN};
 
-const LABEL_TEXT: &str =
-    "team_github label: give `add` and/or `remove` — each a non-empty list of label names";
-const DRAFT_TEXT: &str =
-    "team_github pr_create: pull requests are opened as drafts only — a person marks one ready";
-
 /// Route one call to its handler, and log it for `reflect`. A logged call is then
 /// published on the connector's own id ([`crate::CALL_SERVED`] `{type, verb, target,
 /// result}`, the kernel's `emit`): every watcher of the connector re-reads its `reflect`
@@ -123,11 +118,7 @@ async fn read_file(id: &AgentId, kernel: &Arc<Kernel>, cfg: &Cfg, a: &verbs::Rea
     };
     let path = a.path.clone();
     if path.starts_with('/') || path.split('/').any(|seg| seg.is_empty() || seg == "..") {
-        return bad(
-            "team_github read_file: `path` must be relative, with no empty or `..` segments".into(),
-            "path",
-            json!(path),
-        );
+        return bad(crate::text("read_file_path", &[]), "path", json!(path));
     }
     let git_ref = a.r#ref.clone();
     let api = Api::new(cfg);
@@ -162,21 +153,23 @@ async fn read_file(id: &AgentId, kernel: &Arc<Kernel>, cfg: &Cfg, a: &verbs::Rea
                             .decode(cleaned.as_bytes())
                             .map_err(|_| {
                                 bad(
-                                    format!("team_github {V}: `{path}` is not valid base64 in GitHub's answer"),
+                                    crate::text("not_base64", &[("verb", V), ("path", &path)]),
                                     "path",
                                     json!(path),
                                 )
                             })?
                     }
-                    _ => return Err(bad(
-                        format!("team_github {V}: `{path}` has no base64 content (a directory or a link?)"),
-                        "path",
-                        json!(path),
-                    )),
+                    _ => {
+                        return Err(bad(
+                            crate::text("no_base64", &[("verb", V), ("path", &path)]),
+                            "path",
+                            json!(path),
+                        ))
+                    }
                 };
                 let text = String::from_utf8(bytes).map_err(|_| {
                     bad(
-                        format!("team_github {V}: `{path}` is not UTF-8 text"),
+                        crate::text("not_utf8", &[("verb", V), ("path", &path)]),
                         "path",
                         json!(path),
                     )
@@ -203,9 +196,13 @@ fn repo_arg(raw: &str, verb: &str, cfg: &Cfg) -> Result<String, Value> {
     match cfg.repos.iter().find(|r| r.eq_ignore_ascii_case(raw)) {
         Some(r) => Ok(r.clone()),
         None => Err(bad(
-            format!(
-                "team_github {verb}: `{raw}` is not in this connector's repos ({})",
-                cfg.repos.join(", ")
+            crate::text(
+                "repo_not_listed",
+                &[
+                    ("verb", verb),
+                    ("repo", raw),
+                    ("repos", &cfg.repos.join(", ")),
+                ],
             ),
             "repo",
             json!(raw),
@@ -246,7 +243,7 @@ fn finish(r: Result<Value, Value>, token: &str) -> Value {
 
 fn base_refusal(branch: &str) -> Value {
     bad(
-        format!("team_github pr_create: `{branch}` is a base branch (the default branch, main or master) — open the pull request from a work branch"),
+        crate::text("base_branch", &[("branch", branch)]),
         "branch",
         json!(branch),
     )
@@ -297,7 +294,7 @@ async fn whoami(cfg: &Cfg) -> Value {
 async fn pr_create(id: &AgentId, kernel: &Arc<Kernel>, cfg: &Cfg, a: &verbs::PrCreate) -> Value {
     const V: &str = "pr_create";
     if a.draft == Some(false) {
-        return bad(DRAFT_TEXT.into(), "draft", json!(false));
+        return bad(crate::text("draft_only", &[]), "draft", json!(false));
     }
     let branch = a.branch.as_str();
     if branch == "main" || branch == "master" {
@@ -595,7 +592,7 @@ async fn label(id: &AgentId, kernel: &Arc<Kernel>, cfg: &Cfg, a: &verbs::Label) 
     let number = a.number;
     let (add, remove) = (a.add.clone(), a.remove.clone());
     if add.is_none() && remove.is_none() {
-        return bad(LABEL_TEXT.into(), "add", json!(null));
+        return bad(crate::text("label_args", &[]), "add", json!(null));
     }
     let api = Api::new(cfg);
     let token = match app::token_for(id, kernel, cfg, &api, V, &repo).await {
@@ -812,7 +809,10 @@ async fn merge(id: &AgentId, kernel: &Arc<Kernel>, cfg: &Cfg, a: &verbs::Merge) 
         let state = pr["state"].as_str().unwrap_or("").to_string();
         if state != "open" && !merged(&pr) {
             return Err(bad(
-                format!("team_github merge: #{number} is {state}, not open"),
+                crate::text(
+                    "merge_not_open",
+                    &[("number", &number.to_string()), ("state", &state)],
+                ),
                 "state",
                 json!(state),
             ));
@@ -820,7 +820,14 @@ async fn merge(id: &AgentId, kernel: &Arc<Kernel>, cfg: &Cfg, a: &verbs::Merge) 
         let base = pr["base"]["ref"].as_str().unwrap_or("").to_string();
         if base != default {
             return Err(bad(
-                format!("team_github merge: #{number} targets `{base}`, not the default branch `{default}`"),
+                crate::text(
+                    "merge_other_base",
+                    &[
+                        ("number", &number.to_string()),
+                        ("base", &base),
+                        ("default", &default),
+                    ],
+                ),
                 "base",
                 json!(base),
             ));
@@ -864,7 +871,13 @@ async fn merge(id: &AgentId, kernel: &Arc<Kernel>, cfg: &Cfg, a: &verbs::Merge) 
                 .await)?;
             if reply["errors"].is_array() {
                 return Err(bad(
-                    format!("team_github merge: #{number} could not be marked ready: {}", reply["errors"]),
+                    crate::text(
+                        "merge_not_ready",
+                        &[
+                            ("number", &number.to_string()),
+                            ("errors", &reply["errors"].to_string()),
+                        ],
+                    ),
                     "number",
                     json!(number),
                 ));
@@ -881,10 +894,12 @@ async fn merge(id: &AgentId, kernel: &Arc<Kernel>, cfg: &Cfg, a: &verbs::Merge) 
             )
             .await)?;
         if made["merged"].as_bool() != Some(true) {
+            let none = crate::text("no_message", &[]);
+            let message = made["message"].as_str().unwrap_or(&none);
             return Err(bad(
-                format!(
-                    "team_github merge: GitHub did not merge #{number}: {}",
-                    made["message"].as_str().unwrap_or("no message")
+                crate::text(
+                    "merge_refused",
+                    &[("number", &number.to_string()), ("message", message)],
                 ),
                 "number",
                 json!(number),
@@ -1133,16 +1148,23 @@ async fn issue_edit(id: &AgentId, kernel: &Arc<Kernel>, cfg: &Cfg, a: &verbs::Is
             .collect();
         if hits.is_empty() {
             return Err(bad(
-                format!("team_github issue_edit: no line of #{number} matches `{old}`"),
+                crate::text(
+                    "edit_no_line",
+                    &[("number", &number.to_string()), ("old", &old)],
+                ),
                 "old",
                 json!(old),
             ));
         }
         if hits.len() > 1 {
             return Err(bad(
-                format!(
-                    "team_github issue_edit: {} lines of #{number} match `{old}` — give a unique line",
-                    hits.len()
+                crate::text(
+                    "edit_many_lines",
+                    &[
+                        ("count", &hits.len().to_string()),
+                        ("number", &number.to_string()),
+                        ("old", &old),
+                    ],
                 ),
                 "old",
                 json!(old),
@@ -1206,7 +1228,10 @@ async fn project_field_set(
         // GraphQL reports failures inside a 200 reply.
         if reply["errors"].is_array() {
             return Err(bad(
-                format!("team_github project_field_set: {}", reply["errors"]),
+                crate::text(
+                    "field_set_errors",
+                    &[("errors", &reply["errors"].to_string())],
+                ),
                 "field",
                 json!(field),
             ));
@@ -1294,9 +1319,12 @@ async fn issue_create(
             // GraphQL reports failures inside a 200 reply.
             if reply["errors"].is_array() {
                 return Err(bad(
-                    format!(
-                        "team_github issue_create: #{number} was created but not added to the board: {}",
-                        reply["errors"]
+                    crate::text(
+                        "not_on_board",
+                        &[
+                            ("number", &number.to_string()),
+                            ("errors", &reply["errors"].to_string()),
+                        ],
                     ),
                     "project",
                     json!(proj),
@@ -1348,7 +1376,7 @@ async fn issue_state(
             .await)?;
         if issue.get("pull_request").is_some() {
             return Err(bad(
-                format!("team_github issue_state: #{number} is a pull request, not an issue"),
+                crate::text("state_is_pr", &[("number", &number.to_string())]),
                 "number",
                 json!(number),
             ));
@@ -1358,7 +1386,7 @@ async fn issue_state(
             .any(|l| l.eq_ignore_ascii_case("epic"));
         if state == "closed" && epic {
             return Err(bad(
-                format!("team_github issue_state: #{number} is labelled `epic`; only the maintainer closes it, on GitHub"),
+                crate::text("state_epic", &[("number", &number.to_string())]),
                 "number",
                 json!(number),
             ));

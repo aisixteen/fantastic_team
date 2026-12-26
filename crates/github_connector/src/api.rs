@@ -55,7 +55,10 @@ impl Api {
             (
                 0,
                 json!({
-                    "error": redact_all(&format!("team_github {verb}: GitHub unreachable: {e}"), &[bearer]),
+                    "error": redact_all(
+                        &crate::text("unreachable", &[("verb", verb), ("error", &e)]),
+                        &[bearer],
+                    ),
                     "transport": true,
                 }),
             )
@@ -81,7 +84,8 @@ impl Api {
         let text = resp.text().await.map_err(|e| e.to_string());
         let parsed = text.and_then(|t| match t.trim() {
             "" => Ok(Value::Null),
-            t => serde_json::from_str(t).map_err(|e| format!("the answer is not JSON: {e}")),
+            t => serde_json::from_str(t)
+                .map_err(|e| crate::text("not_json", &[("error", &e.to_string())])),
         });
         // a success cut off in the middle is no empty answer: nothing is known of what GitHub did
         if status.is_success() {
@@ -100,7 +104,16 @@ impl Api {
             code,
             json!({
                 "error": redact_all(
-                    &format!("team_github {verb}: GitHub answered {code} to {method} {path}: {message}"),
+                    &crate::text(
+                        "answered",
+                        &[
+                            ("verb", verb),
+                            ("code", &code.to_string()),
+                            ("method", method.as_str()),
+                            ("path", path),
+                            ("message", &message),
+                        ],
+                    ),
                     &[bearer],
                 ),
                 "status": code,

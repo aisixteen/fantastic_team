@@ -1,0 +1,1 @@
+git connector — worktrees, commits and pushes of work branches to one remote; never the default branch, never a force. One agent is one local clone and one remote (SSH, HTTPS or a local path); an HTTPS token is read from the credential store at each fetch and push and never leaves the agent.
