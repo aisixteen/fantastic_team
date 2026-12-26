@@ -1,0 +1,17 @@
+@@ node
+{id}: {state} · {task} · {seconds}s on task
+
+@@ rollup
+{id}: {count} agents ({states})
+
+@@ rollup_state
+{count} {state}
+
+@@ heartbeat
+heartbeat: {idle} idle, {queued} queued
+
+@@ wake
+wake: you hold {task}, continue
+
+@@ load
+load: busy {busy} idle {idle} · held {held} done {done} blocked {blocked} queued {queued}

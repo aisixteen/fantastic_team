@@ -69,7 +69,7 @@ pub const HANDLER_MODULE: &str = "team_cadencer.tools";
 const NAME: &str = "team_cadencer";
 /// What the bundle is for: its one short man text; how to call it is rendered from its
 /// declared verbs (`docs`, `reflect`).
-const MAN: &str = "The cadencer: on a cadence each lead gets a short digest of the level directly below it (changes since the last digest, a heartbeat while work waits), built from the tree a tick gives or from the created tree (the root's reflect).";
+const MAN: &str = include_str!("cadencer/res/man.txt");
 
 pub mod record;
 pub mod verbs;
@@ -82,6 +82,9 @@ const VIEW_MODEL: &str = include_str!("cadencer/view_vm.js");
 
 /// The question every beat asks an idle lead.
 const CHECK: &str = include_str!("cadencer/res/check.txt");
+/// The lines of a digest, by key (#760): the model reads them.
+pub(crate) static DIGEST_TEXTS: fantastic_kernel::texts::Texts =
+    fantastic_kernel::texts::Texts::new(include_str!("cadencer/res/digest.txt"));
 
 /// The event a `set` or `configure` that took emits on the cadencer's own id.
 pub const SETTINGS_CHANGED: &str = "settings_changed";
@@ -214,9 +217,14 @@ fn tree_changed(now: &[Node], prev: &[Node]) -> bool {
 }
 
 fn node_line(n: &Node) -> String {
-    format!(
-        "{}: {} · {} · {}s on task",
-        n.id, n.state, n.task, n.time_on_task_s
+    DIGEST_TEXTS.render(
+        "node",
+        &[
+            ("id", &n.id),
+            ("state", &n.state),
+            ("task", &n.task),
+            ("seconds", &n.time_on_task_s.to_string()),
+        ],
     )
 }
 
@@ -227,10 +235,19 @@ fn rollup_line(id: &str, group: &[&Node]) -> String {
     }
     let states = by
         .iter()
-        .map(|(k, v)| format!("{v} {k}"))
+        .map(|(k, v)| {
+            DIGEST_TEXTS.render("rollup_state", &[("count", &v.to_string()), ("state", *k)])
+        })
         .collect::<Vec<_>>()
         .join(", ");
-    format!("{id}: {} agents ({states})", group.len())
+    DIGEST_TEXTS.render(
+        "rollup",
+        &[
+            ("id", id),
+            ("count", &group.len().to_string()),
+            ("states", &states),
+        ],
+    )
 }
 
 /// Build the digests for one tick. A line goes out when its branch changed
@@ -334,7 +351,10 @@ fn heartbeat(
                 lead.id.clone(),
                 Digest {
                     to,
-                    lines: vec![format!("heartbeat: {idle} idle, {queued} queued")],
+                    lines: vec![DIGEST_TEXTS.render(
+                        "heartbeat",
+                        &[("idle", &idle.to_string()), ("queued", &queued.to_string())],
+                    )],
                 },
             ));
         }
@@ -350,7 +370,7 @@ fn wake_key(id: &str) -> String {
 
 /// The wake line of an agent that holds `task`.
 fn wake_line(task: &str) -> String {
-    format!("wake: you hold {task}, continue")
+    DIGEST_TEXTS.render("wake", &[("task", task)])
 }
 
 /// THE WAKES (see the module text): who gets a wake line this beat. `fresh` is the first
@@ -1241,6 +1261,29 @@ mod tests {
                 "s: 2 agents (2 idle)",
                 "load: busy 1 idle 1 · held 1 done 0 blocked 0 queued 0",
             ]
+        );
+    }
+
+    /// The lines of a digest are the resource file's (#760) and read as they did when the code
+    /// built them: a member, a rollup that counts each state, the heartbeat, the wake, the load.
+    #[test]
+    fn the_digest_lines_read_as_before_from_their_resource_file() {
+        let mut t = two_by_three();
+        t[3].state = "idle".into();
+        t[3].task = String::new();
+        t[3].time_on_task_s = 0;
+        t[4].task = "T7".into();
+        t[4].time_on_task_s = 12;
+        assert_eq!(node_line(&t[4]), "A2: busy · T7 · 12s on task");
+        assert_eq!(node_line(&t[3]), "A1: idle ·  · 0s on task");
+        let group: Vec<&Node> = t.iter().filter(|n| n.id.starts_with('A')).collect();
+        assert_eq!(rollup_line("A", &group), "A: 4 agents (3 busy, 1 idle)");
+        assert_eq!(wake_line("T7"), "wake: you hold T7, continue");
+        let load = json!({"workers": {"busy": 3, "idle": 1},
+            "tasks": {"held": 2, "done": 5, "blocked": 1, "queued": 4}});
+        assert_eq!(
+            cadence_feed::load_line(&load).as_deref(),
+            Some("load: busy 3 idle 1 · held 2 done 5 blocked 1 queued 4")
         );
     }
 
