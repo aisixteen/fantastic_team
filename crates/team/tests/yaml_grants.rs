@@ -174,6 +174,7 @@ fn assert_the_declared_lines(site: &Site) {
             "stop",
             "context_clear",
             "context_fold",
+            "unembed",
             "inquiries",
             "set"
         ])

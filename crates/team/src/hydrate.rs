@@ -526,7 +526,7 @@ mod tests {
         let leg = disk_record(dir.path(), WS_ID);
         assert_eq!(
             leg["can"][LEAD],
-            json!({"call": ["reflect", "watch", "history", "rows", "status", "send", "stop", "context_clear", "context_fold", "inquiries", "set"],
+            json!({"call": ["reflect", "watch", "history", "rows", "status", "send", "stop", "context_clear", "context_fold", "unembed", "inquiries", "set"],
                 "create": {"who": ["exec_bridge_*", "scheduler_*"], "what": {"exec_bridge.tools": {}, "scheduler.tools": {}}}})
         );
         assert_eq!(
@@ -835,7 +835,7 @@ mod tests {
         seed(dir.path()).unwrap();
         let can = disk_record(dir.path(), WS_ID)["can"].clone();
         let mut want = stock_leg();
-        want.insert(LEAD.to_string(), json!({"call": ["reflect", "watch", "history", "rows", "status", "send", "stop", "context_clear", "context_fold", "inquiries", "set"],
+        want.insert(LEAD.to_string(), json!({"call": ["reflect", "watch", "history", "rows", "status", "send", "stop", "context_clear", "context_fold", "unembed", "inquiries", "set"],
             "create": {"who": ["exec_bridge_*", "scheduler_*"], "what": {"exec_bridge.tools": {}, "scheduler.tools": {}}}}));
         want.insert(
             TASKS.to_string(),
