@@ -1,0 +1,9 @@
+id: scheduled_job_buttons
+group: ui
+title: 'a scheduled job under the lead, opened from the agent list in a real Chrome, is listed in its scheduler''s view and is paused, resumed and deleted there with its buttons; Delete asks first'
+runner: probe.rs
+runtimes: [rust]
+costs: free
+timeout: 240
+plug: scripted
+hard_stop_minutes: 6
