@@ -17,7 +17,7 @@ fn holds_memory(a: &Value) -> bool {
 }
 
 async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
-    cli::boot(t, Boot { cards: true }).await?;
+    cli::boot(t).await?;
     let lead = t.lead.clone();
     let live = t.team().agents().await;
     let stores: Vec<&String> = live.iter().filter(|(i, a)| a["handler_module"] == "sqlite_store.tools" && *i != "kernel_memory").map(|(i, _)| i).collect();

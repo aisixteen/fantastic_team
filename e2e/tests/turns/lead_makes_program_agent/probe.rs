@@ -53,7 +53,7 @@ fn asked_lines(rows: &[Value]) -> bool {
 }
 
 async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
-    cli::boot(t, Boot { cards: true }).await?;
+    cli::boot(t).await?;
     let tok = token();
     let digest: String = Sha256::digest(tok.as_bytes()).iter().map(|b| format!("{b:02x}")).collect();
     let task = format!(

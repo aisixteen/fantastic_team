@@ -24,7 +24,7 @@ fn pushed(bare: &Path) -> Vec<String> {
 async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     let bare = t.run_dir.join("forge").join("acme").join("widgets.git");
     let main_before = git(&["rev-parse", "main"], &bare);
-    cli::boot(t, Boot::default()).await?;
+    cli::boot(t).await?;
     let pulled = t.team().send("tasks", json!({"type": "pull"})).await;
     v.check("the registry took the issue", pulled["result"]["created"] == json!(["acme/widgets#1"]), pulled.to_string());
     let mut w = gpu::Lead::new(LEAD);

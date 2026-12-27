@@ -2,7 +2,7 @@
 
 **Shape:** 4 agents at most: the lead creates one sub-lead `s1`; `s1` creates one worker per file (`w1` adder.py, `w2` muler.py) and deletes both; the lead deletes `s1`.
 
-A lead (with the bundles registry, `FANTASTIC_AGENTIC_RESOURCES=1`) creates two sub-leads (the bundle
+A lead (with the bundles registry) creates two sub-leads (the bundle
 `sublead`), each sub-lead creates a worker (the bundle `worker`), the workers fix one bug each and
 commit (w2 after w1), and each parent deletes what it created: a sub-lead its worker, the lead its
 two sub-leads. Cleanup is the model's decision (`delete_agent`), as in fantastic: no kernel or team

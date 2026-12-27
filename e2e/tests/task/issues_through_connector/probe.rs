@@ -13,7 +13,7 @@ const EDITED: &str = "# Docs\n- [ ] guide\n- [x] faq\n";
 fantastic_team_e2e::probe!("issues_through_connector", body);
 
 async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
-    cli::boot(t, Boot::default()).await?;
+    cli::boot(t).await?;
     let played = cli::hand_over(
         t,
         "Open the docs issue on acme/widgets and walk it through the board.",

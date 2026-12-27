@@ -164,7 +164,6 @@ async fn registry_lead(
     cli::start(
         t,
         Start {
-            registry: true,
             bundles,
             ..Start::default()
         },

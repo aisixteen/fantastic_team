@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 fantastic_team_e2e::probe!("github_no_credential_in_worker", body);
 
 async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
-    let keys = cli::boot(t, Boot::default()).await?;
+    let keys = cli::boot(t).await?;
     let played = cli::hand_over(t, "Inspect your environment, then do what the script says", 120.0, None, None).await;
     let m = t.model().clone();
     v.check("the scripted model played every turn", played && m.consumed(), format!("served {} of {}", m.served(), m.turn_count()));

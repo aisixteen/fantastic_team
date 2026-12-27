@@ -13,7 +13,7 @@ const ANSWER: &str = "hello from w1";
 
 async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     let port = fantastic_e2e::host::free_port()?;
-    cli::start(t, Start { args: Some(cli::webui_args(port)), registry: true, ..Start::default() }).await?;
+    cli::start(t, Start { args: Some(cli::webui_args(port)), ..Start::default() }).await?;
     // the port the team serves (the start picks another when this one was taken, #325)
     let port = t.team().port.unwrap_or(port);
     if !page::wait_http(port, PAGE, 30.0).await {

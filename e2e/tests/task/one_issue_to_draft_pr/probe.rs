@@ -23,7 +23,7 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     let work = t.run_dir.join("work");
     let bare = t.run_dir.join("forge").join("acme").join("widgets.git");
     let main_before = git(&["rev-parse", "main"], &bare);
-    cli::boot(t, Boot::default()).await?;
+    cli::boot(t).await?;
     let team = t.team();
     let pulled = team.send("tasks", json!({"type": "pull"})).await;
     v.check("the registry took the issue", pulled["result"]["created"] == json!(["acme/widgets#1"]), pulled.to_string());

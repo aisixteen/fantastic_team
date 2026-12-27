@@ -311,9 +311,7 @@ mod tests {
             "touch \"$EP\"\nwhile :; do sleep 0.05; done",
         )
         .await;
-        crate::cli::boot(&mut t, crate::cli::Boot::default())
-            .await
-            .unwrap();
+        crate::cli::boot(&mut t).await.unwrap();
         let watched = me.poller.lock().unwrap().is_some();
         me.stop();
         t.team_mut().kill().await;
@@ -337,9 +335,7 @@ mod tests {
             "mkdir -p .fantastic; echo \"pid: $$\" > .fantastic/lock.yaml; touch \"$EP\"\nwhile :; do sleep 0.05; done",
         )
         .await;
-        crate::cli::boot(&mut t, crate::cli::Boot::default())
-            .await
-            .unwrap();
+        crate::cli::boot(&mut t).await.unwrap();
         t.team_mut().stop().await;
         t.team_mut().start_headless().await.unwrap();
         let end = crate::now() + 30.0;

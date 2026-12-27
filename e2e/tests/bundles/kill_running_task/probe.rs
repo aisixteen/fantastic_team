@@ -21,7 +21,7 @@ fn on_disk(t: &TeamCtx, worker: &str) -> bool {
 }
 
 async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
-    cli::boot(t, Boot { cards: true }).await?;
+    cli::boot(t).await?;
     let pulled = t.team().send("tasks", json!({"type": "pull"})).await;
     v.check("the registry took the issue", pulled["result"]["created"] == json!([TASK]), pulled.to_string());
     let played = cli::hand_over(t, "Start a worker.", 120.0, None, Some(2)).await;

@@ -43,7 +43,7 @@ fn plant_lock(path: &Path) -> bool {
 }
 
 async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
-    cli::boot(t, Boot::default()).await?;
+    cli::boot(t).await?;
     let clone = t.run_dir.join("clone");
     let wt = t.run_dir.join("work").join("wt");
     let (one, half) = (wt.join("one"), wt.join("half"));

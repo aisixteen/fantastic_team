@@ -17,7 +17,7 @@ fn pushed(bare: &Path) -> Vec<String> {
 }
 
 async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
-    let keys = cli::boot(t, Boot::default()).await?;
+    let keys = cli::boot(t).await?;
     let bare = t.run_dir.join("forge").join("acme").join("widgets.git");
     t.team().send("tasks", json!({"type": "pull"})).await;
     let mut w = gpu::Lead::new(LEAD);

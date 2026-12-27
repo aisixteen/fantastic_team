@@ -13,7 +13,7 @@ fantastic_team_e2e::probe!("lead_creates_program_agent", body);
 
 async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     let port = fantastic_e2e::host::free_port()?;
-    cli::start(t, Start { registry: true, args: Some(cli::webui_args(port)), setup: Some("setup".into()), ..Start::default() }).await?;
+    cli::start(t, Start { args: Some(cli::webui_args(port)), setup: Some("setup".into()), ..Start::default() }).await?;
     // the page's view of the registry: its own stream, through the web host
     // the port the team serves (the start picks another when this one was taken, #325)
     let page = ws::collect(t.team().port.unwrap_or(port), "bundles");

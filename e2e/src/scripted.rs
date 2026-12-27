@@ -183,12 +183,6 @@ pub fn fill(v: &Value, vars: &Map<String, Value>) -> Value {
     }
 }
 
-fn halves(text: &str) -> [String; 2] {
-    let c: Vec<char> = text.chars().collect();
-    let mid = c.len() / 2;
-    [c[..mid].iter().collect(), c[mid..].iter().collect()]
-}
-
 fn sse(kind: &str, mut body: Map<String, Value>) -> String {
     let mut m = Map::new();
     m.insert("type".into(), json!(kind));
@@ -234,7 +228,7 @@ pub fn answer_frames(text: &str, thinking: Option<&str>) -> String {
             "content_block_start",
             obj(json!({"index": 0, "content_block": {"type": "thinking", "thinking": ""}})),
         );
-        for p in halves(th).iter().filter(|p| !p.is_empty()) {
+        for p in fantastic_e2e::mocks::halves(th) {
             out += &sse(
                 "content_block_delta",
                 obj(json!({"index": 0, "delta": {"type": "thinking_delta", "thinking": p}})),
@@ -248,7 +242,7 @@ pub fn answer_frames(text: &str, thinking: Option<&str>) -> String {
         obj(json!({"index": at, "content_block": {"type": "text", "text": ""}})),
     );
     out += &sse("ping", Map::new());
-    for p in halves(text).iter().filter(|p| !p.is_empty()) {
+    for p in fantastic_e2e::mocks::halves(text) {
         out += &sse(
             "content_block_delta",
             obj(json!({"index": at, "delta": {"type": "text_delta", "text": p}})),

@@ -19,7 +19,7 @@ fn of(body: &str, agent: &str) -> bool {
 }
 
 async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
-    cli::boot(t, Boot { cards: true }).await?;
+    cli::boot(t).await?;
     // THE TEAM, while the key is taken: a project lead with a worker on a task, and a second
     // project lead with no member, only its own scheduler (a tool) under it, on a task of its own
     let made = cli::create_project_lead(t).await?;

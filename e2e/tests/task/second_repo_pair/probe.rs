@@ -27,7 +27,7 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     let work = t.run_dir.join("work");
     let first = t.forge.bare();
     let first_main = git(&["rev-parse", "main"], &first);
-    cli::boot(t, Boot::default()).await?;
+    cli::boot(t).await?;
     // the person's part: the second repo on the forge, its clone and its worktrees folder in the
     // team's work folder (the git connector refuses a `workspace_root` that does not exist)
     let second = forge::make_bare(&t.forge.root, forge::SECOND_REPO)?;
