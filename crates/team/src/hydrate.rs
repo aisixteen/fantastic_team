@@ -1123,7 +1123,11 @@ mod tests {
                 assert!(may(verb, job), "{job} {verb}");
             }
             // `history` is a chat's verb too: the page's call line on the lead's tree names it
-            assert_eq!(may(verb, "job_coverage"), verb == "history", "job_coverage {verb}");
+            assert_eq!(
+                may(verb, "job_coverage"),
+                verb == "history",
+                "job_coverage {verb}"
+            );
         }
         for verb in ["list", "pause", "resume", "unschedule"] {
             assert!(!may(verb, "cadencer"), "cadencer {verb}");
@@ -1151,9 +1155,17 @@ mod tests {
         .await
         .remove(0)
         .result;
-        let sid = made["schedule_id"].as_str().unwrap_or_else(|| panic!("{made}")).to_string();
+        let sid = made["schedule_id"]
+            .as_str()
+            .unwrap_or_else(|| panic!("{made}"))
+            .to_string();
         let press = |verb: &'static str| {
-            as_caller(&k, WS_ID, "scheduler_aaaaaa", json!({"type": verb, "schedule_id": sid}))
+            as_caller(
+                &k,
+                WS_ID,
+                "scheduler_aaaaaa",
+                json!({"type": verb, "schedule_id": sid}),
+            )
         };
         let listed = || as_caller(&k, WS_ID, "scheduler_aaaaaa", json!({"type": "list"}));
         let r = press("pause").await;
@@ -1166,7 +1178,13 @@ mod tests {
         assert_eq!(r["removed"], json!(true), "{r}");
         assert_eq!(listed().await["schedules"], json!([]));
         // on a scheduler under another id the same call is refused
-        let no = as_caller(&k, WS_ID, "job_coverage", json!({"type": "pause", "schedule_id": sid})).await;
+        let no = as_caller(
+            &k,
+            WS_ID,
+            "job_coverage",
+            json!({"type": "pause", "schedule_id": sid}),
+        )
+        .await;
         assert!(no.get("error").is_some(), "{no}");
         k.stop().await;
     }

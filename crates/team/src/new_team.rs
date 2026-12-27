@@ -1243,7 +1243,11 @@ mod tests {
                 .count()
         };
         let first = count.clone();
-        until("the command printed: a message", Box::new(move |_| first() >= 1)).await;
+        until(
+            "the command printed: a message",
+            Box::new(move |_| first() >= 1),
+        )
+        .await;
         // the run's lock: the lead pauses the job's scheduler, and resumes it at the end
         let paused = as_caller(&kernel, LEAD, JOB, json!({"type": "pause"})).await;
         assert_eq!(paused["paused"], json!(true), "{paused}");
@@ -1251,10 +1255,18 @@ mod tests {
         tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
         let held = got();
         tokio::time::sleep(std::time::Duration::from_millis(2500)).await;
-        assert_eq!(got(), held, "paused: the command still prints, nothing is sent");
+        assert_eq!(
+            got(),
+            held,
+            "paused: the command still prints, nothing is sent"
+        );
         let resumed = as_caller(&kernel, LEAD, JOB, json!({"type": "resume"})).await;
         assert_eq!(resumed["resumed"], json!(true), "{resumed}");
-        until("resumed: a message again", Box::new(move |_| count() > held)).await;
+        until(
+            "resumed: a message again",
+            Box::new(move |_| count() > held),
+        )
+        .await;
         // the whole job goes by the command line too
         let gone = cli(ROOT_ID, json!({"type": "delete_agent", "id": JOB})).await;
         assert!(gone.get("error").is_none(), "{gone}");
