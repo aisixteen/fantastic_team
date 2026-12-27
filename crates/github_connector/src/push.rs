@@ -20,11 +20,7 @@ pub(crate) async fn push(
     a: &crate::verbs::Push,
 ) -> Value {
     let Some(git_id) = cfg.git.clone() else {
-        return bad(
-            "team_github push: no `git` on the record — set `git: <id of a git agent>` on this github agent (update_agent); a push without a git agent has no credential path".into(),
-            "git",
-            json!(null),
-        );
+        return bad(crate::text("push_no_git", &[]), "git", json!(null));
     };
     let git_id = AgentId::from(git_id.as_str());
     let is_git = kernel
@@ -33,7 +29,7 @@ pub(crate) async fn push(
         .unwrap_or(false);
     if !is_git {
         return bad(
-            format!("team_github push: `{git_id}` is not a git connector agent (team_git.tools)"),
+            crate::text("push_not_git", &[("git", git_id.as_str())]),
             "git",
             json!(git_id.to_string()),
         );
@@ -61,10 +57,9 @@ pub(crate) async fn push(
     };
     let not_https = || {
         bad(
-            "team_github push: the git agent's remote must be an https URL of a GitHub repository"
-                .into(),
+            crate::text("push_not_https", &[]),
             "remote",
-            json!("[url withheld]"),
+            json!(crate::text("url_withheld", &[])),
         )
     };
     let Ok(parsed) = Url::parse(&url) else {
@@ -90,11 +85,12 @@ pub(crate) async fn push(
     };
     if remote_host != git_host {
         return bad(
-            format!(
-                "team_github push: the git agent's remote is on `{remote_host}`, not on `{git_host}` — a token is sent only to the GitHub that minted it"
+            crate::text(
+                "push_other_host",
+                &[("remote", &remote_host), ("host", &git_host)],
             ),
             "remote",
-            json!("[url withheld]"),
+            json!(crate::text("url_withheld", &[])),
         );
     }
     let repo_path = parsed
@@ -104,10 +100,9 @@ pub(crate) async fn push(
         .to_string();
     if !valid_repo(&repo_path) {
         return bad(
-            "team_github push: the git agent's remote does not name a repository as owner/name"
-                .into(),
+            crate::text("push_no_repo", &[]),
             "remote",
-            json!("[url withheld]"),
+            json!(crate::text("url_withheld", &[])),
         );
     }
     let Some(repo) = cfg
@@ -117,9 +112,13 @@ pub(crate) async fn push(
         .cloned()
     else {
         return bad(
-            format!(
-                "team_github push: `{repo_path}` is not in this connector's repos ({})",
-                cfg.repos.join(", ")
+            crate::text(
+                "repo_not_listed",
+                &[
+                    ("verb", "push"),
+                    ("repo", &repo_path),
+                    ("repos", &cfg.repos.join(", ")),
+                ],
             ),
             "repo",
             json!(repo_path),
@@ -127,7 +126,11 @@ pub(crate) async fn push(
     };
     // a rewrite rule would send the push, checked above for this address, to another one
     if git::rewrites_url(&path, &url).await {
-        return bad(git::REWRITES.into(), "remote", json!("[url withheld]"));
+        return bad(
+            git::rewrites(),
+            "remote",
+            json!(crate::text("url_withheld", &[])),
+        );
     }
     let api = Api::new(cfg);
     let token = match app::token_for(id, kernel, cfg, &api, "push", &repo).await {

@@ -1,7 +1,6 @@
 # cli/lead_creates_two
 
-A lead with a bundles registry (`agentic_resources`, switched on by
-`FANTASTIC_AGENTIC_RESOURCES=1`) and the shipped `worker` card creates two workers.
+A lead with a bundles registry (`agentic_resources`) and the shipped `worker` card creates two workers.
 They solve the shared fixture, one bug each (`adder.py`, `muler.py`) with a commit apiece, and the
 lead deletes each with `delete_agent` as soon as it has reported (#264, lead-side: the registry frees nothing on its own).
 

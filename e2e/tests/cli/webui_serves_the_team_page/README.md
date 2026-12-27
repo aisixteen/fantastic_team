@@ -7,4 +7,5 @@ Asserts: `webui --port N canvas` and `canvas --port N webui` each exit 2 with "`
 `canvas` cannot run together" and write no state folder. `webui --port N` in an empty folder
 serves the page (`/canvas_page/file/index.html`, HTML, 200) and prints its address; the page's
 kernel is the team's own, reached on the folder's MCP channel and seeded with the lead, its tools
-and the web host; the team stops on SIGTERM and the port refuses connections after.
+and the web host; the team stops on SIGTERM and the port refuses connections after. A start on
+a port another process holds (#325) serves the page on a port picked anew.

@@ -48,7 +48,6 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
         t,
         Start {
             args: Some(cli::webui_args(port)),
-            registry: true,
             sub: Some("all/team".into()),
             ..Start::default()
         },

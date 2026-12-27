@@ -1,0 +1,1 @@
+github connector — a personal token or a GitHub App, bound by configuration: push via a git agent, draft pull requests, issues, comments, labels and PR status on allowlisted repos; local only without a credential.

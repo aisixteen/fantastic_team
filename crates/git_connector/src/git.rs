@@ -15,7 +15,7 @@ use serde_json::{json, Value};
 
 use crate::paths::{canon, inside_root, is_worktree_of, not_worktree};
 use crate::verbs::{Commit, DiffStat, Push, Status, WorktreeAdd, WorktreeRemove};
-use crate::{bad, Cfg, NAME, URL_CREDS};
+use crate::{bad, text, Cfg, NAME};
 
 /// A token read from the credential store. It has no `Debug`, `Display` or
 /// `Serialize`, so it cannot be printed by accident.
@@ -34,10 +34,11 @@ pub struct Auth {
 /// the child's environment only.
 pub(crate) const HELPER: &str = r#"credential.helper=!f() { test "$1" = get || exit 0; p=; h=; while IFS='=' read -r k v; do case "$k" in protocol) p=$v;; host) h=$v;; esac; done; test "$h" = "$TEAM_GIT_HOST" && test "$p" = "$TEAM_GIT_PROTO" || exit 0; echo "username=$TEAM_GIT_USERNAME"; echo "password=$TEAM_GIT_TOKEN"; }; f"#;
 
-const PLAIN_HTTP: &str = "team_git: credentials are sent only over https (or http to 127.0.0.1, ::1 or localhost) — refused";
-const FORCE: &str = "team_git push: a force push is never made — push a new branch name instead";
 /// Refusal text: a rewrite rule could send the request elsewhere.
-pub const REWRITES: &str = "git connector: the repository rewrites its remote URL (insteadOf), refusing to send credentials";
+#[must_use]
+pub fn rewrites() -> String {
+    text("rewrites", &[])
+}
 
 /// True when a `url.<x>.insteadOf` or `url.<x>.pushInsteadOf` rule in `dir`
 /// matches `url` as a prefix, so git could send the request elsewhere.
@@ -56,7 +57,6 @@ pub async fn rewrites_url(dir: &Path, url: &str) -> bool {
             .unwrap_or(false)
     })
 }
-const TRAILER: &str = "team_git commit: each trailer is one `Key: value` line";
 
 fn s(p: &Path) -> String {
     p.to_string_lossy().into_owned()
@@ -125,7 +125,7 @@ fn finish(r: Result<Value, Value>, auth: Option<&Auth>) -> Result<Value, Value> 
 fn dash(verb: &str, name: &str, value: &str) -> Result<(), Value> {
     if value.starts_with('-') {
         Err(bad(
-            format!("team_git {verb}: `{name}` must not start with `-`"),
+            text("dash", &[("verb", verb), ("name", name)]),
             name,
             json!(name),
         ))
@@ -213,18 +213,30 @@ pub async fn run(
     let out = match cfg.timeout_s {
         Some(s) => tokio::time::timeout(Duration::from_secs(s), cmd.output())
             .await
-            .map_err(|_| json!({"error": format!("team_git {verb}: git timed out after {s}s")}))?,
+            .map_err(|_| {
+                json!({"error": text("timed_out", &[("verb", verb), ("seconds", &s.to_string())])})
+            })?,
         None => cmd.output().await,
     }
-    .map_err(
-        |e| json!({"error": redact(&format!("team_git {verb}: could not run git: {e}"), auth)}),
-    )?;
+    .map_err(|e| {
+        json!({"error": redact(
+            &text("not_run", &[("verb", verb), ("error", &e.to_string())]),
+            auth,
+        )})
+    })?;
 
     if !out.status.success() {
         let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
         let code = out.status.code().unwrap_or(-1);
         return Err(json!({"error": redact(
-            &format!("team_git {verb}: git failed (exit {code}): {stderr}"),
+            &text(
+                "git_failed",
+                &[
+                    ("verb", verb),
+                    ("code", &code.to_string()),
+                    ("stderr", &stderr),
+                ],
+            ),
             auth,
         )}));
     }
@@ -305,9 +317,9 @@ pub(crate) async fn auth_for<F, Fut>(
     let authority = rest.split('/').next().unwrap_or("");
     if authority.contains('@') {
         return next(Err(bad(
-            URL_CREDS.to_string(),
+            text("url_creds", &[]),
             "remote",
-            json!("[url withheld]"),
+            json!(text("url_withheld", &[])),
         )))
         .await;
     }
@@ -318,9 +330,9 @@ pub(crate) async fn auth_for<F, Fut>(
     let loopback = matches!(host.as_str(), "127.0.0.1" | "[::1]" | "localhost");
     if scheme == "http" && !loopback {
         return next(Err(bad(
-            PLAIN_HTTP.to_string(),
+            text("plain_http", &[]),
             "remote",
-            json!("[url withheld]"),
+            json!(text("url_withheld", &[])),
         )))
         .await;
     }
@@ -364,7 +376,7 @@ async fn check_branch(cfg: &Cfg, verb: &str, branch: &str) -> Result<(), Value> 
     .map(|_| ())
     .map_err(|_| {
         bad(
-            format!("team_git {verb}: `{branch}` is not a valid branch name"),
+            text("bad_branch", &[("verb", verb), ("branch", branch)]),
             "branch",
             json!(branch),
         )
@@ -430,7 +442,13 @@ pub(crate) async fn worktree_add(cfg: &Cfg, a: &WorktreeAdd) -> Result<Value, Va
     dash(V, "base", base)?;
     if cfg.default_root {
         std::fs::create_dir_all(&cfg.workspace_root).map_err(|e| {
-            json!({"error": format!("team_git worktree_add: cannot make workspace_root `{}`: {e}", cfg.workspace_root.display())})
+            json!({"error": text(
+                "no_root",
+                &[
+                    ("root", &cfg.workspace_root.display().to_string()),
+                    ("error", &e.to_string()),
+                ],
+            )})
         })?;
     }
     let path = inside_root(&cfg.workspace_root, raw, V)?;
@@ -442,11 +460,7 @@ pub(crate) async fn worktree_add(cfg: &Cfg, a: &WorktreeAdd) -> Result<Value, Va
     let lock = Arc::clone(ADDS.lock().expect("adds poisoned").entry(repo).or_default());
     let _held = lock.lock().await;
     if path.exists() {
-        return Err(bad(
-            format!("team_git worktree_add: `{raw}` already exists"),
-            "path",
-            json!(raw),
-        ));
+        return Err(bad(text("exists", &[("path", raw)]), "path", json!(raw)));
     }
     repair(cfg).await;
     check_branch(cfg, V, branch).await?;
@@ -535,7 +549,8 @@ pub(crate) async fn commit(cfg: &Cfg, a: &Commit) -> Result<Value, Value> {
     let mut trailers: Vec<String> = Vec::new();
     for t in a.trailers.iter().flatten() {
         if !valid_trailer(t) {
-            return Err(bad(TRAILER.to_string(), "trailers", json!(TRAILER)));
+            let trailer = text("trailer", &[]);
+            return Err(bad(trailer.clone(), "trailers", json!(trailer)));
         }
         trailers.push(t.clone());
     }
@@ -545,7 +560,7 @@ pub(crate) async fn commit(cfg: &Cfg, a: &Commit) -> Result<Value, Value> {
     let st = run(cfg, &path, &[], &["status", "--porcelain"], None, V).await?;
     if st.trim().is_empty() {
         return Err(bad(
-            format!("team_git commit: nothing to commit in `{raw}`"),
+            text("nothing_to_commit", &[("path", raw)]),
             "path",
             json!(raw),
         ));
@@ -575,22 +590,22 @@ pub(crate) async fn commit(cfg: &Cfg, a: &Commit) -> Result<Value, Value> {
 pub async fn check_push(cfg: &Cfg, a: &Push) -> Result<(String, PathBuf), Value> {
     const V: &str = "push";
     if a.force == Some(true) {
-        return Err(bad(FORCE.to_string(), "force", json!(true)));
+        return Err(bad(text("force", &[]), "force", json!(true)));
     }
     let branch = a.branch.as_str();
     if branch.starts_with('+') {
-        return Err(bad(FORCE.to_string(), "force", json!(true)));
+        return Err(bad(text("force", &[]), "force", json!(true)));
     }
     if branch.starts_with("refs/") {
         return Err(bad(
-            format!("branch names are short names (no refs/ prefix): {branch}"),
+            text("short_names", &[("branch", branch)]),
             "branch",
             json!(branch),
         ));
     }
     if protected(cfg, branch) {
         return Err(bad(
-            format!("team_git push: `{branch}` is a protected branch (the default branch, main or master) — push a work branch instead"),
+            text("protected", &[("branch", branch)]),
             "branch",
             json!(branch),
         ));
@@ -618,7 +633,7 @@ where
         Err(e) => return done(e).await,
     };
     if rewrites_url(&path, &url).await {
-        return done(bad(REWRITES.to_string(), "remote", json!("[url withheld]"))).await;
+        return done(bad(rewrites(), "remote", json!(text("url_withheld", &[])))).await;
     }
     let c = cfg.clone();
     auth_for(&cfg, &url, id, kernel, move |auth| async move {
@@ -656,7 +671,7 @@ where
         Err(e) => return done(e).await,
     };
     if rewrites_url(&cfg.repo_dir, &url).await {
-        return done(bad(REWRITES.to_string(), "remote", json!("[url withheld]"))).await;
+        return done(bad(rewrites(), "remote", json!(text("url_withheld", &[])))).await;
     }
     let c = cfg.clone();
     auth_for(&cfg, &url, id, kernel, move |auth| async move {

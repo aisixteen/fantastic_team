@@ -12,15 +12,17 @@ const WINDOW_S: u64 = 3600;
 pub fn load_line(load: &Value) -> Option<String> {
     let tasks = load.get("tasks")?;
     let workers = &load["workers"];
-    let n = |v: &Value, k: &str| v[k].as_u64().unwrap_or(0);
-    Some(format!(
-        "load: busy {} idle {} · held {} done {} blocked {} queued {}",
-        n(workers, "busy"),
-        n(workers, "idle"),
-        n(tasks, "held"),
-        n(tasks, "done"),
-        n(tasks, "blocked"),
-        n(tasks, "queued"),
+    let n = |v: &Value, k: &str| v[k].as_u64().unwrap_or(0).to_string();
+    Some(crate::cadencer::DIGEST_TEXTS.render(
+        "load",
+        &[
+            ("busy", &n(workers, "busy")),
+            ("idle", &n(workers, "idle")),
+            ("held", &n(tasks, "held")),
+            ("done", &n(tasks, "done")),
+            ("blocked", &n(tasks, "blocked")),
+            ("queued", &n(tasks, "queued")),
+        ],
     ))
 }
 

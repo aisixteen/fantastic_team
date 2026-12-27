@@ -876,7 +876,7 @@ async fn an_undeclared_ref_is_local_only() {
     .await
     .remove(0)
     .result;
-    assert_eq!(r["error"], crate::app::LOCAL_ONLY, "{r}");
+    assert_eq!(r["error"], crate::app::local_only(), "{r}");
     assert_eq!(r["reason"], "not_found", "{r}");
     assert!(f.gh.received_requests().await.unwrap().is_empty());
 }
@@ -2228,4 +2228,21 @@ async fn a_later_remark_keeps_the_reviewers_verdict() {
             {"author": "cat", "state": "COMMENTED"}
         ])
     );
+}
+
+/// The crate's refusal texts load, every call names a key the file holds with exactly its
+/// parameters, and the file holds no key that no call names (#760).
+#[test]
+fn the_refusal_texts_match_their_calls() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let problems = fantastic_kernel::refusal::check::check_sources(&crate::REFUSAL_TEXTS, &root);
+    assert!(problems.is_empty(), "{problems:#?}");
+}
+
+/// No refusal prose stays inline in the crate's error calls (#760).
+#[test]
+fn no_refusal_prose_stays_in_the_code() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let problems = fantastic_kernel::refusal::check::inline_prose(&root);
+    assert!(problems.is_empty(), "{problems:#?}");
 }

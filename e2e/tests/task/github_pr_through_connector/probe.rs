@@ -9,7 +9,7 @@ const BRANCH: &str = "team/issue-1";
 fantastic_team_e2e::probe!("github_pr_through_connector", body);
 
 async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
-    cli::boot(t, Boot::default()).await?;
+    cli::boot(t).await?;
     let pulled = t.team().send("tasks", json!({"type": "pull"})).await;
     v.check("the registry took the issue", pulled["result"]["created"] == json!(["acme/widgets#1"]), pulled.to_string());
     let played = cli::hand_over(t, "Do the task acme/widgets#1: its instructions are issue 1 of acme/widgets, read it through github", 120.0, None, None).await;

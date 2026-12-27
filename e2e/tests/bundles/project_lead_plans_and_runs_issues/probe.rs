@@ -53,7 +53,7 @@ fn holds(a: &Value, tool: &str) -> bool {
 
 async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     t.forge.set_extra_issues(3);
-    cli::boot(t, Boot { cards: true }).await?;
+    cli::boot(t).await?;
     // the shipped lead runs on a card: how many run right after start is the baseline
     let at_start = t.team().runs_on(&[]).await.len();
     let made = cli::create_project_lead(t).await?;

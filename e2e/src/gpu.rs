@@ -487,7 +487,6 @@ pub async fn ssh_create_run(t: &mut TeamCtx, v: &mut V, name: &str) -> Result<()
     cli::start(
         t,
         cli::Start {
-            registry: true,
             bundles: cli::create_bundles(name),
             ..cli::Start::default()
         },

@@ -99,5 +99,23 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
             .await
             .is_err();
     v.check("the port refuses connections once it stopped", gone, "");
+    // #325: a port another process took before the team bound it: the start stops the team and
+    // starts it again on a port picked anew, and the page answers there
+    let held = std::net::TcpListener::bind(("127.0.0.1", 0))?;
+    let taken = held.local_addr()?.port();
+    let dir = t.run_dir.join("taken");
+    std::fs::create_dir_all(&dir)?;
+    let mut team = Team::new(&t.binary, &dir, &[]);
+    team.start(&["webui".to_string(), "--port".to_string(), taken.to_string()])
+        .await?;
+    let port = team.port.unwrap_or(taken);
+    let up = port != taken && page::wait_http(port, page::PAGE, 30.0).await;
+    v.check(
+        "a start on a port another process holds serves the page on a port picked anew",
+        up,
+        format!("held {taken}, the team serves {port}"),
+    );
+    team.stop().await;
+    drop(held);
     Ok(())
 }

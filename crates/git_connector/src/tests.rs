@@ -684,6 +684,8 @@ async fn a_lock_and_a_gone_worktree_left_by_a_killed_run_are_repaired_before_a_w
 async fn a_lock_made_after_boot_is_left_alone() {
     let f = fx(json!({}), None).await;
     f.call(json!({"type": "reflect"})).await;
+    // a file's time comes from the system's coarse clock, some milliseconds behind the boot's
+    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     let lock = f.repo.join(".git").join("index.lock");
     std::fs::write(&lock, "").unwrap();
     let _ = f
@@ -758,4 +760,21 @@ fn a_git_command_has_no_time_limit_unless_the_record_names_one() {
     };
     assert_eq!(limit(json!({})), None);
     assert_eq!(limit(json!({"timeout_s": 900})), Some(900));
+}
+
+/// The crate's refusal texts load, every call names a key the file holds with exactly its
+/// parameters, and the file holds no key that no call names (#760).
+#[test]
+fn the_refusal_texts_match_their_calls() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let problems = fantastic_kernel::refusal::check::check_sources(&crate::REFUSAL_TEXTS, &root);
+    assert!(problems.is_empty(), "{problems:#?}");
+}
+
+/// No refusal prose stays inline in the crate's error calls (#760).
+#[test]
+fn no_refusal_prose_stays_in_the_code() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let problems = fantastic_kernel::refusal::check::inline_prose(&root);
+    assert!(problems.is_empty(), "{problems:#?}");
 }

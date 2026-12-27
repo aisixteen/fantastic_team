@@ -12,7 +12,7 @@ fn newest(raw: &str) -> String {
 }
 
 async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
-    cli::boot(t, Boot::default()).await?;
+    cli::boot(t).await?;
     let played = cli::hand_over(t, "Drive a terminal, then do what the script says", 120.0, None, None).await;
     let m = t.model().clone();
     v.check("the scripted model played every turn", played && m.consumed(), format!("served {} of {}", m.served(), m.turn_count()));

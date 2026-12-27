@@ -18,3 +18,18 @@ you start no agent
 
 @@ hint_ask
 . An agent of another bundle is started by one whose rules name it: ask your parent when it is an agent, else the person, who adds it to `rules.create.{mine}` of {registry}
+
+@@ agent_not_found
+agent {agent} not found
+
+@@ bundle_not_found
+bundle {bundle} not found
+
+@@ field_not_set
+a record field the registry does not set itself
+
+@@ provider_missing
+provider (the provider agent the child completes through; a chat asker's is its own)
+
+@@ parent_in_tree
+you, or an agent in your tree

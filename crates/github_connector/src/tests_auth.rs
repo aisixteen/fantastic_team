@@ -7,7 +7,7 @@ use serde_json::{json, Value};
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-use crate::app::LOCAL_ONLY;
+use crate::app::local_only;
 use crate::tests::{
     basic_of, decode, forge, fx, fx_fields, mock_app, pat, requests_to, setup, test_key, Fx,
     APP_ID, REF,
@@ -222,7 +222,7 @@ async fn no_credential_means_local_only_for_every_verb() {
     ];
     for c in calls {
         let r = f.call(c.clone()).await;
-        assert_eq!(r["error"], LOCAL_ONLY, "{c}: {r}");
+        assert_eq!(r["error"], local_only(), "{c}: {r}");
         assert_eq!(r["reason"], "not_found", "{c}: {r}");
     }
     assert!(f.gh.received_requests().await.unwrap().is_empty());
@@ -286,7 +286,7 @@ async fn reflect_shows_the_auth_mode() {
     for (f, want) in [
         (&app, json!({"mode": "app"})),
         (&personal, json!({"mode": "personal"})),
-        (&local, json!({"mode": "local", "note": LOCAL_ONLY})),
+        (&local, json!({"mode": "local", "note": local_only()})),
     ] {
         let r = f.call(json!({"type": "reflect"})).await;
         assert_eq!(r["auth"], want, "{r}");

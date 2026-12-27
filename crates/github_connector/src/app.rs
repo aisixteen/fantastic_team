@@ -17,8 +17,9 @@ use crate::api::Api;
 use crate::Cfg;
 
 /// The answer of every GitHub verb when no credential is defined.
-pub(crate) const LOCAL_ONLY: &str =
-    "no GitHub credential defined: local work only (set `GH_TOKEN`, or an app id + key)";
+pub(crate) fn local_only() -> String {
+    crate::text("local_only", &[])
+}
 
 /// The app id and private key read from the store. No Debug, Display or Serialize.
 pub(crate) struct AppKey {
@@ -41,9 +42,13 @@ pub(crate) fn now_secs() -> u64 {
 }
 
 pub(crate) fn cred_error(cfg: &Cfg, what: &str) -> Value {
-    json!({"error": format!(
-        "team_github: credential `{}` in `{}`: {what}",
-        cfg.app_cred.1, cfg.app_cred.0
+    json!({"error": crate::text(
+        "credential",
+        &[
+            ("cred", &cfg.app_cred.1),
+            ("store", &cfg.app_cred.0),
+            ("what", what),
+        ],
     )})
 }
 
@@ -67,7 +72,7 @@ impl CredErr {
     /// The reply a verb answers with.
     pub(crate) fn reply(self) -> Value {
         match self {
-            CredErr::LocalOnly => refusal(NOT_FOUND, LOCAL_ONLY),
+            CredErr::LocalOnly => refusal(NOT_FOUND, local_only()),
             CredErr::Bad(v) => v,
         }
     }
@@ -115,27 +120,26 @@ pub(crate) fn read_cred(cfg: &Cfg) -> Result<Cred, CredErr> {
         Value::Null => false,
         _ => true,
     }) {
-        return Err(CredErr::Bad(cred_error(cfg, "the store refused the read")));
+        return Err(CredErr::Bad(cred_error(
+            cfg,
+            &crate::text("store_refused_read", &[]),
+        )));
     }
     let fields = out.result.get("fields").cloned().unwrap_or(Value::Null);
     let token = present(fields.get("token"));
     let app_id = present(fields.get("app_id"));
     let key = present(fields.get("private_key"));
-    let bad = |what: &str| Err(CredErr::Bad(cred_error(cfg, what)));
+    let bad = |what: String| Err(CredErr::Bad(cred_error(cfg, &what)));
     match (token, app_id, key) {
         (Some(t), None, None) => Ok(Cred::Token(t)),
         (None, Some(app_id), Some(raw)) => match pem_of(&raw) {
             Some(pem) => Ok(Cred::App(AppKey { app_id, pem })),
-            None => bad("`private_key` is neither PEM text nor a readable .pem file"),
+            None => bad(crate::text("key_not_pem", &[])),
         },
-        (Some(_), _, _) => bad(
-            "holds `token` and app fields — keep one mode: `token` (personal) or `app_id` + `private_key` (app)",
-        ),
-        (None, Some(_), None) => bad("has `app_id` but no `private_key` — app mode needs both"),
-        (None, None, Some(_)) => bad("has `private_key` but no `app_id` — app mode needs both"),
-        (None, None, None) => bad(
-            "has no `token` (personal) and no `app_id` + `private_key` (app)",
-        ),
+        (Some(_), _, _) => bad(crate::text("both_modes", &[])),
+        (None, Some(_), None) => bad(crate::text("no_private_key", &[])),
+        (None, None, Some(_)) => bad(crate::text("no_app_id", &[])),
+        (None, None, None) => bad(crate::text("no_mode", &[])),
     }
 }
 
@@ -146,10 +150,9 @@ pub(crate) fn sign_jwt(app_id: &str, pem: &str, now: u64) -> Result<String, Stri
         exp: now + 540,
         iss: app_id.to_string(),
     };
-    let key = EncodingKey::from_rsa_pem(pem.as_bytes())
-        .map_err(|_| "private_key is not an RSA private key in PEM form".to_string())?;
+    let key = EncodingKey::from_rsa_pem(pem.as_bytes()).map_err(|_| crate::text("not_rsa", &[]))?;
     jsonwebtoken::encode(&Header::new(Algorithm::RS256), &claims, &key)
-        .map_err(|_| "could not sign the JWT".to_string())
+        .map_err(|_| crate::text("not_signed", &[]))
 }
 
 /// The token for one call: a personal token as is, or an installation token scoped
@@ -182,7 +185,7 @@ pub(crate) async fn token_for(
         .await
         .map_err(|(_, v)| v)?;
     let install = inst.get("id").and_then(|v| v.as_u64()).ok_or_else(
-        || json!({"error": format!("team_github {verb}: no installation id for {repo}")}),
+        || json!({"error": crate::text("no_installation", &[("verb", verb), ("repo", repo)])}),
     )?;
     let name = repo.split('/').nth(1).unwrap_or("");
     let minted = api
@@ -201,7 +204,7 @@ pub(crate) async fn token_for(
         .and_then(|t| t.as_str())
         .filter(|t| !t.is_empty())
         .map(str::to_string)
-        .ok_or_else(|| json!({"error": format!("team_github {verb}: GitHub minted no token")}))
+        .ok_or_else(|| json!({"error": crate::text("no_token", &[("verb", verb)])}))
 }
 
 /// The auth mode for `reflect` and the view. Values are dropped at once.
@@ -209,7 +212,7 @@ pub(crate) fn auth_state(cfg: &Cfg) -> Value {
     match read_cred(cfg) {
         Ok(Cred::Token(_)) => json!({"mode": "personal"}),
         Ok(Cred::App(_)) => json!({"mode": "app"}),
-        Err(CredErr::LocalOnly) => json!({"mode": "local", "note": LOCAL_ONLY}),
+        Err(CredErr::LocalOnly) => json!({"mode": "local", "note": local_only()}),
         Err(CredErr::Bad(v)) => json!({"mode": "invalid", "note": v["error"]}),
     }
 }

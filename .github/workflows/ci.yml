@@ -69,9 +69,6 @@ jobs:
             *) echo "::error::rustc is $(rustc -V), not the pin $pin"; exit 1 ;;
           esac
       - uses: mozilla-actions/sccache-action@v0.0.9
-      - name: zip (the canvas packer's; not on the Windows image)
-        if: runner.os == 'Windows'
-        run: choco install zip --no-progress -y
       - uses: actions/cache/restore@v4
         id: cache
         with:
@@ -118,9 +115,6 @@ jobs:
             *) echo "::error::rustc is $(rustc -V), not the pin $pin"; exit 1 ;;
           esac
       - uses: mozilla-actions/sccache-action@v0.0.9
-      - name: zip (the canvas packer's; not on the Windows image)
-        if: runner.os == 'Windows'
-        run: choco install zip --no-progress -y
       - uses: actions/cache/restore@v4
         id: cache
         with:
@@ -214,9 +208,6 @@ jobs:
             *) echo "::error::rustc is $(rustc -V), not the pin $pin"; exit 1 ;;
           esac
       - uses: mozilla-actions/sccache-action@v0.0.9
-      - name: zip (the canvas packer's; not on the Windows image)
-        if: runner.os == 'Windows'
-        run: choco install zip --no-progress -y
       - name: webview libraries (Linux)
         if: runner.os == 'Linux'
         run: |
@@ -266,9 +257,6 @@ jobs:
             *) echo "::error::rustc is $(rustc -V), not the pin $pin"; exit 1 ;;
           esac
       - uses: mozilla-actions/sccache-action@v0.0.9
-      - name: zip (the canvas packer's; not on the Windows image)
-        if: runner.os == 'Windows'
-        run: choco install zip --no-progress -y
       - uses: actions/cache/restore@v4
         id: cache
         with:

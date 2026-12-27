@@ -153,8 +153,6 @@ pub fn solved(t: &TeamCtx, repo: &Path) -> (bool, String) {
 pub struct Start {
     /// fantastic's words (default `--headless`).
     pub args: Option<Vec<String>>,
-    /// `FANTASTIC_AGENTIC_RESOURCES=1`: the bundles registry.
-    pub registry: bool,
     /// A sub folder of the run folder (a test that starts twice).
     pub sub: Option<String>,
     /// More variables for the kernel.
@@ -249,9 +247,6 @@ pub async fn start(t: &mut TeamCtx, s: Start) -> Result<()> {
     let keys = t.fake_keys()?;
     let mut env: Vec<(String, String)> = vec![("E2E_MODEL_KEY".into(), keys.model_key.clone())];
     env.extend(s.env.iter().cloned());
-    if s.registry {
-        env.push(("FANTASTIC_AGENTIC_RESOURCES".into(), "1".into()));
-    }
     t.work = match &s.sub {
         Some(sub) => t.run_dir.join(sub),
         None => t.run_dir.clone(),
@@ -727,34 +722,24 @@ pub fn repo_bundles() -> PathBuf {
     crate::repo().join("crates").join("team").join("bundles")
 }
 
-/// What [`boot`] takes.
-#[derive(Default, Clone)]
-pub struct Boot {
-    /// Turn the registry on (the repo's bundles are compiled in).
-    pub cards: bool,
-}
-
 /// Start the team (fantastic's CLI in the run folder, on its shipped tree; the folders its tools
 /// use made first) with the fake keys in ITS environment only, then set the test's case up by
 /// the calls its `test.yaml` names. Returns the keys.
 ///
 /// # Errors
 /// As [`start`].
-pub async fn boot(t: &mut TeamCtx, b: Boot) -> Result<crate::ctx::Keys> {
+pub async fn boot(t: &mut TeamCtx) -> Result<crate::ctx::Keys> {
     let keys = t.fake_keys()?;
-    let mut env: Vec<(String, String)> = vec![
+    let env: Vec<(String, String)> = vec![
         ("E2E_MODEL_KEY".into(), keys.model_key.clone()),
         ("E2E_APP_ID".into(), keys.app_id.clone()),
         ("E2E_APP_PEM".into(), keys.pem.clone()),
     ];
-    if b.cards {
-        env.push(("FANTASTIC_AGENTIC_RESOURCES".into(), "1".into()));
-    }
     t.work = t.run_dir.clone();
     for d in ["work/wt", "work/tasks", "sandbox/home"] {
         std::fs::create_dir_all(t.work.join(d))?;
     }
-    // the repo's cards are compiled into the binary (`cards` turns the registry on)
+    // the repo's cards are compiled into the binary
     let mut team = Team::new(&t.binary, &t.work, &env);
     team.start_headless().await?;
     if let Some((id, fields)) = plug_kind(t, &team) {
