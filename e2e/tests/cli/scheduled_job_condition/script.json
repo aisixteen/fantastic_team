@@ -1,0 +1,79 @@
+[
+ {
+  "calls": [
+   {
+    "target": "scheduler_coverage",
+    "type": "pause",
+    "args": {}
+   }
+  ]
+ },
+ {
+  "calls": [
+   {
+    "target": "tasks",
+    "type": "status",
+    "args": {
+     "id": "scheduler_coverage",
+     "status": "running"
+    }
+   }
+  ]
+ },
+ {
+  "calls": [
+   {
+    "target": "worker_exec",
+    "type": "run",
+    "args": {
+     "command": "/bin/rm",
+     "args": [
+      "flag"
+     ]
+    }
+   }
+  ]
+ },
+ {
+  "calls": [
+   {
+    "target": "tasks",
+    "type": "report",
+    "args": {
+     "id": "scheduler_coverage",
+     "state": "done",
+     "result": "JOB-RAN the missing tests are on a draft pull request"
+    }
+   }
+  ]
+ },
+ {
+  "calls": [
+   {
+    "target": "tasks",
+    "type": "status",
+    "args": {
+     "id": "scheduler_coverage",
+     "status": "done"
+    }
+   }
+  ]
+ },
+ {
+  "calls": [
+   {
+    "target": "scheduler_coverage",
+    "type": "resume",
+    "args": {}
+   }
+  ]
+ },
+ {
+  "say": "Status: job coverage ran.",
+  "calls": [
+   {
+    "name": "done"
+   }
+  ]
+ }
+]
