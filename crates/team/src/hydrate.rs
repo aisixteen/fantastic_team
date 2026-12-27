@@ -527,7 +527,7 @@ mod tests {
         assert_eq!(
             leg["can"][LEAD],
             json!({"call": ["reflect", "watch", "history", "rows", "status", "send", "stop", "context_clear", "context_fold", "inquiries", "set"],
-                "create": {"who": ["exec_bridge_*"], "what": {"exec_bridge.tools": {}}}})
+                "create": {"who": ["exec_bridge_*", "scheduler_*"], "what": {"exec_bridge.tools": {}, "scheduler.tools": {}}}})
         );
         assert_eq!(
             leg["can"][TASKS],
@@ -826,8 +826,8 @@ mod tests {
     /// The page leg is the stock `canvas_ws`: its stock lines stay and the team adds its lines on the
     /// lead (whose tree holds every chat it creates and the agents a lead makes under itself) and on
     /// the lead's tools beside it: each `reflect`, `watch` and the verbs its view calls (#1125).
-    /// On the leads' terminals alone (#540) it holds the terminal's own verbs, by a create line that
-    /// names no field.
+    /// On the leads' terminals (#540) and schedulers (#447) alone it holds their own verbs, by a
+    /// create line that names no field.
     /// Nothing else and never `*` from the team. The seed checks that the stock `web` above it holds the cap.
     #[test]
     fn the_seeded_page_leg_holds_exactly_its_stock_and_team_lines() {
@@ -836,7 +836,7 @@ mod tests {
         let can = disk_record(dir.path(), WS_ID)["can"].clone();
         let mut want = stock_leg();
         want.insert(LEAD.to_string(), json!({"call": ["reflect", "watch", "history", "rows", "status", "send", "stop", "context_clear", "context_fold", "inquiries", "set"],
-            "create": {"who": ["exec_bridge_*"], "what": {"exec_bridge.tools": {}}}}));
+            "create": {"who": ["exec_bridge_*", "scheduler_*"], "what": {"exec_bridge.tools": {}, "scheduler.tools": {}}}}));
         want.insert(
             TASKS.to_string(),
             json!({"call": ["reflect", "watch", "list", "get"]}),
@@ -1090,6 +1090,102 @@ mod tests {
         .await;
         assert!(r.get("error").is_some(), "{r}");
         assert!(!k.exists("exec_bridge_cccccc"));
+        k.stop().await;
+    }
+
+    /// Team #447: the person pauses, resumes and deletes a scheduled job in the page. The page's
+    /// leg holds the verbs the scheduler's view calls on a scheduler under a lead whose id is the
+    /// registry's (`scheduler_…`), wherever the lead stands, and the scheduler's reflect shows it
+    /// those verbs (what the view draws its controls from). A scheduler under another id gets
+    /// neither its list nor a control, nor does the cadencer.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_page_leg_pauses_resumes_and_deletes_a_leads_job_and_no_other_scheduler() {
+        let dir = tempfile::TempDir::new().unwrap();
+        assert!(seed(dir.path()).unwrap());
+        let k = boot_at(dir.path(), Seed::Team, &[], None).await;
+        for (parent, id, bundle) in [
+            (LEAD, "lead_two", "lead"),
+            (LEAD, "scheduler_aaaaaa", "scheduler.tools"),
+            ("lead_two", "scheduler_bbbbbb", "scheduler.tools"),
+            (LEAD, "job_coverage", "scheduler.tools"),
+        ] {
+            let p = json!({"type": "create_agent", "parent_id": parent, "id": id,
+                "handler_module": bundle});
+            let r = as_caller(&k, BUNDLES, DEFAULT_ROOT_ID, p).await;
+            assert_eq!(r["id"], id, "{r}");
+        }
+        let may = |verb: &str, target: &str| {
+            k.may_call(&AgentId::from(WS_ID), verb, &AgentId::from(target))
+        };
+        const CONTROLS: [&str; 5] = ["list", "history", "pause", "resume", "unschedule"];
+        for verb in CONTROLS {
+            for job in ["scheduler_aaaaaa", "scheduler_bbbbbb"] {
+                assert!(may(verb, job), "{job} {verb}");
+            }
+            // `history` is a chat's verb too: the page's call line on the lead's tree names it
+            assert_eq!(
+                may(verb, "job_coverage"),
+                verb == "history",
+                "job_coverage {verb}"
+            );
+        }
+        for verb in ["list", "pause", "resume", "unschedule"] {
+            assert!(!may(verb, "cadencer"), "cadencer {verb}");
+        }
+        // what the view draws its controls from: the verbs the scheduler's reflect shows the page
+        let shown = |r: &Value| {
+            let verbs = r["verbs"].as_object().cloned().unwrap_or_default();
+            CONTROLS
+                .iter()
+                .filter(|v| verbs.contains_key(**v))
+                .copied()
+                .collect::<Vec<_>>()
+        };
+        let seen = as_caller(&k, WS_ID, "scheduler_aaaaaa", json!({"type": "reflect"})).await;
+        assert_eq!(shown(&seen), CONTROLS, "{seen}");
+        let seen = as_caller(&k, WS_ID, "job_coverage", json!({"type": "reflect"})).await;
+        assert_eq!(shown(&seen), ["history"], "{seen}");
+        // a job, then the person's three buttons as the page's leg sends them
+        let job = json!({"type": "schedule", "target": "scheduler_aaaaaa",
+            "payload": {"type": "list"}, "interval_seconds": 3600});
+        let made = fantastic_kernel::test_support::send_settled(
+            &k,
+            vec![fantastic_kernel::Item::new("scheduler_aaaaaa", job)],
+        )
+        .await
+        .remove(0)
+        .result;
+        let sid = made["schedule_id"]
+            .as_str()
+            .unwrap_or_else(|| panic!("{made}"))
+            .to_string();
+        let press = |verb: &'static str| {
+            as_caller(
+                &k,
+                WS_ID,
+                "scheduler_aaaaaa",
+                json!({"type": verb, "schedule_id": sid}),
+            )
+        };
+        let listed = || as_caller(&k, WS_ID, "scheduler_aaaaaa", json!({"type": "list"}));
+        let r = press("pause").await;
+        assert_eq!(r["paused"], json!(true), "{r}");
+        assert_eq!(listed().await["schedules"][0]["paused"], json!(true));
+        let r = press("resume").await;
+        assert_eq!(r["resumed"], json!(true), "{r}");
+        assert_eq!(listed().await["schedules"][0]["paused"], json!(false));
+        let r = press("unschedule").await;
+        assert_eq!(r["removed"], json!(true), "{r}");
+        assert_eq!(listed().await["schedules"], json!([]));
+        // on a scheduler under another id the same call is refused
+        let no = as_caller(
+            &k,
+            WS_ID,
+            "job_coverage",
+            json!({"type": "pause", "schedule_id": sid}),
+        )
+        .await;
+        assert!(no.get("error").is_some(), "{no}");
         k.stop().await;
     }
 

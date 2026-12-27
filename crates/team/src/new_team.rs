@@ -1170,6 +1170,110 @@ mod tests {
         kernel.stop().await;
     }
 
+    /// Team #447: a scheduled job set up from the command line as the README says: its scheduler
+    /// under the lead with its two lines, its task, its schedule behind a command. The lead gets
+    /// the job's message only when the command prints; while the lead holds the job paused (by
+    /// position, the first call of a run) nothing comes, and its resume lets the next one through.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_scheduled_job_reaches_the_lead_only_when_its_command_prints_and_not_while_paused() {
+        const JOB: &str = "scheduler_coverage";
+        let (dir, kernel, log) = build(None).await;
+        // the worker tools' folder, which a first run makes (`seed_at`)
+        let work = crate::worker_exec::work_dir(dir.path());
+        std::fs::create_dir_all(&work).unwrap();
+        let cli = |target: &'static str, p: Value| as_caller(&kernel, "mcp", target, p);
+        let made = cli(
+            ROOT_ID,
+            json!({"type": "create_agent", "id": JOB, "parent_id": LEAD,
+                "handler_module": "scheduler.tools",
+                "can": {(LEAD): {"call": ["send"]}, (WORKER_EXEC): {"call": ["run"]}}}),
+        )
+        .await;
+        assert_eq!(made["id"], JOB, "{made}");
+        let added = cli(
+            TASKS,
+            json!({"type": "add", "id": JOB, "source": "schedule:scheduler_coverage",
+                "holder": LEAD, "status": "done"}),
+        )
+        .await;
+        assert!(added.get("error").is_none(), "{added}");
+        // the check: a command that prints one line only when the file `flag` is in the work folder
+        let check = json!({"target": WORKER_EXEC, "payload": {"type": "run", "command": "/bin/sh",
+            "args": ["-c", "test -f flag && echo below; true"]}});
+        let r = cli(
+            JOB,
+            json!({"type": "schedule", "target": LEAD, "interval_seconds": 1, "only_if": check,
+                "payload": {"type": "send", "text": "[job coverage] go", "client_id": JOB}}),
+        )
+        .await;
+        assert!(r["schedule_id"].is_string(), "{r}");
+        let got = || {
+            let sent = log.lock().unwrap();
+            sent.iter()
+                .filter(|m| m.1.to_string().contains("[job coverage]"))
+                .count()
+        };
+        let until = |what: &'static str, mut done: Box<dyn FnMut(u64) -> bool + Send>| {
+            let kernel = &kernel;
+            async move {
+                for _ in 0..100 {
+                    let listed = ask(kernel, JOB, json!({"type": "list"})).await;
+                    if done(listed["schedules"][0]["run_count"].as_u64().unwrap_or(0)) {
+                        return;
+                    }
+                    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+                }
+                panic!("{what}");
+            }
+        };
+        // the command prints nothing: the job ticks and the lead gets no message
+        until("two ticks", Box::new(|ticks| ticks >= 2)).await;
+        assert_eq!(got(), 0, "nothing printed, nothing sent");
+        assert_eq!(
+            ask(&kernel, JOB, json!({"type": "history"})).await["count"],
+            json!(0),
+            "the check ran and said no: no fire, no failed check"
+        );
+        std::fs::write(work.join("flag"), "").unwrap();
+        let seen = log.clone();
+        let count = move || {
+            let sent = seen.lock().unwrap();
+            sent.iter()
+                .filter(|m| m.1.to_string().contains("[job coverage]"))
+                .count()
+        };
+        let first = count.clone();
+        until(
+            "the command printed: a message",
+            Box::new(move |_| first() >= 1),
+        )
+        .await;
+        // the run's lock: the lead pauses the job's scheduler, and resumes it at the end
+        let paused = as_caller(&kernel, LEAD, JOB, json!({"type": "pause"})).await;
+        assert_eq!(paused["paused"], json!(true), "{paused}");
+        // a fire already on its way when the pause landed may still arrive; then none does
+        tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
+        let held = got();
+        tokio::time::sleep(std::time::Duration::from_millis(2500)).await;
+        assert_eq!(
+            got(),
+            held,
+            "paused: the command still prints, nothing is sent"
+        );
+        let resumed = as_caller(&kernel, LEAD, JOB, json!({"type": "resume"})).await;
+        assert_eq!(resumed["resumed"], json!(true), "{resumed}");
+        until(
+            "resumed: a message again",
+            Box::new(move |_| count() > held),
+        )
+        .await;
+        // the whole job goes by the command line too
+        let gone = cli(ROOT_ID, json!({"type": "delete_agent", "id": JOB})).await;
+        assert!(gone.get("error").is_none(), "{gone}");
+        assert!(!kernel.exists(JOB));
+        kernel.stop().await;
+    }
+
     /// Every card in `bundles/` can be created by the main lead, so a card cannot grow past
     /// the lead's lines without this test saying so.
     #[tokio::test(flavor = "multi_thread")]

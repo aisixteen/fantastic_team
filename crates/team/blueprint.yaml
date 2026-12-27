@@ -318,7 +318,7 @@ agents:
 # line on the agent) and the verbs each view calls on its own agent (#1125): a chat's (`history`,
 # `rows`, `status`, `send`, `stop`, `context_clear`, `context_fold`, `inquiries`) and the cadencer's (`status`, `set`)
 # on the lead's tree, the task registry's `list` and `get`, the connector's `pr_status`.
-# Its line on the leads' terminals is under `after_seed`, at the end.
+# Its line on the leads' terminals and schedulers is under `after_seed`, at the end.
 - bundle: web_ws.tools
   can:
     lead: {call: [reflect, watch, history, rows, status, send, stop, context_clear, context_fold, inquiries, set]}
@@ -395,9 +395,14 @@ after_seed:
 # type into it. Its verbs (`write`, `start`) are the worker's tools' as well, so no call line on
 # the lead's tree may name them. This create line reaches the terminals alone, by the id the
 # registry mints for them (`exec_bridge_…`); with no field named it makes none that runs.
+# A scheduled job is the person's to stop too (#447): they see it in the page and pause, resume or
+# delete it there. `pause` and `resume` are other agents' verbs as well, so no call line on the
+# lead's tree names them: the same create line reaches the schedulers under a lead, by the id the
+# registry mints for them (`scheduler_…`). A scheduler under another id is not reached.
+# One target holds one create line, so both are in it.
 - bundle: web_ws.tools
   can:
-    lead: {create: {who: ['exec_bridge_*'], what: {exec_bridge.tools: {}}}}
+    lead: {create: {who: ['exec_bridge_*', 'scheduler_*'], what: {exec_bridge.tools: {}, scheduler.tools: {}}}}
 # its cap, on the web host above it
 - bundle: web.tools
   can:

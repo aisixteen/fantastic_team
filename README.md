@@ -214,6 +214,42 @@ keeps arriving. With no AI in a group, the raw numbers are all that is shown.
 Tasks waiting on CI are not counted (that needs a GitHub poll). Lanes in use are
 not reported: the pinned fantastic does not expose them.
 
+## Scheduled jobs
+
+A job runs by the clock when a condition holds: "every night at 03:00, when unit coverage is below 95%, a coder writes the missing tests". The condition is a command. No model runs unless the command prints a line.
+
+A job is three things that exist already: a scheduler under the lead (the clock and the record of its fires), a task in `tasks` (its state now and the report of its last run) and the message the lead gets. Set it up on a running team with four calls; the ids are yours, but name the scheduler `scheduler_…` so that the page shows its buttons.
+
+1. The check is a program in the work folder, here `scripts/coverage_below.sh`. It prints one line when the job should run and nothing otherwise. Any printed line counts as a yes, an error line too, so it keeps its own errors quiet. It is also the place for "only when something changed" and "not while the work is open": print only when the default branch moved since the commit it last reported, and the job's branch is not on the remote.
+2. The job's scheduler, under the lead, with its two lines (the message to the lead, the command on the worker's exec):
+   ```sh
+   fantastic_team send '{"target": "kernel_state", "payload": {"type": "create_agent", "id": "scheduler_coverage", "parent_id": "lead", "handler_module": "scheduler.tools", "can": {"lead": {"call": ["send"]}, "worker_exec": {"call": ["run"]}}}}'
+   ```
+3. The job's task, idle state `done`:
+   ```sh
+   fantastic_team send '{"target": "tasks", "payload": {"type": "add", "id": "scheduler_coverage", "source": "schedule:scheduler_coverage", "holder": "lead", "status": "done"}}'
+   ```
+4. The schedule. The message carries the steps of a run, because the lead's card knows nothing of jobs:
+   ```sh
+   fantastic_team send '{"target": "scheduler_coverage", "payload": {"type": "schedule", "target": "lead", "at": "03:00", "tz": "UTC", "payload": {"type": "send", "client_id": "scheduler_coverage", "text": "[job coverage] Unit coverage is below 95%. First call `pause` on `scheduler_coverage`. Set the task `scheduler_coverage` running. One worker writes the missing unit tests on branch `team/job-coverage`; open a draft pull request. Then `report` the result on the task, set it `done` (or `failed`), and call `resume` on `scheduler_coverage` as your very last call."}, "only_if": {"target": "worker_exec", "payload": {"type": "run", "command": "scripts/coverage_below.sh", "args": ["95"]}}}}'
+   ```
+
+What happens:
+
+- 03:00, the check prints nothing: no message, no model call.
+- 03:00, the check prints a line: the lead gets the message and runs it as a task. A run ends at the draft pull request; you review and merge it.
+- The team was down over 03:00: one check when it starts.
+- A job that is due while its last run still works is skipped. While the check or the message of a slot has not settled, the next slot sends nothing. For the run itself the lead holds the lock: `pause` on the job's scheduler is its first call and `resume` its last, and a paused scheduler checks nothing. A run that dies before its `resume` leaves the job paused (`paused: true` in the scheduler's `reflect`) until you or the lead resume it: `fantastic_team send '{"target": "scheduler_coverage", "payload": {"type": "resume"}}'`.
+- A check that is refused or fails (the scheduler has no `run` line, the program is missing) fires nothing and is written to the scheduler's history; its view shows `last: ERROR …`.
+
+See and stop a job:
+
+- **In the page**: open the job's scheduler. Its view lists each schedule with its next run, its run count and its last result, and has `Pause` or `Resume` and `Delete` on it. `Delete` asks before it removes the schedule. The page reaches the schedulers under a lead whose id starts with `scheduler_` (the ids the registry gives; the lead's own check-in scheduler is one of them, and the buttons work on it the same way).
+- **By calls** (target `scheduler_coverage`, the schedule's id from `list`): `{"type": "list"}`, `{"type": "history"}`, `{"type": "pause", "schedule_id": "sch_…"}`, `{"type": "resume", "schedule_id": "sch_…"}`, `{"type": "tick_now", "schedule_id": "sch_…"}` (fires now, without the check), `{"type": "unschedule", "schedule_id": "sch_…"}`. The whole job goes with `{"target": "kernel_state", "payload": {"type": "delete_agent", "id": "scheduler_coverage"}}`.
+- **By telling the lead**, which reaches the schedulers under it.
+
+Your pause is the schedule's (`pause` with its `schedule_id`, the page's button); the lead's lock is the scheduler's (`pause` with no id). The lead's `resume` does not lift yours.
+
 ## Any model, any mix
 
 Workers are fantastic AI agents: Anthropic models over the API with your own key, or local models (vLLM, llama.cpp) on your own GPU.
