@@ -316,12 +316,12 @@ agents:
 # page runs as it. Its lines on the lead (its tree: every chat it creates, its cadencer, a
 # scheduler a lead makes under itself, and the team's tools) and on the tools by id: `reflect` and `watch` (the kernel's `renderer {id}` needs a
 # line on the agent) and the verbs each view calls on its own agent (#1125): a chat's (`history`,
-# `rows`, `status`, `send`, `stop`, `context_clear`, `inquiries`) and the cadencer's (`status`, `set`)
+# `rows`, `status`, `send`, `stop`, `context_clear`, `context_fold`, `inquiries`) and the cadencer's (`status`, `set`)
 # on the lead's tree, the task registry's `list` and `get`, the connector's `pr_status`.
 # Its line on the leads' terminals is under `after_seed`, at the end.
 - bundle: web_ws.tools
   can:
-    lead: {call: [reflect, watch, history, rows, status, send, stop, context_clear, inquiries, set]}
+    lead: {call: [reflect, watch, history, rows, status, send, stop, context_clear, context_fold, inquiries, set]}
     tasks: {call: [reflect, watch, list, get]}
     github: {call: [reflect, watch, pr_status]}
     bundles: {call: [reflect, watch]}
@@ -331,7 +331,7 @@ agents:
 - bundle: web.tools
   can:
     '@root':
-      call: [reflect, watch, history, rows, status, send, stop, context_clear, inquiries, set, list, get, pr_status]
+      call: [reflect, watch, history, rows, status, send, stop, context_clear, context_fold, inquiries, set, list, get, pr_status]
       create:
         who: ['*']
         what:
