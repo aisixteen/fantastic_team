@@ -220,7 +220,7 @@ A job runs by the clock when a condition holds: "every night at 03:00, when unit
 
 A job is three things that exist already: a scheduler under the lead (the clock and the record of its fires), a task in `tasks` (its state now and the report of its last run) and the message the lead gets. Set it up on a running team with four calls; the ids are yours, but name the scheduler `scheduler_…` so that the page shows its buttons.
 
-1. The check is a program in the work folder, here `scripts/coverage_below.sh`. It prints one line when the job should run and nothing otherwise. Any printed line counts as a yes, an error line too, so it keeps its own errors quiet. It is also the place for "only when something changed" and "not while the work is open": print only when the default branch moved since the commit it last reported, and the job's branch is not on the remote.
+1. The check is a program of yours in the work folder, here `checks/coverage_below.sh`. It prints one line when the job should run and nothing otherwise. Any printed line counts as a yes, an error line too, so it keeps its own errors quiet. It is also the place for "only when something changed" and "not while the work is open": print only when the default branch moved since the commit it last reported, and the job's branch is not on the remote.
 2. The job's scheduler, under the lead, with its two lines (the message to the lead, the command on the worker's exec):
    ```sh
    fantastic_team send '{"target": "kernel_state", "payload": {"type": "create_agent", "id": "scheduler_coverage", "parent_id": "lead", "handler_module": "scheduler.tools", "can": {"lead": {"call": ["send"]}, "worker_exec": {"call": ["run"]}}}}'
@@ -231,7 +231,7 @@ A job is three things that exist already: a scheduler under the lead (the clock 
    ```
 4. The schedule. The message carries the steps of a run, because the lead's card knows nothing of jobs:
    ```sh
-   fantastic_team send '{"target": "scheduler_coverage", "payload": {"type": "schedule", "target": "lead", "at": "03:00", "tz": "UTC", "payload": {"type": "send", "client_id": "scheduler_coverage", "text": "[job coverage] Unit coverage is below 95%. First call `pause` on `scheduler_coverage`. Set the task `scheduler_coverage` running. One worker writes the missing unit tests on branch `team/job-coverage`; open a draft pull request. Then `report` the result on the task, set it `done` (or `failed`), and call `resume` on `scheduler_coverage` as your very last call."}, "only_if": {"target": "worker_exec", "payload": {"type": "run", "command": "scripts/coverage_below.sh", "args": ["95"]}}}}'
+   fantastic_team send '{"target": "scheduler_coverage", "payload": {"type": "schedule", "target": "lead", "at": "03:00", "tz": "UTC", "payload": {"type": "send", "client_id": "scheduler_coverage", "text": "[job coverage] Unit coverage is below 95%. First call `pause` on `scheduler_coverage`. Set the task `scheduler_coverage` running. One worker writes the missing unit tests on branch `team/job-coverage`; open a draft pull request. Then `report` the result on the task, set it `done` (or `failed`), and call `resume` on `scheduler_coverage` as your very last call."}, "only_if": {"target": "worker_exec", "payload": {"type": "run", "command": "checks/coverage_below.sh", "args": ["95"]}}}}'
    ```
 
 What happens:
