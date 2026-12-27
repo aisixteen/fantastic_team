@@ -79,7 +79,7 @@ fn renderer_source() -> String {
 const NAME: &str = "team_github";
 /// What the bundle is for: its one short man text; how to call it is rendered from its
 /// declared verbs (`docs`, `reflect`).
-pub const MAN: &str = "github connector — a personal token or a GitHub App, bound by configuration: push via a git agent, draft pull requests, issues, comments, labels and PR status on allowlisted repos; local only without a credential.";
+pub const MAN: &str = include_str!("res/man.txt");
 
 /// The github connector bundle.
 #[derive(Default)]
@@ -166,6 +166,15 @@ impl GithubConnectorBundle {
     }
 }
 
+/// The refusals of this crate, by key (#760): the model reads them.
+static REFUSAL_TEXTS: fantastic_kernel::texts::Texts =
+    fantastic_kernel::texts::Texts::new(include_str!("res/refusals.txt"));
+
+/// This crate's refusal text `key` with its parameters filled.
+pub(crate) fn text(key: &str, params: &[(&str, &str)]) -> String {
+    REFUSAL_TEXTS.render(key, params)
+}
+
 /// A refusal reply: `error` text plus the arg that caused it.
 pub(crate) fn bad(text: String, arg: &str, value: Value) -> Value {
     let mut r = refusal(BAD_ARG, text);
@@ -177,17 +186,12 @@ fn validate_repos(repos: &[Value]) -> Option<String> {
     if repos.iter().all(|r| r.as_str().is_some_and(valid_repo)) {
         None
     } else {
-        Some("team_github: `repos` must be a non-empty list of \"owner/name\"".into())
+        Some(text("bad_repos", &[]))
     }
 }
 
 fn validate_api_url(v: &Value) -> Option<String> {
-    let bad = || {
-        Some(
-            "team_github: `api_url` must be an https URL (or http to 127.0.0.1, ::1 or localhost)"
-                .into(),
-        )
-    };
+    let bad = || Some(text("bad_api_url", &[]));
     let Some(s) = v.as_str() else { return bad() };
     let Ok(u) = reqwest::Url::parse(s) else {
         return bad();

@@ -187,7 +187,13 @@ impl Team {
         let mut args = args.to_vec();
         loop {
             match self.start_once(&args).await? {
-                Started::Up => return Ok(()),
+                Started::Up => {
+                    // said aloud (#488): a start is the long step of a test on a busy host, and a
+                    // probe that starts its team two or three times in a row printed nothing
+                    // meanwhile, so the launcher's no-progress watch took it for a hung one
+                    println!("  team: started");
+                    return Ok(());
+                }
                 Started::PortTaken(port) => {
                     println!("  team: port {port} was taken before the team bound it; starting on another");
                     self.stop().await;

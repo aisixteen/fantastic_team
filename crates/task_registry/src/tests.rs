@@ -1678,3 +1678,20 @@ async fn pull_is_refused_to_an_agent_without_the_grant() {
     let all = r.call("lead", json!({"type": "list"})).await;
     assert_eq!(all["tasks"], json!([]), "{all}");
 }
+
+/// The crate's refusal texts load, every call names a key the file holds with exactly its
+/// parameters, and the file holds no key that no call names (#760).
+#[test]
+fn the_refusal_texts_match_their_calls() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let problems = fantastic_kernel::refusal::check::check_sources(&crate::REFUSAL_TEXTS, &root);
+    assert!(problems.is_empty(), "{problems:#?}");
+}
+
+/// No refusal prose stays inline in the crate's error calls (#760).
+#[test]
+fn no_refusal_prose_stays_in_the_code() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let problems = fantastic_kernel::refusal::check::inline_prose(&root);
+    assert!(problems.is_empty(), "{problems:#?}");
+}

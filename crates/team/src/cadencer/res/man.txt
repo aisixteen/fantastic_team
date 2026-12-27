@@ -1,0 +1,1 @@
+The cadencer: on a cadence each lead gets a short digest of the level directly below it (changes since the last digest, a heartbeat while work waits), built from the tree a tick gives or from the created tree (the root's reflect).

@@ -71,7 +71,7 @@ pub const HANDLER_MODULE: &str = "task_registry.tools";
 
 /// What the bundle is for: its one short man text; how to call it is rendered from its
 /// declared verbs (`docs`, `reflect`).
-pub const MAN: &str = "The team's tasks: who holds each one and where it came from, pulled from the tracker its record names; it keeps its tables in the store agent its record names.";
+pub const MAN: &str = include_str!("res/man.txt");
 
 /// How many rows one store read asks for.
 const PAGE: u64 = 500;
@@ -144,7 +144,10 @@ fn holder_arg(kernel: &Kernel, verb: &str, h: &Holder) -> Result<Value, Value> {
     if kernel.resolve_target(id).is_none() {
         return Err(refusal::refusal(
             refusal::NOT_FOUND,
-            format!("{verb}: holder {} is not an agent", quote_str(id)),
+            crate::text(
+                "holder_not_agent",
+                &[("verb", verb), ("holder", &quote_str(id))],
+            ),
         ));
     }
     Ok(json!(h))
@@ -153,7 +156,7 @@ fn holder_arg(kernel: &Kernel, verb: &str, h: &Holder) -> Result<Value, Value> {
 fn not_found_task(verb: &str, id: &str) -> Value {
     refusal::refusal(
         refusal::NOT_FOUND,
-        format!("{verb}: task {} not found", quote_str(id)),
+        crate::text("task_not_found", &[("verb", verb), ("id", &quote_str(id))]),
     )
 }
 
@@ -235,7 +238,10 @@ async fn store_call(
                     };
                     let mut r = refusal::refusal(
                         refusal::STORE_REFUSED,
-                        format!("store {} refused: {text}", quote_str(&name)),
+                        crate::text(
+                            "store_refused",
+                            &[("store", &quote_str(&name)), ("text", &text)],
+                        ),
                     );
                     refusal::with(&mut r, "store_error", json!(text));
                     refusal::with(
@@ -433,8 +439,8 @@ impl Handler for TaskRegistryBundle {
         let Some(store) = store else {
             return Ok(Some(refusal::refusal_hint(
                 refusal::DISABLED,
-                "task_registry is disabled: the record has no task_store_id".to_string(),
-                "set task_store_id on the record",
+                crate::text("disabled", &[]),
+                crate::text("disabled_hint", &[]),
             )));
         };
         // every verb below reads or writes the store: a call (#795). The verb defers its
@@ -504,8 +510,8 @@ impl Handler for TaskRegistryBundle {
                     verbs::Call::Pull(_) => {
                         done(Ok(refusal::refusal_hint(
                             refusal::DISABLED,
-                            "pull is disabled: the record has no task_tracker_id".to_string(),
-                            "set task_tracker_id on the record",
+                            crate::text("pull_disabled", &[]),
+                            crate::text("pull_disabled_hint", &[]),
                         )))
                         .await;
                     }
@@ -557,7 +563,7 @@ fn add(
                 if tasks.contains_key(&id) {
                     return done(Err(refusal::refusal(
                         refusal::EXISTS,
-                        format!("add: task {} already exists", quote_str(&id)),
+                        crate::text("task_exists", &[("id", &quote_str(&id))]),
                     )))
                     .await;
                 }
@@ -605,7 +611,10 @@ fn list_issues(kernel: Arc<Kernel>, tracker: String, next: Then<Result<Listed, V
                 if let Some(e) = refl.get("error") {
                     return next(Err(refusal::refusal(
                         refusal::NOT_FOUND,
-                        format!("pull: tracker {} did not reflect: {e}", quote_str(&tr)),
+                        crate::text(
+                            "tracker_no_reflect",
+                            &[("tracker", &quote_str(&tr)), ("error", &e.to_string())],
+                        ),
                     )))
                     .await;
                 }
@@ -707,7 +716,9 @@ fn pull_step(mut p: Pull, done: Then<Result<Value, Value>>) -> Fut {
             .await;
         };
         if p.tasks.contains_key(&id) {
-            p.listed.skipped.push((id, "already a task".to_string()));
+            p.listed
+                .skipped
+                .push((id, crate::text("already_a_task", &[])));
             return pull_step(p, done).await;
         }
         let source = format!("gh:{id}");
@@ -849,7 +860,7 @@ fn report(
             if kernel.resolve_target(who.as_str()).is_none() {
                 return done(Err(refusal::refusal(
                     refusal::NOT_FOUND,
-                    format!("report: {} is not an agent", quote_str(who.as_str())),
+                    crate::text("reporter_not_agent", &[("who", &quote_str(who.as_str()))]),
                 )))
                 .await;
             }
@@ -857,9 +868,12 @@ fn report(
                 if who != c && !is_below(&kernel, who, c) {
                     return done(Err(refusal::refusal(
                         refusal::NOT_IN_SUBTREE,
-                        format!(
-                            "report: {} is not {c} or one of its descendants",
-                            quote_str(who.as_str())
+                        crate::text(
+                            "reporter_not_below",
+                            &[
+                                ("who", &quote_str(who.as_str())),
+                                ("caller", &c.to_string()),
+                            ],
                         ),
                     )))
                     .await;
@@ -970,6 +984,14 @@ fn get(kernel: Arc<Kernel>, store: String, id: String, done: Then<Result<Value, 
 /// The descriptions of this crate's verb and record schemas, by key (#760).
 pub(crate) static SCHEMA_TEXTS: fantastic_kernel::texts::Texts =
     fantastic_kernel::texts::Texts::new(include_str!("res/schema.txt"));
+/// The refusals of this crate and their hints, by key (#760): the model reads them.
+static REFUSAL_TEXTS: fantastic_kernel::texts::Texts =
+    fantastic_kernel::texts::Texts::new(include_str!("res/refusals.txt"));
+
+/// This crate's refusal text `key` with its parameters filled.
+fn text(key: &str, params: &[(&str, &str)]) -> String {
+    REFUSAL_TEXTS.render(key, params)
+}
 
 #[cfg(test)]
 mod tests;

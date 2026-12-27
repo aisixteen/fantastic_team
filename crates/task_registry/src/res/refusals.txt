@@ -1,0 +1,35 @@
+@@ holder_not_agent
+{verb}: holder {holder} is not an agent
+
+@@ task_not_found
+{verb}: task {id} not found
+
+@@ store_refused
+store {store} refused: {text}
+
+@@ disabled
+task_registry is disabled: the record has no task_store_id
+
+@@ disabled_hint
+set task_store_id on the record
+
+@@ pull_disabled
+pull is disabled: the record has no task_tracker_id
+
+@@ pull_disabled_hint
+set task_tracker_id on the record
+
+@@ task_exists
+add: task {id} already exists
+
+@@ tracker_no_reflect
+pull: tracker {tracker} did not reflect: {error}
+
+@@ already_a_task
+already a task
+
+@@ reporter_not_agent
+report: {who} is not an agent
+
+@@ reporter_not_below
+report: {who} is not {caller} or one of its descendants
