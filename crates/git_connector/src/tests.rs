@@ -684,6 +684,8 @@ async fn a_lock_and_a_gone_worktree_left_by_a_killed_run_are_repaired_before_a_w
 async fn a_lock_made_after_boot_is_left_alone() {
     let f = fx(json!({}), None).await;
     f.call(json!({"type": "reflect"})).await;
+    // a file's time comes from the system's coarse clock, some milliseconds behind the boot's
+    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     let lock = f.repo.join(".git").join("index.lock");
     std::fs::write(&lock, "").unwrap();
     let _ = f
