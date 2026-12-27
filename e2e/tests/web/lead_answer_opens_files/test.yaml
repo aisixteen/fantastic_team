@@ -1,0 +1,10 @@
+id: lead_answer_opens_files
+group: web
+title: 'the lead answers with the paths of two files: the team page puts an Open button at each and a card with the picture under the answer, a click opens the picture beside the lead''s chat, and Back shows the chat alone again'
+runner: probe.rs
+runtimes: [rust]
+costs: free
+timeout: 180
+plug: scripted
+setup: cli_base provider_{{provider_shape}} lead_create
+hard_stop_minutes: 4
