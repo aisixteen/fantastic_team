@@ -103,7 +103,7 @@ without it): `app/shell_serves_the_page` (no window: the kernel in the app's own
 address printed once the page answers) and `app/window_per_platform` (the
 packaged window, the kernel in the app's own process; a Skip without `E2E_APP_TAURI_BIN`, a display and xdotool). The team page in a
 real Chrome: `web/team_page_draws_its_views` (the page and its lists), `web/lead_create_shows_in_chat` (a click
-test: the lead's create in its chat), `web/files_open_and_follow_disk` (the folder's files opened by a click and
+test: the lead's create in its chat), `web/lead_rewind_keeps_the_team` ("back to here" on a message of the lead's chat, its worker kept), `web/files_open_and_follow_disk` (the folder's files opened by a click and
 following the disk), and the `ui` group, the four team views used (`tasks_view_counts_and_detail`,
 `tool_views_real_data`, `seeded_page_opens_agents`, `worker_view_opens`) and the terminal a lead made
 (`lead_terminal_opens`). They share `src/page.rs` (Chrome on the

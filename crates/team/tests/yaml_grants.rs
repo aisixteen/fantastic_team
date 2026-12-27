@@ -173,6 +173,7 @@ fn assert_the_declared_lines(site: &Site) {
             "send",
             "stop",
             "context_clear",
+            "context_fold",
             "inquiries",
             "set"
         ])
