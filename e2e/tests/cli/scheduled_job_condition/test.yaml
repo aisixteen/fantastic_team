@@ -1,0 +1,10 @@
+id: scheduled_job_condition
+group: cli
+title: 'a scheduled job costs no model call while its command prints nothing; when it prints the lead gets one message, holds the job paused for the run, records it on the job''s task and resumes'
+runner: probe.rs
+runtimes: [rust]
+costs: free
+timeout: 240
+plug: scripted
+setup: cli_base provider_{{provider_shape}} lead_create
+hard_stop_minutes: 6
