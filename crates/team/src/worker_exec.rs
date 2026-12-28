@@ -160,4 +160,32 @@ mod tests {
             assert!(!refused(&rec, a), "the worker exec refuses nothing: {a:?}");
         }
     }
+
+    /// What a worker's command gets of the team's environment and of ssh: no name that holds a
+    /// credential, and an ssh that knows no key, no agent and no config to find one in.
+    #[test]
+    fn the_record_hands_a_worker_no_credential_to_push_with() {
+        let rec = worker_exec_record(Path::new("/team"));
+        let names: Vec<&str> = rec["inherit_env"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(Value::as_str)
+            .collect();
+        assert!(names.contains(&"PATH"), "{names:?}");
+        for part in ["TOKEN", "KEY", "SECRET", "SSH", "ASKPASS", "HOME", "*"] {
+            assert!(!names.iter().any(|n| n.contains(part)), "{part}: {names:?}");
+        }
+        let ssh = rec["env"]["GIT_SSH_COMMAND"].as_str().unwrap();
+        for option in [
+            "-F /dev/null",
+            "IdentityAgent=none",
+            "IdentityFile=/dev/null",
+            "IdentitiesOnly=yes",
+            "BatchMode=yes",
+        ] {
+            assert!(ssh.contains(option), "{option}: {ssh}");
+        }
+        assert_eq!(rec["env"]["GCM_INTERACTIVE"], "never");
+    }
 }

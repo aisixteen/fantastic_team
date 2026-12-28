@@ -122,4 +122,29 @@ mod tests {
         assert!(!r.contains("fantastic.") && !r.contains("var fantastic"));
         assert!(!r.contains(":root") && !r.contains("html,body"));
     }
+
+    #[test]
+    fn the_shadow_root_gets_the_page_rules_on_its_host_and_on_the_view() {
+        let r = renderer("<i></i><script></script>", "", &[]);
+        let css = r
+            .lines()
+            .find(|l| l.starts_with("const CSS = "))
+            .expect("the look is in the module");
+        // `html, body` are not in a shadow root: a rule left on them would draw nothing
+        assert!(css.contains(":host{display:block;height:100%}"), "{css}");
+        assert!(css.contains(".view{overflow:auto;"), "{css}");
+        assert!(!css.contains("body{"), "{css}");
+    }
+
+    #[test]
+    #[should_panic(expected = "a view has a script")]
+    fn a_template_without_a_script_is_refused_by_name() {
+        let _ = renderer("<b>only markup</b>", "", &[]);
+    }
+
+    #[test]
+    #[should_panic(expected = "a view closes its script")]
+    fn a_template_whose_script_is_not_closed_is_refused_by_name() {
+        let _ = renderer("<b></b><script>var a = 1;", "", &[]);
+    }
 }

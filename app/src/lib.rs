@@ -265,4 +265,19 @@ mod tests {
             assert!(!e.contains("u:p"), "never repeats user info: {e}");
         }
     }
+
+    #[test]
+    fn an_address_that_only_looks_like_loopback_is_refused() {
+        for bad in [
+            "http://127.0.0.1.example.com/",
+            "http://localhost.example.com/",
+            "http://127.0.0.1@example.com/",
+            "http://[::2]:8080/p",
+            "http:///p",
+            "127.0.0.1:1/p",
+            "",
+        ] {
+            assert!(validate_loopback(bad).is_err(), "{bad}");
+        }
+    }
 }

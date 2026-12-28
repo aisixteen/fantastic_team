@@ -207,3 +207,57 @@ fn a_bad_port_is_refused_with_exit_2_before_anything_starts() {
         assert!(out.contains("--port"), "{out}");
     }
 }
+
+/// A folder the app cannot show a page of: it says which folder and why, exits 1 and lets the
+/// folder go (a second start gets the same answer, not that the folder is held).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_folder_without_a_page_is_refused_by_name_and_let_go() {
+    const ROOT: (&str, &str) = (
+        "",
+        "id: kernel_state\nhandler_module: kernel_state.tools\nmemory_store_id: kernel_memory\n",
+    );
+    const MEMORY: (&str, &str) = (
+        "agents/kernel_memory",
+        "id: kernel_memory\nhandler_module: ram_store.tools\n",
+    );
+    const WEB: (&str, &str) = ("agents/web", "id: web\nhandler_module: web.tools\n");
+    const CANVAS: (&str, &str) = ("agents/c", "id: c\nhandler_module: canvas.tools\n");
+    let _one = SERIAL.lock().await;
+    for (records, why) in [
+        (&[ROOT, MEMORY][..], "no `web` agent"),
+        (&[ROOT, MEMORY, WEB][..], "the tree holds no canvas"),
+        (
+            &[ROOT, MEMORY, WEB, CANVAS][..],
+            "no web host holds a canvas page",
+        ),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let team = dir.path().join("team");
+        for (at, text) in records {
+            let at = team.join(".fantastic").join(at);
+            std::fs::create_dir_all(&at).unwrap();
+            std::fs::write(at.join("agent.yaml"), text).unwrap();
+        }
+        for start in ["first", "second"] {
+            let log = dir.path().join(format!("{start}.log"));
+            let mut a = app(
+                &[
+                    "--port",
+                    &free_port().to_string(),
+                    "--dir",
+                    team.to_str().unwrap(),
+                ],
+                &log,
+            );
+            let code = exit_within(&mut a, Duration::from_secs(60));
+            let said = std::fs::read_to_string(&log).unwrap_or_default();
+            assert_eq!(code, Some(1), "{start}: {said}");
+            let refusal = format!("fantastic-team-app: {}: ", team.display());
+            let line = said.lines().find(|l| l.starts_with(&refusal));
+            assert!(
+                line.is_some_and(|l| l[refusal.len()..].contains(why)),
+                "{start}, {why}: {said}"
+            );
+        }
+    }
+}

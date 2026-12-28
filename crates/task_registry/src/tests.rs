@@ -76,6 +76,8 @@ impl Handler for SpyBundle {
     }
 }
 
+mod errors;
+
 const WRITE_VERBS: [&str; 7] = ["add", "assign", "status", "report", "list", "get", "pull"];
 
 /// A complete call of `verb` (the entry refuses an incomplete one before the registry
@@ -110,6 +112,9 @@ fn new_kernel() -> Kernel {
         .bundles
         .register(HANDLER_MODULE, TaskRegistryBundle::default());
     kernel.bundles.register("tracker.tools", TrackerBundle);
+    kernel
+        .bundles
+        .register("odd_store.tools", errors::OddStoreBundle);
     kernel
 }
 
