@@ -113,7 +113,7 @@ The memory of every AI agent (the lead and the agents it creates) and the rows o
 
 A child tells its parent with a message when it is done; the parent ends its pass and the message starts the next one. The lead holds no create line for the team's bundles: it asks the registry, whose rules give each child its lines.
 
-In bundles mode the team page has two columns: an Agents list (the lead first, labelled Lead, then its tree indented by depth) beside the pane of the opened agent. The lead's pane shows the plan (the task registry's rows) above its chat and redraws it in place; any other agent shows its chat alone. Approval is the user's chat reply to the lead: its bundle says when it asks (a large plan, GitHub writes) and honours "show me the plan first". Not done yet (#185, #198, later): the e2e. A created agent that reads a key needs a line on the credential store.
+On the team page the agents list shows the lead with its tree under it, and a click on an agent opens that agent's own view on the canvas: a chat for the lead and for every AI agent it makes, the task list for `tasks`. The plan is that task list. Approval is the user's chat reply to the lead: its bundle says when it asks (a large plan, GitHub writes) and honours "show me the plan first". Not done yet (#185, #198, later): the e2e. A created agent that reads a key needs a line on the credential store.
 
 The team serves fantastic's own canvas page, open on the main canvas (the URL `webui --port` prints and the app opens: the canvas and the canvas page found by bundle, never by id): the sidebar's kernels and agents lists beside the canvas (fit, column or spatial), each team agent drawn by its own renderer. The page's leg is the stock `canvas_ws`; the team's blueprint adds its lines on the lead and the lead's tools to that stock record on the first run (`crates/team/blueprint.yaml`, its `bundle:` entries, which select the stock web host and its two legs by bundle, never by id). Nothing is granted at run time.
 
@@ -129,11 +129,15 @@ One field is optional: the cadencer's `task_registry_id`, the task registry its 
 fantastic_team send '{"target": "STORE", "payload": {"type": "set", "ref": "REF", "fields": {"api_key": "NEW_KEY"}}}'
 ```
 
+`send` prints only that the call was accepted (`{pid, status: accepted}`), and a call STORE refuses prints the same. The answer or the refusal comes later, to a client that keeps an MCP session open (`fantastic_team mcp`, what a coding CLI connects to): make the call there with its `send` tool, and the outcome arrives as the notification `notifications/settle` whose `re` is the call's pid. That client sees the key you put in the call.
+
 When REF names an environment variable (the `env` backend), STORE takes no `set`, and a running team never sees a variable changed after its start: the new value takes effect when you start the team again. Or, with no restart, you move the ref into your own keychain (or, with `"backend": "file"`, into a file only your user can read), with its host, and `set` the key there as above:
 
 ```sh
 fantastic_team send '{"target": "kernel_state", "payload": {"type": "update_agent", "id": "STORE", "backend": "keychain", "refs": {"REF": {"host": "HOST"}}}}'
 ```
+
+This one too prints only that it was accepted; its answer is read the same way, in an MCP session.
 
 ## Lanes
 
@@ -154,7 +158,7 @@ fantastic_team send '<item json>'               # one call into the team running
 fantastic_team | cat                            # the guide (no words, no terminal), nothing starts
 ```
 
-`run …`, `canvas`, `--headless`, `mcp` and `send` are fantastic's words. No command moves an old home: move its folder by hand. The team page and the task registry are agents like any other: the bundles are registered, and an agent comes from a record. `webui [--port N] [--host ADDR]` is the team's own recipe word: it serves the team page (two columns and the agent list) and its socket from the binary, headless like `canvas` (the browser is the View), with the same `--port` and `--host`. Without `--port` it keeps the port recorded here, else picks a free one, and it prints `the team page: <url>` when `--port` is given. A recorded `web` boots in every mode, so a plain `--headless` listens on a free 127.0.0.1 port. `webui` and `canvas` together are refused: both mount a socket leg on the web host's one `/{host_id}/ws` route and the second would win, so run one. The team no longer has its own `--dir`, `--port`, `--tui`, `--instructions` or `--resend-instructions`; they are refused as unknown. Ctrl-C to stop.
+`run …`, `canvas`, `--headless`, `mcp` and `send` are fantastic's words. No command moves an old home: move its folder by hand. The team page and the task registry are agents like any other: the bundles are registered, and an agent comes from a record. `webui [--port N] [--host ADDR]` is the team's own recipe word: it serves the team page (fantastic's canvas page: the kernels and agents lists beside the canvas) and its socket from the binary, headless like `canvas` (the browser is the View), with the same `--port` and `--host`. Without `--port` it keeps the port recorded here, else picks a free one, and it prints `the team page: <url>` when `--port` is given. A recorded `web` boots in every mode, so a plain `--headless` listens on a free 127.0.0.1 port. `webui` and `canvas` together are refused: both mount a socket leg on the web host's one `/{host_id}/ws` route and the second would win, so run one. The team no longer has its own `--dir`, `--port`, `--tui`, `--instructions` or `--resend-instructions`; they are refused as unknown. Ctrl-C to stop.
 
 The `prompt.md` in the team's folder is fantastic's: the lead and the agents it makes name no `system_prompt_file`, so an edit of it changes nothing for them. A directive for the lead is its record's `system_prompt_file`, or a message sent to it: `fantastic_team send '{"target": "lead", "payload": {"type": "send", "client_id": "cli", "text": "..."}}'`.
 
@@ -163,7 +167,7 @@ The `prompt.md` in the team's folder is fantastic's: the lead and the agents it 
 ## Observe
 
 - **Each task.** `list` and `get` on `tasks` show its holder and every change of holder, its state, and its last report with its time and the token counts (`usage`) the report gave.
-- **Usage per model and per agent, on demand.** The provider counts it: `fantastic_team send '{"target": "provider", "payload": {"type": "usage"}}'` (the provider's id; no new verb). `by_model` has each model's requests and tokens (input, cache write, cache read, output) with `cost_usd` from the record's `prices` map or `unpriced: true`; `by_agent` the same per calling chat id (kept after the chat is deleted); the top level is the team total. The e2e `cli/usage_report` checks it against a scripted run.
+- **Usage per model and per agent, on demand.** The provider counts it, and its `usage` verb gives the report: the item `{"target": "provider", "payload": {"type": "usage"}}` (the provider's id; no new verb). Send it with the `send` tool of an MCP session (`fantastic_team mcp`): the report arrives there as the notification `notifications/settle`. `fantastic_team send` with the same item prints only that the call was accepted, never the report. In the report `by_model` has each model's requests and tokens (input, cache write, cache read, output) with `cost_usd` from the record's `prices` map or `unpriced: true`; `by_agent` the same per calling chat id (kept after the chat is deleted); the top level is the team total. The e2e `cli/usage_report` checks it against a scripted run.
 - **The web UI** with `webui --port`, or fantastic's terminal UI.
 
 ## The app

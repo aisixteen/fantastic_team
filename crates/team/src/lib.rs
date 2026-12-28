@@ -76,6 +76,15 @@ pub const AI_README: &str = include_str!("../../../docs/ai-readme.md");
 
 pub mod bundles;
 
+/// The refusals of this crate, by key (aisixteen/fantastic#760).
+static REFUSAL_TEXTS: fantastic_kernel::texts::Texts =
+    fantastic_kernel::texts::Texts::new(include_str!("res/refusals.txt"));
+
+/// This crate's refusal text `key` with its parameters filled (the binary's too).
+pub fn text(key: &str, params: &[(&str, &str)]) -> String {
+    REFUSAL_TEXTS.render(key, params)
+}
+
 #[cfg(test)]
 extern crate self as fantastic_team;
 
@@ -105,5 +114,23 @@ mod tests {
         assert!(names.contains(&"team_github.tools"));
         // An `fantastic_tui::Extra` is a plain fn over the registry.
         let _extra: fantastic_tui::Extra = register_team;
+    }
+
+    /// The crate's refusal texts load, every call names a key the file holds with exactly its
+    /// parameters, and the file holds no key that no call names (aisixteen/fantastic#760).
+    #[test]
+    fn the_refusal_texts_match_their_calls() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let problems =
+            fantastic_kernel::refusal::check::check_sources(&crate::REFUSAL_TEXTS, &root);
+        assert!(problems.is_empty(), "{problems:#?}");
+    }
+
+    /// No refusal prose stays inline in the crate's error calls (aisixteen/fantastic#760).
+    #[test]
+    fn no_refusal_prose_stays_in_the_code() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let problems = fantastic_kernel::refusal::check::inline_prose(&root);
+        assert!(problems.is_empty(), "{problems:#?}");
     }
 }

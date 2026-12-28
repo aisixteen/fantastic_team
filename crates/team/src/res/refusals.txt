@@ -1,0 +1,14 @@
+@@ no_work_dir
+no working directory: {e}
+
+@@ no_canvas
+the tree holds no canvas (`{bundle}`)
+
+@@ no_page
+no web host holds a canvas page (`{bundle}`)
+
+@@ webui_twice
+`webui` is named twice
+
+@@ run_needs_view
+`run` needs a View: the terminal UI or the canvas; `webui` is neither

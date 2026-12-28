@@ -63,17 +63,19 @@ async fn view_drawn(ui: &Ui<'_>, id: &str) -> Result<bool> {
     .await
 }
 
-/// A column's show/hide control clicked, then the wait for its new state and for the canvas to sit on the page's width.
+/// A column's show/hide control clicked, then the wait for its new state and for the canvas to begin where the
+/// sidebar ends: at the right end of its title row (a hidden column's control stands at the left of the shown one's).
 async fn toggle(ui: &Ui<'_>, id: &str, to: bool) -> Result<bool> {
     ui.sidebar().set_shown(id, to).await?;
     ui.until(10.0, || async {
-        let (Some(a), Some(c)) = (
+        let (Some(k), Some(a), Some(c)) = (
+            ui.sidebar().toggle("kernels").rect().await?,
             ui.sidebar().toggle("agents").rect().await?,
             ui.canvas().pane().rect().await?,
         ) else {
             return Ok(false);
         };
-        Ok((c.x - (a.x + a.w)).abs() <= 1.0)
+        Ok((c.x - (k.x + k.w).max(a.x + a.w)).abs() <= 1.0)
     })
     .await
 }

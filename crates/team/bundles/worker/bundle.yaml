@@ -50,7 +50,7 @@ record:
 
     ## Rules, and why they hold
 
-    - Write each call bare, never inside a code fence: a call in a fence is read as a mention and does not run, and an answer with no call in it is asked again, which costs a model request.
+    - Write each call bare, never inside a code fence: a call in a fence is read as a mention and does not run.
     - To wait for a command, start it (`send` `worker_exec` the verb `start`) and end your answer with no further call: when the job ends, its end message `[exec job N ended] {…}` wakes you. Polling its `status`, a timer or a sleep job wakes you no sooner and costs a model request every time. A job that runs for minutes is normal. To read what a job printed (a failed build's error), call `tail` (`job_id` and `lines`) or `grep` (`job_id` and `match`) on `worker_exec`.
     - To drive an interactive program, start it on a terminal, with a `pty`:
       {"name":"send","arguments":{"routing":{"target_id":"worker_exec"},"type":"start","command":"sh","pty":{"cols":80,"rows":24}}}

@@ -724,8 +724,33 @@ fn rules_of(kernel: &Kernel, reg: &AgentId) -> RulesNow {
         create: map("create"),
         lines: map("lines")
             .into_iter()
-            .filter_map(|(b, l)| Some((b, l.as_object()?.clone())))
+            .filter_map(|(b, l)| {
+                let mut l = l.as_object()?.clone();
+                read_create_lines(kernel, &mut l);
+                Some((b, l))
+            })
             .collect(),
+    }
+}
+
+/// The values the create lines of a bundle's rules hold (`create.what.{bundle}.{field}`) read by
+/// that bundle's record, as the kernel reads them on the record of the child that gets the line.
+/// The rules keep what was written, a text included, and [`still_held`] compares the two.
+fn read_create_lines(kernel: &Kernel, lines: &mut Map<String, Value>) {
+    let whats = lines
+        .values_mut()
+        .filter_map(|line| line.get_mut("create")?.get_mut("what")?.as_object_mut());
+    for (name, fields) in whats.flat_map(Map::iter_mut) {
+        let (Some(bundle), Value::Object(set)) = (kernel.bundles.get(name), &*fields) else {
+            continue;
+        };
+        if let Some(read) = fantastic_kernel::verbs::read_record(
+            set,
+            &fantastic_kernel::declared::record::RECORD,
+            bundle.record(),
+        ) {
+            *fields = Value::Object(read);
+        }
     }
 }
 
