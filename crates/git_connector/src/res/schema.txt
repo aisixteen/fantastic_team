@@ -1,5 +1,5 @@
 @@ verb.worktree_add
-Make a worktree on a new branch from a base, or on a branch that exists already and no other worktree holds: it is opened as it stands and `base` is null in the reply. `path` is inside workspace_root (reflect names it; a relative path is joined to it). To use another folder, change workspace_root with update_agent on this record, and only after the user agrees to the new folder: ask first. Returns {path, branch, base, created}.
+Make a worktree on a new branch from a base, or on a branch that exists already and no other worktree holds: it is opened as it stands and `base` is null in the reply. `path` is inside workspace_root (reflect names it; a relative path is joined to it). To use another folder, change workspace_root with update_agent on this record. Returns {path, branch, base, created}.
 
 @@ verb.worktree_add.path
 The worktree's folder, inside workspace_root.
@@ -65,7 +65,7 @@ A git connector's own record fields.
 Absolute path of the local clone every worktree is made from.
 
 @@ record.Record.workspace_root
-Absolute directory every worktree path must be inside; absent = <the default folder>/<agent id>, made at the first worktree_add (the default folder is the system temp folder's fantastic_team/worktrees). Set or change it (update_agent) only after the user agrees to that folder: ask first.
+Absolute directory every worktree path must be inside; absent = <the default folder>/<agent id>, made at the first worktree_add (the default folder is the system temp folder's fantastic_team/worktrees). Set or change it with update_agent.
 
 @@ record.Record.remote
 A remote name in repo_dir (origin) or a URL (https://…, ssh://…, git@host:org/repo.git).
