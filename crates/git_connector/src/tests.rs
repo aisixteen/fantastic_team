@@ -317,6 +317,62 @@ async fn push_sends_a_work_branch() {
     assert_eq!(remote, c["commit"].as_str().unwrap());
 }
 
+/// A new repository made as the lead's card says (`git init -b`, one first commit) and no
+/// remote yet (team #499): the record names `origin`, which has no URL. A worktree opens
+/// from the local branch, and `status`, `commit` and `diff_stat` answer there; `fetch` has
+/// nothing to fetch from and is refused.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_repo_with_one_commit_and_no_remote_opens_a_worktree_and_commits() {
+    let f = fx(json!({}), None).await;
+    let repo = f.tmp.path().join("fresh");
+    let ws = f.tmp.path().join("fresh_ws");
+    std::fs::create_dir_all(&ws).unwrap();
+    sh_git(f.tmp.path(), &["init", "-b", "main", "fresh"]);
+    sh_git(&repo, &["commit", "--allow-empty", "-m", "start"]);
+    let create = json!({"type": "create_agent", "parent_id": bootstrap::DEFAULT_ROOT_ID,
+        "handler_module": crate::HANDLER_MODULE, "id": "fresh",
+        "repo_dir": repo.to_str().unwrap(), "workspace_root": ws.to_str().unwrap(),
+        "remote": "origin", "default_branch": "main",
+        "author_name": "Team Bot", "author_email": "bot@team.test"});
+    let call = |to: &'static str, payload: Value| {
+        let k = f.k.clone();
+        async move {
+            fantastic_kernel::test_support::send_settled(&k, vec![Item::new(to, payload)])
+                .await
+                .remove(0)
+                .result
+        }
+    };
+    let made = call("kernel", create).await;
+    assert_eq!(made["id"], "fresh", "{made}");
+    let wt = call(
+        "fresh",
+        json!({"type": "worktree_add", "path": "w1", "branch": "work/one", "base": "main"}),
+    )
+    .await;
+    assert_eq!(wt["created"], true, "{wt}");
+    let w1 = ws.join("w1");
+    std::fs::write(w1.join("notes.txt"), "one\n").unwrap();
+    let st = call("fresh", json!({"type": "status", "path": "w1"})).await;
+    assert_eq!(st["branch"], "work/one", "{st}");
+    assert_eq!(st["clean"], false, "{st}");
+    let c = call(
+        "fresh",
+        json!({"type": "commit", "path": "w1", "message": "add notes"}),
+    )
+    .await;
+    assert_eq!(c["commit"].as_str().map(str::len), Some(40), "{c}");
+    assert_eq!(
+        sh_git(&w1, &["log", "-1", "--format=%an <%ae>"]),
+        "Team Bot <bot@team.test>"
+    );
+    std::fs::write(w1.join("notes.txt"), "one\ntwo\n").unwrap();
+    let d = call("fresh", json!({"type": "diff_stat", "path": "w1"})).await;
+    assert!(d["stat"].as_str().unwrap().contains("notes.txt"), "{d}");
+    let r = call("fresh", json!({"type": "fetch"})).await;
+    assert!(r["error"].is_string() && r["fetched"] != true, "{r}");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn fetch_updates_the_remote_refs() {
     let f = fx(json!({}), None).await;
