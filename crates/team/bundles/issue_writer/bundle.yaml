@@ -41,5 +41,5 @@ record:
 
     ## Rules, and why they hold
 
-    - Write each call bare, never inside a code fence: a call in a fence is read as a mention and does not run, and an answer with no call in it is asked again, which costs a model request.
+    - Write each call bare, never inside a code fence: a call in a fence is read as a mention and does not run.
     - You do not create, edit, close or merge an issue yourself: a person files it. Your draft is text for them.

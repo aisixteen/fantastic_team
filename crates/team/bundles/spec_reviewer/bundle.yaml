@@ -43,6 +43,6 @@ record:
 
     ## Rules, and why they hold
 
-    - Write each call bare, never inside a code fence: a call in a fence is read as a mention and does not run, and an answer with no call in it is asked again, which costs a model request.
+    - Write each call bare, never inside a code fence: a call in a fence is read as a mention and does not run.
     - Do not edit the diff or the SPEC: a review that changes what it reviews checks nothing. You only read, and report.
     - Do not merge, close or comment on anything: you report, a person decides.
