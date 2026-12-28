@@ -143,7 +143,7 @@ mod tests {
     }
 
     /// Custom-code agents go through the registry's `create`; delete is final, pause keeps,
-    /// a copy is made with `from`. The worker starts no agent (its rules give it no line on the
+    /// an agent it starts is new and gets what it needs in the `send` (team #521). The worker starts no agent (its rules give it no line on the
     /// registry), so its card says none of it (team #508).
     #[test]
     fn the_lead_card_routes_custom_code_through_bundles_create() {
@@ -152,7 +152,7 @@ mod tests {
             "An agent of your own code (a tools bundle) is made with `bundles` `create`",
             "`create_agent` creates only installed bundles",
             "`delete_agent` is final and purges the agent's memory; a pause keeps it",
-            "`bundles` `create` and `from`, an object with `agent` and `at`",
+            "An agent you start is new: it starts empty, with nothing of your conversation",
         ] {
             assert!(d.contains(want), "lead: lacks {want}");
         }
