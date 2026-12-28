@@ -1,7 +1,8 @@
 //! ui/team_views_resume (aisixteen/fantastic#1251): the task registry's, the cadencer's, the GitHub
 //! connector's and the bundles registry's view each show by themselves what changed on their agent
-//! while the page could not hear of it. The connection is cut and the events are dropped by base's
-//! own `browser::resume`, as in its `E306_views_resume`.
+//! while the page could not hear of it, and what changed while another agent's view was open. The
+//! connection is cut and the events are dropped by base's own `browser::resume`, as in its
+//! `E306_views_resume`.
 
 use fantastic_e2e::browser::resume;
 use fantastic_e2e::cdp::Page;
@@ -29,7 +30,12 @@ const SHOW_S: f64 = 15.0;
 /// The bundle whose lines change in the registry's rules.
 const KIND: &str = "worker";
 /// The line the bundle gets at change n: its target and one verb the registry itself holds there.
-const LINES: [(&str, &str); 3] = [(TASKS, "list"), (GH, "issue_view"), ("memory", "read")];
+const LINES: [(&str, &str); 4] = [
+    (TASKS, "list"),
+    (GH, "issue_view"),
+    ("memory", "read"),
+    (REG, "reflect"),
+];
 
 /// The task added at change `n`.
 fn task(n: usize) -> String {
@@ -155,6 +161,17 @@ async fn told_of_dropped(pg: &Page, on: &Team, id: &str) -> Result<bool> {
     Ok(unseen && ui.until(SHOW_S, || shown(ui, id, 2)).await?)
 }
 
+/// Change 3 of agent `id` lands while `other`'s view is open in its place: whether its own view was
+/// gone meanwhile, and shows the change when it is opened again.
+async fn away_and_back(ui: &Ui<'_>, on: &Team, id: &str, other: &str) -> Result<bool> {
+    let left = page::open_agent(ui, other).await?
+        && ui
+            .until(10.0, || async { Ok(!ui.cell(id).present().await?) })
+            .await?;
+    change(on, id, 3).await?;
+    Ok(open(ui, id, 3).await? && left)
+}
+
 async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     let port = fantastic_e2e::host::free_port()?;
     cli::start(
@@ -183,7 +200,7 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     let pg = &b.page;
     let ui = &Ui::new(pg);
     resume::hook(pg).await?;
-    for (id, view) in VIEWS {
+    for (i, (id, view)) in VIEWS.into_iter().enumerate() {
         let opened = open(ui, id, 0).await?;
         v.check(
             format!("{view} opens from the agent list with what its agent holds"),
@@ -201,6 +218,13 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
         let ok = told_of_dropped(pg, on, id).await?;
         v.check(
             format!("{view} shows a change whose event the page never got, once it is told that events were dropped"),
+            ok,
+            says(ui, id).await?,
+        );
+        let (other, _) = VIEWS[(i + 1) % VIEWS.len()];
+        let ok = away_and_back(ui, on, id, other).await?;
+        v.check(
+            format!("{view} shows a change made while another agent's view was open, once it is opened again"),
             ok,
             says(ui, id).await?,
         );
