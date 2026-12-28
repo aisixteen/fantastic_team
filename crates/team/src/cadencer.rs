@@ -46,6 +46,12 @@
 //! paused one question ([`CHECK`]): is everything that was pending completed, by it and by its workers. When a
 //! digest or a wake goes to that lead in the same beat, the question is a line of it.
 //!
+//! NO MODEL, NO MESSAGE (team #524). A chat whose `status` says `no_model` (its last pass
+//! ended for want of a model and none was set since) is sent nothing: no digest, heartbeat,
+//! wake or check, each of which would only end one more pass with an error row. From the
+//! first beat its status no longer says so it is told as before. A status that errors or
+//! does not carry the key is a chat with a model.
+//!
 //! WHAT IT PUBLISHES (the kernel's `emit` on its own id, so every watcher of the agent
 //! follows it): [`SETTINGS_CHANGED`] `{type, settings}` after a `set` or `configure` that
 //! took, and [`TICKED`] `{type, ticks, sent, delivery_errors}` after every beat (a `tick`
@@ -108,6 +114,8 @@ pub(crate) struct Node {
     pub(crate) lead: bool,
     /// A pass is in flight (its `status` says `generating`).
     pub(crate) generating: bool,
+    /// A pass of it has no model (its `status` says `no_model`): it can read no message.
+    pub(crate) no_model: bool,
     /// Its bundle (`handler_module`), as the reflect names it: a nested cadencer is one on
     /// this bundle.
     pub(crate) bundle: String,
@@ -462,6 +470,7 @@ fn node_from(v: &Value) -> Option<Node> {
         time_on_task_s: u64_of(v, "time_on_task_s"),
         lead: false,
         generating: false,
+        no_model: false,
         bundle: str_of(v, "bundle"),
     })
 }
@@ -483,6 +492,7 @@ impl From<verbs::TreeNode> for Node {
             lead: false,
             // a tree given by `tick` names a pass in flight by its state
             generating,
+            no_model: false,
             bundle: String::new(),
         }
     }
@@ -715,6 +725,15 @@ fn beat(inner: &mut Inner) -> Vec<Digest> {
         unasked.extend(paused.map(|n| n.id.clone()));
     }
     check(&inner.tree, &mut got, &unasked);
+    // a chat whose pass has no model reads nothing: every message to it would only end a
+    // pass with an error row. It is told again from the first beat its status stops saying so
+    let mute: BTreeSet<&str> = inner
+        .tree
+        .iter()
+        .filter(|n| n.no_model)
+        .map(|n| n.id.as_str())
+        .collect();
+    got.retain(|(_, d)| !mute.contains(d.to.as_str()));
     for (lead, _) in &got {
         inner.last_digest_s.insert(lead.clone(), now);
     }
@@ -815,6 +834,9 @@ fn mark_inquiries(
                                 .as_array()
                                 .is_some_and(|askers| !askers.is_empty());
                         n.generating = st["generating"] == json!(true);
+                        // only its own word counts: a status that errors or does not say
+                        // it is a chat with a model
+                        n.no_model = st["no_model"] == json!(true);
                     }
                     mark_inquiries(p, leads, nodes, load, next).await;
                 }),
@@ -1218,6 +1240,7 @@ mod tests {
             time_on_task_s: 10,
             lead: false,
             generating: false,
+            no_model: false,
             bundle: String::new(),
         }
     }
@@ -2719,6 +2742,61 @@ mod tests {
             sent.iter().filter(|t| t.contains(CHECK.trim_end())).count()
         };
         assert_eq!((asked("pl"), asked("sub"), asked("w1")), (3, 0, 0));
+    }
+
+    /// NO MODEL, NO MESSAGE (team #524): nothing goes to a chat whose pass has no model,
+    /// whatever the beat had for it, and everything again once it has one.
+    #[test]
+    fn a_chat_with_no_model_is_sent_nothing_until_it_has_one() {
+        let mut i = lone("T1", false);
+        let mut w = n("W", Some("L"), true, "busy");
+        w.generating = true;
+        i.tree.push(w);
+        i.tree[0].no_model = true;
+        for round in 0..4 {
+            // a change below it every beat: a digest, a wake and a check would all be due
+            i.tree[1].state = ["idle", "busy"][round % 2].into();
+            let ds = beat(&mut i);
+            assert!(ds.iter().all(|d| d.to != "L"), "beat {round}: {ds:?}");
+        }
+        i.tree[0].no_model = false;
+        i.tree[1].state = "idle".into();
+        let ds = beat(&mut i);
+        assert_eq!(checks_to(&ds, "L"), 1, "{ds:?}");
+        assert!(
+            ds.iter().any(|d| d.to == "L" && d.lines.iter().any(|l| l.contains("W"))),
+            "the change below it is told too: {ds:?}"
+        );
+    }
+
+    /// The timer's beat reads it from each lead's `status`: `no_model` there keeps the lead
+    /// unasked, and the beat after it is gone asks. A status that errors is a lead with a
+    /// model.
+    #[tokio::test]
+    async fn the_beat_reads_no_model_from_the_leads_status() {
+        let peers = BundlesPeers::new(json!({"tasks": []}));
+        {
+            let mut st = peers.statuses.lock().unwrap();
+            st.insert("pl".into(), json!({"no_model": true, "inquiry_from": []}));
+            st.insert("sub".into(), json!({"error": "not granted"}));
+        }
+        let b = bundles_inner(peers.clone());
+        for _ in 0..3 {
+            crate::peers::run(|n| beat_once(Arc::clone(&b), n)).await;
+        }
+        let asked = |to: &str| {
+            let sent = peers.sent_to(to);
+            sent.iter().filter(|t| t.contains(CHECK.trim_end())).count()
+        };
+        assert_eq!(peers.sent_to("pl"), Vec::<String>::new(), "no model, no message");
+        assert_eq!(asked("sub"), 3, "a status that errors silences nobody");
+        peers
+            .statuses
+            .lock()
+            .unwrap()
+            .insert("pl".into(), json!({"inquiry_from": []}));
+        crate::peers::run(|n| beat_once(Arc::clone(&b), n)).await;
+        assert_eq!(asked("pl"), 1, "asked from the next beat");
     }
 
     /// A paused lead holds what it is sent until it is resumed: it is not asked meanwhile.
