@@ -1,0 +1,9 @@
+id: team_views_resume
+group: ui
+title: 'the four team views in a real Chrome each show by themselves what changed while the page''s connection was down, while the server dropped its events and while another agent''s view was open'
+runner: probe.rs
+runtimes: [rust]
+costs: free
+timeout: 240
+plug: scripted
+hard_stop_minutes: 6
