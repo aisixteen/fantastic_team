@@ -242,7 +242,7 @@ async fn a_long_message_is_cut_and_a_token_in_it_is_withheld() {
     assert!(e.contains(fantastic_kernel::secret::SHOWN), "{r}");
     assert_eq!(
         e.matches('Z').count(),
-        300 - pat().len() - 1,
+        300 - fantastic_kernel::secret::SHOWN.len() - 1,
         "the cut: {r}"
     );
 }

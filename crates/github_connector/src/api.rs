@@ -93,13 +93,9 @@ impl Api {
         }
         let parsed = parsed.unwrap_or(Value::Null);
         let code = status.as_u16();
-        let message: String = parsed
-            .get("message")
-            .and_then(|m| m.as_str())
-            .unwrap_or("")
-            .chars()
-            .take(300)
-            .collect();
+        // redacted before the cut: a token cut in two would no longer be known as one
+        let message = parsed.get("message").and_then(|m| m.as_str()).unwrap_or("");
+        let message: String = redact_all(message, &[bearer]).chars().take(300).collect();
         Err((
             code,
             json!({
