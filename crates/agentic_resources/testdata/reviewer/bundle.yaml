@@ -1,0 +1,5 @@
+# A bundle with a directive and no lines of its own.
+base: forkable.tools
+sentence: Reads a draft and says what to fix.
+record:
+  post_system_prompt: You review drafts.

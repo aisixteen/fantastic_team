@@ -1,0 +1,5 @@
+# A bundle loaded after the others.
+base: forkable.tools
+sentence: Added later.
+record:
+  post_system_prompt: d
