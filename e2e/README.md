@@ -101,7 +101,7 @@ it holds no key. `E2E_WORKER_MODEL` names the workers' model.
 The `app` group drives the app shell (`fantastic_team_app`, built beside the team binary; a Skip
 without it): `app/shell_serves_the_page` (no window: the kernel in the app's own process, the page
 address printed once the page answers) and `app/window_per_platform` (the
-packaged window, the kernel in the app's own process; a Skip without `E2E_APP_TAURI_BIN`, a display and xdotool). The team page in a
+packaged window, the kernel in the app's own process; a Skip without `E2E_APP_TAURI_BIN` and, on Linux, a display and xdotool; on macOS it uses the system's `osascript`). The team page in a
 real Chrome: `web/team_page_draws_its_views` (the page and its lists), `web/lead_create_shows_in_chat` (a click
 test: the lead's create in its chat), `web/lead_rewind_keeps_the_team` ("back to here" on a message of the lead's chat, its worker kept),
 `web/files_open_and_follow_disk` (the folder's files opened by a click and following the disk),

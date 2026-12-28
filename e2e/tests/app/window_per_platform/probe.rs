@@ -1,6 +1,6 @@
 //! app/window_per_platform (#37): the packaged window opens on the web UI (the kernel runs in the app's
-//! own process), and closing it ends the app and closes the port. The scripted Linux leg; a Skip without the window build, a display or
-//! xdotool.
+//! own process), and closing it ends the app and closes the port. Scripted on Linux (a display and
+//! xdotool) and on macOS (the system's own `osascript`); a Skip without the window build or those.
 
 use fantastic_e2e::browser::host_proc::Proc as HostProc;
 use fantastic_team_e2e::prelude::*;
@@ -10,21 +10,52 @@ use std::time::Duration;
 
 fantastic_team_e2e::probe!("window_per_platform", body);
 
+const MACOS: bool = cfg!(target_os = "macos");
+
 /// What this host lacks for the window leg.
 fn missing() -> Vec<String> {
     let mut out = Vec::new();
     if fantastic_team_e2e::tauri_app().is_none() {
         out.push("no tauri build (E2E_APP_TAURI_BIN)".to_string());
     }
-    if !cfg!(target_os = "linux") {
-        out.push("not Linux".to_string());
-    } else if !fantastic_team_e2e::display_env().iter().any(|(k, _)| k == "DISPLAY") {
+    let tool = if MACOS { "osascript" } else { "xdotool" };
+    if !MACOS && !cfg!(target_os = "linux") {
+        out.push("not Linux or macOS".to_string());
+    } else if !MACOS && !fantastic_team_e2e::display_env().iter().any(|(k, _)| k == "DISPLAY") {
         out.push("no DISPLAY (Xvfb)".to_string());
     }
-    if fantastic_e2e::oslayer::which("xdotool").is_none() {
-        out.push("no xdotool".to_string());
+    if fantastic_e2e::oslayer::which(tool).is_none() {
+        out.push(format!("no {tool}"));
     }
     out
+}
+
+/// macOS: `osascript` runs `body` (JavaScript, `pid` the app's) and its one line of output.
+fn mac_script(pid: &str, body: &str) -> String {
+    let src = format!("function run() {{ const pid = {pid}; {body} }}");
+    let out = std::process::Command::new("osascript").args(["-l", "JavaScript", "-e", &src]).output();
+    out.map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default()
+}
+
+/// The app's window: on Linux the id of its window titled `Fantastic Team` (xdotool), on macOS the
+/// size of its window on screen (the window server's list; a title is not readable there without
+/// the screen recording right, so the window is the app's own by its pid). Empty while there is none.
+fn window_of(pid: &str) -> String {
+    if MACOS {
+        return mac_script(pid, "ObjC.import('CoreGraphics'); const all = ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo($.kCGWindowListOptionOnScreenOnly, 0))); const w = all.find((w) => w.kCGWindowOwnerPID === pid && w.kCGWindowLayer === 0 && w.kCGWindowBounds.Width >= 400); return w ? w.kCGWindowBounds.Width + 'x' + w.kCGWindowBounds.Height : '';");
+    }
+    let out = std::process::Command::new("xdotool").args(["search", "--pid", pid, "--name", "Fantastic Team"]).output();
+    out.map(|o| String::from_utf8_lossy(&o.stdout).split_whitespace().next().unwrap_or("").to_string()).unwrap_or_default()
+}
+
+/// Close the window as its owner does: on Linux the window's own close (xdotool), on macOS the app's
+/// Quit (a click on another program's window needs a right this test never asks for).
+fn close_window(pid: &str, wid: &str) {
+    if MACOS {
+        mac_script(pid, "ObjC.import('AppKit'); const app = $.NSRunningApplication.runningApplicationWithProcessIdentifier(pid); return app.isNil() ? '' : String(app.terminate);");
+    } else {
+        let _ = std::process::Command::new("xdotool").args(["windowquit", wid]).output();
+    }
 }
 
 /// No event: a short try until `f` holds, `timeout` a guard.
@@ -42,7 +73,7 @@ async fn until(timeout: f64, mut f: impl FnMut() -> bool) -> bool {
 async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     let gone = missing();
     if !gone.is_empty() {
-        return Err(format!("SKIP: no Linux display or tauri build here: {}", gone.join(", ")).into());
+        return Err(format!("SKIP: no display, window tool or tauri build here: {}", gone.join(", ")).into());
     }
     let Some(tauri) = fantastic_team_e2e::tauri_app() else { return Ok(()) };
     let folder = t.run_dir.join("team");
@@ -55,12 +86,16 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     seed.start(&cli::webui_args(picked)).await?;
     let port = seed.port.unwrap_or(picked);
     seed.stop().await;
+    // the web view keeps its own files under the home it is given: the run folder's
+    let home = t.run_dir.join("home");
+    std::fs::create_dir_all(&home)?;
     let log = t.run_dir.join("window.log");
     let f = std::fs::File::create(&log)?;
     let mut cmd = tokio::process::Command::new(&tauri);
     cmd.args(["--port", &port.to_string(), "--dir", &folder.display().to_string()])
         .env_clear()
         .env("PATH", fantastic_team_e2e::path_var())
+        .env("HOME", &home)
         .envs(fantastic_team_e2e::display_env())
         .current_dir(&t.run_dir)
         .stdin(Stdio::null())
@@ -77,16 +112,19 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     let mut wid = String::new();
     let pid = w.pid().to_string();
     until(30.0, || {
-        let out = std::process::Command::new("xdotool").args(["search", "--pid", &pid, "--name", "Fantastic Team"]).output();
-        wid = out.map(|o| String::from_utf8_lossy(&o.stdout).split_whitespace().next().unwrap_or("").to_string()).unwrap_or_default();
+        wid = window_of(&pid);
         !wid.is_empty()
     })
     .await;
-    v.check("a window titled `Fantastic Team` is open", !wid.is_empty(), "");
+    let what = if MACOS { "a window of the app is on screen" } else { "a window titled `Fantastic Team` is open" };
+    v.check(what, !wid.is_empty(), wid.clone());
     if !wid.is_empty() {
-        let _ = std::process::Command::new("xdotool").args(["windowquit", &wid]).output();
+        close_window(&pid, &wid);
     }
-    v.check("closing the window ends the app", w.wait(30.0).await.is_some(), tail(&read(), 400));
+    let what = if MACOS { "quitting the app ends it" } else { "closing the window ends the app" };
+    v.check(what, w.wait(30.0).await.is_some(), tail(&read(), 400));
+    let lock = folder.join(".fantastic").join("lock.yaml");
+    v.check("the folder's lock is released", !lock.exists(), lock.display().to_string());
     let refused = until(10.0, || std::net::TcpStream::connect(("127.0.0.1", port)).is_err()).await;
     v.check("the port refuses connections", refused, "");
     w.stop().await;
