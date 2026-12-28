@@ -777,6 +777,56 @@ mod tests {
         k.stop().await;
     }
 
+    /// The lead holds `prune` on the store for the tasks agent below it (team #524: a line is
+    /// never wider than its parent's). The store keeps rows under the caller's key, so the
+    /// lead's prune reaches the lead's rows and no other agent's, whatever ids it names; and
+    /// the registry, which writes the lines of every agent the team makes, holds none.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_leads_prune_reaches_its_own_rows_and_no_other_agents() {
+        let dir = tempfile::TempDir::new().unwrap();
+        assert!(seed(dir.path()).unwrap());
+        let k = boot_at(dir.path(), Seed::Team, &[], None).await;
+        let row = |n: u32| json!({"type": "append", "rows": [{"kind": "task", "task_id": "t", "content": {"n": n}}]});
+        let mut theirs: Vec<i64> = Vec::new();
+        for n in 0..2 {
+            let r = as_caller(&k, TASKS, "memory", row(n)).await;
+            theirs.push(r["ids"][0].as_i64().unwrap_or_else(|| panic!("{r}")));
+        }
+        let mine = as_caller(&k, LEAD, "memory", row(9)).await;
+        let mine = mine["ids"][0].as_i64().unwrap_or_else(|| panic!("{mine}"));
+        // by their ids, then everything below any id
+        let by_ids = as_caller(&k, LEAD, "memory", json!({"type": "prune", "ids": theirs})).await;
+        assert_eq!(by_ids["pruned"], 0, "{by_ids}");
+        let all = as_caller(&k, LEAD, "memory", json!({"type": "prune", "before_id": i64::MAX})).await;
+        assert!(all["pruned"].as_u64().is_some_and(|n| n >= 1), "{all}");
+        let left = as_caller(&k, TASKS, "memory", json!({"type": "read", "kinds": ["task"]})).await;
+        let ids: Vec<i64> = left["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|r| r["id"].as_i64())
+            .collect();
+        assert_eq!(ids, theirs, "the tasks agent's rows are all there: {left}");
+        let own = as_caller(&k, LEAD, "memory", json!({"type": "read", "ids": [mine]})).await;
+        assert_eq!(own["rows"], json!([]), "its own row went: {own}");
+        // the tasks agent deletes its own by the same verb
+        let gone = as_caller(&k, TASKS, "memory", json!({"type": "prune", "ids": [theirs[0]]})).await;
+        assert_eq!(gone["pruned"], 1, "{gone}");
+        // nobody else holds it: the registry cannot hand out what it does not hold
+        let live = live_metas(&k);
+        let holders: Vec<&String> = live
+            .iter()
+            .filter(|(_, m)| {
+                m["can"]["memory"]["call"]
+                    .as_array()
+                    .is_some_and(|c| c.iter().any(|v| v == "prune"))
+            })
+            .map(|(id, _)| id)
+            .collect();
+        assert_eq!(holders, [LEAD, TASKS], "who holds prune on the store");
+        k.stop().await;
+    }
+
     /// The github connector's directive says what its `merge` does since team #412: only
     /// for an agent granted `merge`, and the checks do not stop it (base #952).
     #[test]
