@@ -183,18 +183,27 @@ impl Handler for ForkBundle {
 const WRITER: &str = "---\nname: writer\npurpose: Writes the first draft of a text.\nmodel: from-the-card\ngrants:\n  $registry: [bundle]\n  notes: [read]\n---\nYou write clearly and briefly.\n";
 const REVIEWER: &str =
     "---\nname: reviewer\npurpose: Reads a draft and says what to fix.\n---\nYou review drafts.\n";
-/// fantastic's generic lead card, as a folder card (the registry ships none).
-const PROJECT_LEAD: &str = include_str!("../testdata/project_lead.md");
+/// A generic lead card in the form a bundle has today, `bundle.yaml` (the registry ships none).
+const PROJECT_LEAD: &str = include_str!("../testdata/project_lead/bundle.yaml");
 /// A card that may create in its turn: a create line (the registry moves it onto the agent
 /// made, beside `send` on itself: the source of its own children's `$parent` line).
 const SUBLEAD: &str = "---\nname: sublead\npurpose: Runs a branch of the work.\ngrants:\n  $registry: [bundle, create]\n  notes: [read]\n  kernel_state: {create: {who: ['*'], what: {writer: {'*': '*'}, sublead: {'*': '*'}}}}\n---\nYou run one branch.\n";
+
+/// The file a bundle's folder holds.
+const BUNDLE_FILE: &str = "/bundle.yaml";
+
+/// The name of the card in `file`: `<name>.md` or `<name>/bundle.yaml`.
+fn card_name(file: &str) -> &str {
+    file.trim_end_matches(BUNDLE_FILE).trim_end_matches(".md")
+}
 
 /// The card texts of these tests (a `---` yaml header: `name`, `purpose`, `grants`; then
 /// the directive) loaded as what cards are: META BUNDLES over `forkable.tools`,
 /// their directive and lines in `record`. A `grants` entry is `target: [verbs]` (a `call`
 /// line) or a whole level. A text that does not parse is a bundle that failed to load
 /// (listed with its error). A card names the registry `$registry` and the first caller
-/// `$lead`: the test's ids are written in (a bundle's record holds real ids only).
+/// `$lead`: the test's ids are written in (a bundle's record holds real ids only). A file
+/// `<name>/bundle.yaml` is a whole bundle and is loaded as the kernel loads one.
 fn write_cards(kernel: &Kernel, ids: &[(&str, &str)], cards: &[(&str, &str)]) {
     for (file, text) in cards {
         let mut text = text.to_string();
@@ -202,7 +211,11 @@ fn write_cards(kernel: &Kernel, ids: &[(&str, &str)], cards: &[(&str, &str)]) {
             text = text.replace(token, id);
         }
         let text = text.as_str();
-        let stem = file.trim_end_matches(".md").to_string();
+        let stem = card_name(file).to_string();
+        if file.ends_with(BUNDLE_FILE) {
+            kernel.bundles.register_meta_yaml(&stem, text).unwrap();
+            continue;
+        }
         let parsed = text
             .strip_prefix("---\n")
             .and_then(|rest| rest.split_once("\n---\n"));
@@ -323,7 +336,7 @@ async fn rig(tmp: &TempDir, callers: &[&str], cards: &[(&str, &str)]) -> Rig {
     let lead = ids.first().cloned().unwrap_or_default();
     let names: Vec<String> = cards
         .iter()
-        .map(|(f, _)| f.trim_end_matches(".md").to_string())
+        .map(|(f, _)| card_name(f).to_string())
         .collect();
     write_cards(&kernel, &[("$registry", &reg), ("$lead", &lead)], cards);
     for id in [PROV, NOTES] {
@@ -569,9 +582,14 @@ async fn no_card_is_built_in() {
         .create_as(&r.callers[0], json!({"bundle": "project_lead"}))
         .await;
     assert!(out.get("id").is_none(), "{out}");
-    // a lead card in a folder is a card like any other
+    // a lead card given to the kernel is a card like any other
     let tmp2 = TempDir::new().unwrap();
-    let lead = rig(&tmp2, &["boss"], &[("project_lead.md", PROJECT_LEAD)]).await;
+    let lead = rig(
+        &tmp2,
+        &["boss"],
+        &[("project_lead/bundle.yaml", PROJECT_LEAD)],
+    )
+    .await;
     let c = card(&lead, "project_lead").await;
     let grants = c["record"]["can"][lead.reg.as_str()]["call"]
         .as_array()
