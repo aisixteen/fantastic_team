@@ -129,11 +129,15 @@ One field is optional: the cadencer's `task_registry_id`, the task registry its 
 fantastic_team send '{"target": "STORE", "payload": {"type": "set", "ref": "REF", "fields": {"api_key": "NEW_KEY"}}}'
 ```
 
+`send` prints only that the call was accepted (`{pid, status: accepted}`), and a call STORE refuses prints the same. The answer or the refusal comes later, to a client that keeps an MCP session open (`fantastic_team mcp`, what a coding CLI connects to): make the call there with its `send` tool, and the outcome arrives as the notification `notifications/settle` whose `re` is the call's pid. That client sees the key you put in the call.
+
 When REF names an environment variable (the `env` backend), STORE takes no `set`, and a running team never sees a variable changed after its start: the new value takes effect when you start the team again. Or, with no restart, you move the ref into your own keychain (or, with `"backend": "file"`, into a file only your user can read), with its host, and `set` the key there as above:
 
 ```sh
 fantastic_team send '{"target": "kernel_state", "payload": {"type": "update_agent", "id": "STORE", "backend": "keychain", "refs": {"REF": {"host": "HOST"}}}}'
 ```
+
+This one too prints only that it was accepted; its answer is read the same way, in an MCP session.
 
 ## Lanes
 
@@ -163,7 +167,7 @@ The `prompt.md` in the team's folder is fantastic's: the lead and the agents it 
 ## Observe
 
 - **Each task.** `list` and `get` on `tasks` show its holder and every change of holder, its state, and its last report with its time and the token counts (`usage`) the report gave.
-- **Usage per model and per agent, on demand.** The provider counts it: `fantastic_team send '{"target": "provider", "payload": {"type": "usage"}}'` (the provider's id; no new verb). `by_model` has each model's requests and tokens (input, cache write, cache read, output) with `cost_usd` from the record's `prices` map or `unpriced: true`; `by_agent` the same per calling chat id (kept after the chat is deleted); the top level is the team total. The e2e `cli/usage_report` checks it against a scripted run.
+- **Usage per model and per agent, on demand.** The provider counts it, and its `usage` verb gives the report: the item `{"target": "provider", "payload": {"type": "usage"}}` (the provider's id; no new verb). Send it with the `send` tool of an MCP session (`fantastic_team mcp`): the report arrives there as the notification `notifications/settle`. `fantastic_team send` with the same item prints only that the call was accepted, never the report. In the report `by_model` has each model's requests and tokens (input, cache write, cache read, output) with `cost_usd` from the record's `prices` map or `unpriced: true`; `by_agent` the same per calling chat id (kept after the chat is deleted); the top level is the team total. The e2e `cli/usage_report` checks it against a scripted run.
 - **The web UI** with `webui --port`, or fantastic's terminal UI.
 
 ## The app
