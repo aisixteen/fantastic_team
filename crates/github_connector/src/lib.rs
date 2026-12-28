@@ -34,6 +34,8 @@ mod tests;
 #[cfg(test)]
 mod tests_auth;
 #[cfg(test)]
+mod tests_errors;
+#[cfg(test)]
 mod tests_read_file;
 #[cfg(test)]
 mod tests_secrets;
