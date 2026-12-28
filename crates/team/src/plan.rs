@@ -780,4 +780,121 @@ mod tests {
         assert!(rows.is_empty());
         assert_eq!(load["tasks"]["queued"], 0);
     }
+
+    /// A reply that lists who runs as nodes gives the first one's id as one of ids does.
+    #[test]
+    fn the_first_id_is_read_from_a_node_too() {
+        assert_eq!(
+            first_id(&json!({"tree": [{"id": "pl"}, {"id": "pl2"}]})),
+            Some("pl".to_string())
+        );
+        assert_eq!(first_id(&json!({"tree": [{"name": "x"}]})), None);
+    }
+
+    /// A failed task is neither done nor under way: its holder stays the plan's to look at, and
+    /// is free for another. A paused one is told unless the agent has something live beside it.
+    #[test]
+    fn an_agent_is_told_by_the_tasks_it_holds() {
+        let task = |id: &str, holder: &str, status: &str| json!({"id": id, "source": "s", "holder": holder, "status": status, "history": []});
+        let tree = json!({"id": "pl", "children": [
+            {"id": "failed", "children": []}, {"id": "mixed", "children": []},
+            {"id": "paused", "children": []}, {"id": "both", "children": []},
+            {"id": "blocked", "children": []}]});
+        let tasks = json!({"tasks": [
+            task("a", "failed", "failed"),
+            task("b", "mixed", "done"), task("c", "mixed", "failed"),
+            task("d", "paused", "paused"),
+            task("e", "both", "paused"), task("f", "both", "waiting"),
+            task("g", "blocked", "blocked")]});
+        let plan = section(&leads_pl(), &tree, &tasks);
+        let rows = rows(&tree, &tasks, 1000, &every);
+        for (id, in_plan, in_rows, at) in [
+            ("failed", "active", "idle", ""),
+            ("mixed", "active", "idle", ""),
+            ("paused", "paused", "paused", ""),
+            ("both", "paused", "busy", "f"),
+            ("blocked", "active", "busy", "g"),
+        ] {
+            assert_eq!(state_of_agent(&plan, id), in_plan, "{id}");
+            assert_eq!(row_of(&rows, id)["state"], in_rows, "{id}");
+            assert_eq!(row_of(&rows, id)["task"], at, "{id}");
+        }
+        let load = load(&rows, &tasks);
+        assert_eq!(load["workers"], json!({"busy": 2, "idle": 2}));
+        assert_eq!(
+            load["tasks"],
+            json!({"held": 0, "blocked": 1, "done": 1, "queued": 1})
+        );
+    }
+
+    /// Of the tasks an agent holds, the running one is what it works on, since the oldest step
+    /// of its history; a history without a time, or one ahead of this clock, is no time at all.
+    #[test]
+    fn the_time_on_a_task_is_since_its_oldest_step() {
+        let tree = json!({"id": "pl", "children": [
+            {"id": "w1", "children": []}, {"id": "w2", "children": []}, {"id": "w3", "children": []}]});
+        let tasks = json!({"tasks": [
+            {"id": "next", "holder": "w1", "status": "waiting", "history": [{"at": 10.0}]},
+            {"id": "now", "holder": "w1", "status": "running", "history": [{"at": 700.0}, {"at": 400.0}, {"at": 900.0}]},
+            {"id": "bare", "holder": "w2", "status": "running", "history": [{"to": "w2"}]},
+            {"id": "ahead", "holder": "w3", "status": "running", "history": [{"at": 5000.0}]}]});
+        let rows = rows(&tree, &tasks, 1000, &every);
+        for (id, task, secs) in [("w1", "now", 600), ("w2", "bare", 0), ("w3", "ahead", 0)] {
+            assert_eq!(row_of(&rows, id)["task"], task);
+            assert_eq!(row_of(&rows, id)["time_on_task_s"], secs, "{id}");
+        }
+    }
+
+    /// The parts of the plan that are missing stay empty and the others are told: no registry
+    /// named, and a lead whose branch the reflect does not hold.
+    #[tokio::test]
+    async fn a_plan_without_a_registry_or_a_branch_keeps_its_other_parts() {
+        let mut nested = bundles_peers();
+        nested.reflect = json!({"tree": [{"id": "top", "children": [tree_pl()]}]});
+        let peers = Arc::new(nested);
+        let p: Arc<dyn Peers> = peers.clone();
+        let v = crate::peers::run(|n| read(p, None, n)).await;
+        assert_eq!(v["tree"]["id"], "pl", "found below another: {v}");
+        assert_eq!(v["agents"].as_array().map(Vec::len), Some(2), "{v}");
+        assert_eq!(v["tasks"], json!([]), "{v}");
+        assert!(
+            peers
+                .calls
+                .lock()
+                .unwrap()
+                .iter()
+                .all(|(to, _)| to == "kernel"),
+            "no registry is asked"
+        );
+
+        let mut gone = bundles_peers();
+        gone.reflect = json!({"tree": [{"id": "top", "children": []}]});
+        let v = crate::peers::run(|n| read(Arc::new(gone), tasks(), n)).await;
+        assert_eq!(v["lead"], "pl", "{v}");
+        assert!(v["tree"].is_null(), "{v}");
+        assert_eq!(v["agents"], json!([]), "{v}");
+        assert_eq!(v["tasks"][0]["id"], "t1", "{v}");
+    }
+
+    /// An agent at the top has no scope, and one that is not in the tree gets no rows; the tasks
+    /// are counted all the same.
+    #[tokio::test]
+    async fn an_agent_without_a_parent_in_the_tree_has_no_rows() {
+        let tree = scoped_peers().reflect["tree"].clone();
+        assert!(scope_of(&tree, crate::tree::ROOT_ID).is_none());
+        let (rows, load) = crate::peers::run(|n| {
+            tree_rows(
+                Arc::new(scoped_peers()),
+                "gone".into(),
+                tasks(),
+                ai(),
+                1000,
+                n,
+            )
+        })
+        .await;
+        assert!(rows.is_empty(), "{rows:?}");
+        assert_eq!(load["workers"], json!({"busy": 0, "idle": 0}));
+        assert_eq!(load["tasks"]["held"], 1, "{load}");
+    }
 }

@@ -81,3 +81,23 @@ pub async fn run<T: Send + 'static>(flow: impl FnOnce(Then<T>) -> Fut) -> T {
         .expect("the flow never answered (hang guard)")
         .expect("the flow dropped its answer")
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    /// A call the kernel refuses answers like any other: the step runs, with the refusal.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_call_to_nobody_gives_the_refusal_as_the_reply() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let kernel =
+            crate::test_boot::boot_at(dir.path(), crate::test_boot::Seed::Stock, &[], None).await;
+        let peers = KernelPeers(kernel.kernel());
+        let ask = json!({"type": "reflect"});
+        let r = fantastic_kernel::send::as_operator(run(|n| peers.ask("nobody", ask, n))).await;
+        assert_eq!(r["reason"], "unknown_agent", "{r}");
+        assert!(r["error"].is_string(), "{r}");
+        kernel.stop().await;
+    }
+}

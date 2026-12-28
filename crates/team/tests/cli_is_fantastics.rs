@@ -44,6 +44,25 @@ fn fantastic_s_one_shot_words_run_here() {
     );
 }
 
+/// The folder cannot take the team's own folders (`work` is a file there): said with the path,
+/// before a kernel starts or a state folder is written.
+#[test]
+fn a_folder_the_team_cannot_be_seeded_in_is_refused_before_the_boot() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("work"), "a file").unwrap();
+    let o = Command::new(bin())
+        .arg("--headless")
+        .current_dir(dir.path())
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    let said = text(&o.stderr);
+    assert_eq!(o.status.code(), Some(1), "{said}");
+    assert!(said.contains("fantastic_team: init failed: "), "{said}");
+    assert!(said.contains("work"), "{said}");
+    assert!(!dir.path().join(".fantastic").exists());
+}
+
 /// The launcher passes the team's text to `main_with` as a `readme` section; fantastic
 /// owns how sections print.
 #[test]
