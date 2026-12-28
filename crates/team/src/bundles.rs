@@ -143,7 +143,7 @@ mod tests {
     }
 
     /// Custom-code agents go through the registry's `create`; delete is final, pause keeps,
-    /// a copy is made with `from`. The worker starts no agent (its rules give it no line on the
+    /// an agent it starts is new and gets what it needs in the `send` (team #521). The worker starts no agent (its rules give it no line on the
     /// registry), so its card says none of it (team #508).
     #[test]
     fn the_lead_card_routes_custom_code_through_bundles_create() {
@@ -152,7 +152,7 @@ mod tests {
             "An agent of your own code (a tools bundle) is made with `bundles` `create`",
             "`create_agent` creates only installed bundles",
             "`delete_agent` is final and purges the agent's memory; a pause keeps it",
-            "`bundles` `create` and `from`, an object with `agent` and `at`",
+            "An agent you start is new: it starts empty, with nothing of your conversation",
         ] {
             assert!(d.contains(want), "lead: lacks {want}");
         }
@@ -526,8 +526,6 @@ mod tests {
             .unwrap()
             .contains(&serde_json::json!("create")));
         for s in [
-            "fork_points",
-            "pack understood",
             "only after \"yes\"",
             "Nothing is cleaned up until the user asks",
             "one pull request at a time",
@@ -569,11 +567,8 @@ mod tests {
             "staleness",
             "versions",
             "source_version",
-            "fork_from",
             "Code gives the facts",
-            "says it of each mark (`warm`)",
-            "burst",
-            "fork_points",
+            "go on from what is there, or start fresh",
             "cache_read_tokens",
             "usage",
         ] {
@@ -1168,11 +1163,20 @@ mod tests {
                 .collect();
             assert_eq!(named, held, "{id}");
         }
+        // a sub-lead is a new agent under it, told what it needs in its `send` (team #521)
         let flow = section(&d, "The flow");
         assert!(
-            flow.contains("A clone sits beside you, not under you")
-                && flow.contains("ask your parent to stop it"),
+            flow.contains("A sub-lead is started the same way, with `bundle` `project_lead`")
+                && flow.contains("it starts empty, with nothing of your conversation")
+                && flow.contains("your `send` to it says everything it needs to know"),
             "{flow}"
+        );
+        assert!(
+            card("lead").directive.contains(
+                "An agent you start is new: it starts empty, with nothing of your conversation, \
+                 so your `send` to it says everything it needs to know."
+            ),
+            "the lead card"
         );
         // one rule on deletes: the asker deletes, here only when the user asks
         assert!(section(&d, "How the system works")
