@@ -3,14 +3,13 @@
 //! spatial` switch on fit. The team keeps no page, no layout and no list of its own.
 //!
 //! Every box of #390: the kernel list draws and shows the current kernel; the agent list draws the team
-//! tree; on start fit shows the stock canvas first cell (the garage), highlighted in the list; a click on another
+//! tree; on start fit shows the lead's chat (the garage has no row in the short list), highlighted in the list; a click on another
 //! agent shows it on the right in fit, each of the team's four views (the task registry, the cadencer,
 //! the github connector, the bundles registry) as the base renderer of its agent; each left column
 //! collapses and expands and the canvas takes the freed width; the page opens on the team's own skin and
 //! background (#490); the light and the dark skin both draw;
 //! the page logs no error. Every wait is a state of the page (a DOM fact), never a beat.
 
-use fantastic_e2e::browser::host_proc::Proc as HostProc;
 use fantastic_e2e::cdp::chrome::{chrome_path, launch_argv, Chrome};
 use fantastic_e2e::cdp::page::attach;
 use fantastic_e2e::ui::Ui;
@@ -18,7 +17,6 @@ use fantastic_team_e2e::page::PAGE;
 use fantastic_team_e2e::prelude::*;
 use fantastic_team_e2e::team::Team;
 use std::path::PathBuf;
-use std::process::Stdio;
 use std::time::Duration;
 
 fantastic_team_e2e::probe!("team_page_draws_its_views", body);
@@ -106,32 +104,17 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     let keys = t.fake_keys()?;
     let env: Vec<(String, String)> = vec![("E2E_MODEL_KEY".into(), keys.model_key.clone())];
     let mut team = Team::new(&t.binary, &folder, &env);
-    // the first run seeds the team's agents from the blueprint
+    // the first run seeds the team's agents from the blueprint; `start` picks another port when this
+    // one was taken meanwhile (#325)
     let seed_port = fantastic_e2e::host::free_port()?;
-    let log = t.run_dir.join("seed.log");
-    let f = std::fs::File::create(&log)?;
-    let mut cmd = tokio::process::Command::new(&t.binary);
-    cmd.args(["webui", "--port", &seed_port.to_string()])
-        .env_clear()
-        .envs(team.env.iter().map(|(a, b)| (a, b)))
-        .current_dir(&folder)
-        .stdin(Stdio::null())
-        .stdout(f.try_clone()?)
-        .stderr(f);
-    let mut seed = HostProc::spawn(&mut cmd)?;
-    let up = wait_http(seed_port, PAGE, 30.0).await;
+    team.start(&cli::webui_args(seed_port)).await?;
+    let up = wait_http(team.port.unwrap_or(seed_port), PAGE, 30.0).await;
     v.check(
         "a first run seeds the directory and serves the base canvas page",
         up,
-        tail(&fantastic_e2e::oslayer::read_lossy(&log), 600),
+        tail(&team.log(), 600),
     );
-    let end = fantastic_team_e2e::now() + 30.0;
-    while fantastic_team_e2e::now() < end && !team::channel(&folder).exists() {
-        fantastic_team_e2e::sleep(0.3).await;
-    }
-    seed.term();
-    seed.wait(30.0).await;
-    seed.stop().await;
+    team.stop().await;
     let port = fantastic_e2e::host::free_port()?;
     team.start(&["webui".to_string(), "--port".to_string(), port.to_string()])
         .await?;
@@ -233,13 +216,14 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
         .until(30.0, || async { ui.canvas().is_mode("fit").await })
         .await?;
     v.check("the canvas is in fit, the switch is on it", fit, "");
-    // 3: on start fit shows the stock canvas's first cell (the garage), alone on the right
-    let first_fit = fit_fills(ui, "canvas_garage").await?;
+    // 3: the canvas's first cell (the garage) has no row in the short list: the page starts on the
+    // list's first chat, the lead's, alone on the right
+    let first_fit = fit_fills(ui, "lead").await?;
     let first_drawn = ui
-        .until(30.0, || async { ui.cell("canvas_garage").drawn().await })
+        .until(30.0, || async { ui.cell("lead").drawn().await })
         .await?;
     v.check(
-        "on start the canvas's first cell (the garage) is fitted on the right and drawn",
+        "on start the lead's chat is fitted on the right and drawn",
         first_fit && first_drawn,
         frames(ui).await.unwrap_or_default(),
     );
@@ -248,7 +232,7 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     ui.agents_list().set_full(true).await?;
     let first_sel = ui
         .until(30.0, || async {
-            Ok(ui.agents_list().selected().await?.as_deref() == Some("canvas_garage"))
+            Ok(ui.agents_list().selected().await?.as_deref() == Some("lead"))
         })
         .await?;
     v.check(
