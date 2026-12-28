@@ -33,6 +33,24 @@
   ]
  },
  {
+  "calls": [
+   {
+    "target": "lead",
+    "type": "embed",
+    "args": {
+     "id": "w1"
+    }
+   }
+  ]
+ },
+ {
+  "calls": [
+   {
+    "name": "done"
+   }
+  ]
+ },
+ {
   "lane": "w1",
   "text": "hello from w1"
  }

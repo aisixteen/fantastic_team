@@ -17,6 +17,15 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     scenarios::create_leads_end(t, v, &before).await;
     let lanes = m.request_lanes();
     v.check("every lane asked the model", ["s1", "w1", "w2"].iter().all(|l| lanes.iter().any(|x| x == l)), format!("{lanes:?}"));
+    // a helper starts empty (team #521): the sub-lead's first request holds the lead's send as its
+    // one message of a person or agent, and none of the lead's own chat (the task the lead was given)
+    let first = m.requests().into_iter().zip(lanes.iter()).find(|(_, l)| *l == "s1").map(|(b, _)| b["messages"].clone()).unwrap_or_default();
+    let said: Vec<String> = first.as_array().into_iter().flatten().filter(|x| x["role"] == "user").map(|x| x["content"].to_string()).collect();
+    v.check(
+        "the sub-lead's first request holds only what the lead sent it",
+        said.len() == 1 && said[0].contains("[lane:s1] Have workers fix adder.py") && !first.to_string().contains("Fix the failing test with sub-leads"),
+        format!("{} message(s): {}", said.len(), cut(&said.join(" | "), 400)),
+    );
     cli::check_ins_played(t, v, &["main"]).await;
     Ok(())
 }
