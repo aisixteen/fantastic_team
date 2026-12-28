@@ -136,9 +136,9 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
 
     // ---- the GitHub connector ----
     let opened = page::open_agent(ui, GH).await?;
-    let (ok, auth) = page::text_until(ui, GH, "#auth", 30.0, |s| s == "auth: local").await?;
+    let (ok, auth) = page::text_until(ui, GH, "#auth", 30.0, |s| s == "auth: invalid").await?;
     v.check(
-        "a click on the connector opens its view with its auth mode (local, no credential)",
+        "a click on the connector opens its view with its auth mode (invalid: its credential is for another host than its api url)",
         opened && ok,
         auth,
     );
