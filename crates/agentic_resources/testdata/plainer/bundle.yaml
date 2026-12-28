@@ -1,0 +1,5 @@
+# A bundle with no line on the registry.
+base: forkable.tools
+sentence: Plain.
+record:
+  post_system_prompt: You help.

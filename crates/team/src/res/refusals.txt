@@ -12,3 +12,12 @@ no web host holds a canvas page (`{bundle}`)
 
 @@ run_needs_view
 `run` needs a View: the terminal UI or the canvas; `webui` is neither
+
+@@ webui_with_canvas
+`webui` and `canvas` cannot run together: both put a socket leg on the web host's one /{{host_id}}/ws route and the second would win; run one of them
+
+@@ port_without_value
+--port needs a number
+
+@@ host_without_value
+--host needs an IP address
