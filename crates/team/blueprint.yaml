@@ -272,9 +272,9 @@ agents:
         lead: {call: [send, status]}
         tasks: {call: [list]}
         '@root': {call: [reflect]}
-    # the worker's tools: the page's leg holds its line on the lead's tree (the `web_ws.tools`
-    # entry), and none of its verbs runs or writes on them. The lead holds its own lines on them,
-    # and the bundles hand those down.
+    # the worker's tools: the page's leg starts and types into a terminal of `worker_exec` (its
+    # line in the `web_ws.tools` entry) and writes no file through `worker_files`. The lead holds
+    # its own lines on them, and the bundles hand those down.
     - id: worker_exec
       handler_module: exec_bridge.tools
       allowed: [".*"]
@@ -322,6 +322,8 @@ agents:
 # line on the agent) and the verbs each view calls on its own agent (#1125): a chat's (`history`,
 # `rows`, `status`, `send`, `stop`, `context_clear`, `context_fold`, `unembed`, `inquiries`) and the cadencer's (`status`, `set`)
 # on the lead's tree, the task registry's `list` and `get`, the connector's `pr_status`.
+# A terminal of the worker's exec and of the stock `exec` is the person's too: the page starts its
+# shell, types into it and draws what it prints (`start`, `write`, `resize`, `output`, `ack`).
 # Its line on the leads' terminals and schedulers is under `after_seed`, at the end.
 - bundle: web_ws.tools
   can:
@@ -329,11 +331,15 @@ agents:
     tasks: {call: [reflect, watch, list, get]}
     github: {call: [reflect, watch, pr_status]}
     bundles: {call: [reflect, watch]}
+    worker_exec: {call: [start, write, resize, output, ack]}
+    exec: {call: [start, write, resize, output, ack]}
 # THE WEB HOST, by its bundle `web.tools` (the stock `web`), above both legs, holds the cap of
 # their lines (its tree holds none of the targets): the CLI leg's, and the page leg's call lines
-# (on the root's tree: the lead, tasks, github, bundles). It calls nothing with them.
+# (on the root's tree: the lead, tasks, github, bundles; on the stock `exec`; its `update` on
+# `worker_exec` is the cap there). It calls nothing with them.
 - bundle: web.tools
   can:
+    exec: {call: [start, write, resize, output, ack]}
     '@root':
       call: [reflect, watch, history, rows, status, send, stop, context_clear, context_fold, unembed, inquiries, set, list, get, pr_status]
       create:

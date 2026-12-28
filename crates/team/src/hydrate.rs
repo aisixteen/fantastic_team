@@ -896,6 +896,11 @@ mod tests {
             json!({"call": ["reflect", "watch", "pr_status"]}),
         );
         want.insert(BUNDLES.to_string(), json!({"call": ["reflect", "watch"]}));
+        // a terminal of the worker's exec and of the stock `exec`, beside the stock line there
+        let terminal = ["start", "write", "resize", "output", "ack"];
+        want.insert(WORKER_EXEC.to_string(), json!({"call": terminal}));
+        let exec = want["exec"]["call"].as_array_mut().unwrap();
+        exec.extend(terminal.map(Value::from));
         assert_eq!(can, Value::Object(want), "{can}");
         for id in [LEAD, TASKS, GITHUB, BUNDLES] {
             assert!(!can[id].to_string().contains("\"*\""), "never `*`: {can}");
@@ -1069,10 +1074,10 @@ mod tests {
 
     /// Team #540: the person opens a lead's terminal in the page and types into it. The page's leg
     /// holds every verb the terminal's view calls on the terminal a lead made, wherever the lead
-    /// stands, none of the running ones on the worker's exec or the stock `exec`, and makes no
-    /// terminal itself.
+    /// stands, and those that start a shell and type into it on the worker's exec and the stock
+    /// `exec`, where it runs no command (`run`). It makes no terminal itself.
     #[tokio::test(flavor = "multi_thread")]
-    async fn the_page_leg_drives_a_leads_terminal_and_no_other_exec() {
+    async fn the_page_leg_drives_a_leads_terminal_and_the_shells_of_both_execs() {
         let dir = tempfile::TempDir::new().unwrap();
         assert!(seed(dir.path()).unwrap());
         let k = boot_at(dir.path(), Seed::Team, &[], None).await;
@@ -1107,8 +1112,13 @@ mod tests {
                 assert!(may(verb, terminal), "{terminal} {verb}");
             }
         }
-        for verb in ["run", "start", "write", "output"] {
-            for exec in [WORKER_EXEC, "exec"] {
+        for exec in [WORKER_EXEC, "exec"] {
+            for verb in [
+                "watch", "status", "start", "output", "write", "ack", "resize",
+            ] {
+                assert!(may(verb, exec), "{exec} {verb}");
+            }
+            for verb in ["run", "paste_image"] {
                 assert!(!may(verb, exec), "{exec} {verb}");
             }
         }

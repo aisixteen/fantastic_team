@@ -14,7 +14,7 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     std::fs::create_dir_all(&folder)?;
     t.work = folder.clone();
     let keys = t.fake_keys()?;
-    let mut team = Team::new(&t.binary, &folder, &[("E2E_MODEL_KEY".into(), keys.model_key.clone())]);
+    let mut team = Team::new(&t.binary, &folder, &[("E2E_MODEL_KEY".into(), keys.model_key.clone()), ("SHELL".into(), "/bin/sh".into())]);
     let port = fantastic_e2e::host::free_port()?;
     // the first run seeds the folder and serves the page on that same start
     team.start(&cli::webui_args(port)).await?;
@@ -72,6 +72,28 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
         })
         .await?;
     v.check("a click on the bundles registry opens its view listing the shipped bundles", opened && kinds, format!("{:?}", page::texts(ui, "bundles", "button[aria-label^=\"kind \"] b").await?));
+
+    // the two shipped exec agents: stopped until the person presses start, then a shell that takes
+    // what they type
+    for exec in [EXEC, "exec"] {
+        let opened = page::open_agent(ui, exec).await?;
+        let term = &ui.terminal(exec);
+        let start = &term.part("terminal-start");
+        let stopped = opened && ui.until(30.0, || async { start.shown().await }).await?;
+        v.check(format!("{exec} opens stopped, with its start button"), stopped, "");
+        if !stopped {
+            continue;
+        }
+        start.click().await?;
+        let prompt = ui.until(30.0, || async { Ok(!start.shown().await? && term.text(None).await?.is_some_and(|x| !x.trim().is_empty())) }).await?;
+        v.check(format!("{exec}: start opens its shell"), prompt, term.text(None).await?.unwrap_or_default().trim());
+        if !prompt {
+            continue;
+        }
+        term.type_line("echo SHELL-$((60+6))").await?;
+        let ran = ui.until(30.0, || async { Ok(term.text(None).await?.is_some_and(|x| x.contains("SHELL-66"))) }).await?;
+        v.check(format!("{exec}: what the person types runs, and its answer shows"), ran, term.text(None).await?.unwrap_or_default().trim());
+    }
 
     let errs = b.errors();
     v.check("the page logged no error", errs.is_empty(), errs.join("\n"));
