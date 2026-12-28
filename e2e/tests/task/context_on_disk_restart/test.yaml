@@ -1,0 +1,10 @@
+id: context_on_disk_restart
+group: task
+title: 'Work with no repository, killed while a worker is on its part: the tasks are there after the restart, the first beat wakes the lead and the worker, and each task ends done once'
+runner: probe.rs
+runtimes: [rust]
+costs: free
+timeout: 300
+plug: scripted
+setup: provider_{{provider_shape}}
+hard_stop_minutes: 7

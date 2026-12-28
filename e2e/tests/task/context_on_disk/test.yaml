@@ -1,0 +1,10 @@
+id: context_on_disk
+group: task
+title: 'Work with no repository and no issue: the lead records it as a task, two workers change the files, the cadencer asks until and after it is done'
+runner: probe.rs
+runtimes: [rust]
+costs: free
+timeout: 240
+plug: scripted
+setup: provider_{{provider_shape}}
+hard_stop_minutes: 6

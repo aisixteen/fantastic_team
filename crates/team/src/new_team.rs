@@ -1678,4 +1678,193 @@ mod tests {
         assert!(st["digests_sent"].as_u64().unwrap_or(0) >= 1, "{st}");
         kernel.stop().await;
     }
+
+    /// Team #499: work that came with no issue is a task the lead adds itself, with a free
+    /// `source`, itself as holder and `running`, and its parts under it; the cadencer the
+    /// blueprint seeds then sees the lead and its worker busy with them. A beat tells the idle
+    /// lead what its worker holds and asks the check. A cadencer the lead switched off stays
+    /// off over a restart; the lead reads its `status` and switches it on, as its card says,
+    /// and the first beat after the restart wakes each idle holder, the lead in the same
+    /// message as its check. Once both are `done` the lead's row
+    /// is `done` and the check still comes. The leads here are the real AI chats, their model
+    /// scripted on 127.0.0.1: what the cadencer sent is in their requests.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn the_lead_records_work_with_no_issue_and_its_cadencer_sees_it() {
+        use wiremock::matchers::{method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+        const CADENCER: &str = crate::tree::CADENCER_ID;
+        const CHECK: &str =
+            "Check: is everything that was pending completed, by you and by your workers?";
+        let srv = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/v1/messages"))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_raw(answer("ready"), "text/event-stream"),
+            )
+            .mount(&srv)
+            .await;
+        let _turn = REAL_LEAD.lock().await;
+        let (_dir, kernel, _) = build(Some(&format!("{}/v1/messages", srv.uri()))).await;
+        let source = "folder notes: review and improve it; name a source for each claim";
+        let whole = as_caller(
+            &kernel,
+            LEAD,
+            TASKS,
+            json!({"type": "add", "id": "notes-review", "source": source, "holder": LEAD, "status": "running"}),
+        )
+        .await;
+        assert!(whole.get("error").is_none(), "{whole}");
+        let taken = as_caller(
+            &kernel,
+            LEAD,
+            TASKS,
+            json!({"type": "add", "id": "notes-review", "source": "again"}),
+        )
+        .await;
+        assert_eq!(taken["reason"], "exists", "{taken}");
+        let w = create_as(&kernel, LEAD, "worker").await;
+        let part = as_caller(
+            &kernel,
+            LEAD,
+            TASKS,
+            json!({"type": "add", "id": "notes-review/a", "source": "notes/a.md", "parent": "notes-review", "holder": w, "status": "running"}),
+        )
+        .await;
+        assert!(part.get("error").is_none(), "{part}");
+        let got = as_caller(
+            &kernel,
+            LEAD,
+            TASKS,
+            json!({"type": "get", "id": "notes-review"}),
+        )
+        .await;
+        assert_eq!(got["source"], source, "{got}");
+        assert_eq!(got["status"], "running", "{got}");
+        assert!(
+            got["children"].to_string().contains("notes-review/a"),
+            "{got}"
+        );
+        // the cadencer's own read of its scope: who is busy with what
+        let rows = |k: Arc<Kernel>| async move {
+            let peers: Arc<dyn crate::peers::Peers> = Arc::new(crate::peers::KernelPeers(k));
+            let ai: crate::plan::HasAi = Arc::new(|_: &str| true);
+            let now = fantastic_ai::helpers::now_secs() as u64;
+            fantastic_kernel::test_support::as_agent(
+                CADENCER,
+                crate::peers::run(|n| {
+                    crate::plan::tree_rows(
+                        peers,
+                        CADENCER.to_string(),
+                        Some(TASKS.to_string()),
+                        ai,
+                        now,
+                        n,
+                    )
+                }),
+            )
+            .await
+            .0
+        };
+        let row = |rows: &[Value], id: &str| {
+            let r = rows.iter().find(|r| r["id"] == id);
+            let r = r.unwrap_or_else(|| panic!("no row of {id}: {rows:?}"));
+            (
+                r["state"].as_str().unwrap_or("").to_string(),
+                r["task"].as_str().unwrap_or("").to_string(),
+            )
+        };
+        let seen = rows(kernel.kernel()).await;
+        assert_eq!(row(&seen, LEAD), ("busy".into(), "notes-review".into()));
+        assert_eq!(row(&seen, &w), ("busy".into(), "notes-review/a".into()));
+        let set = json!({"type": "set", "cadence": 1});
+        let set = as_caller(&kernel, LEAD, CADENCER, set).await;
+        assert_eq!(set["cadence"], 1, "{set}");
+        // every request the scripted model got that holds each of `parts`
+        let with = |parts: Vec<String>| {
+            let srv = &srv;
+            async move {
+                let all = chats(srv).await;
+                all.iter()
+                    .filter(|q| {
+                        let body = String::from_utf8_lossy(&q.body);
+                        parts.iter().all(|p| body.contains(p.as_str()))
+                    })
+                    .count()
+            }
+        };
+        // wait (a poll with a hang guard) until more than `over` requests hold `parts`
+        let comes = |parts: Vec<String>, over: usize| {
+            let with = &with;
+            async move {
+                for _ in 0..80 {
+                    if with(parts.clone()).await > over {
+                        return true;
+                    }
+                    tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+                }
+                false
+            }
+        };
+        let wake = |task: &str| format!("wake: you hold {task}, continue");
+        // a beat: the idle lead is told its worker holds the part, and is asked the check
+        let told = vec![format!("{w}: busy · notes-review/a"), CHECK.to_string()];
+        assert!(
+            comes(told, 0).await,
+            "no digest with the check reached the lead"
+        );
+        // the lead switches its cadencer off; a restart keeps it off, and nothing is in a pass
+        let idle = |k: Arc<Kernel>, ids: [String; 2]| async move {
+            let mut quiet = 0;
+            for _ in 0..160 {
+                let mut busy = false;
+                for id in &ids {
+                    busy |= ask(&k, id, json!({"type": "status"})).await["generating"] == true;
+                }
+                quiet = if busy { 0 } else { quiet + 1 };
+                if quiet == 3 {
+                    return;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+            }
+            panic!("an agent of {ids:?} stays in a pass");
+        };
+        let off = json!({"type": "set", "enabled": false});
+        let off = as_caller(&kernel, LEAD, CADENCER, off).await;
+        assert_eq!(off["enabled"], false, "{off}");
+        idle(kernel.kernel(), [LEAD.to_string(), w.clone()]).await;
+        let kernel = kernel.restart().await;
+        idle(kernel.kernel(), [LEAD.to_string(), w.clone()]).await;
+        let before = with(vec![wake("notes-review/a")]).await;
+        // new work comes: the card's two calls on the cadencer, as the lead
+        let st = as_caller(&kernel, LEAD, CADENCER, json!({"type": "status"})).await;
+        assert_eq!(st["settings"]["enabled"], false, "{st}");
+        let on = json!({"type": "set", "enabled": true});
+        let on = as_caller(&kernel, LEAD, CADENCER, on).await;
+        assert_eq!(on["enabled"], true, "{on}");
+        // its first beat after the restart: each idle holder is woken, the lead with its check
+        let woken = vec![wake("notes-review"), CHECK.to_string()];
+        assert!(
+            comes(woken, 0).await,
+            "no wake with the check reached the lead"
+        );
+        assert!(
+            comes(vec![wake("notes-review/a")], before).await,
+            "the restart woke no worker"
+        );
+        // both done: the lead's row is done, and the check still comes
+        for id in ["notes-review/a", "notes-review"] {
+            let done = json!({"type": "status", "id": id, "status": "done"});
+            let done = as_caller(&kernel, LEAD, TASKS, done).await;
+            assert!(done.get("error").is_none(), "{done}");
+        }
+        let seen = rows(kernel.kernel()).await;
+        assert_eq!(row(&seen, LEAD), ("done".into(), String::new()));
+        assert_eq!(row(&seen, &w), ("done".into(), String::new()));
+        let asked = with(vec![CHECK.to_string()]).await;
+        assert!(
+            comes(vec![CHECK.to_string()], asked + 1).await,
+            "the check stopped once all was done"
+        );
+        kernel.stop().await;
+    }
 }

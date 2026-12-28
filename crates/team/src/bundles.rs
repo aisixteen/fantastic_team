@@ -1250,6 +1250,41 @@ mod tests {
         }
     }
 
+    /// Work with no repository and no issue (team #499): the card's own section sends the workers
+    /// to the two tools that need no repository, and shows the whole `add` call that records such
+    /// work in `tasks`, with the lead as its holder; the registry's rules give a lead that verb.
+    #[test]
+    fn the_lead_card_takes_work_with_no_repository() {
+        use crate::new_team::TASKS;
+        let d = card("lead").directive;
+        let s = section(&d, "The work and its tools");
+        assert!(
+            s.contains("with no repository") && s.contains("`worker_files`"),
+            "{s}"
+        );
+        assert!(s.contains("`worker_exec`"), "{s}");
+        assert!(d.find("## The work and its tools") < d.find("## One repo, one git"));
+        let adds: Vec<_> = sends(&d)
+            .into_iter()
+            .filter(|(to, call)| to == TASKS && call["type"] == "add")
+            .collect();
+        assert_eq!(adds.len(), 1, "the card shows one `add` call: {adds:?}");
+        let call = &adds[0].1;
+        for k in ["id", "source", "holder", "status"] {
+            assert!(call[k].is_string(), "the `add` call names `{k}`: {call}");
+        }
+        assert_eq!(call["status"], "running", "{call}");
+        let line = &rule("lead")["bundle:task_registry.tools"]["call"];
+        let holds = |v: &str| line.as_array().is_some_and(|a| a.iter().any(|x| x == v));
+        assert!(holds("add"), "a lead holds `add` on the tasks: {line}");
+        // the worker's card takes a task with no branch
+        let w = card("worker").directive;
+        assert!(
+            section(&w, "Rules, and why they hold").contains("A task with no branch"),
+            "{w}"
+        );
+    }
+
     /// A refused or malformed call is the agent's own to write again: the lead sends it the form
     /// and never stops it or fails its task for that.
     #[test]
