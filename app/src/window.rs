@@ -76,6 +76,17 @@ pub fn termination() -> Result<impl std::future::Future<Output = ()> + Send + 's
 /// so it is pointed at the spec's URL; without one, it is built here.
 #[cfg(feature = "tauri")]
 pub fn run_window(spec: WindowSpec, on_exit: impl FnOnce() + Send + 'static) -> Result<(), String> {
+    run_window_with(spec, |_| {}, on_exit)
+}
+
+/// [`run_window`], and `opened` is handed the app once its window is set up: the window's own
+/// test reads and closes the window through it (`tests/window.rs`).
+#[cfg(feature = "tauri")]
+pub fn run_window_with(
+    spec: WindowSpec,
+    opened: impl FnOnce(tauri::AppHandle) + Send + 'static,
+    on_exit: impl FnOnce() + Send + 'static,
+) -> Result<(), String> {
     use tauri::{Manager, RunEvent, WebviewUrl, WebviewWindowBuilder};
 
     let url: tauri::Url = spec
@@ -93,6 +104,7 @@ pub fn run_window(spec: WindowSpec, on_exit: impl FnOnce() + Send + 'static) -> 
                     .inner_size(spec.width, spec.height)
                     .build()?;
             }
+            opened(app.handle().clone());
             Ok(())
         })
         .build(tauri::generate_context!())
