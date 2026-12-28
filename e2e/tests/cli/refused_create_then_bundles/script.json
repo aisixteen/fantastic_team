@@ -34,10 +34,6 @@
   ]
  },
  {
-  "calls": [
-   {
-    "name": "done"
-   }
-  ]
+  "text": "finished"
  }
 ]

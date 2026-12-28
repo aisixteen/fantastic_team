@@ -12,20 +12,10 @@
   ]
  },
  {
-  "say": "The project lead is started.",
-  "calls": [
-   {
-    "name": "done"
-   }
-  ]
+  "say": "The project lead is started."
  },
  {
   "say": "An escalation from my project lead: it is mine to decide.",
-  "calls": [
-   {
-    "name": "done"
-   }
-  ],
   "after": [
    "pl"
   ]
@@ -61,12 +51,7 @@
  },
  {
   "lane": "pl",
-  "say": "The worker holds its task.",
-  "calls": [
-   {
-    "name": "done"
-   }
-  ]
+  "say": "The worker holds its task."
  },
  {
   "lane": "pl",
@@ -91,11 +76,6 @@
  },
  {
   "lane": "w1",
-  "say": "Finishing the task.",
-  "calls": [
-   {
-    "name": "done"
-   }
-  ]
+  "say": "Finishing the task."
  }
 ]

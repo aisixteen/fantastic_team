@@ -320,12 +320,7 @@
   ]
  },
  {
-  "say": "acme/gadgets has its draft pull request; fresh has its commit on team/fresh-1 and waits for a repository on GitHub from you.",
-  "calls": [
-   {
-    "name": "done"
-   }
-  ]
+  "say": "acme/gadgets has its draft pull request; fresh has its commit on team/fresh-1 and waits for a repository on GitHub from you."
  },
  {
   "lane": "w1",
@@ -365,9 +360,6 @@
     "args": {
      "text": "done acme/gadgets#1: NOTES.md is committed on team/gadgets-1"
     }
-   },
-   {
-    "name": "done"
    }
   ]
  },
@@ -409,9 +401,6 @@
     "args": {
      "text": "done fresh-plan: PLAN.md is committed on team/fresh-1"
     }
-   },
-   {
-    "name": "done"
    }
   ]
  }

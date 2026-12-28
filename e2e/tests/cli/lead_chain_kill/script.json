@@ -12,12 +12,7 @@
   ]
  },
  {
-  "say": "The worker is started.",
-  "calls": [
-   {
-    "name": "done"
-   }
-  ]
+  "say": "The worker is started."
  },
  {
   "say": "Handing the task out.",

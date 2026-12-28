@@ -29,9 +29,6 @@
     "args": {
      "id": "{{id:1}}"
     }
-   },
-   {
-    "name": "done"
    }
   ],
   "after": [
@@ -40,11 +37,7 @@
   "on_message": true
  },
  {
-  "calls": [
-   {
-    "name": "done"
-   }
-  ]
+  "text": "finished"
  },
  {
   "lane": "w1",
@@ -80,9 +73,6 @@
     "args": {
      "text": "done T1: WRONG-FORM report"
     }
-   },
-   {
-    "name": "done"
    }
   ]
  },
@@ -95,9 +85,6 @@
     "args": {
      "text": "done T1: TOOLS-OK the exec ran and note.txt is written"
     }
-   },
-   {
-    "name": "done"
    }
   ]
  }

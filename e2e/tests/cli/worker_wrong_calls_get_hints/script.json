@@ -29,9 +29,6 @@
     "args": {
      "id": "{{id:1}}"
     }
-   },
-   {
-    "name": "done"
    }
   ],
   "after": [
@@ -39,11 +36,7 @@
   ]
  },
  {
-  "calls": [
-   {
-    "name": "done"
-   }
-  ]
+  "text": "finished"
  },
  {
   "lane": "w1",
@@ -105,6 +98,22 @@
  },
  {
   "lane": "w1",
+  "text": "Checking once more.\n{\"name\": \"send\", \"arguments\": {\"routing\": {\"target_id\": \"worker_exec\"}, \"type\": \"run\", \"command\": \"echo BROKEN-CALL\""
+ },
+ {
+  "lane": "w1",
+  "calls": [
+   {
+    "target": "worker_exec",
+    "type": "run",
+    "args": {
+     "command": "echo ASKED-AGAIN-OK"
+    }
+   }
+  ]
+ },
+ {
+  "lane": "w1",
   "calls": [
    {
     "target": "{{parent}}",
@@ -112,9 +121,6 @@
     "args": {
      "text": "done: HINTS-OK every wrong call was refused with its fix"
     }
-   },
-   {
-    "name": "done"
    }
   ]
  }

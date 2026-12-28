@@ -12,12 +12,7 @@
   ]
  },
  {
-  "say": "The worker is started.",
-  "calls": [
-   {
-    "name": "done"
-   }
-  ]
+  "say": "The worker is started."
  },
  {
   "say": "Taking the task for the worker.",
@@ -57,31 +52,16 @@
   ]
  },
  {
-  "say": "The task is handed out.",
-  "calls": [
-   {
-    "name": "done"
-   }
-  ]
+  "say": "The task is handed out."
  },
  {
   "lane": "w1",
   "delay": 120,
-  "say": "Working on the task.",
-  "calls": [
-   {
-    "name": "done"
-   }
-  ]
+  "say": "Working on the task."
  },
  {
   "lane": "w1",
   "digest": "wake: you hold acme/widgets#1",
-  "say": "I still hold the task: going on.",
-  "calls": [
-   {
-    "name": "done"
-   }
-  ]
+  "say": "I still hold the task: going on."
  }
 ]

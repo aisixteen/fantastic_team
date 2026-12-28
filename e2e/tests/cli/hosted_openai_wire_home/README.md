@@ -13,6 +13,6 @@ the README and the test cannot drift apart:
 3. the team starts again with `MODEL_API_KEY` in its environment and gets its first message.
 
 Base's scripted OpenAI-wire server (`fantastic_e2e::mocks`, the vLLM wire) takes only that key and
-answers the one pass with `HOSTED-OK` and the `done` call. Asserts: the provider runs on the laid
+answers the one pass with `HOSTED-OK` and no call, which ends it. Asserts: the provider runs on the laid
 bundle, the server got one chat-completions pass for the laid model with the key from the
 environment and the laid sampling values, and the lead's history holds the answer. No paid model, no network.

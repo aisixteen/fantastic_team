@@ -50,7 +50,7 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     b.bind(t, &[])?;
     // the phases: setup is the lead's turns up to its first `done`, work up to its second
     let script = t.model().script();
-    let dones: Vec<usize> = script.iter().enumerate().filter(|(_, x)| x["calls"][0]["name"] == "done").map(|(i, _)| i + 1).collect();
+    let dones: Vec<usize> = script.iter().enumerate().filter(|(_, x)| x.get("calls").is_none()).map(|(i, _)| i + 1).collect();
     let (setup, work) = (dones.first().copied().unwrap_or(0), dones.get(1).copied().unwrap_or(0));
 
     let store = t.team().result(ssh::GIT_STORE, json!({"type": "list"})).await["refs"].as_array().cloned().unwrap_or_default();

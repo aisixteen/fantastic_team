@@ -1,5 +1,5 @@
 //! THE REAL-MODEL TWINS' HALF of the cli scenarios: the task in plain words, the wait for the
-//! lead to answer `done`, and the run's report. Nothing asserts the model's own path (which tool
+//! lead to end its run (an answer with no call), and the run's report. Nothing asserts the model's own path (which tool
 //! it called first, how many turns): `report` prints it in the run's log. Run by hand only.
 
 use crate::check::V;
@@ -12,21 +12,20 @@ use crate::Result;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
-pub const DONE_CALL: &str = r#"{"name":"done""#;
 // NO EVENT for a real model's turns: the headless team's MCP channel carries only the settles
 // of the harness's own calls, an agent's new history row is pushed to nobody the harness holds
 // (base's pass follower `ai::passes::Ends` needs a kernel's ws face, which a headless team does
 // not serve), and a vllm/openai model is reached directly, so none of its requests passes the
 // harness. The lead's rows are therefore read on this grain.
 const POLL_S: f64 = 5.0;
-// an ABSENCE window: that the lead answers nothing more after its `done` has no event
+// an ABSENCE window: that the lead answers nothing more after its last answer has no event
 const DONE_HOLD_S: f64 = 20.0;
 const CHECK_MARGIN_S: f64 = 120.0;
 
 pub const BROKEN: &str = "The repository your exec agent `worker_exec` runs in has a failing test: `python3 test_calc.py` fails, because two functions are wrong (`add` in adder.py, `mul` in muler.py). ";
 pub const COMMIT: &str = "The fix must be a git commit, with a clean work tree afterwards. git has no identity set here, so commit with `git -c user.name=Worker -c user.email=worker@example.invalid commit -a -m MESSAGE`. ";
 pub const END: &str =
-    " When the test passes on the committed tree, end your run with the `done` call.";
+    " When the test passes on the committed tree, end your run.";
 pub const DELETE: &str = " Whoever creates an agent deletes it with `delete_agent` on `kernel` (with `keep_memory` true, so its conversation stays for review) when its work is done, and never deletes an agent it did not create.";
 /// The precreated tests: the tree a person made stays as it is.
 pub const KEEP: &str = " The agents that already exist stay: nobody deletes them.";
@@ -57,8 +56,8 @@ pub fn task(name: &str) -> String {
     }
 }
 
-/// Watches one lead's conversation: it has answered `done` when its last assistant row holds
-/// the done call.
+/// Watches one lead's conversation: it has ended its run when its last assistant row holds
+/// no call.
 pub struct Lead {
     pub id: String,
     pub rows: Vec<Value>,
@@ -91,9 +90,12 @@ fn answers_two_checks(rows: &[Value]) -> bool {
         && before.next().is_some_and(|b| b.iter().any(check))
 }
 
-/// Is `row` the answer `id`, and does it hold the done call?
-fn holds_done(row: &Value, id: i64) -> bool {
-    row_id(row) == id && row["content"].as_str().is_some_and(|c| c.contains(DONE_CALL))
+/// Is `row` the answer `id`, and does it hold no call? An answer with no call ends the run.
+fn holds_no_call(row: &Value, id: i64) -> bool {
+    row_id(row) == id
+        && row["content"]
+            .as_str()
+            .is_some_and(|c| fantastic_e2e::ai::toolparse::extract_tool_calls(c).is_empty())
 }
 
 impl Lead {
@@ -155,7 +157,7 @@ impl Lead {
         if row_id(&last) <= floor {
             return false;
         }
-        // the row itself: `grep` searches a call's values, never the call as it is written
+        // the row itself, whole: a history head is cut, and a call may stand past the cut
         let page = team
             .send_t(
                 &self.id,
@@ -163,7 +165,7 @@ impl Lead {
                 60.0,
             )
             .await;
-        holds_done(&page["result"]["rows"][0], row_id(&last))
+        holds_no_call(&page["result"]["rows"][0], row_id(&last))
     }
 }
 
@@ -228,7 +230,7 @@ async fn idle(team: &Team) -> bool {
     cli::schedules_left(team).await.is_empty()
 }
 
-/// Wait for the lead's `done`: `done`, `timeout`, `capped` or `exited`.
+/// Wait for the lead to end its run: `done`, `timeout`, `capped` or `exited`.
 pub async fn wait_done(t: &mut TeamCtx, w: &mut Lead, wait_s: f64) -> &'static str {
     let end = crate::now() + wait_s;
     // A WORKING TEAM IS PROGRESS: the runner stops a test whose log is silent for its
@@ -262,8 +264,8 @@ pub async fn wait_done(t: &mut TeamCtx, w: &mut Lead, wait_s: f64) -> &'static s
                 crate::sleep(POLL_S).await;
                 continue;
             }
-            // A LEAD'S `done` IS ALSO HOW IT WAITS (its card: "to wait, end your pass with the
-            // `done` call"): the run is finished only when no AI agent is generating and no
+            // AN ANSWER WITH NO CALL IS ALSO HOW A LEAD WAITS (its card: "to wait, end your answer
+            // with no call"): the run is finished only when no AI agent is generating and no
             // check-in schedule is left (unscheduling is a lead's very last call)
             if !quiet(t).await {
                 crate::sleep(POLL_S).await;
@@ -276,7 +278,7 @@ pub async fn wait_done(t: &mut TeamCtx, w: &mut Lead, wait_s: f64) -> &'static s
     "timeout"
 }
 
-/// Hand `lead` the task `text` and wait for its `done`; checks the wait.
+/// Hand `lead` the task `text` and wait for the end of its run; checks the wait.
 pub async fn play_text(t: &mut TeamCtx, v: &mut V, lead: &str, text: &str, label: &str) -> Lead {
     let mut w = Lead::new(lead);
     w.mark(t.team()).await;
@@ -285,16 +287,16 @@ pub async fn play_text(t: &mut TeamCtx, v: &mut V, lead: &str, text: &str, label
     let how = wait_done(t, &mut w, (t.timeout() - CHECK_MARGIN_S).max(60.0)).await;
     t.elapsed = crate::now() - started;
     let why = match how {
-        "timeout" => "the lead did not answer done before the wait ran out",
+        "timeout" => "the lead did not end its run before the wait ran out",
         "capped" => "the request cap ended the run (E2E_MAX_REQUESTS)",
-        "exited" => "the team exited before the lead answered done",
+        "exited" => "the team exited before the lead ended its run",
         _ => "",
     };
-    v.check(format!("{label}the lead answered done"), how == "done", why);
+    v.check(format!("{label}the lead ended its run"), how == "done", why);
     w
 }
 
-/// Hand `lead` the task of scenario `name` and wait for its `done`.
+/// Hand `lead` the task of scenario `name` and wait for the end of its run.
 pub async fn play(t: &mut TeamCtx, v: &mut V, lead: &str, name: &str, label: &str) -> Lead {
     play_text(t, v, lead, &task(name), label).await
 }
@@ -584,11 +586,13 @@ mod tests {
     }
 
     #[test]
-    fn an_answer_is_done_when_its_own_row_holds_the_call() {
-        let row = json!({"id": 7, "role": "assistant", "content": "All fixed.\n{\"name\":\"done\",\"arguments\":{}}"});
-        assert!(holds_done(&row, 7));
-        assert!(!holds_done(&row, 6), "another row");
-        assert!(!holds_done(&json!({"id": 7, "content": "done"}), 7), "the word alone");
-        assert!(!holds_done(&Value::Null, 7), "no such row");
+    fn an_answer_ends_the_run_when_its_own_row_holds_no_call() {
+        let row = json!({"id": 7, "role": "assistant", "content": "All fixed: the test passes."});
+        assert!(holds_no_call(&row, 7));
+        assert!(!holds_no_call(&row, 6), "another row");
+        let send = r#"{"name":"send","arguments":{"routing":{"target_id":"w1"},"type":"send","text":"go"}}"#;
+        let busy = json!({"id": 7, "role": "assistant", "content": format!("Handing it out.\n{send}")});
+        assert!(!holds_no_call(&busy, 7), "an answer with a call goes on");
+        assert!(!holds_no_call(&Value::Null, 7), "no such row");
     }
 }

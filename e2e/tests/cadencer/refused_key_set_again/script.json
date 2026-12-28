@@ -12,12 +12,7 @@
   ]
  },
  {
-  "say": "The project lead is started.",
-  "calls": [
-   {
-    "name": "done"
-   }
-  ]
+  "say": "The project lead is started."
  },
  {
   "say": "Starting a second project lead.",
@@ -32,12 +27,7 @@
   ]
  },
  {
-  "say": "The second project lead is started.",
-  "calls": [
-   {
-    "name": "done"
-   }
-  ]
+  "say": "The second project lead is started."
  },
  {
   "lane": "pl",
@@ -70,12 +60,7 @@
  },
  {
   "lane": "pl",
-  "say": "The worker holds its task.",
-  "calls": [
-   {
-    "name": "done"
-   }
-  ]
+  "say": "The worker holds its task."
  },
  {
   "lane": "pl",
@@ -93,21 +78,11 @@
  },
  {
   "lane": "w1",
-  "say": "Continuing half_done.",
-  "calls": [
-   {
-    "name": "done"
-   }
-  ]
+  "say": "Continuing half_done."
  },
  {
   "lane": "lone",
   "digest": "wake: you hold lone_task",
-  "say": "Continuing lone_task.",
-  "calls": [
-   {
-    "name": "done"
-   }
-  ]
+  "say": "Continuing lone_task."
  }
 ]

@@ -21,12 +21,12 @@
 //! DIGEST TURNS. A turn may carry `"digest": "<text>"`: it is the lane's answer to the cadencer's
 //! digest, played only for a digest whose text holds `<text>` (a driver replying to what the
 //! digest shows). Any other request of the lane while that turn is next takes no turn (answered
-//! `done` outside the script); a digest with no such turn next is a notice, as before.
+//! with no call, outside the script); a digest with no such turn next is a notice, as before.
 //!
 //! MESSAGE TURNS. A turn may carry `"on_message": true`: it is played only for a pass that reads
 //! a message (a person's, a peer's, a notice that takes a turn), never for a wake by the lane's
 //! own calls' replies alone ([`arrived_only`]); such a wake while that turn is next takes no turn
-//! (answered `done` outside the script). A turn whose calls get several replies is woken once per
+//! (answered with no call, outside the script). A turn whose calls get several replies is woken once per
 //! reply that lands after its pass ended, as many times as the timing makes: a script that plays
 //! one turn per message stays in step however the replies land (team #506).
 //!
@@ -43,7 +43,7 @@
 //! request carrying any other `x-api-key` is answered 401 `authentication_error`, as Messages
 //! answers a revoked key, takes no turn and is recorded apart ([`Scripted::refused`]).
 //!
-//! TEAM NOTICES, REBUILDS, LATE WAKES, CHECK-INS are answered `done` (the agent's wait: it
+//! TEAM NOTICES, REBUILDS, LATE WAKES, CHECK-INS are answered with no call (the agent's wait: it
 //! ends its pass and a message wakes it; or a rebuild's word) OUTSIDE the script and counted,
 //! so a script stays the test's own steps. The kernel's `[restart]` notice (the calls a kill
 //! cut, team #450) is one of them: whether a kill cuts a call depends on where it lands.
@@ -89,8 +89,8 @@ fn digest_load() -> &'static Regex {
     re(r"(^|\n)load: busy \d+ idle \d+", &R)
 }
 
-/// The `done` call in fantastic's JSON call form: ends the agent's pass.
-pub const DONE: &str = r#"{"name":"done","arguments":{}}"#;
+/// An answer with no call: it ends the agent's pass.
+pub const DONE: &str = "finished";
 
 /// One call in fantastic's JSON call form: `{"name":…,"arguments":…}`. A `send` carries
 /// `routing` (`target` plus a call's routing names) and, beside it, `type` and `args`; any
@@ -754,7 +754,7 @@ struct State {
     check_in_lanes: BTreeSet<String>,
     overrun: usize,
     late_turns: usize,
-    /// `DONE` in the run model's call form: the answer to a notice or a late wake
+    /// [`DONE`] as the run model reads it: the answer to a notice or a late wake
     done: String,
     /// The one key the plug takes ([`Scripted::accept_only`]); `None`: any key.
     accept: Option<String>,
@@ -867,7 +867,7 @@ struct Turn {
 
 /// What answers a recorded request.
 enum Taken {
-    /// Answered at once: a text (a notice's `done`, a rebuild's word, …), or `None` past the
+    /// Answered at once: a text (a notice's answer with no call, a rebuild's word, …), or `None` past the
     /// script's end.
     Answer(Option<(String, Option<String>)>),
     /// The lane's turn.
@@ -1466,8 +1466,8 @@ mod tests {
         .unwrap();
         assert_eq!(t["arguments"]["list"], json!(["a", "b"]));
         assert_eq!(
-            render_call(&json!({"name": "done"})).unwrap(),
-            r#"{"name":"done","arguments":{}}"#
+            render_call(&json!({"name": "stop", "args": {"reason": "why"}})).unwrap(),
+            r#"{"name":"stop","arguments":{"reason":"why"}}"#
         );
     }
 

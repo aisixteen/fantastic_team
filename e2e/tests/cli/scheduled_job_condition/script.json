@@ -69,11 +69,6 @@
   ]
  },
  {
-  "say": "Status: job coverage ran.",
-  "calls": [
-   {
-    "name": "done"
-   }
-  ]
+  "say": "Status: job coverage ran."
  }
 ]
