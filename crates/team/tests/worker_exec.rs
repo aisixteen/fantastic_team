@@ -434,7 +434,7 @@ fn sandbox_path_check_rejects_foreign_homes() {
 /// #481: every line on the worker's exec in the blueprint (the lead's, the registry's, and the
 /// rule lines by its kind, `bundle:exec_bridge.tools` (team #491 U4), for lead, project_lead
 /// and worker) holds the ten verbs that run, start, read, drive and stop a job, a terminal job
-/// included.
+/// included. The page's line is another: it holds what a terminal's view calls.
 #[test]
 fn every_worker_exec_line_holds_the_ten_verbs() {
     fn lines(v: &Value, out: &mut Vec<Value>) {
@@ -455,9 +455,13 @@ fn every_worker_exec_line_holds_the_ten_verbs() {
         }
     }
     let team = TempDir::new().unwrap();
-    let doc: Value =
+    let mut doc: Value =
         serde_yaml::from_str(&fantastic_team::hydrate::blueprint_text(team.path()).unwrap())
             .unwrap();
+    doc["agents"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|e| e["bundle"] != "web_ws.tools");
     let mut found = Vec::new();
     lines(&doc, &mut found);
     // the lead, the registry, and the rule lines for lead, project_lead and worker
