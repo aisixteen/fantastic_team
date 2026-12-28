@@ -26,9 +26,6 @@ pub struct WebUi {
     pub bind: Option<String>,
 }
 
-/// Why the two are refused together.
-pub const WITH_CANVAS: &str = "`webui` and `canvas` cannot run together: both put a socket leg on the web host's one /{host_id}/ws route and the second would win; run one of them";
-
 /// The page of canvas `canvas` on the canvas page `page`, at the authority a browser dials for
 /// `host` on `port`: base's page names its canvas in the URL and has no default (fantastic#1125,
 /// a bare page URL is refused since fantastic#1271).
@@ -133,22 +130,15 @@ pub fn split(argv: &[String]) -> Result<(Option<WebUi>, Vec<String>), String> {
     let mut rest: Vec<String> = argv[..at].to_vec();
     let mut i = at + 1;
     while let Some(flag) = argv.get(i).map(String::as_str) {
-        let value = |what: &str| {
-            argv.get(i + 1)
-                .filter(|v| !v.is_empty())
-                .ok_or_else(|| what.to_string())
-        };
+        let value = argv.get(i + 1).filter(|v| !v.is_empty());
         match flag {
             "--port" => {
-                w.port = Some(fantastic_tui::port_of(
-                    value("--port needs a number")?,
-                    "--port",
-                )?)
+                let v = value.ok_or_else(|| crate::text("port_without_value", &[]))?;
+                w.port = Some(fantastic_tui::port_of(v, "--port")?)
             }
             "--host" => {
-                w.bind = Some(fantastic_tui::bind_of(value(
-                    "--host needs an IP address",
-                )?)?)
+                let v = value.ok_or_else(|| crate::text("host_without_value", &[]))?;
+                w.bind = Some(fantastic_tui::bind_of(v)?)
             }
             _ => break,
         }
@@ -159,7 +149,7 @@ pub fn split(argv: &[String]) -> Result<(Option<WebUi>, Vec<String>), String> {
         return Err(crate::text("webui_twice", &[]));
     }
     if rest.iter().any(|a| a == "canvas") {
-        return Err(WITH_CANVAS.into());
+        return Err(crate::text("webui_with_canvas", &[]));
     }
     if rest.iter().any(|a| a == "run") {
         return Err(crate::text("run_needs_view", &[]));
@@ -248,12 +238,13 @@ mod tests {
 
     #[test]
     fn canvas_and_run_do_not_go_with_it() {
+        let with_canvas = "`webui` and `canvas` cannot run together: both put a socket leg on the web host's one /{host_id}/ws route and the second would win; run one of them";
         for line in [
             "webui canvas",
             "canvas webui --port 5",
             "webui --port 5 --statedir /s canvas",
         ] {
-            assert_eq!(split(&s(line)).unwrap_err(), WITH_CANVAS, "{line}");
+            assert_eq!(split(&s(line)).unwrap_err(), with_canvas, "{line}");
         }
         let e = split(&s("webui run htop")).unwrap_err();
         assert!(e.contains("`run` needs a View"), "{e}");
