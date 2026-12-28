@@ -1636,6 +1636,42 @@ async fn a_clone_of_the_asker_gets_only_the_lines_the_asker_still_holds() {
     assert_eq!(r.meta(&id)["can"], can);
 }
 
+/// A value the rules give a create line as text (`"true"`) is, on the child's own record, the
+/// value the named bundle's record declares (aisixteen/fantastic#1313). It is still the same line:
+/// an agent made with it that clones itself gives it to the clone.
+#[tokio::test]
+async fn a_clone_of_the_asker_keeps_a_create_line_the_rules_give_as_text() {
+    let tmp = TempDir::new().unwrap();
+    let r = rig(
+        &tmp,
+        &["lead"],
+        &[("sublead.md", SUBLEAD), ("writer.md", WRITER)],
+    )
+    .await;
+    // `daemon` is the bundle's own field, `delete_lock` every record's, `root` declared as text
+    let hm = fantastic_core::HANDLER_MODULE;
+    let line = |fields: Value| json!({"create": {"who": ["*"], "what": {hm: fields}}});
+    let text = line(json!({"daemon": "true", "delete_lock": "false", "root": "7"}));
+    let typed = line(json!({"daemon": true, "delete_lock": false, "root": "7"}));
+    let mut rules = r.meta(&r.reg)["rules"].clone();
+    rules["lines"]["sublead"]["$self"] = text.clone();
+    let up = json!({"type": "update_agent", "id": r.reg, "rules": rules});
+    let up = send(&r.kernel, "kernel_state", up).await;
+    assert!(up.get("error").is_none(), "{up}");
+    assert_eq!(
+        r.meta(&r.reg)["rules"]["lines"]["sublead"]["$self"],
+        text,
+        "the rules keep the line as written"
+    );
+    let sub = id_of(
+        &r.create_as(&r.callers[0], json!({"bundle": "sublead"}))
+            .await,
+    );
+    assert_eq!(r.meta(&sub)["can"][sub.as_str()], typed, "the child's line");
+    let id = id_of(&r.create_as(&sub, json!({"from": from(&sub, 5)})).await);
+    assert_eq!(r.meta(&id)["can"][id.as_str()], typed, "the clone's line");
+}
+
 #[tokio::test]
 async fn create_from_with_a_bundle_is_refused_by_the_declaration() {
     let tmp = TempDir::new().unwrap();
