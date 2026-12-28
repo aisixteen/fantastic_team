@@ -575,12 +575,28 @@ pub fn reports_reached(t: &TeamCtx, v: &mut V, texts: &[&str], lane: &str) {
     );
 }
 
+/// How often a wait on the scripted model says where it is, in seconds: well inside the
+/// launcher's no-output window.
+const WAIT_SAYS: f64 = 30.0;
+
 /// Wait until the scripted model has played `upto` turns (default: every turn), on the plug's
-/// events (`wait_s` is a failure guard); then let the last reply settle.
+/// events (`wait_s` is a failure guard); then let the last reply settle. The wait says where it
+/// is every [`WAIT_SAYS`] seconds: a test that waits is a test that writes, so one that is stuck
+/// ends at its own guard with its own named failure, not as the launcher's NO PROGRESS.
 pub async fn wait_served(t: &TeamCtx, wait_s: f64, upto: Option<usize>) -> bool {
     let m = t.model();
     let want = upto.unwrap_or_else(|| m.turn_count());
-    m.until(|m| m.served() >= want, wait_s).await;
+    let end = crate::now() + wait_s;
+    loop {
+        let left = end - crate::now();
+        if left <= 0.0 || m.until(|m| m.served() >= want, left.min(WAIT_SAYS)).await {
+            break;
+        }
+        println!(
+            "  waiting for the scripted model: {} of {want} turns played",
+            m.served()
+        );
+    }
     settle(t, 0.8, 2.0).await;
     m.served() >= want
 }
