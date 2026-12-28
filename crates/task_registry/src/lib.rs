@@ -16,7 +16,8 @@
 //! STORAGE IS ABSTRACT. The registry keeps its tables in the store agent named by its
 //! record's `task_store_id`, through the store interface the agent memory uses
 //! (`append {rows}`, `read {kinds, match, order, limit, after}`): the creator gives the
-//! registry a `can` line on the store (`call: [append, read, prune]`). Each write
+//! registry a `can` line on the store (`call: [append, read]`, and `prune` for the
+//! clean-up below). Each write
 //! appends one snapshot row `{kind:"task", task_id, content:<entry>}`; every read takes
 //! the latest row per `task_id`. OLDER COPIES GO (team #524): once the new row is stored,
 //! the write deletes the older rows of that task it read (`prune {ids}`, the registry's

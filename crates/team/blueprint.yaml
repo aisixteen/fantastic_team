@@ -250,9 +250,7 @@ agents:
       task_store_id: memory
       task_tracker_id: github
       can:
-        # its task rows: each change stores a new copy, then `prune` deletes the older copies
-        # of that task (its own rows only: a store keeps rows under the caller's key)
-        memory: {call: [append, read, prune]}
+        memory: {call: [append, read]}
         github: {call: [reflect, issues]}
     - id: cadencer
       # THE LEAD'S CADENCER, there from the start: on its cadence it tells each lead what changed

@@ -192,10 +192,7 @@ fn assert_the_declared_lines(site: &Site) {
     }
     // the team's tools sit under the lead (team #491)
     let tasks = site.record("lead/agents/tasks");
-    assert_eq!(
-        tasks["can"]["memory"],
-        json!({"call": ["append", "read", "prune"]})
-    );
+    assert_eq!(tasks["can"]["memory"], json!({"call": ["append", "read"]}));
     let github = site.record("lead/agents/github");
     assert_eq!(
         github["can"]["github_credentials"],
