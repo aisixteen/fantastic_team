@@ -139,7 +139,7 @@ fantastic_team send '{"target": "kernel_state", "payload": {"type": "update_agen
 
 A lane is one worker template a team may start. Lanes differ in model, price, and the tools granted to them. Run several lanes at once, mix models, and compare them on the same tasks.
 
-Tasks are exact: each says what to read, what to produce, and how to check it. The lead gives each worker its task. On every beat the cadencer asks a lead that runs no pass whether all that was pending is completed, by it and by its workers.
+Tasks are exact: each says what to read, what to produce, and how to check it. The lead gives each worker its task. A task comes from an issue of the tracker or from a message to the lead: either way it is an entry of the task list. On every beat the cadencer asks a lead that runs no pass whether all that was pending is completed, by it and by its workers.
 
 ## Run
 
@@ -182,6 +182,14 @@ The `prompt.md` in the team's folder is fantastic's: the lead and the agents it 
 ## The lead
 
 A team is run by **the lead**: an AI agent, an ordinary record, that works from a directive. It creates worker agents when there is work, gives each a task, checks on them, and deletes workers when no task waits. Its model and directive come from records; no provider or model is named in the code.
+
+The lead takes the tools the work needs, with or without a repository or an issue:
+
+- **Files in the work folder, no repository.** Name the folder and what you want of it. The workers read and write the files through `worker_files` and run commands through `worker_exec`; no git or github agent, no branch and no pull request is part of it. The result is verified in the files.
+- **A repository.** Its clone gets a git and github pair, made by the lead, and the work goes through worktrees, branches and draft pull requests. A repo with no clone in the work folder gets one from the lead by a command of the worker's exec when its remote needs no key (`git clone`); a new project gets `git init` and a first commit by the author you name; the lead makes the folder for the worktrees too. A remote that needs a key is yours to clone, and a repository that is not on GitHub yet is yours to make there: the lead asks for it.
+- **Issues of the tracker.** `pull` takes them into the task list.
+
+Work that came with no issue the lead adds to the task list itself (`add` on `tasks`: its `source` is one line in your words, the lead holds it, its parts go under it). So it shows in the Tasks view, comes back after a restart, and is what the cadencer's check and the wakes after a restart are about; it is done when its entry is `done` with its `report`. The cadencer asks only while it is on: the lead reads its `status` when it takes new work and switches it on when it is off.
 
 ## Load and progress
 
