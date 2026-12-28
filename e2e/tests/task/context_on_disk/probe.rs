@@ -26,14 +26,32 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     cli::boot(t).await?;
     // the person's part: the lead's model, the folder with its two files, a short cadence
     let model = t.vars.get("model_name").cloned().unwrap_or_default();
-    team::update(t.team(), LEAD, fantastic_team_e2e::setup::lead_fields(&model)).await?;
+    team::update(
+        t.team(),
+        LEAD,
+        fantastic_team_e2e::setup::lead_fields(&model),
+    )
+    .await?;
     let notes = t.run_dir.join("work").join("notes");
     std::fs::create_dir_all(&notes)?;
-    std::fs::write(notes.join("a.md"), "# Boiling\n\nWater boils at 90 C at sea level.\n")?;
-    std::fs::write(notes.join("b.md"), "# Light\n\nLight takes about eight minutes from the Sun to the Earth.\n")?;
+    std::fs::write(
+        notes.join("a.md"),
+        "# Boiling\n\nWater boils at 90 C at sea level.\n",
+    )?;
+    std::fs::write(
+        notes.join("b.md"),
+        "# Light\n\nLight takes about eight minutes from the Sun to the Earth.\n",
+    )?;
     let before = cli::ids(t.team()).await;
-    let set = t.team().send("cadencer", json!({"type": "set", "cadence": 1})).await;
-    v.check("the person sets the cadence to 1s", set["result"]["cadence"] == 1, set.to_string());
+    let set = t
+        .team()
+        .send("cadencer", json!({"type": "set", "cadence": 1}))
+        .await;
+    v.check(
+        "the person sets the cadence to 1s",
+        set["result"]["cadence"] == 1,
+        set.to_string(),
+    );
     let played = cli::hand_over(
         t,
         "Review the folder `notes` and improve it: correct what is wrong, and name a source for each note. There is no repository.",
@@ -78,28 +96,53 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
         .filter_map(|l| {
             let w: Vec<&str> = l.split_whitespace().collect();
             match w.as_slice() {
-                [_, to, "call", verb, "by", who] if [LEAD, "w_a", "w_b"].contains(who) => Some((*to, *verb, *who)),
+                [_, to, "call", verb, "by", who] if [LEAD, "w_a", "w_b"].contains(who) => {
+                    Some((*to, *verb, *who))
+                }
                 _ => None,
             }
         })
         .collect();
     let called: Vec<&(&str, &str, &str)> = theirs
         .iter()
-        .filter(|(to, verb, _)| connectors.iter().any(|c| c.as_str() == *to) || *verb == "create_agent")
+        .filter(|(to, verb, _)| {
+            connectors.iter().any(|c| c.as_str() == *to) || *verb == "create_agent"
+        })
         .collect();
     v.check(
         "the lead and its workers called no git or github connector and made no `create_agent`",
-        theirs.iter().any(|(to, verb, who)| (*to, *verb, *who) == ("tasks", "add", LEAD)) && called.is_empty(),
+        theirs
+            .iter()
+            .any(|(to, verb, who)| (*to, *verb, *who) == ("tasks", "add", LEAD))
+            && called.is_empty(),
         format!("{} calls of theirs; {called:?}", theirs.len()),
     );
-    let made: Vec<&String> = connectors.iter().copied().filter(|id| !before.contains_key(*id)).collect();
-    v.check("no connector was made", made.is_empty(), format!("{made:?}"));
+    let made: Vec<&String> = connectors
+        .iter()
+        .copied()
+        .filter(|id| !before.contains_key(*id))
+        .collect();
+    v.check(
+        "no connector was made",
+        made.is_empty(),
+        format!("{made:?}"),
+    );
     // the files, changed in place
     let read = |f: &str| std::fs::read_to_string(notes.join(f)).unwrap_or_default();
-    v.check("notes/a.md holds what its worker wrote", read("a.md") == A, read("a.md"));
-    v.check("notes/b.md holds what its worker wrote", read("b.md") == B, read("b.md"));
+    v.check(
+        "notes/a.md holds what its worker wrote",
+        read("a.md") == A,
+        read("a.md"),
+    );
+    v.check(
+        "notes/b.md holds what its worker wrote",
+        read("b.md") == B,
+        read("b.md"),
+    );
     // the work, in `tasks`
-    let whole = team.result("tasks", json!({"type": "get", "id": TASK})).await;
+    let whole = team
+        .result("tasks", json!({"type": "get", "id": TASK}))
+        .await;
     v.check(
         "the task is done, its source the person's line",
         whole["status"] == "done" && whole["source"] == SOURCE,
@@ -112,11 +155,16 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
             && whole["history"].to_string().contains("\"lead\""),
         whole.to_string(),
     );
-    let parts = team.result("tasks", json!({"type": "list", "parent": TASK})).await;
+    let parts = team
+        .result("tasks", json!({"type": "list", "parent": TASK}))
+        .await;
     let parts = parts["tasks"].as_array().cloned().unwrap_or_default();
     let part = |id: &str, w: &str| {
         parts.iter().any(|p| {
-            p["id"] == id && p["status"] == "done" && p["report"]["from"] == w && p["history"].to_string().contains(w)
+            p["id"] == id
+                && p["status"] == "done"
+                && p["report"]["from"] == w
+                && p["history"].to_string().contains(w)
         })
     };
     v.check(
@@ -125,18 +173,43 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
         format!("{parts:?}"),
     );
     // the cadencer's question: while the parts ran (the turn it played), and after all was done
-    let asked = m.raw_bodies().iter().any(|b| digest_holds(b, CHECK) && !b.contains(END));
-    v.check("the lead was asked the check while its parts ran, and went on", asked, "");
+    let asked = m
+        .raw_bodies()
+        .iter()
+        .any(|b| digest_holds(b, CHECK) && !b.contains(END));
+    v.check(
+        "the lead was asked the check while its parts ran, and went on",
+        asked,
+        "",
+    );
     let later = |m: &fantastic_team_e2e::scripted::Scripted| {
-        m.notice_bodies().iter().any(|b| digest_holds(b, CHECK) && b.contains(END))
+        m.notice_bodies()
+            .iter()
+            .any(|b| digest_holds(b, CHECK) && b.contains(END))
     };
     m.until(later, 30.0).await;
-    v.check("the lead is asked the check after everything is done too", later(&m), "");
+    v.check(
+        "the lead is asked the check after everything is done too",
+        later(&m),
+        "",
+    );
     let workers = team.runs_on(&["worker"]).await;
-    v.check("no worker is left", workers.is_empty(), format!("{workers:?}"));
+    v.check(
+        "no worker is left",
+        workers.is_empty(),
+        format!("{workers:?}"),
+    );
     let st = team.result("cadencer", json!({"type": "status"})).await;
-    v.check("no delivery of the cadencer failed", st["delivery_errors"] == 0, st.to_string());
+    v.check(
+        "no delivery of the cadencer failed",
+        st["delivery_errors"] == 0,
+        st.to_string(),
+    );
     let code = t.team_mut().stop().await;
-    v.check("the team stopped on SIGTERM and drained", code == Some(0), format!("exit {code:?}"));
+    v.check(
+        "the team stopped on SIGTERM and drained",
+        code == Some(0),
+        format!("exit {code:?}"),
+    );
     Ok(())
 }

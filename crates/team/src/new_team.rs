@@ -1740,7 +1740,10 @@ mod tests {
         .await;
         assert_eq!(got["source"], source, "{got}");
         assert_eq!(got["status"], "running", "{got}");
-        assert!(got["children"].to_string().contains("notes-review/a"), "{got}");
+        assert!(
+            got["children"].to_string().contains("notes-review/a"),
+            "{got}"
+        );
         // the cadencer's own read of its scope: who is busy with what
         let rows = |k: Arc<Kernel>| async move {
             let peers: Arc<dyn crate::peers::Peers> = Arc::new(crate::peers::KernelPeers(k));
@@ -1805,7 +1808,10 @@ mod tests {
         let wake = |task: &str| format!("wake: you hold {task}, continue");
         // a beat: the idle lead is told its worker holds the part, and is asked the check
         let told = vec![format!("{w}: busy · notes-review/a"), CHECK.to_string()];
-        assert!(comes(told, 0).await, "no digest with the check reached the lead");
+        assert!(
+            comes(told, 0).await,
+            "no digest with the check reached the lead"
+        );
         // the lead switches its cadencer off; a restart keeps it off, and nothing is in a pass
         let idle = |k: Arc<Kernel>, ids: [String; 2]| async move {
             let mut quiet = 0;
@@ -1837,7 +1843,10 @@ mod tests {
         assert_eq!(on["enabled"], true, "{on}");
         // its first beat after the restart: each idle holder is woken, the lead with its check
         let woken = vec![wake("notes-review"), CHECK.to_string()];
-        assert!(comes(woken, 0).await, "no wake with the check reached the lead");
+        assert!(
+            comes(woken, 0).await,
+            "no wake with the check reached the lead"
+        );
         assert!(
             comes(vec![wake("notes-review/a")], before).await,
             "the restart woke no worker"
