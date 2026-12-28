@@ -19,7 +19,7 @@ body:
         - git connector
         - github connector (the GitHub App)
         - remote runner / tunnel
-        - web UI (canvas --port)
+        - web UI (webui --port)
         - app (Tauri wrapper)
         - docs
     validations:
