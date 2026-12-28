@@ -41,6 +41,8 @@ mod tests_read_file;
 mod tests_secrets;
 #[cfg(test)]
 mod tests_staleness;
+#[cfg(test)]
+mod tests_wire;
 
 use std::sync::Arc;
 
