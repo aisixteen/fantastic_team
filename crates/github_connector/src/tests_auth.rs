@@ -217,6 +217,12 @@ async fn no_credential_means_local_only_for_every_verb() {
         json!({"type": "merge", "repo": "acme/widgets", "number": 7}),
         json!({"type": "issue_create", "repo": "acme/widgets", "title": "T", "body": "B"}),
         json!({"type": "staleness", "versions": [{"repo": "acme/widgets", "branch": "main"}]}),
+        json!({"type": "label_events", "repo": "acme/widgets", "number": 3}),
+        json!({"type": "issue_edit", "repo": "acme/widgets", "number": 3, "old": "a", "new": "b"}),
+        json!({"type": "issue_state", "repo": "acme/widgets", "number": 3, "state": "open"}),
+        json!({"type": "project_field_set", "repo": "acme/widgets", "project": "P", "item": "I",
+               "field": "F", "value": "V"}),
+        json!({"type": "read_file", "repo": "acme/widgets", "path": "a.txt"}),
         json!({"type": "whoami"}),
         json!({"type": "push", "path": "w", "branch": "work/gh"}),
     ];

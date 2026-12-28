@@ -105,25 +105,30 @@ pub(crate) fn read_cred(cfg: &Cfg) -> Result<Cred, CredErr> {
     let Some(out) = cfg.cred.as_ref() else {
         return Err(CredErr::LocalOnly);
     };
-    if !matches!(out.status, Status::Completed) || !out.result.is_object() {
-        return Err(CredErr::LocalOnly);
-    }
     if matches!(
         out.result.get("reason").and_then(|v| v.as_str()),
         Some("not_found" | "unknown_agent")
     ) {
         return Err(CredErr::LocalOnly);
     }
-    if out.result.get("error").is_some_and(|v| match v {
+    // a store that raised and gave no reason said nothing of the ref (an env credential that
+    // is not set raises): that is no credential, below
+    let told = matches!(out.status, Status::Completed)
+        || out.result.get("reason").is_some_and(Value::is_string);
+    let refused = out.result.get("error").is_some_and(|v| match v {
         Value::Bool(b) => *b,
         Value::String(s) => !s.is_empty(),
         Value::Null => false,
         _ => true,
-    }) {
+    });
+    if told && refused {
         return Err(CredErr::Bad(cred_error(
             cfg,
             &crate::text("store_refused_read", &[]),
         )));
+    }
+    if !matches!(out.status, Status::Completed) || !out.result.is_object() {
+        return Err(CredErr::LocalOnly);
     }
     let fields = out.result.get("fields").cloned().unwrap_or(Value::Null);
     let token = present(fields.get("token"));

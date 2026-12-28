@@ -284,8 +284,9 @@ jobs:
           key: ${{ runner.os }}-release-${{ hashFiles('**/Cargo.lock') }}
 
   # Reproducible builds (#137): two builds of the same commit, in two folders and two target
-  # dirs, must give the same SHA256SUMS. Runs with e2e. The canvas zip is now deterministic
-  # (fantastic #409), so a difference fails the job unless strict=false.
+  # dirs, must give the same SHA256SUMS. Runs with e2e. The canvas page's files are compiled into
+  # the binary in sorted order and add no file times, so a difference fails the job unless
+  # strict=false.
   repro:
     name: repro (${{ matrix.os }})
     if: inputs.e2e == true && inputs.os != 'windows'

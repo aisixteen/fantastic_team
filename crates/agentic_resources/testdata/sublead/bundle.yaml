@@ -1,0 +1,10 @@
+# A bundle whose agents create in their turn: its create line names what they start, and the test
+# rig makes the registry's rules from it.
+base: forkable.tools
+sentence: Runs a branch of the work.
+record:
+  can:
+    $registry: {call: [bundle, create]}
+    notes: {call: [read]}
+    kernel_state: {create: {who: ['*'], what: {writer: {'*': '*'}, sublead: {'*': '*'}}}}
+  post_system_prompt: You run one branch.

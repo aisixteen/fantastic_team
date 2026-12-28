@@ -12,7 +12,7 @@ record: its own settings, for its whole scope, team #491 E9), and the connector'
   control on the part the view declares (aisixteen/fantastic#923, one wiring check per control):
   `field.cadence` typed and left, read back from the redrawn field, and
   `switch.enabled` clicked off, read back from the redrawn switch;
-- GitHub: the auth mode (`local`, no credential), the record's allowlist and api url; a pull request
+- GitHub: the auth mode (`invalid`: the credential is bound to another host than the api url, so the store refuses it), the record's allowlist and api url; a pull request
   looked up in the view is a call the connector serves (refused: local only), and the call shows as
   the newest row of its recent calls without a reload (`call_served`); then `field.repo` and
   `field.number` typed (another repo and number) and `button.look_up` pressed: the connector's newest

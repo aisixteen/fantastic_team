@@ -1,0 +1,8 @@
+# A worker's bundle in the tests: it starts nobody, and reads the tool `notes`.
+base: forkable.tools
+sentence: Writes the first draft of a text.
+record:
+  can:
+    $registry: {call: [bundle]}
+    notes: {call: [read]}
+  post_system_prompt: You write clearly and briefly.

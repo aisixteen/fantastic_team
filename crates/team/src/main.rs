@@ -153,4 +153,23 @@ mod tests {
             assert!(text.contains(word), "missing {word}");
         }
     }
+
+    #[test]
+    fn a_work_folder_that_names_nothing_is_the_next_one_or_a_refusal() {
+        let state = tempfile::TempDir::new().unwrap();
+        let state = state.path();
+        let here = std::env::current_dir().unwrap();
+        // the flag without its folder names none
+        assert_eq!(
+            work_dir_of(&v(&["--headless", "--workdir"]), state).unwrap(),
+            here
+        );
+        // a root record with an empty folder, or one that is no record
+        for text in ["id: root\nworkdir: ''\n", "- no\n- record\n"] {
+            std::fs::write(state.join("agent.yaml"), text).unwrap();
+            assert_eq!(work_dir_of(&v(&["--headless"]), state).unwrap(), here);
+        }
+        let e = work_dir_of(&v(&["--headless", "--workdir", ""]), state).unwrap_err();
+        assert!(e.starts_with("no working directory: "), "{e}");
+    }
 }

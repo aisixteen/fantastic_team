@@ -34,11 +34,15 @@ mod tests;
 #[cfg(test)]
 mod tests_auth;
 #[cfg(test)]
+mod tests_errors;
+#[cfg(test)]
 mod tests_read_file;
 #[cfg(test)]
 mod tests_secrets;
 #[cfg(test)]
 mod tests_staleness;
+#[cfg(test)]
+mod tests_wire;
 
 use std::sync::Arc;
 
