@@ -32,7 +32,7 @@ There is no `--version` flag.
 
 ## 2a. Reproducible builds
 
-The build is reproducible in intent (#137): the same commit gives the same bytes on two machines. Not yet proven end to end, because the canvas zip inside the binary is not deterministic (see the note below).
+The build is reproducible in intent (#137): the same commit gives the same bytes on two machines. Not yet proven end to end.
 
 - **Toolchain.** `rust-toolchain.toml` pins the exact Rust version. rustup installs it on first use; CI reads the same pin.
 - **Commands.** `sh scripts/build.sh` builds with `--locked` and the environment from `scripts/repro-env.sh`: `SOURCE_DATE_EPOCH` (the last commit's time), `TZ=UTC`, `LC_ALL=C`, and `--remap-path-prefix` for the source tree, cargo's home and rustup's home. The target directory (`CARGO_TARGET_DIR`, or the default `target/`) is remapped to `/target`, so two builds with different target dirs give the same bytes. It prints `built: <path>` for its versioned copy, `fantastic_team-<version>-<target>`.
@@ -41,7 +41,7 @@ The build is reproducible in intent (#137): the same commit gives the same bytes
 - **SHA-256 and MD5.** Use SHA-256; it is the checksum to compare. `MD5SUMS` is only there for corruption checks on a mirror. MD5 is not a security check.
 - **Signing is laptop-only.** No signing, notarization or key material runs in CI or sits in GitHub. A signature is made by the maintainer on a laptop, after the checksums.
 - **CI.** The `repro` job runs with `-f e2e=true`. It builds the same commit twice, in two folders and two target directories, and compares `SHA256SUMS`. It is strict by default: a difference fails the job; `-f strict=false` turns it into a warning.
-- **The canvas zip.** fantastic's canvas packer writes its zip with the current file times and extra fields, so the zip embedded in the binary changes on every build. This is fixed in fantastic #409; the pinned fantastic has it, and `tests/repro_scripts.sh` packs the canvas twice to check it.
+- **The canvas page.** There is no canvas zip any more: fantastic compiles each file of the page into the binary as it is written, in sorted order, so the page adds no file times. `tests/repro_scripts.sh` checks the build scripts (the locked build, the checksums, `verify.sh`), not the page.
 
 ## 3. GitHub auth
 

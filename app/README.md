@@ -112,10 +112,7 @@ Not in this slice:
   released and the port is closed (run on macOS; Linux needs a display; Windows not run);
   `e2e/tests/app/window_per_platform` drives the built app on Linux and macOS.
 - What is left (#29, #36): teams on other machines through the
-  relay (#47, #49); connections and waiting-for-you panels from real data;
-  a real browser check of the canvas; a
-  test that runs the team start with a live canvas page (the place step is
-  covered only with a stand-in canvas).
+  relay (#47, #49); connections and waiting-for-you panels from real data.
 - Mobile.
 - Signing and notarization stay on the maintainer's laptop.
 - The installers have not been built on any OS yet: `scripts/app.sh`,
