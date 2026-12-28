@@ -8,11 +8,11 @@ Start: the shipped team (`setup: cli_base provider_{{provider_shape}} lead_creat
 on) served by `webui --port`, opened in a real Chrome on the main canvas.
 
 The person clicks `lead` in the agent list and writes to it in its chat. The script: turn 1 the lead
-calls `bundles` `create` (bundle `worker`); turn 2 `done`, played once the create's end is in
+calls `bundles` `create` (bundle `worker`); turn 2 a text with no call, played once the create's end is in
 (`scripted::create_pending`).
 
 Checks:
-- the chat's tool row shows the `create` call (the run titled by its verbs, `create, done`; opened, it
+- the chat's tool row shows the `create` call (the run titled by its verbs; opened, it
   names `bundles`);
 - the create's reply, in its opened tool row, shows the ack `{id, bundle: "worker", status: "running"}`;
 - a later row from `bundles` shows `[bundles create done] {id, bundle, provider, model}`;

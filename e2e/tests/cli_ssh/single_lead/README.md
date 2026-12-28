@@ -8,4 +8,4 @@ Checks: the local checks of `cli/single_lead`; the box clone's last commit is th
 
 The box and the shared checks (`BoxRun::end` in `e2e/src/ssh.rs`: both sides' commits on the git server, the fixture solved there, no exec job left here, nothing left running on the box, no fantastic and no model key on the box, the container removed) are in `e2e/README.md`. Needs Podman with a running machine (else `SKIP`). Free: the scripted plug (`script.json`), the fake forge, no network.
 
-Folds (team #323): as in `cli/single_lead`, after the box's work: a thought and a large reply (message 1, up to a `done`), the two recalled by id (message 2, then the close).
+Folds (team #323): as in `cli/single_lead`, after the box's work: a thought and a large reply (message 1, up to its answer of text alone), the two recalled by id (message 2, then the close).

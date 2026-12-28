@@ -281,12 +281,7 @@
   ]
  },
  {
-  "say": "ALL-COMPLETED: notes/a.md and notes/b.md each name a source for their claim; nothing else changed.",
-  "calls": [
-   {
-    "name": "done"
-   }
-  ]
+  "say": "ALL-COMPLETED: notes/a.md and notes/b.md each name a source for their claim; nothing else changed."
  },
  {
   "lane": "wa",
@@ -339,9 +334,6 @@
     "args": {
      "text": "done notes-review/a: notes/a.md names its source; the check passes"
     }
-   },
-   {
-    "name": "done"
    }
   ]
  },
@@ -396,9 +388,6 @@
     "args": {
      "text": "done notes-review/b: notes/b.md names its source; the check passes"
     }
-   },
-   {
-    "name": "done"
    }
   ]
  }

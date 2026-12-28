@@ -780,7 +780,7 @@ pub async fn bundles_served(team: &Team) -> bool {
 
 /// The registry's created tree rooted at a `project_lead` (what the cadencer digests, in
 /// bundles mode): the shipped lead creates it through the registry, on its own lines (the test's
-/// script opens with that turn and the lead's `done`). Returns `{id, bundle, provider, model}`
+/// script opens with that turn and the lead's answer that ends its pass). Returns `{id, bundle, provider, model}`
 /// of the agent the registry made, from who runs on `project_lead` (the root's reflect).
 ///
 /// # Errors

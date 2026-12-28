@@ -69,10 +69,9 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     // a throwaway key, made from pieces: only it is taken
     let key = format!("{}-{}-{}", "e2e", "hosted", std::process::id());
     mock.require_key(Some(&key));
-    // the answer in the model's call form: the text, then the `done` that ends the pass
+    // the answer as the model writes it: text and no call, which ends the pass
     let dialect = fantastic_ai::dialect::for_model(MODEL, Some(FORM));
-    let answer =
-        dialect.render_text(&format!("{ANSWER}\n{}", fantastic_team_e2e::scripted::DONE))?;
+    let answer = dialect.render_text(ANSWER)?;
     mock.reply(&[&answer]);
     // 1. the first run seeds the home (and the setup's sandbox), then stops before any message
     cli::start(

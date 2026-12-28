@@ -39,6 +39,10 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     v.check("`run` with `timeout`: refused, naming the args `run` takes", has(3, &["unknown argument 'timeout'", "bad_arg", "run takes"]), tail_of(3));
     v.check("`run` with a shell line as `command`: it ran", has(4, &["worker_exec run", "\"exit_code\":0", "LINE-OK"]) && !has(4, &["your own call was wrong"]), tail_of(4));
     v.check("`tail` past its cap: refused, naming the cap (500)", has(5, &["bad_arg", "<= 500"]), tail_of(5));
+    // a call cut before its end is no call that ran: it is asked again inside the pass, and the
+    // call written next runs
+    v.check("a broken call: reported as malformed, nothing of it ran", has(6, &["[malformed call — nothing ran]"]) && !has(6, &["\"exit_code\""]), tail_of(6));
+    v.check("the call written after the report ran", has(7, &["worker_exec run", "\"exit_code\":0", "ASKED-AGAIN-OK"]), tail_of(7));
     cli::reports_reached(t, v, &["done: HINTS-OK every wrong call was refused with its fix"], "main");
     scenarios::created_cleaned_up(t, v, &before).await;
     Ok(())

@@ -30,11 +30,7 @@
   ]
  },
  {
-  "calls": [
-   {
-    "name": "done"
-   }
-  ]
+  "text": "finished"
  },
  {
   "on_message": true,
@@ -67,11 +63,7 @@
   ]
  },
  {
-  "calls": [
-   {
-    "name": "done"
-   }
-  ]
+  "text": "finished"
  },
  {
   "on_message": true,
@@ -104,11 +96,7 @@
   ]
  },
  {
-  "calls": [
-   {
-    "name": "done"
-   }
-  ]
+  "text": "finished"
  },
  {
   "on_message": true,
@@ -141,11 +129,7 @@
   ]
  },
  {
-  "calls": [
-   {
-    "name": "done"
-   }
-  ]
+  "text": "finished"
  },
  {
   "on_message": true,
@@ -178,11 +162,7 @@
   ]
  },
  {
-  "calls": [
-   {
-    "name": "done"
-   }
-  ]
+  "text": "finished"
  },
  {
   "on_message": true,
@@ -215,11 +195,7 @@
   ]
  },
  {
-  "calls": [
-   {
-    "name": "done"
-   }
-  ]
+  "text": "finished"
  },
  {
   "on_message": true,
@@ -252,11 +228,7 @@
   ]
  },
  {
-  "calls": [
-   {
-    "name": "done"
-   }
-  ]
+  "text": "finished"
  },
  {
   "on_message": true,
@@ -289,10 +261,6 @@
   ]
  },
  {
-  "calls": [
-   {
-    "name": "done"
-   }
-  ]
+  "text": "finished"
  }
 ]

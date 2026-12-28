@@ -354,12 +354,12 @@ mod tests {
         }
     }
 
-    /// The scripted model's answer: a text that ends the chain with `done`.
+    /// The scripted model's answer: a text with no call, which ends the chain.
     fn answer(text: &str) -> String {
         [
             json!({"type": "message_start", "message": {"usage": {"input_tokens": 10}}}),
             json!({"type": "content_block_delta", "index": 0,
-                   "delta": {"type": "text_delta", "text": format!("{text}\n{{\"name\":\"done\",\"arguments\":{{}}}}")}}),
+                   "delta": {"type": "text_delta", "text": text}}),
             json!({"type": "message_delta", "delta": {"stop_reason": "end_turn"}, "usage": {"output_tokens": 1}}),
             json!({"type": "message_stop"}),
         ]
