@@ -225,7 +225,7 @@ mod tests {
         ];
         let rule = "Never end your run while an agent under you is still working; its report or your next check-in wakes you. To wait, end your answer with no call; never start a timer or sleep job to wait.";
         // the cards' check-in asks `tasks` first (#482); the e2e's leads keep no tasks there
-        let call = r#"{"name":"send","arguments":{"routing":{"target_id":"SCHEDULER"},"type":"schedule","target":"YOUR_ID","payload":{"type":"send","text":"[check-in agents] check your agents. If the status is unchanged since your last check-in, do nothing.","client_id":"YOUR_ID"},"interval_seconds":120"#;
+        let call = r#"{"name":"send","arguments":{"routing":{"target_id":"SCHEDULER"},"type":"schedule","target":"YOUR_ID","payload":{"type":"send","text":"[check-in agents] check your agents. If the status is unchanged since your last check-in, answer \"unchanged\" and make no call.","client_id":"YOUR_ID"},"interval_seconds":120"#;
         let pending =
             r#","only_if":{"target":"tasks","payload":{"type":"list","status":"running"}}"#;
         let quiet = "An agent that is generating is busy; one that runs no pass and adds no row may be waiting for its own long command: ask it or leave it, never stop it for being quiet.";

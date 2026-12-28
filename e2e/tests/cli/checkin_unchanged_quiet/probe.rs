@@ -5,7 +5,7 @@ use fantastic_team_e2e::prelude::*;
 use fantastic_team_e2e::scripted;
 
 const TASK: &str = "Say how the team stands, then keep checking in.";
-const SENTENCE: &str = "[check-in agents] check your agents. If the status is unchanged since your last check-in, do nothing.";
+const SENTENCE: &str = "[check-in agents] check your agents. If the status is unchanged since your last check-in, answer \"unchanged\" and make no call.";
 const ANSWER: &str = "Status: task received";
 const CHECK_IN_ONE: &str = "Status: check-in one";
 
@@ -31,7 +31,7 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     let said = |p: &str| rows.iter().filter(|r| r["role"] == "assistant" && head_of(r).starts_with(p)).count();
     let all: Vec<String> = rows.iter().filter(|r| r["role"] == "assistant").map(|r| cut(&head_of(r), 60)).collect();
     v.check("the person got the task's status", said(ANSWER) == 1, format!("{all:?}"));
-    v.check("the person got exactly one check-in status (the second check-in said nothing)", said(CHECK_IN_ONE) == 1, format!("{all:?}"));
+    v.check("the person got exactly one check-in status (the second check-in answered \"unchanged\")", said(CHECK_IN_ONE) == 1, format!("{all:?}"));
     v.check("no other status followed: two statuses in all", said("Status") == 2, format!("{all:?}"));
     cli::check_ins_played(t, v, &["main"]).await;
     Ok(())
