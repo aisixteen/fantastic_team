@@ -37,11 +37,7 @@
   ]
  },
  {
-  "calls": [
-   {
-    "name": "done"
-   }
-  ]
+  "text": "finished"
  },
  {
   "calls": [
@@ -67,9 +63,6 @@
     "args": {
      "text": "blocked: esbuild-e2e-absent is not installed — the worker's sandbox has no esbuild-e2e-absent and no Go to build it — esbuild-e2e-absent on the sandbox PATH"
     }
-   },
-   {
-    "name": "done"
    }
   ],
   "lane": "w1"

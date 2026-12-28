@@ -311,6 +311,64 @@ async fn a_push_from_a_worker_sends_no_credentials() {
     kernel.stop().await;
 }
 
+/// Team #499: a repo with no clone in the work folder gets one by a command of the worker's
+/// exec, as the lead's card says: a new repository (`git init -b`, a first commit with the
+/// author on the command line: the sandbox home names none) and a clone of a remote that
+/// needs no key, here a path on disk. Both land in the work folder, where the exec starts.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_worker_shell_makes_a_repo_and_clones_one_that_needs_no_key() {
+    let planted = plant();
+    let _ = planted;
+    let outside = TempDir::new().unwrap();
+    let remote = outside.path().join("remote");
+    repo_with_a_commit(&remote).await;
+    let team = TempDir::new().unwrap();
+    let id = "worker_exec_repo";
+    let kernel = boot(team.path(), id).await;
+    let made = run(&kernel, id, "git", &["init", "-q", "-b", "main", "fresh"]).await;
+    assert_eq!(made["exit_code"], json!(0), "{made}");
+    let first = run(
+        &kernel,
+        id,
+        "git",
+        &[
+            "-C",
+            "fresh",
+            "-c",
+            "user.name=Person",
+            "-c",
+            "user.email=person@example.test",
+            "commit",
+            "--allow-empty",
+            "-m",
+            "start",
+        ],
+    )
+    .await;
+    assert_eq!(first["exit_code"], json!(0), "{first}");
+    let work = work_dir(team.path());
+    let log = git(&work.join("fresh"), &["log", "-1", "--format=%an <%ae> %s"]).await;
+    assert_eq!(
+        String::from_utf8_lossy(&log.stdout).trim(),
+        "Person <person@example.test> start"
+    );
+    let cloned = run(
+        &kernel,
+        id,
+        "git",
+        &["clone", "-q", &remote.to_string_lossy(), "copy"],
+    )
+    .await;
+    assert_eq!(cloned["exit_code"], json!(0), "{cloned}");
+    let head = |dir: PathBuf| async move {
+        let out = git(&dir, &["rev-parse", "HEAD"]).await;
+        assert!(out.status.success(), "{dir:?}");
+        String::from_utf8_lossy(&out.stdout).trim().to_string()
+    };
+    assert_eq!(head(work.join("copy")).await, head(remote).await);
+    kernel.stop().await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn gh_version_is_not_refused() {
     let planted = plant();

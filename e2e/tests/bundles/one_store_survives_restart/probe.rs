@@ -63,10 +63,22 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     );
     let t1 = task_rows(t.team()).await;
     v.check("tasks lists the recorded issue", t1.to_string().contains("acme/widgets#1"), t1.to_string());
+    // the lead changed the task 12 times after it added it (team #524): the task says every
+    // step, and the store holds one row of it
+    let task = t1["tasks"].as_array().and_then(|l| l.iter().find(|r| r["id"] == "acme/widgets#1")).cloned().unwrap_or_default();
+    v.check(
+        "the task holds its whole history and its last report",
+        task["history"].as_array().is_some_and(|h| h.len() == 5) && task["report"]["result"] == "round 3" && task["status"] == "blocked",
+        task.to_string(),
+    );
+    let held = scenarios::stored_task_rows(&db, "acme/widgets#1");
+    v.check("the store holds one row of the task after 12 changes", held == 1, format!("{held} rows"));
     t.team_mut().stop().await;
     t.team_mut().start_headless().await?;
     let t2 = task_rows(t.team()).await;
     v.check("after a restart tasks lists the same rows", t2 == t1, format!("{t1} vs {t2}"));
+    let held = scenarios::stored_task_rows(&db, "acme/widgets#1");
+    v.check("after the restart the store still holds the one row", held == 1, format!("{held} rows"));
     let stores: Vec<String> = t.team().agents().await.into_iter().filter(|(i, a)| a["handler_module"] == "sqlite_store.tools" && i != "kernel_memory").map(|(i, _)| i).collect();
     v.check("the one store is still the only team sqlite_store", stores == vec!["memory".to_string()], "");
     t.team_mut().stop().await;

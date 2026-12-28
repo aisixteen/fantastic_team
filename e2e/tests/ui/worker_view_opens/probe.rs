@@ -22,6 +22,9 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     let tree = cli::tree(t.team()).await;
     let made = ["w1", "w2"].iter().all(|w| tree.get(*w).is_some_and(|(_, p)| p == LEAD));
     v.check("the lead made w1 and w2 under itself", made, format!("{:?}", tree.keys().collect::<Vec<_>>()));
+    // the lead shows w1 in its own chat (`embed`): the card the person takes out below
+    let embedded = cli::hand_over(t, "Show w1 as a card in your chat.", 60.0, None, Some(5)).await;
+    v.check("the lead embedded w1", embedded, format!("served {}", t.model().served()));
     let before = t.model().request_lanes().len();
 
     let b = Browser::open(&t.run_dir, port, 1400, 900).await?;
@@ -54,6 +57,20 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     let drawn2 = opened && other.wait_drawn(30.0).await?;
     let seq = other.sequence().await?;
     v.check("w2's chat opens and does not show w1's exchange", drawn2 && !seq.iter().any(|(_, x)| x.contains(ANSWER) || x.contains("Say hello")), format!("{seq:?}"));
+
+    // the lead embedded w1: its chat shows w1 as a card, and the card's ✕ takes it out (base #1327):
+    // the page calls `unembed` on the lead, on its shipped line
+    let opened = page::open_agent(ui, LEAD).await?;
+    let lead = ui.chat_of(LEAD);
+    let w1_card = lead.card("w1");
+    let card = opened && lead.wait_drawn(30.0).await? && ui.until(30.0, || w1_card.present()).await?;
+    v.check("the lead's chat shows the embedded w1 as a card", card, "");
+    if card {
+        lead.remove_card("w1").await?;
+        let gone = ui.until(15.0, || async { Ok(!w1_card.present().await?) }).await?;
+        let kinds: Vec<String> = cli::history_rows(t.team(), LEAD).await.iter().map(|r| r["kind"].as_str().unwrap_or_default().to_string()).collect();
+        v.check("the ✕ on the card takes it out, and the lead's chat holds the `unembed`", gone && kinds.iter().any(|k| k == "unembed"), format!("gone {gone}, rows {kinds:?}"));
+    }
 
     let errs = b.errors();
     v.check("the page logged no error", errs.is_empty(), errs.join("\n"));

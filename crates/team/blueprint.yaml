@@ -81,8 +81,10 @@ agents:
       # `can` from the lead's own lines); an update line includes every verb there, so the
       # `send`/`status`/`diff_stat` its children get on it stay under its cap
       lead: {update: [can]}
-      # a chat's store verbs: its rows, `copy` of them to a fork it makes, `search` for its grep
-      memory: {call: [append, read, copy, search]}
+      # a chat's store verbs: its rows, `copy` of them to a fork it makes, `search` for its grep.
+      # `prune` is here for the tasks agent below it (team #524): a record's line is never wider
+      # than its parent's. The registry holds none, so no agent it makes gets one
+      memory: {call: [append, read, copy, search, prune]}
       # the file list the page shows the person: the lead sets the folder it serves (`root`) and
       # what of it shows (`allow`). An update line includes every verb there: the reads and
       # watches its `file_bridge_id` takes are among them. The registry holds no line on it, so
@@ -250,7 +252,9 @@ agents:
       task_store_id: memory
       task_tracker_id: github
       can:
-        memory: {call: [append, read]}
+        # its task rows: each change stores a new copy, then `prune` deletes the older copies
+        # of that task (its own rows only: the store keeps rows under the caller's key)
+        memory: {call: [append, read, prune]}
         github: {call: [reflect, issues]}
     - id: cadencer
       # THE LEAD'S CADENCER, there from the start: on its cadence it tells each lead what changed
@@ -316,12 +320,12 @@ agents:
 # page runs as it. Its lines on the lead (its tree: every chat it creates, its cadencer, a
 # scheduler a lead makes under itself, and the team's tools) and on the tools by id: `reflect` and `watch` (the kernel's `renderer {id}` needs a
 # line on the agent) and the verbs each view calls on its own agent (#1125): a chat's (`history`,
-# `rows`, `status`, `send`, `stop`, `context_clear`, `context_fold`, `inquiries`) and the cadencer's (`status`, `set`)
+# `rows`, `status`, `send`, `stop`, `context_clear`, `context_fold`, `unembed`, `inquiries`) and the cadencer's (`status`, `set`)
 # on the lead's tree, the task registry's `list` and `get`, the connector's `pr_status`.
 # Its line on the leads' terminals and schedulers is under `after_seed`, at the end.
 - bundle: web_ws.tools
   can:
-    lead: {call: [reflect, watch, history, rows, status, send, stop, context_clear, context_fold, inquiries, set]}
+    lead: {call: [reflect, watch, history, rows, status, send, stop, context_clear, context_fold, unembed, inquiries, set]}
     tasks: {call: [reflect, watch, list, get]}
     github: {call: [reflect, watch, pr_status]}
     bundles: {call: [reflect, watch]}
@@ -331,7 +335,7 @@ agents:
 - bundle: web.tools
   can:
     '@root':
-      call: [reflect, watch, history, rows, status, send, stop, context_clear, context_fold, inquiries, set, list, get, pr_status]
+      call: [reflect, watch, history, rows, status, send, stop, context_clear, context_fold, unembed, inquiries, set, list, get, pr_status]
       create:
         who: ['*']
         what:

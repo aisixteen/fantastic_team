@@ -21,7 +21,7 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     b.bind(t, &[])?;
     // message 1: the lead's turns up to its first `done`, w1's and w2's
     let script = t.model().script();
-    let main_one = script.iter().filter(|x| x["lane"].as_str().unwrap_or("main") == "main").position(|x| x["calls"][0]["name"] == "done").map_or(0, |i| i + 1);
+    let main_one = script.iter().filter(|x| x["lane"].as_str().unwrap_or("main") == "main").position(|x| x.get("calls").is_none()).map_or(0, |i| i + 1);
     let (w1, w2) = (n.get("w1").copied().unwrap_or(0), n.get("w2").copied().unwrap_or(0));
     let ok = ssh::hand(t, LEAD, TASK, Some(main_one + w1 + w2), 240.0).await && ssh::wait_lanes(t, &[("main", main_one), ("w1", w1), ("w2", w2)], 240.0).await;
     v.check("1: the scripted model played the lead's first message, w1's fix and w2's fix", ok, format!("served {}, cursors {:?}", t.model().served(), t.model().cursor()));

@@ -28,8 +28,152 @@
  {
   "calls": [
    {
-    "name": "done"
+    "target": "tasks",
+    "type": "status",
+    "args": {
+     "id": "acme/widgets#1",
+     "status": "running"
+    }
    }
   ]
+ },
+ {
+  "calls": [
+   {
+    "target": "tasks",
+    "type": "assign",
+    "args": {
+     "id": "acme/widgets#1",
+     "holder": "lead"
+    }
+   }
+  ]
+ },
+ {
+  "calls": [
+   {
+    "target": "tasks",
+    "type": "report",
+    "args": {
+     "id": "acme/widgets#1",
+     "state": "running",
+     "result": "round 0"
+    }
+   }
+  ]
+ },
+ {
+  "calls": [
+   {
+    "target": "tasks",
+    "type": "status",
+    "args": {
+     "id": "acme/widgets#1",
+     "status": "blocked"
+    }
+   }
+  ]
+ },
+ {
+  "calls": [
+   {
+    "target": "tasks",
+    "type": "assign",
+    "args": {
+     "id": "acme/widgets#1",
+     "holder": "lead"
+    }
+   }
+  ]
+ },
+ {
+  "calls": [
+   {
+    "target": "tasks",
+    "type": "report",
+    "args": {
+     "id": "acme/widgets#1",
+     "state": "blocked",
+     "result": "round 1"
+    }
+   }
+  ]
+ },
+ {
+  "calls": [
+   {
+    "target": "tasks",
+    "type": "status",
+    "args": {
+     "id": "acme/widgets#1",
+     "status": "running"
+    }
+   }
+  ]
+ },
+ {
+  "calls": [
+   {
+    "target": "tasks",
+    "type": "assign",
+    "args": {
+     "id": "acme/widgets#1",
+     "holder": "lead"
+    }
+   }
+  ]
+ },
+ {
+  "calls": [
+   {
+    "target": "tasks",
+    "type": "report",
+    "args": {
+     "id": "acme/widgets#1",
+     "state": "running",
+     "result": "round 2"
+    }
+   }
+  ]
+ },
+ {
+  "calls": [
+   {
+    "target": "tasks",
+    "type": "status",
+    "args": {
+     "id": "acme/widgets#1",
+     "status": "blocked"
+    }
+   }
+  ]
+ },
+ {
+  "calls": [
+   {
+    "target": "tasks",
+    "type": "assign",
+    "args": {
+     "id": "acme/widgets#1",
+     "holder": "lead"
+    }
+   }
+  ]
+ },
+ {
+  "calls": [
+   {
+    "target": "tasks",
+    "type": "report",
+    "args": {
+     "id": "acme/widgets#1",
+     "state": "blocked",
+     "result": "round 3"
+    }
+   }
+  ]
+ },
+ {
+  "text": "finished"
  }
 ]

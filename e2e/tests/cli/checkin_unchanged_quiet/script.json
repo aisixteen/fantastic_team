@@ -52,32 +52,18 @@
  },
  {
   "say": "Status: task received, one worker is idle.",
-  "calls": [
-   {
-    "name": "done"
-   }
-  ],
   "after": [
    "w1"
   ]
  },
  {
   "say": "Status: check-in one, the worker is idle.",
-  "calls": [
-   {
-    "name": "done"
-   }
-  ],
   "after": [
    "w1"
   ]
  },
  {
-  "calls": [
-   {
-    "name": "done"
-   }
-  ],
+  "text": "finished",
   "after": [
    "w1"
   ]
@@ -97,11 +83,7 @@
   ]
  },
  {
-  "calls": [
-   {
-    "name": "done"
-   }
-  ]
+  "text": "finished"
  },
  {
   "calls": [

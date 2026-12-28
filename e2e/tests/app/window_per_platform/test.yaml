@@ -6,5 +6,5 @@ runtimes: [rust]
 costs: free
 timeout: 180
 plug: scripted
-exclusive: true  # the window needs the one DISPLAY (Xvfb or a screen) and xdotool searches it
+exclusive: true  # the window needs the one DISPLAY (Xvfb or a screen) and xdotool searches it; on macOS, the one screen
 hard_stop_minutes: 5

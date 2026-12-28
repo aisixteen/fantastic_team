@@ -98,11 +98,6 @@
   ]
  },
  {
-  "say": "The program agent answered echo: e2e-echo-7",
-  "calls": [
-   {
-    "name": "done"
-   }
-  ]
+  "say": "The program agent answered echo: e2e-echo-7"
  }
 ]

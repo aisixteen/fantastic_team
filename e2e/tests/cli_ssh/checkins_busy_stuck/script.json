@@ -231,12 +231,7 @@
   ]
  },
  {
-  "say": "Neither loops; I wait for the busy one's report.",
-  "calls": [
-   {
-    "name": "done"
-   }
-  ]
+  "say": "Neither loops; I wait for the busy one's report."
  },
  {
   "calls": [
@@ -303,11 +298,6 @@
   ]
  },
  {
-  "calls": [
-   {
-    "name": "done"
-   }
-  ],
   "say": "The first sub-lead's fix is in; the second was quiet and had nothing to do."
  },
  {
@@ -428,11 +418,7 @@
   "lane": "s1"
  },
  {
-  "calls": [
-   {
-    "name": "done"
-   }
-  ],
+  "text": "finished",
   "lane": "s2"
  }
 ]

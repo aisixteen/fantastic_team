@@ -15,7 +15,7 @@ Mutation: drop the commit turn from `script.json` and "solved" fails; make the l
 
 Folds (team #323), as fantastic's context machine decides them (fantastic #868: a row's state is decided before its first send):
 after the commit the lead makes a thought and prints a large reply (an exec `run` of ~70k characters, over fantastic's autofold
-at 16000 tokens); message 1 ends with `done`, the probe reads the two rows from the lead's history and binds their ids (`bind`:
+at 16000 tokens); message 1 ends with an answer of text alone, the probe reads the two rows from the lead's history and binds their ids (`bind`:
 `{{row_big}}`, `{{row_thought}}`), and message 2 recalls both. Checks, from the request bodies the plug recorded
 (`e2e/src/folds.rs`): the large reply is never whole in a request, only its anchor, from the request right after its call; the
 thought never reaches the model whole, only its anchor, from the first request that carries its row; a recall reply is whole in

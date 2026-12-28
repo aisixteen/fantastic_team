@@ -320,7 +320,7 @@ async fn checks(ui: &Ui<'_>, folder: &Path, v: &mut V) -> Result<()> {
                 width(ui, id).await?
             ),
         );
-        ui.cell(id).body().pinch(0.25).await?;
+        ui.cell(id).body().pinch(0.5).await?;
         v.check(
             "pinched back it has the size it opened at",
             wide(ui, id, was).await?,

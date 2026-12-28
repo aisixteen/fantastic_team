@@ -24,7 +24,9 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     v.check("`write` was accepted", after(2).contains("written"), "");
     // the echo runs asynchronously: `output` is read twice and the second request holds both replies
     v.check("`output` shows what the shell printed (TERM-22)", after(5).contains("TERM-22"), "");
-    v.check("`stop` killed the job", after(6).contains("killed"), "");
+    // the job's end message and the reply to `stop` come in either order: the reply is in one of the
+    // requests after the call
+    v.check("`stop` killed the job", (6..bodies.len()).any(|k| after(k).contains("\"killed\":1")), "");
     let last = bodies.last().map(|b| newest(b)).unwrap_or_default();
     v.check("the job no longer runs in `status` (listed as stopping or stopped)", (last.contains("\"status\":\"stopped\"") || last.contains("\"status\":\"stopping\"")) && !last.contains("\"status\":\"running\""), last.chars().take(300).collect::<String>());
     t.team_mut().stop().await;

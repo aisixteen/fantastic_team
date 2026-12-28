@@ -20,6 +20,12 @@ fn on_disk(t: &TeamCtx, worker: &str) -> bool {
     disk.get("cadencer").is_some_and(|c| c["cadence"] == 2) && disk.contains_key(worker)
 }
 
+/// The requests whose newest message holds `wake`, oldest first.
+fn woken(m: &fantastic_team_e2e::scripted::Scripted, wake: &str) -> Vec<String> {
+    let newest = |b: &str| serde_json::from_str::<Value>(b).ok().and_then(|q| q["messages"].as_array().and_then(|a| a.last().map(Value::to_string))).unwrap_or_default();
+    m.raw_bodies().into_iter().chain(m.notice_bodies()).filter(|b| newest(b).contains(wake)).collect()
+}
+
 async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     cli::boot(t).await?;
     let pulled = t.team().send("tasks", json!({"type": "pull"})).await;
@@ -49,6 +55,10 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     v.check("the cadencer's cadence and the worker's record are on disk before the kill", landed, format!("{:?}", t.team().disk_records().get("cadencer").map(|c| c["cadence"].clone())));
     let code = t.team_mut().kill().await;
     v.check("the team was killed (SIGKILL, no drain)", code == Some(-9), format!("{code:?}"));
+    // a beat may have woken the worker already, before the lead's words reached it: only a wake
+    // that comes after the kill counts below
+    let wake = format!("wake: you hold {TASK}, continue");
+    let earlier = woken(&m, &wake).len();
 
     t.team_mut().start_headless().await?;
     let after = rows(t).await;
@@ -64,9 +74,9 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     v.check("a pull after the restart creates nothing and skips the task", pulled["result"]["created"] == json!([]) && skipped.contains(TASK), pulled.to_string());
     v.check("the registry still holds the one task", rows(t).await.len() == 1, "");
     v.check("the worker came back from its record", t.team().runs_on(&["worker"]).await == vec![w1.clone()], "");
-    let wake = format!("wake: you hold {TASK}, continue");
-    let woke = cli::wait_model_body(&m, &wake, 60.0, true).await.unwrap_or_default();
-    v.check("the first beat after the restart woke the worker that holds the task", woke.contains(&format!("You are `{w1}`")), cut(&tail(&woke, 400), 400));
+    m.until(|m| woken(m, &wake).len() > earlier, 60.0).await;
+    let woke = woken(&m, &wake).into_iter().skip(earlier).find(|b| b.contains(&format!("You are `{w1}`"))).unwrap_or_default();
+    v.check("the first beat after the restart woke the worker that holds the task", !woke.is_empty(), cut(&tail(&woke, 400), 400));
     let st = t.team().result("cadencer", json!({"type": "status"})).await;
     v.check("the cadencer's timer came back from its record (cadence 2, it ticks by itself)", st["settings"]["cadence"] == 2 && st["ticks"].as_u64().unwrap_or(0) >= 1, st.to_string());
     v.check("no request ran past the script", m.overrun() == 0, format!("overrun {}", m.overrun()));

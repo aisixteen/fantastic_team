@@ -1,0 +1,394 @@
+[
+ {
+  "say": "The work is a folder with no repository: looking at it.",
+  "calls": [
+   {
+    "target": "worker_exec",
+    "type": "run",
+    "args": {
+     "command": "ls",
+     "args": [
+      "notes"
+     ]
+    }
+   }
+  ]
+ },
+ {
+  "say": "No issue came with it: I add it to the tasks myself.",
+  "calls": [
+   {
+    "target": "tasks",
+    "type": "add",
+    "args": {
+     "id": "notes-review",
+     "source": "folder notes: review it and name a source for each note",
+     "holder": "lead",
+     "status": "running"
+    }
+   }
+  ]
+ },
+ {
+  "say": "Two files, two parts.",
+  "calls": [
+   {
+    "target": "tasks",
+    "type": "add",
+    "args": {
+     "id": "notes-review/a",
+     "source": "notes/a.md",
+     "parent": "notes-review"
+    }
+   }
+  ]
+ },
+ {
+  "calls": [
+   {
+    "target": "tasks",
+    "type": "add",
+    "args": {
+     "id": "notes-review/b",
+     "source": "notes/b.md",
+     "parent": "notes-review"
+    }
+   }
+  ]
+ },
+ {
+  "calls": [
+   {
+    "target": "bundles",
+    "type": "create",
+    "args": {
+     "bundle": "worker",
+     "id": "w_a"
+    }
+   }
+  ]
+ },
+ {
+  "calls": [
+   {
+    "target": "tasks",
+    "type": "assign",
+    "args": {
+     "id": "notes-review/a",
+     "holder": "w_a"
+    }
+   }
+  ]
+ },
+ {
+  "calls": [
+   {
+    "target": "tasks",
+    "type": "status",
+    "args": {
+     "id": "notes-review/a",
+     "status": "running"
+    }
+   }
+  ]
+ },
+ {
+  "calls": [
+   {
+    "target": "bundles",
+    "type": "create",
+    "args": {
+     "bundle": "worker",
+     "id": "w_b"
+    }
+   }
+  ]
+ },
+ {
+  "calls": [
+   {
+    "target": "tasks",
+    "type": "assign",
+    "args": {
+     "id": "notes-review/b",
+     "holder": "w_b"
+    }
+   }
+  ]
+ },
+ {
+  "calls": [
+   {
+    "target": "tasks",
+    "type": "status",
+    "args": {
+     "id": "notes-review/b",
+     "status": "running"
+    }
+   }
+  ]
+ },
+ {
+  "digest": "Check: is everything that was pending completed",
+  "say": "Not completed: both parts are taken and not handed out yet. Going on.",
+  "calls": [
+   {
+    "target": "w_a",
+    "type": "send",
+    "args": {
+     "text": "[lane:wa] Your id is w_a. Your parent is lead. Your task is notes-review/a: in the folder notes, the file a.md is yours and no other: read it, correct what is wrong and add a line that names a source for its claim. There is no repository and no branch: nothing to commit. Done when `grep -q Source: notes/a.md` passes. Send me done notes-review/a: RESULT when it is done."
+    }
+   }
+  ]
+ },
+ {
+  "on_message": true,
+  "say": "A report on notes-review/a: reading the file.",
+  "calls": [
+   {
+    "target": "worker_files",
+    "type": "read",
+    "args": {
+     "path": "notes/a.md"
+    }
+   }
+  ]
+ },
+ {
+  "calls": [
+   {
+    "target": "tasks",
+    "type": "status",
+    "args": {
+     "id": "notes-review/a",
+     "status": "done"
+    }
+   }
+  ]
+ },
+ {
+  "calls": [
+   {
+    "target": "tasks",
+    "type": "report",
+    "args": {
+     "id": "notes-review/a",
+     "from": "w_a",
+     "state": "done",
+     "result": "notes/a.md names its source; the check passes"
+    }
+   }
+  ]
+ },
+ {
+  "calls": [
+   {
+    "target": "kernel_state",
+    "type": "delete_agent",
+    "args": {
+     "id": "w_a",
+     "keep_memory": true
+    }
+   }
+  ]
+ },
+ {
+  "calls": [
+   {
+    "target": "w_b",
+    "type": "send",
+    "args": {
+     "text": "[lane:wb] Your id is w_b. Your parent is lead. Your task is notes-review/b: in the folder notes, the file b.md is yours and no other: read it, correct what is wrong and add a line that names a source for its claim. There is no repository and no branch: nothing to commit. Done when `grep -q Source: notes/b.md` passes. Send me done notes-review/b: RESULT when it is done."
+    }
+   }
+  ]
+ },
+ {
+  "on_message": true,
+  "say": "A report on notes-review/b: reading the file.",
+  "calls": [
+   {
+    "target": "worker_files",
+    "type": "read",
+    "args": {
+     "path": "notes/b.md"
+    }
+   }
+  ]
+ },
+ {
+  "calls": [
+   {
+    "target": "tasks",
+    "type": "status",
+    "args": {
+     "id": "notes-review/b",
+     "status": "done"
+    }
+   }
+  ]
+ },
+ {
+  "calls": [
+   {
+    "target": "tasks",
+    "type": "report",
+    "args": {
+     "id": "notes-review/b",
+     "from": "w_b",
+     "state": "done",
+     "result": "notes/b.md names its source; the check passes"
+    }
+   }
+  ]
+ },
+ {
+  "calls": [
+   {
+    "target": "kernel_state",
+    "type": "delete_agent",
+    "args": {
+     "id": "w_b",
+     "keep_memory": true
+    }
+   }
+  ]
+ },
+ {
+  "calls": [
+   {
+    "target": "tasks",
+    "type": "status",
+    "args": {
+     "id": "notes-review",
+     "status": "done"
+    }
+   }
+  ]
+ },
+ {
+  "calls": [
+   {
+    "target": "tasks",
+    "type": "report",
+    "args": {
+     "id": "notes-review",
+     "from": "lead",
+     "state": "done",
+     "result": "notes/a.md and notes/b.md each name a source"
+    }
+   }
+  ]
+ },
+ {
+  "say": "ALL-COMPLETED: notes/a.md and notes/b.md each name a source for their claim; nothing else changed."
+ },
+ {
+  "lane": "wa",
+  "calls": [
+   {
+    "target": "worker_files",
+    "type": "read",
+    "args": {
+     "path": "notes/a.md"
+    }
+   }
+  ]
+ },
+ {
+  "lane": "wa",
+  "calls": [
+   {
+    "target": "worker_files",
+    "type": "write",
+    "args": {
+     "path": "notes/a.md",
+     "bytes": "# Boiling\n\nWater boils at 100 C at sea level.\n\nSource: a physics handbook.\n"
+    }
+   }
+  ]
+ },
+ {
+  "lane": "wa",
+  "calls": [
+   {
+    "target": "worker_exec",
+    "type": "run",
+    "args": {
+     "command": "grep",
+     "args": [
+      "-q",
+      "Source:",
+      "notes/a.md"
+     ]
+    }
+   }
+  ]
+ },
+ {
+  "lane": "wa",
+  "calls": [
+   {
+    "target": "lead",
+    "type": "send",
+    "args": {
+     "text": "done notes-review/a: notes/a.md names its source; the check passes"
+    }
+   }
+  ]
+ },
+ {
+  "lane": "wb",
+  "calls": [
+   {
+    "target": "worker_files",
+    "type": "read",
+    "args": {
+     "path": "notes/b.md"
+    }
+   }
+  ]
+ },
+ {
+  "lane": "wb",
+  "calls": [
+   {
+    "target": "worker_files",
+    "type": "write",
+    "args": {
+     "path": "notes/b.md",
+     "bytes": "# Light\n\nLight takes about eight minutes from the Sun to the Earth.\n\nSource: an astronomy handbook.\n"
+    }
+   }
+  ]
+ },
+ {
+  "lane": "wb",
+  "calls": [
+   {
+    "target": "worker_exec",
+    "type": "run",
+    "args": {
+     "command": "grep",
+     "args": [
+      "-q",
+      "Source:",
+      "notes/b.md"
+     ]
+    }
+   }
+  ]
+ },
+ {
+  "lane": "wb",
+  "calls": [
+   {
+    "target": "lead",
+    "type": "send",
+    "args": {
+     "text": "done notes-review/b: notes/b.md names its source; the check passes"
+    }
+   }
+  ]
+ }
+]

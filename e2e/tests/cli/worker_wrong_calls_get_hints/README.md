@@ -10,5 +10,6 @@ in the refusal the worker reads next, so a model can correct itself in one step:
 | `run` with `timeout` | `run takes command/args/tail/pty` | the args `run` takes |
 | `run` with a shell line as `command` | a spawn failure | nothing: the line runs |
 | `tail` with `lines: 1000` | `max 500` | the cap |
+| a call cut before its end | | that it is malformed and nothing ran; the call written next runs |
 
 Then the worker's corrected `send` reaches the lead (`done: HINTS-OK …`).

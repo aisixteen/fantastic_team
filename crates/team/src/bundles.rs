@@ -143,7 +143,7 @@ mod tests {
     }
 
     /// Custom-code agents go through the registry's `create`; delete is final, pause keeps,
-    /// a copy is made with `from`. The worker starts no agent (its rules give it no line on the
+    /// an agent it starts is new and gets what it needs in the `send` (team #521). The worker starts no agent (its rules give it no line on the
     /// registry), so its card says none of it (team #508).
     #[test]
     fn the_lead_card_routes_custom_code_through_bundles_create() {
@@ -152,7 +152,7 @@ mod tests {
             "An agent of your own code (a tools bundle) is made with `bundles` `create`",
             "`create_agent` creates only installed bundles",
             "`delete_agent` is final and purges the agent's memory; a pause keeps it",
-            "`bundles` `create` and `from`, an object with `agent` and `at`",
+            "An agent you start is new: it starts empty, with nothing of your conversation",
         ] {
             assert!(d.contains(want), "lead: lacks {want}");
         }
@@ -223,7 +223,7 @@ mod tests {
                 "../../../e2e/tests/cli/leads_create_leads/bundles/remote_sublead/bundle.yaml"
             ),
         ];
-        let rule = "Never end your run while an agent under you is still working; its report or your next check-in wakes you. To wait, end your pass with the `done` call; never start a timer or sleep job to wait.";
+        let rule = "Never end your run while an agent under you is still working; its report or your next check-in wakes you. To wait, end your answer with no call; never start a timer or sleep job to wait.";
         // the cards' check-in asks `tasks` first (#482); the e2e's leads keep no tasks there
         let call = r#"{"name":"send","arguments":{"routing":{"target_id":"SCHEDULER"},"type":"schedule","target":"YOUR_ID","payload":{"type":"send","text":"[check-in agents] check your agents. If the status is unchanged since your last check-in, do nothing.","client_id":"YOUR_ID"},"interval_seconds":120"#;
         let pending =
@@ -246,7 +246,7 @@ mod tests {
         for name in ["lead", "project_lead"] {
             let d = card(name).directive;
             assert!(
-                d.contains("end your pass with the `done` call"),
+                d.contains("end your answer with no call"),
                 "{name}: wait by ending the pass"
             );
             assert!(
@@ -360,7 +360,7 @@ mod tests {
             "blocked: <what> — <why> — <what would unblock it>",
             "You hold no tool on it",
             "[exec job N ended]",
-            "Never end your run (the `done` call) while you hold a task",
+            "Never end your run (an answer with no call) while you hold a task",
         ] {
             assert!(w.directive.contains(s), "worker card lacks {s}");
         }
@@ -388,10 +388,9 @@ mod tests {
         ] {
             assert!(l.directive.contains(s), "lead card lacks {s}");
         }
-        // both end a pass with `done`
-        for t in [&w.directive, &l.directive] {
-            assert!(t.contains("the `done` call"));
-        }
+        // both end a pass with an answer that holds no call
+        assert!(w.directive.contains("end your answer with no further call"));
+        assert!(l.directive.contains("end your answer with no call"));
         let text = k.directive.to_lowercase();
         for s in ["never merge", "never close", "never create"] {
             assert!(text.contains(s), "issue-keeper card lacks '{s}'");
@@ -526,8 +525,6 @@ mod tests {
             .unwrap()
             .contains(&serde_json::json!("create")));
         for s in [
-            "fork_points",
-            "pack understood",
             "only after \"yes\"",
             "Nothing is cleaned up until the user asks",
             "one pull request at a time",
@@ -569,11 +566,8 @@ mod tests {
             "staleness",
             "versions",
             "source_version",
-            "fork_from",
             "Code gives the facts",
-            "says it of each mark (`warm`)",
-            "burst",
-            "fork_points",
+            "go on from what is there, or start fresh",
             "cache_read_tokens",
             "usage",
         ] {
@@ -913,7 +907,7 @@ mod tests {
             "{b}"
         );
         assert!(
-            b.contains("then\n- end your pass with the `done` call"),
+            b.contains("then\n- end your answer with no further call"),
             "{b}"
         );
         assert!(b.contains("a tool the task needs is missing"), "{b}");
@@ -1077,13 +1071,13 @@ mod tests {
     }
 
     /// A worker that waits (for a job it started, for an answer to a blocker) ends its pass with
-    /// `done` while it holds its task: the rule against ending the run with a task says so.
+    /// no call while it holds its task: the rule against ending the run with a task says so.
     #[test]
     fn the_worker_may_end_its_pass_while_it_waits() {
         let w = card("worker").directive;
         let rule = w
             .lines()
-            .find(|l| l.contains("Never end your run (the `done` call) while you hold a task"))
+            .find(|l| l.contains("Never end your run (an answer with no call) while you hold a task"))
             .expect("the rule");
         assert!(
             rule.contains("unless a job you started still runs or your `blocked:` message is sent"),
@@ -1168,11 +1162,20 @@ mod tests {
                 .collect();
             assert_eq!(named, held, "{id}");
         }
+        // a sub-lead is a new agent under it, told what it needs in its `send` (team #521)
         let flow = section(&d, "The flow");
         assert!(
-            flow.contains("A clone sits beside you, not under you")
-                && flow.contains("ask your parent to stop it"),
+            flow.contains("A sub-lead is started the same way, with `bundle` `project_lead`")
+                && flow.contains("it starts empty, with nothing of your conversation")
+                && flow.contains("your `send` to it says everything it needs to know"),
             "{flow}"
+        );
+        assert!(
+            card("lead").directive.contains(
+                "An agent you start is new: it starts empty, with nothing of your conversation, \
+                 so your `send` to it says everything it needs to know."
+            ),
+            "the lead card"
         );
         // one rule on deletes: the asker deletes, here only when the user asks
         assert!(section(&d, "How the system works")
@@ -1214,15 +1217,15 @@ mod tests {
         assert!(step.contains("`[bundles create error]`"), "{step}");
     }
 
-    /// Base re-asks an answer with no call in it: every card that speaks of a call's form says so.
+    /// Base ends the pass at an answer with no call in it: every card that speaks of a call's
+    /// form says so.
     #[test]
-    fn the_leads_end_an_answer_with_a_call() {
+    fn the_leads_know_an_answer_with_no_call_ends_the_pass() {
         for file in ["lead", "project_lead"] {
             let d = card(file).directive;
             let s = section(&d, "Rules, and why they hold");
             assert!(
-                s.contains("an answer with no call in it is asked again")
-                    && s.contains("with the `done` call"),
+                s.contains("with no call") && s.contains("ends your pass"),
                 "{file}: {s}"
             );
         }
@@ -1248,6 +1251,41 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// Work with no repository and no issue (team #499): the card's own section sends the workers
+    /// to the two tools that need no repository, and shows the whole `add` call that records such
+    /// work in `tasks`, with the lead as its holder; the registry's rules give a lead that verb.
+    #[test]
+    fn the_lead_card_takes_work_with_no_repository() {
+        use crate::new_team::TASKS;
+        let d = card("lead").directive;
+        let s = section(&d, "The work and its tools");
+        assert!(
+            s.contains("with no repository") && s.contains("`worker_files`"),
+            "{s}"
+        );
+        assert!(s.contains("`worker_exec`"), "{s}");
+        assert!(d.find("## The work and its tools") < d.find("## One repo, one git"));
+        let adds: Vec<_> = sends(&d)
+            .into_iter()
+            .filter(|(to, call)| to == TASKS && call["type"] == "add")
+            .collect();
+        assert_eq!(adds.len(), 1, "the card shows one `add` call: {adds:?}");
+        let call = &adds[0].1;
+        for k in ["id", "source", "holder", "status"] {
+            assert!(call[k].is_string(), "the `add` call names `{k}`: {call}");
+        }
+        assert_eq!(call["status"], "running", "{call}");
+        let line = &rule("lead")["bundle:task_registry.tools"]["call"];
+        let holds = |v: &str| line.as_array().is_some_and(|a| a.iter().any(|x| x == v));
+        assert!(holds("add"), "a lead holds `add` on the tasks: {line}");
+        // the worker's card takes a task with no branch
+        let w = card("worker").directive;
+        assert!(
+            section(&w, "Rules, and why they hold").contains("A task with no branch"),
+            "{w}"
+        );
     }
 
     /// A refused or malformed call is the agent's own to write again: the lead sends it the form

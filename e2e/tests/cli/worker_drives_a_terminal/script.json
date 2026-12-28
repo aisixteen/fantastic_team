@@ -6,5 +6,5 @@
  {"calls": [{"target": "worker_exec", "type": "output", "args": {"job_id": "{{job}}"}}]},
  {"calls": [{"target": "worker_exec", "type": "stop", "args": {"job_id": "{{job}}"}}]},
  {"calls": [{"target": "worker_exec", "type": "status", "args": {}}]},
- {"calls": [{"name": "done"}]}
+ {"text": "finished"}
 ]

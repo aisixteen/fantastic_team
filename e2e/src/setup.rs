@@ -328,12 +328,12 @@ async fn lead(t: &mut TeamCtx) -> Result<()> {
 /// The person's ask that has the lead make its two workers (`lead_one_two`).
 const ONE_TWO_ASK: &str =
     "Start your two workers through `bundles`, under you: `w1` and `w2` (bundle `worker`), \
-each on your own provider and model. Give them no task yet; end with `done`.";
+each on your own provider and model. Give them no task yet; then end your run.";
 
 /// The person's ask that has the lead make its sub-lead and that sub-lead's workers (`lead_tree`).
 const TREE_ASK: &str = "Start your sub-lead `s1` through `bundles`, under you (bundle `lead`), and its two workers \
 `w1` and `w2` under `s1` (bundle `worker`, `parent_id` `s1`), all on your own provider and model. Give them no task yet; \
-end with `done`.";
+then end your run.";
 
 /// How long a real lead may take to make the agents a setup asks for.
 const BY_LEAD_S: f64 = 900.0;

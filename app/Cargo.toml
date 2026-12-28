@@ -16,6 +16,14 @@ path = "src/lib.rs"
 name = "fantastic_team_app"
 path = "src/main.rs"
 
+# The window itself, opened for real (needs a display): `cargo test -p fantastic-team-app
+# --features tauri --test window`. Its own `main`: a window lives on the main thread.
+[[test]]
+name = "window"
+path = "tests/window.rs"
+harness = false
+required-features = ["tauri"]
+
 [features]
 # The desktop window (Tauri). Off by default: the plain build and CI stay tauri-free.
 tauri = ["dep:tauri", "dep:tauri-build"]

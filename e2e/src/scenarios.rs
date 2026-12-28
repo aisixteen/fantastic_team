@@ -227,6 +227,39 @@ pub fn stored_rows(db: &std::path::Path) -> i64 {
         .unwrap_or(-1)
 }
 
+/// How many rows of the agents' memory store hold a copy of the task `task` (`-1` when it
+/// cannot be read): the tasks agent keeps one (team #524).
+#[must_use]
+pub fn stored_task_rows(db: &std::path::Path, task: &str) -> i64 {
+    rusqlite::Connection::open_with_flags(db, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+        .and_then(|c| {
+            c.busy_timeout(std::time::Duration::from_secs(10))?;
+            c.query_row(
+                "SELECT count(*) FROM rows WHERE doc ->> 'kind' = 'task' AND doc ->> 'task_id' = ?1",
+                [task],
+                |r| r.get(0),
+            )
+        })
+        .unwrap_or(-1)
+}
+
+/// How many of `agent`'s rows in the agents' memory store hold `needle` in their text (`-1`
+/// when the store cannot be read).
+#[must_use]
+pub fn stored_holding(db: &std::path::Path, agent: &str, needle: &str) -> i64 {
+    rusqlite::Connection::open_with_flags(db, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+        .and_then(|c| {
+            c.busy_timeout(std::time::Duration::from_secs(10))?;
+            c.query_row(
+                "SELECT count(*) FROM rows WHERE (owner = ?1 OR owner LIKE '%|' || ?1) \
+                 AND instr(doc, ?2) > 0",
+                [agent, needle],
+                |r| r.get(0),
+            )
+        })
+        .unwrap_or(-1)
+}
+
 /// Whether the kernel's own store (`kernel_memory.db`) holds the call `caller` made of `verb` on
 /// `target`: the row a restart reads. The kernel prints a call when it goes out and writes its row
 /// behind it, so the team's log says a call that a kill at that moment leaves no row of

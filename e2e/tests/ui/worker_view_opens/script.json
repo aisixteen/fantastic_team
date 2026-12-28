@@ -26,11 +26,21 @@
   ]
  },
  {
+  "text": "finished"
+ },
+ {
   "calls": [
    {
-    "name": "done"
+    "target": "lead",
+    "type": "embed",
+    "args": {
+     "id": "w1"
+    }
    }
   ]
+ },
+ {
+  "text": "finished"
  },
  {
   "lane": "w1",

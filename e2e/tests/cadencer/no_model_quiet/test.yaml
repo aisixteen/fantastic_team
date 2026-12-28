@@ -1,0 +1,10 @@
+id: no_model_quiet
+group: cadencer
+title: 'A lead whose pass has no model is asked once, then left alone until it has one'
+runner: probe.rs
+runtimes: [rust]
+costs: free
+timeout: 240
+plug: scripted
+setup: provider_{{provider_shape}} team_forge team_bundles
+hard_stop_minutes: 6

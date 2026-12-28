@@ -106,9 +106,11 @@ Never commit these values. `crates/team/tests/app_packaging.rs` guards against c
 Not in this slice:
 
 - No window run in CI (it needs a display and webkit). CI builds the app with
-  `--features tauri` (the `tauri` job); the window has not been run yet
-  (unverified). App end-to-end test per platform
-  still open (below).
+  `--features tauri` (the `tauri` job). The window is run by hand: `cargo test -p
+  fantastic-team-app --features tauri --test window` opens it on a fresh folder, reads the
+  team page from the window, closes the window and checks the kernel stopped, the lock is
+  released and the port is closed (run on macOS; Linux needs a display; Windows not run);
+  `e2e/tests/app/window_per_platform` drives the built app on Linux and macOS.
 - What is left (#29, #36): teams on other machines through the
   relay (#47, #49); connections and waiting-for-you panels from real data;
   a real browser check of the canvas; a
@@ -120,4 +122,4 @@ Not in this slice:
   `scripts/bundle.sh` and `installers.yml` are checked with a fake cargo and by
   reading them, not by a real bundle. Each OS needs one run by hand (macOS, Windows,
   Linux), then an install and a launch.
-- App end-to-end test (launch, window, quit) on each desktop platform.
+- App end-to-end test (launch, window, quit) on Windows; Linux and macOS have it, run by hand.

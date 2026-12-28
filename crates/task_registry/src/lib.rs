@@ -16,9 +16,16 @@
 //! STORAGE IS ABSTRACT. The registry keeps its tables in the store agent named by its
 //! record's `task_store_id`, through the store interface the agent memory uses
 //! (`append {rows}`, `read {kinds, match, order, limit, after}`): the creator gives the
-//! registry a `can` line on the store (`call: [append, read]`). Each write
+//! registry a `can` line on the store (`call: [append, read]`, and `prune` for the
+//! clean-up below). Each write
 //! appends one snapshot row `{kind:"task", task_id, content:<entry>}`; every read takes
-//! the latest row per `task_id`. Nothing is held in memory (a restart rebuilds from the
+//! the latest row per `task_id`. OLDER COPIES GO (team #524): once the new row is stored,
+//! the write deletes the older rows of that task it read (`prune {ids}`, the registry's
+//! own rows only), so a task keeps one row. The new copy is stored first: a stop in
+//! between leaves a spare copy, never a lost task, and the next write that reads the
+//! spare one removes it. Only a row that a newer stored row of the same task was seen
+//! for is deleted, so the newest one always stays. A prune that is refused or fails
+//! changes nothing in the write's answer. Nothing is held in memory (a restart rebuilds from the
 //! store) and nothing falls back to RAM: a store that refuses or is unreachable is
 //! `store_refused`. A file, a path or a database is the store's business, never this
 //! bundle's.
@@ -260,14 +267,25 @@ async fn store_call(
 /// The tasks a load hands on: every task, latest snapshot per `task_id`.
 type Tasks = BTreeMap<String, Value>;
 
+/// What a load read: the tasks, and which store rows hold them.
+#[derive(Default)]
+struct Loaded {
+    /// Every task read, latest snapshot per `task_id`.
+    tasks: Tasks,
+    /// The store row of each task's latest snapshot.
+    rows: HashMap<String, i64>,
+    /// The rows a newer snapshot of the same task was read after: older copies.
+    older: Vec<i64>,
+}
+
 /// Every task (or only `only`), latest snapshot per `task_id`, read page by page.
 fn load(
     kernel: Arc<Kernel>,
     store: String,
     only: Option<String>,
-    next: Then<Result<Tasks, Value>>,
+    next: Then<Result<Loaded, Value>>,
 ) -> Fut {
-    load_from(kernel, store, only, Value::Null, Tasks::new(), next)
+    load_from(kernel, store, only, Value::Null, Loaded::default(), next)
 }
 
 fn load_from(
@@ -275,8 +293,8 @@ fn load_from(
     store: String,
     only: Option<String>,
     after: Value,
-    mut tasks: Tasks,
-    next: Then<Result<Tasks, Value>>,
+    mut loaded: Loaded,
+    next: Then<Result<Loaded, Value>>,
 ) -> Fut {
     Box::pin(async move {
         let mut q = json!({"type": "read", "kinds": ["task"], "order": "asc", "limit": PAGE});
@@ -307,12 +325,19 @@ fn load_from(
                         row.get("task_id").and_then(Value::as_str),
                         row.get("content").filter(|c| c.is_object()),
                     ) {
-                        tasks.insert(id.to_string(), content.clone());
+                        loaded.tasks.insert(id.to_string(), content.clone());
+                        // rows come oldest first: this one replaces the row read before it
+                        let row = row.get("id").and_then(Value::as_i64);
+                        let before = match row {
+                            Some(r) => loaded.rows.insert(id.to_string(), r),
+                            None => loaded.rows.remove(id),
+                        };
+                        loaded.older.extend(before);
                     }
                 }
                 match res.get("next") {
-                    Some(n) if !n.is_null() => load_from(k, st, only, n.clone(), tasks, next).await,
-                    _ => next(Ok(tasks)).await,
+                    Some(n) if !n.is_null() => load_from(k, st, only, n.clone(), loaded, next).await,
+                    _ => next(Ok(loaded)).await,
                 }
             }),
         )
@@ -320,36 +345,72 @@ fn load_from(
     })
 }
 
-/// The one task `id`, or the verb's `not_found` refusal.
+/// The one task `id` with every store row that holds a copy of it (the copies the next
+/// snapshot replaces), or the verb's `not_found` refusal.
 fn load_one(
     kernel: Arc<Kernel>,
     store: String,
     verb: &'static str,
     id: String,
-    next: Then<Result<Value, Value>>,
+    next: Then<Result<(Value, Vec<i64>), Value>>,
 ) -> Fut {
     let only = Some(id.clone());
     load(
         kernel,
         store,
         only,
-        then(move |r: Result<Tasks, Value>| async move {
-            next(r.and_then(|mut t| t.remove(&id).ok_or_else(|| not_found_task(verb, &id)))).await;
+        then(move |r: Result<Loaded, Value>| async move {
+            next(r.and_then(|mut l| {
+                let entry = l.tasks.remove(&id).ok_or_else(|| not_found_task(verb, &id))?;
+                l.older.extend(l.rows.remove(&id));
+                Ok((entry, l.older))
+            }))
+            .await;
         }),
     )
 }
 
-/// Append the new snapshot of a task; `next` gets the entry back.
-fn save(kernel: Arc<Kernel>, store: String, entry: Value, next: Then<Result<Value, Value>>) -> Fut {
+/// Append the new snapshot of a task, then delete `older`, the rows it replaces; `next`
+/// gets the entry back.
+fn save(
+    kernel: Arc<Kernel>,
+    store: String,
+    entry: Value,
+    older: Vec<i64>,
+    next: Then<Result<Value, Value>>,
+) -> Fut {
     Box::pin(async move {
         let row = json!({"kind": "task", "task_id": entry["id"], "content": entry});
+        let (k, st) = (Arc::clone(&kernel), store.clone());
         store_call(
             &kernel,
             &store,
             json!({"type": "append", "rows": [row]}),
             then(move |r: Result<Value, Value>| async move {
-                next(r.map(|_| entry)).await;
+                match r {
+                    // the new copy is stored: the older ones go
+                    Ok(_) => drop_older(k, st, older, then(move |()| next(Ok(entry)))).await,
+                    Err(e) => next(Err(e)).await,
+                }
             }),
+        )
+        .await;
+    })
+}
+
+/// Delete the `older` copies, each one a row a newer stored copy of its task was read or
+/// written after. Whatever the store answers, `next` runs: a refused or failed delete
+/// leaves spare copies and nothing else.
+fn drop_older(kernel: Arc<Kernel>, store: String, older: Vec<i64>, next: Then<()>) -> Fut {
+    Box::pin(async move {
+        if older.is_empty() {
+            return next(()).await;
+        }
+        store_call(
+            &kernel,
+            &store,
+            json!({"type": "prune", "ids": older}),
+            then(move |_: Result<Value, Value>| next(())),
         )
         .await;
     })
@@ -555,9 +616,9 @@ fn add(
             kernel,
             store,
             None,
-            then(move |r: Result<Tasks, Value>| async move {
-                let tasks = match r {
-                    Ok(t) => t,
+            then(move |r: Result<Loaded, Value>| async move {
+                let Loaded { tasks, older, .. } = match r {
+                    Ok(l) => l,
                     Err(e) => return done(Err(e)).await,
                 };
                 if tasks.contains_key(&id) {
@@ -582,7 +643,7 @@ fn add(
                     let item = history_item(&Value::Null, &holder, &caller, &entry);
                     entry["history"] = json!([item]);
                 }
-                save(k, st, entry, done).await;
+                save(k, st, entry, older, done).await;
             }),
         )
         .await;
@@ -672,6 +733,8 @@ struct Pull {
     store: String,
     listed: Listed,
     tasks: Tasks,
+    /// The older copies the pass's load read.
+    older: Vec<i64>,
     created: Vec<String>,
 }
 
@@ -689,9 +752,9 @@ fn pull(
         kernel,
         store,
         None,
-        then(move |r: Result<Tasks, Value>| async move {
-            let tasks = match r {
-                Ok(t) => t,
+        then(move |r: Result<Loaded, Value>| async move {
+            let Loaded { tasks, older, .. } = match r {
+                Ok(l) => l,
                 Err(e) => return done(Err(e)).await,
             };
             let p = Pull {
@@ -699,6 +762,7 @@ fn pull(
                 store: st,
                 listed,
                 tasks,
+                older,
                 created: Vec::new(),
             };
             pull_step(p, done).await;
@@ -728,10 +792,13 @@ fn pull_step(mut p: Pull, done: Then<Result<Value, Value>>) -> Fut {
             "versions": [], "source_version": null, "fork_from": null, "usage": null,
         });
         let (k, st) = (Arc::clone(&p.kernel), p.store.clone());
+        // the first task the pass stores takes the older copies with it
+        let older = std::mem::take(&mut p.older);
         save(
             k,
             st,
             entry,
+            older,
             then(move |r: Result<Value, Value>| async move {
                 match r {
                     Ok(entry) => {
@@ -768,8 +835,8 @@ fn assign(
             store,
             "assign",
             id,
-            then(move |r: Result<Value, Value>| async move {
-                let mut entry = match r {
+            then(move |r: Result<(Value, Vec<i64>), Value>| async move {
+                let (mut entry, older) = match r {
                     Ok(e) => e,
                     Err(e) => return done(Err(e)).await,
                 };
@@ -782,7 +849,7 @@ fn assign(
                     .expect("history is a list")
                     .push(item);
                 entry["holder"] = to;
-                save(k, st, entry, done).await;
+                save(k, st, entry, older, done).await;
             }),
         )
         .await;
@@ -808,8 +875,8 @@ fn status(
             store,
             "status",
             a.id,
-            then(move |r: Result<Value, Value>| async move {
-                let mut entry = match r {
+            then(move |r: Result<(Value, Vec<i64>), Value>| async move {
+                let (mut entry, older) = match r {
                     Ok(e) => e,
                     Err(e) => return done(Err(e)).await,
                 };
@@ -817,7 +884,7 @@ fn status(
                     entry["status"] = json!(s);
                 }
                 set_facts(&mut entry, facts);
-                save(k, st, entry, done).await;
+                save(k, st, entry, older, done).await;
             }),
         )
         .await;
@@ -886,8 +953,8 @@ fn report(
             store,
             "report",
             a.id,
-            then(move |r: Result<Value, Value>| async move {
-                let mut entry = match r {
+            then(move |r: Result<(Value, Vec<i64>), Value>| async move {
+                let (mut entry, older) = match r {
                     Ok(e) => e,
                     Err(e) => return done(Err(e)).await,
                 };
@@ -898,7 +965,7 @@ fn report(
                 if usage.is_some() {
                     entry["usage"] = entry["report"]["usage"].clone();
                 }
-                save(k, st, entry, done).await;
+                save(k, st, entry, older, done).await;
             }),
         )
         .await;
@@ -915,8 +982,8 @@ fn list(
         kernel,
         store,
         None,
-        then(move |r: Result<Tasks, Value>| async move {
-            done(r.and_then(|tasks| list_of(tasks, &a))).await;
+        then(move |r: Result<Loaded, Value>| async move {
+            done(r.and_then(|l| list_of(l.tasks, &a))).await;
         }),
     )
 }
@@ -962,8 +1029,8 @@ fn get(kernel: Arc<Kernel>, store: String, id: String, done: Then<Result<Value, 
         kernel,
         store,
         None,
-        then(move |r: Result<Tasks, Value>| async move {
-            done(r.and_then(|tasks| {
+        then(move |r: Result<Loaded, Value>| async move {
+            done(r.and_then(|Loaded { tasks, .. }| {
                 let mut entry = tasks
                     .get(&id)
                     .cloned()

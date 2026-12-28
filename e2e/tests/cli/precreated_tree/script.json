@@ -41,11 +41,7 @@
   ]
  },
  {
-  "calls": [
-   {
-    "name": "done"
-   }
-  ]
+  "text": "finished"
  },
  {
   "calls": [
@@ -105,11 +101,7 @@
   "delay": 3
  },
  {
-  "calls": [
-   {
-    "name": "done"
-   }
-  ]
+  "text": "finished"
  },
  {
   "calls": [
@@ -187,11 +179,7 @@
   "delay": 3
  },
  {
-  "calls": [
-   {
-    "name": "done"
-   }
-  ],
+  "text": "finished",
   "lane": "s1"
  },
  {
@@ -264,11 +252,7 @@
   "lane": "w1"
  },
  {
-  "calls": [
-   {
-    "name": "done"
-   }
-  ],
+  "text": "finished",
   "lane": "w1"
  },
  {
@@ -344,11 +328,7 @@
   "lane": "w2"
  },
  {
-  "calls": [
-   {
-    "name": "done"
-   }
-  ],
+  "text": "finished",
   "lane": "w2"
  }
 ]

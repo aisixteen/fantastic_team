@@ -8,7 +8,7 @@ use schemars::JsonSchema;
 pub struct Record {
     /// Absolute path of the local clone every worktree is made from.
     pub repo_dir: String,
-    /// Absolute directory every worktree path must be inside; absent = <the default folder>/<agent id>, made at the first worktree_add (the default folder is the system temp folder's fantastic_team/worktrees). Set or change it (update_agent) only after the user agrees to that folder: ask first.
+    /// Absolute directory every worktree path must be inside; absent = <the default folder>/<agent id>, made at the first worktree_add (the default folder is the system temp folder's fantastic_team/worktrees). Set or change it with update_agent.
     pub workspace_root: Option<String>,
     /// A remote name in repo_dir (origin) or a URL (https://…, ssh://…, git@host:org/repo.git).
     pub remote: String,

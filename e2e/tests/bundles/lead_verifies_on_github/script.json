@@ -5,7 +5,6 @@
   ]
  },
  {
-  "say": "Verified on GitHub: pull request 7 is open and a draft. The task is done.",
-  "calls": [{"name": "done"}]
+  "say": "Verified on GitHub: pull request 7 is open and a draft. The task is done."
  }
 ]

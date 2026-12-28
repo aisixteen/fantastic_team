@@ -44,10 +44,10 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     chat.say(TASK).await?;
     let played = cli::wait_served(t, 120.0, None).await;
     let m = t.model().clone();
-    v.check("the scripted lead played its create and its done, none past the end", played && m.consumed(), format!("served {} of {}", m.served(), m.turn_count()));
+    v.check("the scripted lead played its create and its closing text, none past the end", played && m.consumed(), format!("served {} of {}", m.served(), m.turn_count()));
 
     // the chat's tool row: the `bundles` `create` call
-    // a run of tool calls is titled by its verbs (`create, done`); its calls, opened, show the target
+    // a run of tool calls is titled by its verbs; its calls, opened, show the target
     let is_create = |g: &Value| g["verbs"].as_str().is_some_and(|s| s.split(", ").any(|v| v == "create"));
     let rows = chat.rows_until(30.0, |r| r["tools"].as_array().is_some_and(|a| a.iter().any(is_create))).await?;
     let tool = rows["tools"].as_array().is_some_and(|a| a.iter().any(is_create));
