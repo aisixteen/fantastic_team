@@ -78,7 +78,7 @@ fn work_dir_of(argv: &[String], state: &Path) -> Result<PathBuf, String> {
         Some(dir) => std::path::absolute(dir),
         None => std::env::current_dir(),
     }
-    .map_err(|e| format!("no working directory: {e}"))
+    .map_err(|e| fantastic_team::text("no_work_dir", &[("e", &e.to_string())]))
 }
 
 /// The argv fantastic parses for `webui`: the rest of the command line (`split` put

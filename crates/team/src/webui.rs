@@ -108,7 +108,7 @@ pub fn main_page(state: &Path, host: &str, port: u16) -> Result<String, String> 
     let canvas = tops
         .first()
         .map(|c| c.id.clone())
-        .ok_or_else(|| format!("the tree holds no canvas (`{}`)", find::CANVAS))?;
+        .ok_or_else(|| crate::text("no_canvas", &[("bundle", find::CANVAS)]))?;
     let page = of(find::WEB)
         .iter()
         .find_map(|w| {
@@ -117,7 +117,7 @@ pub fn main_page(state: &Path, host: &str, port: u16) -> Result<String, String> 
                 .find(|p| p.parent.as_deref() == Some(w.id.as_str()))
         })
         .map(|p| p.id.clone())
-        .ok_or_else(|| format!("no web host holds a canvas page (`{}`)", find::PAGE))?;
+        .ok_or_else(|| crate::text("no_page", &[("bundle", find::PAGE)]))?;
     Ok(page_url(host, port, &page, &canvas))
 }
 
@@ -156,13 +156,13 @@ pub fn split(argv: &[String]) -> Result<(Option<WebUi>, Vec<String>), String> {
     }
     rest.extend_from_slice(&argv[i..]);
     if rest.iter().any(|a| a == "webui") {
-        return Err("`webui` is named twice".into());
+        return Err(crate::text("webui_twice", &[]));
     }
     if rest.iter().any(|a| a == "canvas") {
         return Err(WITH_CANVAS.into());
     }
     if rest.iter().any(|a| a == "run") {
-        return Err("`run` needs a View: the terminal UI or the canvas; `webui` is neither".into());
+        return Err(crate::text("run_needs_view", &[]));
     }
     if !rest.iter().any(|a| a == "--headless") {
         rest.insert(0, "--headless".into());

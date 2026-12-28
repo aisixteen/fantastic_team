@@ -227,7 +227,7 @@ pub(crate) fn message(lead: &str, changes: &Changes, members: &[Member], report:
         }
     }
     if report {
-        lines.push(TEXTS.text("report").to_string());
+        lines.push(TEXTS.render("report", &[]));
     }
     let mut list: String = members
         .iter()
