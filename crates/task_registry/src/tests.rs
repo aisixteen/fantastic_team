@@ -186,7 +186,7 @@ impl Rig {
             &self.kernel,
             json!({"handler_module": HANDLER_MODULE, "id": id,
                    "task_store_id": self.store,
-                   "can": {self.store.clone(): {"call": ["append", "read"]}}}),
+                   "can": {self.store.clone(): {"call": ["append", "read", "prune"]}}}),
         )
         .await;
         // the leads may call every registry made here
@@ -339,9 +339,9 @@ async fn source_is_opaque_and_nothing_is_pushed() {
         SPIED.lock().unwrap().iter().all(|(a, _)| a != "spy"),
         "the registry called a source agent"
     );
-    // all its traffic went to the store: one row per write
+    // all its traffic went to the store: one row per task
     let rows = r.dump_rows().await;
-    assert_eq!(rows.len(), 6, "4 adds + status + assign: {rows:?}");
+    assert_eq!(rows.len(), 4, "4 adds; status + assign replaced t0's: {rows:?}");
 }
 
 #[tokio::test]
@@ -773,10 +773,210 @@ async fn store_refusal_passes_through() {
         &r.kernel,
         "tr",
         &r.store,
-        json!({"call": ["append", "read"]}),
+        json!({"call": ["append", "read", "prune"]}),
     );
     let list = r.call("lead", json!({"type": "list"})).await;
     assert_eq!(list["tasks"].as_array().unwrap().len(), 1, "{list}");
+}
+
+// ── older copies of a task go once the new one is stored (team #524) ────────
+
+/// The stored rows of task `id`.
+async fn rows_of(r: &Rig, id: &str) -> Vec<Value> {
+    r.dump_rows()
+        .await
+        .into_iter()
+        .filter(|x| x["row"]["kind"] == "task" && x["row"]["task_id"] == id)
+        .collect()
+}
+
+/// `n` earlier copies of `entry`, written as an older version of the registry left them.
+async fn old_copies(r: &Rig, entry: &Value, n: usize) {
+    let row = json!({"kind": "task", "task_id": entry["id"], "content": entry});
+    let wrote = r
+        .call_on(
+            &r.reg,
+            &r.store,
+            json!({"type": "append", "rows": vec![row; n]}),
+        )
+        .await;
+    assert!(wrote.get("error").is_none(), "{wrote}");
+}
+
+/// One round of changes of task `id`: a holder, a state, a report.
+async fn change(r: &Rig, id: &str, i: usize) {
+    let holder = ["worker", "sublead"][i % 2];
+    let state = ["running", "blocked"][i % 2];
+    for p in [
+        json!({"type": "assign", "id": id, "holder": holder}),
+        json!({"type": "status", "id": id, "status": state}),
+        json!({"type": "report", "id": id, "state": state, "result": format!("round {i}")}),
+    ] {
+        let out = r.call("lead", p).await;
+        assert!(out.get("error").is_none(), "{out}");
+    }
+}
+
+#[tokio::test]
+async fn a_task_keeps_one_row_however_often_it_changes() {
+    let tmp = TempDir::new().unwrap();
+    let r = rig(&tmp).await;
+    r.add("lead", "t1", json!({})).await;
+    r.add("lead", "t2", json!({})).await;
+    for i in 0..20 {
+        change(&r, "t1", i).await;
+        change(&r, "t2", i).await;
+        assert_eq!(task_rows(&r).await, 2, "after round {i}");
+    }
+    // the one row is the whole task: every step of its history and its last report
+    let got = r.call("lead", json!({"type": "get", "id": "t1"})).await;
+    assert_eq!(got["history"].as_array().unwrap().len(), 20, "{got}");
+    assert_eq!(got["report"]["result"], "round 19", "{got}");
+    assert_eq!(got["holder"], "sublead", "{got}");
+    let rows = rows_of(&r, "t1").await;
+    let mut want = got.clone();
+    want.as_object_mut().unwrap().remove("children");
+    assert_eq!(rows[0]["row"]["content"], want);
+}
+
+#[tokio::test]
+async fn the_list_history_and_report_are_the_same_after_a_restart() {
+    let tmp = TempDir::new().unwrap();
+    let r = rig(&tmp).await;
+    r.add("lead", "t1", json!({})).await;
+    r.add("lead", "t2", json!({"parent": "t1"})).await;
+    for i in 0..3 {
+        change(&r, "t1", i).await;
+        change(&r, "t2", i).await;
+    }
+    let list = r.call("lead", json!({"type": "list"})).await;
+    let one = r.call("lead", json!({"type": "get", "id": "t1"})).await;
+    let two = r.call("lead", json!({"type": "get", "id": "t2"})).await;
+    assert_eq!(one["history"].as_array().unwrap().len(), 3, "{one}");
+    assert_eq!(two["report"]["result"], "round 2", "{two}");
+    let gone = send(
+        &r.kernel,
+        "kernel_state",
+        json!({"type": "delete_agent", "id": "tr"}),
+    )
+    .await;
+    assert_eq!(gone["deleted"], true, "{gone}");
+    r.make_registry("tr").await;
+    assert_eq!(r.call("lead", json!({"type": "list"})).await, list);
+    assert_eq!(r.call("lead", json!({"type": "get", "id": "t1"})).await, one);
+    assert_eq!(r.call("lead", json!({"type": "get", "id": "t2"})).await, two);
+    assert_eq!(task_rows(&r).await, 2);
+}
+
+/// Two changes of one task sent together: both are in the task, and the one row left is
+/// the newest copy.
+#[tokio::test]
+async fn two_changes_of_one_task_at_once_keep_the_newest_copy() {
+    let tmp = TempDir::new().unwrap();
+    let r = rig(&tmp).await;
+    r.add("lead", "t1", json!({})).await;
+    for i in 0..10 {
+        let holder = ["worker", "sublead"][i % 2];
+        let state = ["running", "blocked"][i % 2];
+        let (a, b) = tokio::join!(
+            r.call(
+                "lead",
+                json!({"type": "assign", "id": "t1", "holder": holder})
+            ),
+            r.call(
+                "sublead",
+                json!({"type": "status", "id": "t1", "status": state})
+            ),
+        );
+        assert!(a.get("error").is_none() && b.get("error").is_none(), "{a} {b}");
+        let got = r.call("lead", json!({"type": "get", "id": "t1"})).await;
+        assert_eq!(got["holder"], holder, "round {i}: {got}");
+        assert_eq!(got["status"], state, "round {i}: {got}");
+        assert_eq!(got["history"].as_array().unwrap().len(), i + 1, "{got}");
+        let rows = rows_of(&r, "t1").await;
+        assert_eq!(rows.len(), 1, "round {i}: {rows:?}");
+        let mut want = got.clone();
+        want.as_object_mut().unwrap().remove("children");
+        assert_eq!(rows[0]["row"]["content"], want, "round {i}");
+    }
+}
+
+/// A registry whose line on the store has no `prune`: every change is stored and answered
+/// as before, the older copies stay. With the line, the next change of a task takes them.
+#[tokio::test]
+async fn a_refused_prune_leaves_the_change_whole_and_the_older_copies() {
+    let tmp = TempDir::new().unwrap();
+    let r = rig(&tmp).await;
+    fantastic_kernel::test_support::grant(
+        &r.kernel,
+        "tr",
+        &r.store,
+        json!({"call": ["append", "read"]}),
+    );
+    let added = r.add("lead", "t1", json!({})).await;
+    assert_eq!(added["id"], "t1", "{added}");
+    let out = r
+        .call(
+            "lead",
+            json!({"type": "assign", "id": "t1", "holder": "worker"}),
+        )
+        .await;
+    assert_eq!(out["holder"], "worker", "the change's own answer: {out}");
+    let out = r
+        .call(
+            "lead",
+            json!({"type": "status", "id": "t1", "status": "blocked"}),
+        )
+        .await;
+    assert_eq!(out["status"], "blocked", "the change's own answer: {out}");
+    assert_eq!(rows_of(&r, "t1").await.len(), 3, "nothing was deleted");
+    let got = r.call("lead", json!({"type": "get", "id": "t1"})).await;
+    assert_eq!((got["holder"].as_str(), got["status"].as_str()), (Some("worker"), Some("blocked")));
+    fantastic_kernel::test_support::grant(
+        &r.kernel,
+        "tr",
+        &r.store,
+        json!({"call": ["append", "read", "prune"]}),
+    );
+    let out = r
+        .call(
+            "lead",
+            json!({"type": "status", "id": "t1", "status": "done"}),
+        )
+        .await;
+    assert_eq!(out["status"], "done", "{out}");
+    let rows = rows_of(&r, "t1").await;
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert_eq!(rows[0]["row"]["content"], out);
+}
+
+/// Copies an older version of the program left: a task's go with its next change, every
+/// other task's with the next `add`. What the tasks say does not change.
+#[tokio::test]
+async fn copies_left_by_an_older_version_go_the_same_way() {
+    let tmp = TempDir::new().unwrap();
+    let r = rig(&tmp).await;
+    let t1 = r.add("lead", "t1", json!({"holder": "worker"})).await;
+    let t2 = r.add("lead", "t2", json!({"holder": "sublead"})).await;
+    // the newest copy of each is the last one written
+    old_copies(&r, &t1, 3).await;
+    old_copies(&r, &t2, 3).await;
+    assert_eq!(task_rows(&r).await, 8);
+    let list = r.call("lead", json!({"type": "list"})).await;
+    let out = r
+        .call(
+            "lead",
+            json!({"type": "status", "id": "t1", "status": "running"}),
+        )
+        .await;
+    assert_eq!(out["status"], "running", "{out}");
+    assert_eq!(rows_of(&r, "t1").await.len(), 1);
+    assert_eq!(rows_of(&r, "t2").await.len(), 4, "another task's rows are not read by a change");
+    r.add("lead", "t3", json!({})).await;
+    assert_eq!(task_rows(&r).await, 3);
+    let after = r.call("lead", json!({"type": "list"})).await;
+    assert_eq!(after["tasks"][1], list["tasks"][1], "t2 reads as before");
+    assert_eq!(after["tasks"][0]["history"], list["tasks"][0]["history"]);
 }
 
 fn vers(n: u32) -> Value {
