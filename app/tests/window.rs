@@ -1,9 +1,9 @@
 //! THE WINDOW, opened for real (#37): the app's own `serve` and `run_window_with` on a fresh
 //! folder, in this process, on this machine's display. The window shows the team page (read from
-//! the page itself), closing the window stops the kernel, and the stop frees the folder's lock
-//! and the port. Run by hand where there is a display:
-//! `cargo test -p fantastic-team-app --features tauri --test window`. Without a display on Linux
-//! it says so and passes.
+//! the page itself), a click on the lead's row shows its chat, closing the window stops the
+//! kernel, and the stop frees the folder's lock and the port. Run by hand where there is a
+//! display: `cargo test -p fantastic-team-app --features tauri --test window`. Without a display
+//! on Linux it says so and passes.
 
 use std::net::TcpStream;
 use std::sync::{Arc, Mutex};
@@ -17,7 +17,9 @@ use tauri::Manager;
 const LIMIT: Duration = Duration::from_secs(120);
 
 /// What the page says of itself, written where the window's URL shows it (the fragment): the
-/// agents the list draws, how many chat fields the canvas holds, and the page's title.
+/// agents the list draws, how many chat fields the canvas holds, and the page's title. While no
+/// chat field is drawn it clicks the lead's row, as a person does (a click on an agent shows it
+/// on the right; which cell a fresh page opens on is the page's own choice).
 const READ: &str = r##"(() => {
   const deep = (sel, root, out) => {
     const r = root.shadowRoot || root;
@@ -25,9 +27,13 @@ const READ: &str = r##"(() => {
     r.querySelectorAll("*").forEach((e) => { if (e.shadowRoot) deep(sel, e, out); });
     return out;
   };
-  const rows = deep('[data-part^="agent-row"]', document, []).map((e) => e.dataset.agent);
+  const rows = deep('[data-part^="agent-row"]', document, []);
   const fields = deep('[data-part="text"]', document, []).length;
-  const state = "rows=" + rows.join(",") + ";fields=" + fields + ";title=" + document.title;
+  const lead = rows.find((e) => e.dataset.agent === "lead");
+  if (fields === 0 && lead && lead.getAttribute("aria-selected") !== "true") {
+    lead.querySelector('[data-part="row-main"]').click();
+  }
+  const state = "rows=" + rows.map((e) => e.dataset.agent).join(",") + ";fields=" + fields + ";title=" + document.title;
   history.replaceState(null, "", "#" + encodeURIComponent(state));
 })()"##;
 
@@ -78,7 +84,9 @@ fn drive(app: &tauri::AppHandle, page: &str) {
     if !at.starts_with(page) {
         fail(&format!("the window is on {at}, not on {page}"));
     }
-    ok(&format!("the window shows the team page: {state}"));
+    ok(&format!(
+        "the window shows the team page and the lead's chat: {state}"
+    ));
     if let Err(e) = w.close() {
         fail(&format!("close: {e}"));
     }
