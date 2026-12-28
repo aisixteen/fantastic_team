@@ -1,8 +1,8 @@
 //! A second repo gets its own git and github pair, made by the lead (team #414).
 //!
 //! The team starts with the first repo's pair (`git` and `github` on acme/widgets). The person
-//! has put a clone of a second repo, acme/gadgets, and a folder for its worktrees in the team's
-//! work folder. The scripted lead
+//! has put a clone of a second repo, acme/gadgets, in the team's work folder. The scripted lead
+//! makes the folder for its worktrees with a command of the worker's exec (team #499), then
 //! makes that repo's pair under itself with `create_agent` (the lines the github connector needs
 //! set inside the create call), opens a worktree on the new git connector, starts a worker that
 //! commits there, then pushes and opens the draft pull request through the new github connector.
@@ -28,12 +28,12 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     let first = t.forge.bare();
     let first_main = git(&["rev-parse", "main"], &first);
     cli::boot(t).await?;
-    // the person's part: the second repo on the forge, its clone and its worktrees folder in the
-    // team's work folder (the git connector refuses a `workspace_root` that does not exist)
+    // the person's part: the second repo on the forge and its clone in the team's work folder.
+    // The folder for its worktrees is the lead's to make (the git connector refuses a
+    // `workspace_root` that does not exist)
     let second = forge::make_bare(&t.forge.root, forge::SECOND_REPO)?;
     let clone = work.join(forge::SECOND_NAME);
     forge::seed_clone(&second, &clone)?;
-    std::fs::create_dir_all(work.join("wt").join(forge::SECOND_NAME))?;
     let second_main = git(&["rev-parse", "main"], &second);
     let played = cli::hand_over(
         t,
@@ -52,6 +52,7 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     let team = t.team();
     let seen = log_calls(&team.log());
     let wanted = [
+        ("worker_exec", "run"),
         ("kernel_state", "create_agent"),
         ("kernel_state", "create_agent"),
         ("git_gadgets", "worktree_add"),
@@ -67,6 +68,11 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
         "the rows show the calls in order",
         team::in_order(&seen, &wanted),
         format!("{:?}", &seen[seen.len().saturating_sub(40)..]),
+    );
+    v.check(
+        "the lead made the folder for the second repo's worktrees",
+        work.join("wt").join(forge::SECOND_NAME).is_dir(),
+        "",
     );
     // the new pair, under the lead, beside the first repo's pair
     let tree = cli::tree(team).await;

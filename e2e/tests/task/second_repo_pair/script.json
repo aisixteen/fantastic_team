@@ -1,6 +1,22 @@
 [
  {
-  "say": "The task is on acme/gadgets, which has no pair yet: I make its git connector, then its github connector.",
+  "say": "The task is on acme/gadgets, whose clone is in the work folder: I make the folder for its worktrees first.",
+  "calls": [
+   {
+    "target": "worker_exec",
+    "type": "run",
+    "args": {
+     "command": "mkdir",
+     "args": [
+      "-p",
+      "wt/gadgets"
+     ]
+    }
+   }
+  ]
+ },
+ {
+  "say": "The repo has no pair yet: I make its git connector, then its github connector.",
   "calls": [
    {
     "target": "kernel_state",
