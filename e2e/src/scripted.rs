@@ -1135,7 +1135,10 @@ impl Scripted {
     #[must_use]
     pub fn woken_bodies(&self) -> Vec<String> {
         let st = self.st();
-        let outside = st.outside.iter().filter(|(k, _)| k == "notice" || k == "late");
+        let outside = st
+            .outside
+            .iter()
+            .filter(|(k, _)| k == "notice" || k == "late");
         let outside = outside.map(|(_, b)| b);
         st.raw_bodies.iter().chain(outside).cloned().collect()
     }
