@@ -132,6 +132,15 @@ fn menu(
     Ok((menu, install))
 }
 
+/// Show `answer` in the system's message window, and on the app's output, where it can be copied.
+#[cfg(feature = "tauri")]
+fn tell(app: &tauri::AppHandle, answer: &str) {
+    use tauri_plugin_dialog::DialogExt;
+
+    println!("fantastic-team-app: {answer}");
+    app.dialog().message(answer).title(TITLE).show(|_| {});
+}
+
 /// Open the window on the main thread and block until the app exits; then
 /// call `on_exit`. The packaged config already declares the `main` window,
 /// so it is pointed at the spec's URL; without one, it is built here.
@@ -157,17 +166,17 @@ pub fn run_window_with(
     let item = std::sync::Arc::new(std::sync::OnceLock::new());
     let shown = item.clone();
     let app = tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .menu(move |app| {
             let (menu, install) = menu(app)?;
             let _ = item.set(install);
             Ok(menu)
         })
-        .on_menu_event(move |_, event| {
+        .on_menu_event(move |app, event| {
             let Some(answer) = clicked(event.id().as_ref(), crate::command::here) else {
                 return;
             };
-            // On the app's output until it can show the system's message window (#548).
-            println!("fantastic-team-app: {answer}");
+            tell(app, &answer);
             if let Some(install) = shown.get() {
                 let _ = install.set_text(install_text(moved()));
             }

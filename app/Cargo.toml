@@ -26,7 +26,7 @@ required-features = ["tauri"]
 
 [features]
 # The desktop window (Tauri). Off by default: the plain build and CI stay tauri-free.
-tauri = ["dep:tauri", "dep:tauri-build"]
+tauri = ["dep:tauri", "dep:tauri-build", "dep:tauri-plugin-dialog"]
 
 [dependencies]
 fantastic-team = { path = "../crates/team" }
@@ -34,6 +34,8 @@ fantastic-tui.workspace = true
 tokio.workspace = true
 serde_json.workspace = true
 tauri = { version = "=2.12.1", optional = true }
+# The system's message window, for the answer to a menu click (#548), as aisixteen/fantastic src/app.
+tauri-plugin-dialog = { version = "=2.8.1", optional = true }
 
 [build-dependencies]
 tauri-build = { version = "=2.7.1", optional = true }
