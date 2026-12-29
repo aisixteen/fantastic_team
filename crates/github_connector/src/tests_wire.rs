@@ -410,15 +410,12 @@ async fn push_and_fetch_refuse_a_remote_no_token_may_go_to_and_withhold_it() {
             );
         }
     }
-    // a clone with no `origin` (a new repository): git's own answer
+    // a clone with no `origin` (a new repository)
     sh_git(&f.tmp.path().join("repo"), &["remote", "remove", "origin"]);
     for call in [push(), fetch()] {
         let r = ask(&f, call).await;
         let told = r["error"].as_str().unwrap();
-        assert!(
-            told.contains("git failed") && told.contains("origin"),
-            "{r}"
-        );
+        assert!(told.contains("the clone has no remote `origin`"), "{r}");
     }
     assert!(
         f.gh.received_requests().await.unwrap().is_empty(),

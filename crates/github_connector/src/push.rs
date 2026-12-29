@@ -3,7 +3,9 @@
 //!
 //! THE BOUNDARY. The folder a call names is the top of a git worktree inside the folder the
 //! team was started on (the kernel's work folder), its `origin` names a repo on the record's
-//! list, on the GitHub the record names, over https, and no rewrite rule sends it elsewhere.
+//! list, on the GitHub the record names, over https. The key goes to that address and no other:
+//! the git that holds it runs in a private repository and reads nothing of the clone
+//! ([`crate::git::Private`]).
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -14,7 +16,7 @@ use serde_json::{json, Value};
 
 use crate::api::Api;
 use crate::app;
-use crate::git::{self, Auth};
+use crate::git::{self, Auth, Private};
 use crate::paths;
 use crate::verbs::{Fetch, Push};
 use crate::{bad, text, valid_repo, Cfg};
@@ -24,6 +26,8 @@ const REMOTE: &str = "origin";
 
 /// Where one call's git goes: checked, with no token yet.
 struct Target {
+    /// The folder the team works in.
+    root: PathBuf,
     /// The worktree's canonical top folder.
     dir: PathBuf,
     /// The repo as the record's list spells it.
@@ -35,6 +39,25 @@ struct Target {
     /// Its scheme.
     proto: String,
 }
+
+impl Target {
+    /// The key for the target's host only.
+    fn auth(&self, token: &str) -> Auth {
+        Auth {
+            token: token.to_string(),
+            host: self.host.clone(),
+            proto: self.proto.clone(),
+        }
+    }
+}
+
+/// What a clone has, taken into a private repository: its branches, those of `origin` and its
+/// tags. Only the tags keep their names: git follows a tag it does not have.
+const HAD: [&str; 3] = [
+    "+refs/heads/*:refs/had/heads/*",
+    "+refs/remotes/origin/*:refs/had/origin/*",
+    "+refs/tags/*:refs/tags/*",
+];
 
 /// A refusal about the remote; its address is never told.
 fn bad_remote(told: String) -> Value {
@@ -48,14 +71,22 @@ async fn target(kernel: &Kernel, cfg: &Cfg, verb: &str, raw: &str) -> Result<Tar
     if git::toplevel(&dir).await.as_deref() != Some(dir.as_path()) {
         return Err(paths::not_worktree(verb, raw));
     }
-    let url = git::run(&dir, &["remote", "get-url", REMOTE], None, verb).await?;
+    // the address as it is written: what a rewrite rule of the clone makes of it is not used
+    let key = format!("remote.{REMOTE}.url");
+    let urls = git::plain(&dir, &["config", "--get-all", &key]).await;
+    let Some(url) = urls.as_deref().and_then(|u| u.lines().next()) else {
+        return Err(bad_remote(text("no_remote", &[("verb", verb)])));
+    };
     let url = url.trim().to_string();
     let (repo, host, proto) = address(&url, cfg, verb)?;
-    // a rewrite rule would send git, checked above for this address, to another one
-    if git::rewrites_url(&dir, &url).await {
-        return Err(bad_remote(text("rewrites", &[("verb", verb)])));
+    let partial = r"^(remote\..*\.promisor|extensions\.partialclone)$";
+    let partial = ["config", "--get-regexp", partial];
+    if git::plain(&dir, &partial).await.is_some() {
+        let told = text("partial", &[("verb", verb), ("path", raw)]);
+        return Err(bad(told, "path", json!(raw)));
     }
     Ok(Target {
+        root,
         dir,
         repo,
         url,
@@ -157,7 +188,7 @@ fn check_name(a: &Push) -> Result<(), Value> {
 /// Git takes `branch` as a branch's name.
 async fn check_ref(dir: &Path, branch: &str) -> Result<(), Value> {
     let args = ["check-ref-format", "--branch", branch];
-    match git::run(dir, &args, None, "push").await {
+    match git::run(dir, &args, "push").await {
         Ok(_) => Ok(()),
         Err(_) => Err(bad(
             text("bad_branch", &[("branch", branch)]),
@@ -212,9 +243,15 @@ pub(crate) async fn push(id: &AgentId, kernel: &Arc<Kernel>, cfg: &Cfg, a: &Push
     };
     let refspec = format!("refs/heads/{branch}:refs/heads/{branch}");
     let args = ["push", "--no-recurse-submodules", &t.url, &refspec];
+    // the branch, and what `origin` had: git uploads nothing the forge has already
+    let steps = async |own: &Private| {
+        own.take(&t.dir, &[&format!("+{refspec}"), HAD[1]], V)
+            .await?;
+        own.keyed(&args, &t.auth(&token), V).await
+    };
     let done = async {
         check_default(&api, &t, &token, branch).await?;
-        keyed(&t, &args, &token, V).await?;
+        in_private(&t, V, steps).await?;
         Ok(json!({
             "repo": t.repo,
             "branch": branch,
@@ -242,22 +279,42 @@ pub(crate) async fn fetch(id: &AgentId, kernel: &Arc<Kernel>, cfg: &Cfg, a: &Fet
         "--no-recurse-submodules",
         "--no-auto-gc",
         &t.url,
-        "+refs/heads/*:refs/remotes/origin/*",
+        "+refs/heads/*:refs/heads/*",
     ];
-    let done = keyed(&t, &args, &token, V)
+    let steps = async |own: &Private| {
+        // what the clone has already, so that only what is new is downloaded
+        own.take(&t.dir, &HAD, V).await?;
+        own.keyed(&args, &t.auth(&token), V).await?;
+        let from = own.path().to_string_lossy();
+        let back = [
+            "-c",
+            "protocol.file.allow=always",
+            "fetch",
+            "--prune",
+            "--no-recurse-submodules",
+            "--no-auto-gc",
+            "--no-write-fetch-head",
+            from.as_ref(),
+            "+refs/heads/*:refs/remotes/origin/*",
+        ];
+        git::run(&t.dir, &back, V).await.map(|_| ())
+    };
+    let done = in_private(&t, V, steps)
         .await
         .map(|()| json!({"repo": t.repo, "path": t.dir.to_string_lossy(), "fetched": true}));
     scrubbed(done, &token)
 }
 
-/// One git command with the token in its environment, for the target's host only.
-async fn keyed(t: &Target, args: &[&str], token: &str, verb: &str) -> Result<(), Value> {
-    let auth = Auth {
-        token: token.to_string(),
-        host: t.host.clone(),
-        proto: t.proto.clone(),
-    };
-    git::run(&t.dir, args, Some(&auth), verb).await.map(|_| ())
+/// Run `steps` in a private repository of this call, gone before the reply whatever they say.
+async fn in_private(
+    t: &Target,
+    verb: &str,
+    steps: impl AsyncFnOnce(&Private) -> Result<(), Value>,
+) -> Result<(), Value> {
+    let own = Private::make(&t.root, verb).await?;
+    let done = steps(&own).await;
+    own.close().await;
+    done
 }
 
 /// The reply with the token taken out of every text in it.

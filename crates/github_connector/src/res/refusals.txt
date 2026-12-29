@@ -91,8 +91,17 @@ team_github {verb}: the clone's remote `origin` is on `{remote}`, not on `{host}
 @@ remote_no_repo
 team_github {verb}: the clone's remote `origin` does not name a repository as owner/name
 
-@@ rewrites
-team_github {verb}: the repository rewrites its remote URL (insteadOf, or a remote named by the URL), refusing to send credentials
+@@ no_remote
+team_github {verb}: the clone has no remote `origin`
+
+@@ partial
+team_github {verb}: `{path}` is of a partial clone (made with `--filter`), which does not hold every file its commits name — use a clone made without `--filter`
+
+@@ temp_inside
+team_github {verb}: the temporary folder `{temp}` is inside the folder the team works in, and the key is not used there — start the team with a TMPDIR outside of it
+
+@@ no_private
+team_github {verb}: could not make a private folder for git: {error}
 
 @@ git_not_run
 team_github {verb}: could not run git: {error}
