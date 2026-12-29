@@ -503,9 +503,15 @@ where
     let provider = provider_of(&fields);
     let model = fields.get("model").cloned().unwrap_or(Value::Null);
     // a chat under a parent of its own kind is made BY the parent (base's `subagent`): it
-    // runs as the parent runs (call form, repeat check, request settings) unless the card or
-    // its bundle names them; any other child is a plain create
+    // runs as the parent runs (repeat check, request settings, and on the parent's model its
+    // call form) unless the card or its bundle names them; any other child is a plain create
     let make = if is_chat_of_kind(kernel, &parent, &bundle) {
+        if copies_a_form_of_another_model(kernel, &parent, &fields) {
+            // null, unless its bundle names one: base picks the form by the child's model
+            let form = fantastic_ai::dialect::CALL_FORM;
+            let its = kernel.bundles.defaults(&bundle).remove(form);
+            fields.insert(form.into(), its.unwrap_or(Value::Null));
+        }
         Item::new(
             parent.clone(),
             json!({"type": "subagent", "id": child, "fields": fields}),
@@ -633,8 +639,8 @@ const CHAT_FIELDS: [&str; 5] = [
 /// completes through `provider_id` on `model`. `provider` and `model` in the create name
 /// them; absent, the asker's own (an AI asker is a chat with a `provider_id`); no
 /// `model` anywhere, the provider's default. On the asker's model it writes its calls in the
-/// asker's `call_form` and keeps its `context_window`. A caller that is no chat (the operator, a
-/// tool) names the `provider`.
+/// asker's `call_form` and keeps its `context_window`; on another it takes neither. A caller that
+/// is no chat (the operator, a tool) names the `provider`.
 fn chat_of(
     kernel: &Kernel,
     caller: &Option<AgentId>,
@@ -672,24 +678,20 @@ fn chat_of(
         json!(provider),
     );
     let model = a.model.clone().or_else(|| own("model"));
+    // the model the child runs (a record field named in the call wins) against the asker's
+    let named = a.fields.as_ref().and_then(|f| f.get("model")?.as_str());
+    let asks = own(fantastic_ai::remote_provider::PROVIDER_FIELD);
+    let same_model = runs(kernel, named.or(model.as_deref()), Some(&provider))
+        == runs(kernel, own("model").as_deref(), asks.as_deref());
     // the form the asker's model writes its calls in goes with that model, and only with it
-    if model == own("model") {
+    if same_model {
         if let Some(form) = own(fantastic_ai::dialect::CALL_FORM) {
             out.insert(fantastic_ai::dialect::CALL_FORM.into(), json!(form));
         }
     }
-    // the asker's window is its model's (a chat naming no model runs its provider's): on another
-    // model it is written null, the model's own, or a chat made under the asker copies it
-    let runs = |model: &Option<String>, provider: Option<&str>| {
-        model.clone().or_else(|| {
-            let p = kernel.resolve_target(provider?)?.record().meta;
-            Some(p.get("model")?.as_str()?.to_string())
-        })
-    };
-    let asks = own(fantastic_ai::remote_provider::PROVIDER_FIELD);
-    if out.contains_key("context_window")
-        && runs(&model, Some(&provider)) != runs(&own("model"), asks.as_deref())
-    {
+    // the asker's window is its model's: on another model it is written null, the model's own, or
+    // a chat made under the asker copies it
+    if out.contains_key("context_window") && !same_model {
         out.insert("context_window".into(), Value::Null);
     }
     if let Some(m) = model {
@@ -1163,6 +1165,40 @@ async fn create_from<F, Fut>(
             .await;
         })
         .await;
+}
+
+/// The model a chat's record runs: the one it names, else its provider's.
+fn runs(kernel: &Kernel, model: Option<&str>, provider: Option<&str>) -> Option<String> {
+    model.map(String::from).or_else(|| {
+        let p = kernel.resolve_target(provider?)?.record().meta;
+        Some(p.get("model")?.as_str()?.to_string())
+    })
+}
+
+/// Would the child take the `call_form` of a parent on another model (#519)? Base's `subagent`
+/// copies the parent's whole record under `fields`, and the form belongs to the model.
+fn copies_a_form_of_another_model(
+    kernel: &Kernel,
+    parent: &AgentId,
+    fields: &Map<String, Value>,
+) -> bool {
+    const FORM: &str = fantastic_ai::dialect::CALL_FORM;
+    let Some(p) = kernel.resolve_target(parent.as_str()) else {
+        return false;
+    };
+    let theirs = p.record().meta;
+    if !theirs.get(FORM).is_some_and(Value::is_string) || fields.contains_key(FORM) {
+        return false;
+    }
+    let model_of = |over: &Map<String, Value>| {
+        let field = |k: &str| over.get(k).or_else(|| theirs.get(k))?.as_str();
+        runs(
+            kernel,
+            field("model"),
+            field(fantastic_ai::remote_provider::PROVIDER_FIELD),
+        )
+    };
+    model_of(fields) != model_of(&Map::new())
 }
 
 /// Is `parent` an agent of the same kind as `bundle` (the same compiled bundle at the end of
