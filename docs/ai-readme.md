@@ -13,7 +13,7 @@ You are reading the text of the `fantastic_team` binary, the team's start-up. Us
 
 Run it from the directory the team lives in (`cd` there first).
 
-- The command line is fantastic's, unchanged: `--headless`, `canvas`, `run …`, `mcp` and `send` are fantastic's words, and `webui` is the team's own. `--headless` (no screen; the page's `web` host listens on its recorded or a free 127.0.0.1 port), `webui [--port N] [--host ADDR]` (serves the team page; refused with `canvas`). It runs in the directory it is started in: there is no `--dir`. `--tui`, a bare `--port`, `--instructions` and `--resend-instructions` are gone; fantastic refuses them.
+- The command line is fantastic's, unchanged: `--headless`, `canvas`, `run …`, `mcp` and `send` are fantastic's words, and `webui` is the team's own. `--headless` (no screen; the page's `web` host listens on its recorded or a free 127.0.0.1 port), `webui [--port N] [--host ADDR]` (serves the team page; refused with `canvas`). It runs in the directory it is started in: there is no `--dir`. In a folder whose team already runs, a word that would start one prints `this folder's team already runs (pid N): <page address>` and exits 0. `--tui`, a bare `--port`, `--instructions` and `--resend-instructions` are gone; fantastic refuses them.
 
 Nothing is read from a config file: the team is the agent records in `.fantastic/agents/`. Make them with `send` (`create_agent` payloads, under ids you choose; see section 3). The first run in a folder writes the team's own from its blueprint (`crates/team/blueprint.yaml`); later runs read the records alone.
 

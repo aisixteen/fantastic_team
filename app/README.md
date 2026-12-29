@@ -24,8 +24,10 @@ kernel IN ITS OWN PROCESS (the fantastic crates are linked in; there is no
   port when another program holds that one, and prints `web UI at http://127.0.0.1:8765/<page>/file/index.html?canvas=<id>`
   (the main canvas on the canvas page its web host holds, both found by bundle).
 - `--port <n>` picks another port (1-65535).
-- `--dir <path>` is the team folder (the current directory without it). A
-  folder another kernel holds is refused with the lock error.
+- `--dir <path>` is the team folder (the current directory without it). In a
+  folder whose team already runs it starts nothing: it prints `this folder's
+  team already runs (pid N): <page address>` and exits 0. When that folder names
+  no page or port, the start is refused with the lock error.
 
 Ctrl-C stops the kernel in its own order and exits 0.
 
@@ -40,6 +42,35 @@ a URL that is not plain http on loopback. Closing the window stops the kernel. T
 `app/gen/` (ignored by git). The `tauri` feature is off by
 default: the plain build and `cargo test --workspace` stay tauri-free, and
 the window spec (URL, title, size) is tested there without Tauri.
+
+## The `fantastic_team` command
+
+Two menu items install the app's programs as commands, `fantastic_team` and
+`fantastic_team_app`, or remove them: **Install the fantastic_team command** and
+**Remove the fantastic_team command**. They are in the application menu on macOS
+and in the menu **Command** on Windows and Linux. Nothing is installed before a
+person clicks. The answer is printed on the app's output; the app has no message
+window yet.
+
+| System | Install | Undo it by hand |
+|---|---|---|
+| macOS | links in `/usr/local/bin` | `sudo rm /usr/local/bin/fantastic_team /usr/local/bin/fantastic_team_app` |
+| Linux | links in `~/.local/bin`; when that folder is not on the PATH, the answer has the line to add (no shell file is edited) | `rm ~/.local/bin/fantastic_team ~/.local/bin/fantastic_team_app` |
+| Linux, from the .deb | nothing to do: the programs are in `/usr/bin` | remove the package |
+| Windows | the answer names the app's folder, to be added to your own `Path` by hand; the app does not write it yet | take the folder out of your own `Path` |
+
+- **A name that is taken** by any other file, folder or link is left alone: the
+  answer says what is there, and neither command is installed.
+- **No right to write:** the app asks for no password. The answer has the
+  `sudo ln -s ...` lines to run.
+- **Removing** deletes only links that lead to this app.
+- **A moved app:** at its start the app looks whether its links lead to a place
+  that is gone. The first item then reads **Install the fantastic_team command
+  again (the app was moved)**, and a click replaces the dead links.
+
+After that, `fantastic_team` in a folder runs the team of that folder. When it
+already runs, `webui`, `canvas`, `--headless` and `run` print its page address and
+exit 0; the bare `fantastic_team` opens the running team in the terminal.
 
 ## Package it (macOS, Windows, Linux)
 
