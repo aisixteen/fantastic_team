@@ -505,6 +505,10 @@ pub fn notice_only(raw: &str) -> bool {
     let Some(final_own) = own.last() else {
         return true;
     };
+    // a cleared chat opens with the clear's line: with notices alone beside it, it is a notice
+    if own.len() == 1 && final_own.starts_with("[cleared ") && blocks(last).len() > 1 {
+        return true;
+    }
     static R: OnceLock<Regex> = OnceLock::new();
     let arrived = re(r"^\[(\d+) message\(s\) arrived while you were working", &R);
     let Some(caps) = arrived.captures(final_own) else {
@@ -836,9 +840,9 @@ impl State {
         };
         static WHO: OnceLock<Regex> = OnceLock::new();
         static LANE: OnceLock<Regex> = OnceLock::new();
-        let who = body["system"]
-            .as_str()
-            .and_then(|s| re(r"You are `(\w+)`", &WHO).captures(s))
+        let who = blocks(&json!({"content": body["system"]}))
+            .iter()
+            .find_map(|s| re(r"You are `(\w+)`", &WHO).captures(s))
             .map(|c| c[1].to_string());
         let mut lane: Option<String> = None;
         for m in msgs.iter().filter(|m| m["role"] == "user") {
@@ -1576,6 +1580,38 @@ mod tests {
             ),
             "Check: is it done?"
         ));
+    }
+
+    /// #488: a worker whose chat was cleared stays in its lane: the team's notice that lands before
+    /// its next task is answered outside the script, and the task plays the worker's own turn.
+    #[tokio::test]
+    async fn a_cleared_agent_keeps_its_lane() {
+        let script = vec![
+            json!({"on_message": true, "text": "the lead goes on"}),
+            json!({"lane": "w1", "text": "w1 works"}),
+            json!({"lane": "w1", "on_message": true, "text": "w1 works again"}),
+        ];
+        let m = Scripted::start(script, Map::new()).await.unwrap();
+        // as the backend sends it: the system text and a message are lists of blocks
+        let body = |texts: &[&str]| {
+            let text = |t: &&str| json!({"type": "text", "text": t});
+            let content: Vec<Value> = texts.iter().map(text).collect();
+            json!({"system": [{"type": "text", "text": "# You\n\nYou are `w1x`. id=w1x"}],
+                "messages": [{"role": "user", "content": content}]})
+            .to_string()
+        };
+        let first = m
+            .play(&body(&["[from lead · msg 2]\n[lane:w1] go"]), None)
+            .await;
+        assert_eq!(first.map(|p| p.0).as_deref(), Some("w1 works"));
+        let cleared = "[cleared 7 · 9 rows] — a new thread";
+        let notice = "\n\n[from cadencer]\n[team] The team of `lead` changed.";
+        m.play(&body(&[cleared, notice]), None).await;
+        assert_eq!(m.served(), 1, "the notice takes no turn, of no lane");
+        let task = "\n\n[from lead · msg 9]\nYour next task.";
+        let next = m.play(&body(&[cleared, notice, task]), None).await;
+        assert_eq!(next.map(|p| p.0).as_deref(), Some("w1 works again"));
+        m.stop();
     }
 
     /// #488: a turn `after` another lane opens its stream at once and is not silent while it
