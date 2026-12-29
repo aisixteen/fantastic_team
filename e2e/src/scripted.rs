@@ -343,6 +343,24 @@ pub fn blocks(msg: &Value) -> Vec<String> {
         .collect()
 }
 
+/// The newest message of a request body, as text ("" for a body that does not read): what this
+/// pass answers, apart from the conversation above it.
+#[must_use]
+pub fn newest(raw: &str) -> String {
+    let last = messages(raw)
+        .and_then(|(_, msgs)| msgs.last().cloned())
+        .unwrap_or_default();
+    match &last["content"] {
+        Value::String(s) => s.clone(),
+        Value::Array(a) => a
+            .iter()
+            .filter_map(|b| b["text"].as_str())
+            .collect::<Vec<_>>()
+            .join("\n\n"),
+        _ => String::new(),
+    }
+}
+
 /// The blocks of a message that are not notices.
 #[must_use]
 pub fn own_blocks(msg: &Value) -> Vec<String> {
