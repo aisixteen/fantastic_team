@@ -1605,6 +1605,105 @@ mod tests {
         kernel.stop().await;
     }
 
+    /// The program agent call of a card, as its text has it, with WORK and NAME filled in.
+    fn program_call(card: &str, work: &str, name: &str) -> Value {
+        let line = card
+            .lines()
+            .find(|l| l.contains(r#""starter":"python_agent""#) && l.trim().starts_with("{"))
+            .expect("the card shows the call");
+        let line = line.replace("WORK", work).replace("NAME", name);
+        let call: Value = serde_json::from_str(line.trim()).expect("the call is JSON");
+        let mut args = call["arguments"].clone();
+        args.as_object_mut().unwrap().remove("routing");
+        args
+    }
+
+    /// A lead and a project lead make a program agent with its exec agent and its file agent by
+    /// the call their cards show (fantastic #1325): the two sit below the program, the exec
+    /// agent's one line is on the program, and no other agent gets a line.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_lead_makes_a_program_agent_with_its_two_agents_as_its_card_shows() {
+        let (_dir, kernel) = team().await;
+        let work = meta(&kernel, WORKER_FILES)["root"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let pl = create_as(&kernel, LEAD, "project_lead").await;
+        for (who, card, name) in [
+            (LEAD, bundles::LEAD, "prog_a"),
+            (pl.as_str(), bundles::PROJECT_LEAD, "prog_b"),
+        ] {
+            let call = program_call(card, &work, name);
+            let r = create_done(&kernel, as_caller(&kernel, who, BUNDLES, call)).await;
+            assert_eq!(r["id"], name, "{who}: {r}");
+            let (exec, files) = (format!("{name}_exec"), format!("{name}_files"));
+            for (id, parent, can) in [
+                (name, who, json!({})),
+                (&exec, name, json!({name: {"call": ["result"]}})),
+                (&files, name, json!({})),
+            ] {
+                let a = kernel.resolve_target(id).unwrap_or_else(|| panic!("{id}"));
+                assert_eq!(a.parent_id.as_ref().map(|p| p.as_str()), Some(parent));
+                assert_eq!(meta(&kernel, id)["can"], can, "{id}");
+            }
+        }
+        kernel.stop().await;
+    }
+
+    /// Each agent of `agents` is judged as a create of its own: a bundle the asker may not start,
+    /// a chat, a nested list, an entry with no id, or a line on an agent outside the call is
+    /// refused, and nothing is made.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn agents_made_with_a_program_agent_are_judged_one_by_one() {
+        let (_dir, kernel) = team().await;
+        let good = program_call(bundles::LEAD, "@work", "prog");
+        for (at, key, value, reason, says) in [
+            (
+                0,
+                "handler_module",
+                json!("web.tools"),
+                "not_allowed",
+                "web.tools",
+            ),
+            (0, "handler_module", json!("worker"), "bad_arg", "no card"),
+            (0, "agents", json!([]), "bad_arg", "no `agents`"),
+            (1, "id", Value::Null, "bad_arg", "no card"),
+            (
+                0,
+                "can",
+                json!({"memory": {"call": ["read"]}}),
+                "bad_arg",
+                "memory",
+            ),
+            (
+                0,
+                "can",
+                json!({"@root": {"call": ["*"]}}),
+                "bad_arg",
+                "@root",
+            ),
+            (
+                0,
+                "can",
+                json!({"$parent": {"call": ["*"]}}),
+                "bad_arg",
+                "$parent",
+            ),
+            (1, "can", json!({"*": {"call": ["*"]}}), "bad_arg", "`*`"),
+        ] {
+            let mut call = good.clone();
+            call["fields"]["agents"][at][key] = value.clone();
+            let r = create_done(&kernel, as_caller(&kernel, LEAD, BUNDLES, call)).await;
+            assert_eq!(r["reason"], reason, "{key} {value}: {r}");
+            let said = r["error"].as_str().unwrap_or_default();
+            assert!(said.contains(says.trim_matches('`')), "{key} {value}: {r}");
+            for id in ["prog", "prog_exec", "prog_files"] {
+                assert!(!kernel.exists(id), "{key} {value}: {id} was made");
+            }
+        }
+        kernel.stop().await;
+    }
+
     /// The cadencer the blueprint seeds under the lead (its scope the team, team #491), with its
     /// lines: a beat reaches a created project_lead through the real gate. A digest goes to
     /// an agent with an AI, so the leads here are the real AI chats, their model scripted on

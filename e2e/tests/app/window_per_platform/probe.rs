@@ -45,17 +45,64 @@ fn window_of(pid: &str) -> String {
     if MACOS {
         return mac_script(pid, "ObjC.import('CoreGraphics'); const all = ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo($.kCGWindowListOptionOnScreenOnly, 0))); const w = all.find((w) => w.kCGWindowOwnerPID === pid && w.kCGWindowLayer === 0 && w.kCGWindowBounds.Width >= 400); return w ? w.kCGWindowBounds.Width + 'x' + w.kCGWindowBounds.Height : '';");
     }
-    let out = std::process::Command::new("xdotool").args(["search", "--pid", pid, "--name", "Fantastic Team"]).output();
+    let out = std::process::Command::new("xdotool").args(["search", "--all", "--onlyvisible", "--pid", pid, "--name", "Fantastic Team"]).output();
     out.map(|o| String::from_utf8_lossy(&o.stdout).split_whitespace().next().unwrap_or("").to_string()).unwrap_or_default()
 }
 
-/// Close the window as its owner does: on Linux the window's own close (xdotool), on macOS the app's
+/// Ask window `wid` to close, as its close button does: the `WM_DELETE_WINDOW` message, sent by the
+/// system's own libX11 (the xdotool Ubuntu ships has no `windowquit`). Whether it was sent.
+#[cfg(target_os = "linux")]
+fn ask_close(wid: &str) -> bool {
+    use std::ffi::{c_char, c_int, c_long, c_ulong, c_void};
+    type Open = unsafe extern "C" fn(*const c_char) -> *mut c_void;
+    type Atom = unsafe extern "C" fn(*mut c_void, *const c_char, c_int) -> c_ulong;
+    type Send = unsafe extern "C" fn(*mut c_void, c_ulong, c_int, c_long, *mut c_long) -> c_int;
+    type Close = unsafe extern "C" fn(*mut c_void) -> c_int;
+    const CLIENT_MESSAGE: c_long = 33;
+    let Ok(window) = wid.parse::<c_long>() else { return false };
+    // SAFETY: each symbol is libX11's own with the signature its header gives, called on the
+    // display just opened; the event is the 24 longs of an XEvent, laid out as XClientMessageEvent.
+    unsafe {
+        let lib = libc::dlopen(c"libX11.so.6".as_ptr(), libc::RTLD_NOW);
+        if lib.is_null() {
+            return false;
+        }
+        let sym = [c"XOpenDisplay", c"XInternAtom", c"XSendEvent", c"XCloseDisplay"].map(|n| libc::dlsym(lib, n.as_ptr()));
+        if sym.iter().any(|s| s.is_null()) {
+            return false;
+        }
+        let open: Open = std::mem::transmute(sym[0]);
+        let atom: Atom = std::mem::transmute(sym[1]);
+        let send: Send = std::mem::transmute(sym[2]);
+        let close: Close = std::mem::transmute(sym[3]);
+        let display = open(std::ptr::null());
+        if display.is_null() {
+            return false;
+        }
+        let mut event = [0 as c_long; 24];
+        event[0] = CLIENT_MESSAGE;
+        event[4] = window;
+        event[5] = atom(display, c"WM_PROTOCOLS".as_ptr(), 0) as c_long;
+        event[6] = 32;
+        event[7] = atom(display, c"WM_DELETE_WINDOW".as_ptr(), 0) as c_long;
+        let sent = send(display, window as c_ulong, 0, 0, event.as_mut_ptr());
+        close(display);
+        sent != 0
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn ask_close(_wid: &str) -> bool {
+    false
+}
+
+/// Close the window as its owner does: on Linux the window's own close ([`ask_close`]), on macOS the app's
 /// Quit (a click on another program's window needs a right this test never asks for).
 fn close_window(pid: &str, wid: &str) {
     if MACOS {
         mac_script(pid, "ObjC.import('AppKit'); const app = $.NSRunningApplication.runningApplicationWithProcessIdentifier(pid); return app.isNil() ? '' : String(app.terminate);");
     } else {
-        let _ = std::process::Command::new("xdotool").args(["windowquit", wid]).output();
+        ask_close(wid);
     }
 }
 

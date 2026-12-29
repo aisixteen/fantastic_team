@@ -28,6 +28,12 @@ bundle {bundle} not found
 @@ field_not_set
 a record field the registry does not set itself
 
+@@ agents_want
+a list of objects, each with an `id`, a `handler_module` and its record fields: a tool agent (no card) with no `agents` of its own
+
+@@ agents_line
+a `can` there names only agents of this same call, {target} is none
+
 @@ provider_missing
 provider (the provider agent the child completes through; a chat asker's is its own)
 
