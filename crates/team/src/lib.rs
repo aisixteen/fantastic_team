@@ -36,7 +36,7 @@ use fantastic_kernel::BundleRegistry;
 pub mod worker_exec;
 
 /// This repo's bundles, added to the registry of fantastic's shell AFTER its
-/// stock set (an `fantastic_tui::Extra`): the git and github connectors. The
+/// stock set (an `fantastic_tui::Extra`): the github connector. The
 /// worker exec restriction ([`worker_exec`]) is a record, not a bundle; the bundles
 /// ([`bundles`]) are META bundles (yaml over an AI backend, no code) that the bundles
 /// registry (`agentic_resources.tools`, crates/agentic_resources) creates from; the task
@@ -48,10 +48,6 @@ pub fn register_team(reg: &mut BundleRegistry) {
     if let Err(e) = bundles::register(reg) {
         eprintln!("team: a stock bundle did not register: {e}");
     }
-    reg.register(
-        team_git_connector::HANDLER_MODULE,
-        team_git_connector::GitConnectorBundle,
-    );
     reg.register(
         team_github_connector::HANDLER_MODULE,
         team_github_connector::GithubConnectorBundle,
@@ -110,7 +106,6 @@ mod tests {
         let mut reg = BundleRegistry::new();
         register_team(&mut reg);
         let names: Vec<&str> = reg.catalog().map(|(n, _)| n).collect();
-        assert!(names.contains(&"team_git.tools"));
         assert!(names.contains(&"team_github.tools"));
         // An `fantastic_tui::Extra` is a plain fn over the registry.
         let _extra: fantastic_tui::Extra = register_team;

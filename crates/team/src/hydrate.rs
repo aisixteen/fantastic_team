@@ -177,9 +177,8 @@ mod tests {
 
     /// The blueprint's ids with their parents, in order: the lead and the provider at the top,
     /// under the root, and everything else of the team under the lead (team #491).
-    const TREE: [(&str, &str); 11] = [
+    const TREE: [(&str, &str); 10] = [
         (LEAD, DEFAULT_ROOT_ID),
-        ("git_credentials", LEAD),
         (GITHUB, LEAD),
         (BUNDLES, LEAD),
         (TASKS, LEAD),
@@ -816,9 +815,21 @@ mod tests {
         // by their ids, then everything below any id
         let by_ids = as_caller(&k, LEAD, "memory", json!({"type": "prune", "ids": theirs})).await;
         assert_eq!(by_ids["pruned"], 0, "{by_ids}");
-        let all = as_caller(&k, LEAD, "memory", json!({"type": "prune", "before_id": i64::MAX})).await;
+        let all = as_caller(
+            &k,
+            LEAD,
+            "memory",
+            json!({"type": "prune", "before_id": i64::MAX}),
+        )
+        .await;
         assert!(all["pruned"].as_u64().is_some_and(|n| n >= 1), "{all}");
-        let left = as_caller(&k, TASKS, "memory", json!({"type": "read", "kinds": ["task"]})).await;
+        let left = as_caller(
+            &k,
+            TASKS,
+            "memory",
+            json!({"type": "read", "kinds": ["task"]}),
+        )
+        .await;
         let ids: Vec<i64> = left["rows"]
             .as_array()
             .unwrap()
@@ -829,7 +840,13 @@ mod tests {
         let own = as_caller(&k, LEAD, "memory", json!({"type": "read", "ids": [mine]})).await;
         assert_eq!(own["rows"], json!([]), "its own row went: {own}");
         // the tasks agent deletes its own by the same verb
-        let gone = as_caller(&k, TASKS, "memory", json!({"type": "prune", "ids": [theirs[0]]})).await;
+        let gone = as_caller(
+            &k,
+            TASKS,
+            "memory",
+            json!({"type": "prune", "ids": [theirs[0]]}),
+        )
+        .await;
         assert_eq!(gone["pruned"], 1, "{gone}");
         // nobody else holds it: the registry cannot hand out what it does not hold
         let live = live_metas(&k);

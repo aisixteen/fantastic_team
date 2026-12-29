@@ -20,11 +20,11 @@ pub struct Directive {}
 #[serde(deny_unknown_fields)]
 pub struct Whoami {}
 
-/// Push a work branch from a worktree of the record's git agent. Returns {repo, branch, path, pushed}.
+/// Push a work branch of a clone, from its worktree, to the clone's `origin` on GitHub; never the default branch, `main` or `master`, and never a force. Returns {repo, branch, path, pushed}.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Push {
-    /// The worktree's folder, inside the git agent's workspace_root.
+    /// The worktree's folder, inside the folder the team was started on (a relative path is joined to it).
     #[schemars(length(min = 1))]
     pub path: String,
     /// The work branch to push, a short name.
@@ -32,6 +32,15 @@ pub struct Push {
     pub branch: String,
     /// Never honoured: a force push is refused.
     pub force: Option<bool>,
+}
+
+/// Fetch the clone's `origin` from GitHub: its branches become `origin/<branch>`, for the clone and each of its worktrees. Returns {repo, path, fetched}.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Fetch {
+    /// The folder of the clone or of one of its worktrees, inside the folder the team was started on (a relative path is joined to it).
+    #[schemars(length(min = 1))]
+    pub path: String,
 }
 
 /// A lane's usage record; more fields than these may stand in it.
@@ -391,6 +400,7 @@ fantastic_kernel::verbs! {
     "directive" => Directive,
     "whoami" => Whoami,
     "push" => Push,
+    "fetch" => Fetch,
     "pr_create" => PrCreate,
     "issues" => Issues,
     "issue_create" => IssueCreate,

@@ -92,13 +92,13 @@ Run these outside of it. `--rerun-changed` needs `.git`, so it runs outside too.
   async: a `send`'s ack gives the sender no pass, a report or a check-in does).
 - `forge.rs`: a fake GitHub (its API, merges, check runs) and git over smart HTTP (`git
   http-backend`), the minted installation token only; a second repo (`acme/gadgets`, no issue)
-  once a probe makes its bare repo, for a second git and github pair (team #414).
+  once a probe makes its bare repo, for a second github connector (team #414).
 - `team.rs`: the team binary as fantastic's CLI in a run folder, started on exactly the shipped
   tree (its own first-run seed), every call through the kernel's MCP channel as the `mcp` leg
   (its lines are the shipped team blueprint's `web_mcp.tools` entry). An agent's record
   is its own `reflect` over its file on disk; the list of agents is the root's id index.
 - `setup.rs`: a test's case set up by calls after the start, as a person does (`setup:` in
-  `test.yaml` names the steps): the provider and its store, key refs, a git agent, a cadencer, the lead's provider and lines, a tree a test lays out. No record file is written.
+  `test.yaml` names the steps): the provider and its store, key refs, the forge's clone, a cadencer, the lead's provider and lines, a tree a test lays out. No record file is written.
 - `cli.rs`, `scenarios.rs`, `folds.rs`: the fixture repo, the five cli scenarios defined once (the
   scripted and the real-model twins share them), the three atomic folds.
 - `remote.rs`, `ssh.rs`: the box of the ssh twins, a CLEAN Podman container reached over ssh

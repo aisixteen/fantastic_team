@@ -9,8 +9,8 @@ use std::process::Command;
 const BRANCH: &str = "team/issue-1";
 const TITLE: &str = "Add a greeting file";
 const BODY: &str = "Adds greeting.txt, checked with cat.";
-/// The turns up to the lead's word on the review: nine of its own, eight of the reviewer.
-const TO_THE_REVIEW: usize = 17;
+/// The turns up to the lead's word on the review: ten of its own, six of the reviewer.
+const TO_THE_REVIEW: usize = 16;
 
 fantastic_team_e2e::probe!("one_issue_to_draft_pr", body);
 
@@ -40,14 +40,16 @@ async fn reviewed(t: &TeamCtx, v: &mut V, wt: &Path) {
     // request k of its lane ends with the reply to its call k (request 0: the lead's message)
     let read: Vec<String> = m.raw_bodies().iter().zip(m.request_lanes()).filter(|(_, l)| l == "rev").map(|(b, _)| newest(b)).collect();
     let reply = |k: usize| read.get(k).cloned().unwrap_or_default();
-    v.check("the reviewer reads the whole diff from its file", reply(1).contains("worker_files read") && reply(1).contains("+hello from the team"), cut(&reply(1), 600));
+    let file = reply(1);
+    v.check("the reviewer reads the whole diff from its file", file.contains("worker_files read") && file.contains("+hello from the team"), cut(&file, 600));
+    v.check("the reviewer reads the worktree's status there: its branch, nothing left uncommitted", file.contains(&format!("{{\"n\":1,\"text\":\"## {BRANCH}\"}},{{\"n\":2,\"text\":\" greeting.txt | 1 +\"}}")), cut(&file, 400));
+    v.check("the reviewer reads the diff's stat against main there", file.contains("greeting.txt | 1 +"), cut(&file, 400));
     v.check("the reviewer reads a file of the worktree", reply(2).contains("worker_files read") && reply(2).contains("hello from the team"), cut(&reply(2), 400));
-    v.check("the reviewer reads the worktree's status", reply(3).contains("git status") && reply(3).contains(BRANCH) && reply(3).contains("\"clean\":true"), cut(&reply(3), 400));
-    v.check("the reviewer reads the diff's stat against main", reply(4).contains("git diff_stat") && reply(4).contains("greeting.txt"), cut(&reply(4), 400));
-    for (k, target, verb) in [(5, "worker_files", "write"), (6, "worker_exec", "run"), (7, "git", "commit")] {
+    for (k, target, verb) in [(3, "worker_files", "write"), (4, "worker_exec", "run"), (5, "github", "push")] {
         v.check(format!("the reviewer's `{verb}` on `{target}` is refused"), refused(&reply(k), target, verb), cut(&reply(k), 400));
     }
     let on_disk = std::fs::read_to_string(wt.join("greeting.txt")).unwrap_or_default();
+    v.check("the reviewer's push reached no forge", t.forge.rev(&format!("refs/heads/{BRANCH}")).is_empty(), "");
     v.check("the file on disk is unchanged", on_disk == "hello from the team\n", cut(&on_disk, 200));
     let clone = t.run_dir.join("clone");
     let log = git(&["log", "--format=%s", &format!("main..{BRANCH}")], &clone).unwrap_or_default();
@@ -83,7 +85,7 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     let played = cli::hand_over(t, "The review approves it: push the branch and open the draft pull request.", 120.0, None, None).await;
     v.check("the scripted model played every turn, none past the end", played && m.consumed(), format!("served {} of {}", m.served(), m.turn_count()));
     let seen = log_calls(&t.team().log());
-    let wanted = [("github", "issue_view"), ("git", "worktree_add"), ("worker_files", "write"), ("worker_exec", "run"), ("git", "commit"), ("github", "push"), ("github", "pr_create"), ("git", "worktree_remove")];
+    let wanted = [("github", "issue_view"), ("github", "fetch"), ("worker_exec", "run"), ("worker_files", "write"), ("worker_exec", "run"), ("worker_exec", "run"), ("github", "push"), ("github", "pr_create"), ("worker_exec", "run")];
     v.check("the rows show the calls in order", team::in_order(&seen, &wanted), format!("{:?}", &seen[seen.len().saturating_sub(40)..]));
     // the lead removed its worktree once the pull request was up; the branch stays in the clone
     let wt = work.join("wt").join("greeting");
@@ -104,7 +106,7 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     let gitreqs: Vec<_> = t.forge.requests().into_iter().filter(|r| r.path.starts_with(&format!("/{REPO}.git/"))).collect();
     v.check(
         "every git request that got through carried the minted token",
-        gitreqs.iter().any(|r| r.authorized == Some(true)) && gitreqs.iter().all(|r| r.authorized == Some(true) || !r.headers.contains_key("authorization")),
+        ["git-upload-pack", "git-receive-pack"].iter().all(|s| gitreqs.iter().any(|r| r.path.ends_with(s) && r.authorized == Some(true))) && gitreqs.iter().all(|r| r.authorized == Some(true) || !r.headers.contains_key("authorization")),
         "",
     );
     let pulls = t.forge.pulls();

@@ -9,6 +9,7 @@ LC_ALL=C
 export LC_ALL
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 T=$(mktemp -d "${TMPDIR:-/tmp}/app_scripts.XXXXXX")
+T=$(cd "$T" && pwd) # as the scripts print it: a Mac's TMPDIR ends in a slash
 trap 'rm -rf "$T"' EXIT
 PASS=0
 FAIL=0

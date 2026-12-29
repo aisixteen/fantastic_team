@@ -146,12 +146,10 @@ pub(crate) async fn fx_fields(extra: Value, fields: Value) -> Fx {
         fantastic_credential_store::HANDLER_MODULE,
         fantastic_credential_store::test_support::bundle(),
     );
-    reg.register(
-        team_git_connector::HANDLER_MODULE,
-        team_git_connector::GitConnectorBundle,
-    );
     reg.register(HANDLER_MODULE, GithubConnectorBundle);
-    let booted = bootstrap::bootstrap(reg, BootstrapOptions::in_memory()).unwrap();
+    // the team's folder: what a push or a fetch names is inside it
+    let opts = BootstrapOptions::one_shot(tmp.path().join(".fantastic"), tmp.path());
+    let booted = bootstrap::bootstrap(reg, opts).unwrap();
     let k = booted.kernel.clone();
     let mut guid = serde_json::Map::new();
     guid.insert("guid".to_string(), json!("g1"));
@@ -186,7 +184,6 @@ pub(crate) async fn fx_fields(extra: Value, fields: Value) -> Fx {
         "app": {"credentials": {"store": STORE, "ref": REF}},
         "repos": ["acme/widgets"],
         "api_url": gh.uri(),
-        "git": "git",
         "directive": "Open draft PRs only.",
         "can": {STORE: {"call": ["get"]}},
     });
@@ -445,7 +442,8 @@ pub(crate) fn basic_of(token: &str) -> String {
     )
 }
 
-fn sh_git(dir: &std::path::Path, args: &[&str]) {
+/// Run git in `dir`, assert success, return its trimmed output.
+pub(crate) fn sh_git(dir: &std::path::Path, args: &[&str]) -> String {
     let out = std::process::Command::new("git")
         .arg("-C")
         .arg(dir)
@@ -461,16 +459,12 @@ fn sh_git(dir: &std::path::Path, args: &[&str]) {
         "git {args:?}: {}",
         String::from_utf8_lossy(&out.stderr)
     );
+    String::from_utf8_lossy(&out.stdout).trim().to_string()
 }
 
-async fn git_call(f: &Fx, payload: Value) -> Value {
-    fantastic_kernel::test_support::send_settled(&f.k, vec![Item::new("git", payload)])
-        .await
-        .remove(0)
-        .result
-}
-
-/// A git agent over a fresh clone, with worktree `w` on `work/gh` holding one commit.
+/// A fresh clone `repo` whose `origin` is `remote`, with worktree `ws/w` on `work/gh` holding
+/// one commit. The mock GitHub says the repo's default branch is `main`, unless a test's own
+/// mock says another.
 pub(crate) async fn setup(f: &Fx, remote: &str) {
     let tmp = f.tmp.path();
     let seed = tmp.join("seed");
@@ -489,37 +483,22 @@ pub(crate) async fn setup(f: &Fx, remote: &str) {
     assert!(ok.success());
     let ws = tmp.join("ws");
     std::fs::create_dir_all(&ws).unwrap();
-    let made = fantastic_kernel::test_support::send_settled(
-        &f.k,
-        vec![Item::new(
-            "kernel",
-            json!({
-                "type": "create_agent",
-                "parent_id": bootstrap::DEFAULT_ROOT_ID,
-                "id": "git",
-                "handler_module": team_git_connector::HANDLER_MODULE,
-                "repo_dir": repo.to_string_lossy().into_owned(),
-                "workspace_root": ws.to_string_lossy().into_owned(),
-                "remote": remote,
-                "default_branch": "main",
-                "author_name": "Team Bot",
-                "author_email": "bot@team.test"
-            }),
-        )],
-    )
-    .await
-    .remove(0)
-    .result;
-    assert_eq!(made["id"], "git", "{made}");
-    let wt = git_call(
-        f,
-        json!({"type": "worktree_add", "path": "w", "branch": "work/gh", "base": "origin/main"}),
-    )
-    .await;
-    assert!(wt.get("error").is_none(), "{wt}");
-    std::fs::write(ws.join("w").join("new.txt"), "x").unwrap();
-    let c = git_call(f, json!({"type": "commit", "path": "w", "message": "add"})).await;
-    assert!(c.get("error").is_none(), "{c}");
+    let w = ws.join("w");
+    let add = ["worktree", "add", "--no-track", "-b", "work/gh"];
+    sh_git(
+        &repo,
+        &[&add[..], &[w.to_str().unwrap(), "origin/main"]].concat(),
+    );
+    std::fs::write(w.join("new.txt"), "x").unwrap();
+    sh_git(&w, &["add", "-A"]);
+    sh_git(&w, &["commit", "-m", "add"]);
+    sh_git(&repo, &["remote", "set-url", "origin", remote]);
+    Mock::given(method("GET"))
+        .and(path("/repos/acme/widgets"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"default_branch": "main"})))
+        .with_priority(9)
+        .mount(&f.gh)
+        .await;
 }
 
 /// A git forge that answers every request 401, so git asks for credentials.
@@ -725,7 +704,7 @@ async fn push_sends_the_minted_token_to_git_only() {
     let forge = forge().await;
     setup(&f, &format!("{}/acme/widgets.git", forge.uri())).await;
     let r = f
-        .call(json!({"type": "push", "path": "w", "branch": "work/gh"}))
+        .call(json!({"type": "push", "path": "ws/w", "branch": "work/gh"}))
         .await;
     assert!(r.get("error").is_some(), "{r}");
     let want = basic_of(&token());
@@ -744,14 +723,14 @@ async fn push_keeps_the_git_rules() {
     let f = fx(json!({})).await;
     setup(&f, "https://example.test/acme/widgets.git").await;
     let main = f
-        .call(json!({"type": "push", "path": "w", "branch": "main"}))
+        .call(json!({"type": "push", "path": "ws/w", "branch": "main"}))
         .await;
     assert!(
         main["error"].as_str().unwrap().contains("protected branch"),
         "{main}"
     );
     let force = f
-        .call(json!({"type": "push", "path": "w", "branch": "work/gh", "force": true}))
+        .call(json!({"type": "push", "path": "ws/w", "branch": "work/gh", "force": true}))
         .await;
     assert!(
         force["error"]
@@ -767,7 +746,7 @@ async fn push_keeps_the_git_rules() {
         out["error"]
             .as_str()
             .unwrap()
-            .contains("outside the workspace root"),
+            .contains("outside the folder the team was started on"),
         "{out}"
     );
     assert!(f.gh.received_requests().await.unwrap().is_empty());
@@ -780,17 +759,22 @@ async fn push_refuses_a_remote_off_the_allowlist_or_off_github() {
     let f = fx(json!({})).await;
     setup(&f, &format!("{}/evil/other.git", forge.uri())).await;
     let repo = f
-        .call(json!({"type": "push", "path": "w", "branch": "work/gh"}))
+        .call(json!({"type": "push", "path": "ws/w", "branch": "work/gh"}))
         .await;
     assert!(
         repo["error"].as_str().unwrap().contains("`evil/other`"),
         "{repo}"
     );
+    let fetched = f.call(json!({"type": "fetch", "path": "repo"})).await;
+    assert!(
+        fetched["error"].as_str().unwrap().contains("`evil/other`"),
+        "{fetched}"
+    );
     // Remote on another host than the API's.
     let g = fx(json!({"api_url": "https://api.github.com"})).await;
     setup(&g, &format!("{}/acme/widgets.git", forge.uri())).await;
     let host = g
-        .call(json!({"type": "push", "path": "w", "branch": "work/gh"}))
+        .call(json!({"type": "push", "path": "ws/w", "branch": "work/gh"}))
         .await;
     assert!(
         host["error"]
@@ -802,8 +786,16 @@ async fn push_refuses_a_remote_off_the_allowlist_or_off_github() {
     // A non-https remote.
     let h = fx(json!({})).await;
     setup(&h, "git@github.com:acme/widgets.git").await;
+    let fetched = g.call(json!({"type": "fetch", "path": "repo"})).await;
+    assert!(
+        fetched["error"]
+            .as_str()
+            .unwrap()
+            .contains("not on `github.com`"),
+        "{fetched}"
+    );
     let ssh = h
-        .call(json!({"type": "push", "path": "w", "branch": "work/gh"}))
+        .call(json!({"type": "push", "path": "ws/w", "branch": "work/gh"}))
         .await;
     assert!(
         ssh["error"]
@@ -811,37 +803,6 @@ async fn push_refuses_a_remote_off_the_allowlist_or_off_github() {
             .unwrap()
             .contains("must be an https URL"),
         "{ssh}"
-    );
-    // No git agent, and a git field naming a non-git agent.
-    let none = fx(json!({"git": null})).await;
-    let r = none
-        .call(json!({"type": "push", "path": "w", "branch": "work/gh"}))
-        .await;
-    assert!(
-        r["error"]
-            .as_str()
-            .unwrap()
-            .contains("no `git` on the record"),
-        "{r}"
-    );
-    assert!(
-        r["error"]
-            .as_str()
-            .unwrap()
-            .contains("set `git: <id of a git agent>`"),
-        "{r}"
-    );
-    assert!(r["git"].is_null() && r.get("git").is_some(), "{r}");
-    let creds = fx(json!({"git": "creds"})).await;
-    let r = creds
-        .call(json!({"type": "push", "path": "w", "branch": "work/gh"}))
-        .await;
-    assert!(
-        r["error"]
-            .as_str()
-            .unwrap()
-            .contains("is not a git connector agent"),
-        "{r}"
     );
 }
 
@@ -2151,34 +2112,6 @@ async fn a_list_of_more_than_one_page_is_read_whole() {
             "issues": 1, "comments": 101, "newest": "the newest", "events": "ready",
             "checks": "failure", "reviews": "changes_requested", "comment answered": 2,
         })
-    );
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn push_refuses_a_remote_git_would_rewrite_before_a_token_is_made() {
-    let f = fx(json!({})).await;
-    mock_app(&f.gh).await;
-    let (forge, other) = (forge().await, forge().await);
-    setup(&f, &format!("{}/acme/widgets.git", forge.uri())).await;
-    sh_git(
-        &f.tmp.path().join("repo"),
-        &[
-            "config",
-            &format!("url.{}/.pushInsteadOf", other.uri()),
-            &format!("{}/", forge.uri()),
-        ],
-    );
-    let r = f
-        .call(json!({"type": "push", "path": "w", "branch": "work/gh"}))
-        .await;
-    assert!(
-        other.received_requests().await.unwrap().is_empty(),
-        "the push went to the other address: {r}"
-    );
-    assert!(r["error"].as_str().unwrap().contains("insteadOf"), "{r}");
-    assert!(
-        f.gh.received_requests().await.unwrap().is_empty(),
-        "a token was made"
     );
 }
 

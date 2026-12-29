@@ -1,14 +1,14 @@
 //! A TEST'S CASE, SET UP BY CALLS: every test starts on exactly the shipped team (its first run's
 //! own seed in an empty folder) and makes what it needs beyond it the way a person does, through
 //! the coding CLI's leg (`mcp`) and its lines (the team blueprint's `web_mcp.tools` entry): the shipped
-//! provider's fields and its key store, key refs, a git agent, a cadencer, the lead's model and
+//! provider's fields and its key store, key refs, the forge's clone, a cadencer, the lead's model and
 //! lines, the connector's forge, the worker's sandbox; and what the lead makes itself (a tree),
 //! by its scripted turns. `setup:` in a test's `test.yaml` names the steps, in
 //! order; no record file is written.
 
 use crate::cli::{self, EXEC, LEAD};
 use crate::ctx::TeamCtx;
-use crate::ssh::{AUTHOR, GIT, GIT_ENV, GIT_REF, GIT_STORE};
+use crate::ssh::GIT_ENV;
 use crate::team;
 use crate::Result;
 use serde_json::{json, Map, Value};
@@ -37,7 +37,7 @@ const STEPS: [&str; 15] = [
     "cadencer",
     "git_credentials",
     "github_app",
-    "github_git",
+    "forge_clone",
     "github_personal",
     "team_forge",
     "lead_single",
@@ -68,7 +68,7 @@ pub async fn run(t: &mut TeamCtx, key: &str) -> Result<()> {
             "cadencer" => cadencer(t).await?,
             "git_credentials" => git_credentials(t).await?,
             "github_app" => github_app(t).await?,
-            "github_git" => github_git(t).await?,
+            "forge_clone" => forge_clone(t)?,
             "github_personal" => github_personal(t).await?,
             "team_forge" => team_forge(t).await?,
             "lead_single" | "lead_create" | "lead_create_ssh" | "lead_create_gpu_ssh" => {
@@ -138,27 +138,15 @@ async fn cadencer(t: &mut TeamCtx) -> Result<()> {
     Ok(())
 }
 
-/// The shipped git key store filled (its ref: the forge's host, the token by env), and the git
-/// agent here in the lead's tree, its `credentials` naming the store, with no line on it: the
-/// lead gives it that line (`update_agent`), from its own written one.
+/// The connector's key store filled with the git server's token (its ref: the forge's host, the
+/// token by env); the connector for the run's repo the lead makes itself.
 async fn git_credentials(t: &mut TeamCtx) -> Result<()> {
     add_refs(
         t,
-        GIT_STORE,
-        obj(json!({GIT_REF: {"host": var(t, "forge_host"), "env": {"api_key": GIT_ENV}}})),
+        GITHUB_KEYS,
+        obj(json!({GITHUB_REF: {"host": var(t, "forge_host"), "env": {"token": GIT_ENV}}})),
     )
-    .await?;
-    let run = var(t, "run_dir");
-    team::create(
-        t.team(),
-        json!({"id": GIT, "parent_id": LEAD, "handler_module": "team_git.tools",
-               "repo_dir": format!("{run}/repo"), "workspace_root": format!("{run}/wt"),
-               "remote": "origin", "default_branch": "main",
-               "credentials": {"store": GIT_STORE, "ref": GIT_REF},
-               "author_name": AUTHOR.0, "author_email": AUTHOR.1}),
-    )
-    .await?;
-    Ok(())
+    .await
 }
 
 /// The connector's App key, on its own store, for the fake forge.
@@ -171,22 +159,17 @@ async fn github_app(t: &mut TeamCtx) -> Result<()> {
     .await
 }
 
-/// The git agent on the fake forge's clone, in the lead's tree (the lead reaches it by
-/// position; the connector's push reads its record).
-async fn github_git(t: &mut TeamCtx) -> Result<()> {
-    let work = t.work.display().to_string();
-    team::create(
-        t.team(),
-        json!({"id": "git", "parent_id": LEAD, "handler_module": "team_git.tools",
-               "repo_dir": format!("{}/clone", var(t, "run_dir")), "workspace_root": format!("{work}/work/wt"),
-               "remote": format!("{}/acme/widgets.git", var(t, "forge_url")), "default_branch": "main",
-               "author_name": "Team Bot", "author_email": "team-bot@example.invalid"}),
-    )
-    .await?;
+/// The person's clone as the lead's card wants it: its `origin` the forge's address, and each
+/// worktree able to carry its own commit author.
+fn forge_clone(t: &TeamCtx) -> Result<()> {
+    let clone = std::path::Path::new(&var(t, "run_dir")).join("clone");
+    let url = format!("{}/{}.git", var(t, "forge_url"), crate::forge::REPO);
+    cli::git_ok(&clone, &["remote", "set-url", "origin", &url])?;
+    cli::git_ok(&clone, &["config", "extensions.worktreeConfig", "true"])?;
     Ok(())
 }
 
-/// The connector on the fake forge (its repo, its git agent), its key a personal token.
+/// The connector on the fake forge (its repo), its key a personal token.
 async fn github_personal(t: &mut TeamCtx) -> Result<()> {
     add_refs(
         t,
@@ -197,21 +180,21 @@ async fn github_personal(t: &mut TeamCtx) -> Result<()> {
     forge_connector(t).await
 }
 
-/// The connector pointed at the fake forge: its API, its repo, the git agent it pushes with.
+/// The connector pointed at the fake forge: its API, its repo.
 async fn forge_connector(t: &TeamCtx) -> Result<()> {
     team::update(
         t.team(),
         "github",
-        obj(json!({"api_url": var(t, "forge_url"), "repos": ["acme/widgets"], "git": "git"})),
+        obj(json!({"api_url": var(t, "forge_url"), "repos": ["acme/widgets"]})),
     )
     .await?;
     Ok(())
 }
 
-/// The fake forge with an App key, the git agent (in the lead's tree), the connector on them.
+/// The fake forge with an App key, its clone, the connector on them.
 async fn team_forge(t: &mut TeamCtx) -> Result<()> {
     github_app(t).await?;
-    github_git(t).await?;
+    forge_clone(t)?;
     forge_connector(t).await?;
     lead_chat(t).await?;
     Ok(())
@@ -236,7 +219,7 @@ pub fn lead_fields(model: &str) -> Map<String, Value> {
 }
 
 /// A lead that verifies on the forge: it reads pull requests and issues only, through a
-/// connector told to read only (no git agent).
+/// connector told to read only (no clone).
 async fn verify_lead(t: &mut TeamCtx) -> Result<()> {
     team::update(
         t.team(),
@@ -257,7 +240,7 @@ async fn verify_lead(t: &mut TeamCtx) -> Result<()> {
     Ok(())
 }
 
-/// The forge's connector with its git agent, and a lead holding the connector's `merge`.
+/// The forge's connector, and a lead holding the connector's `merge`.
 async fn merge_lead(t: &mut TeamCtx) -> Result<()> {
     forge_connector(t).await?;
     lead_chat(t).await?;

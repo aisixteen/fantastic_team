@@ -25,6 +25,8 @@ Granted (per `crates/github_connector/src/readme.md:13`): contents write, pull r
 
 No call in the inventory uses a PUT, a merge endpoint, a ref-delete or a force-ref update.
 
+Since the reviewed commit the git connector is gone (team #500): its push path is in the GitHub connector (`git.rs`, `paths.rs` and `push.rs` of `crates/github_connector`), which also has the verb `fetch`. The git that holds the key runs in a private bare repository made for the call in the system's temporary folder, never in the clone: a clone's config, hooks and alternates are files a worker can write, and they can name a program or a proxy. The citations of `git.rs` below name the file as it was.
+
 Since the reviewed commit the connector has the verb `merge`, and the main lead holds it: it merges an open pull request that targets the default branch, names the state of its checks and reads no review. An approval is required by GitHub's branch protection only.
 
 ## Threat model
@@ -40,7 +42,7 @@ Actors:
 Trust boundaries:
 - credential store to connector (the key is read here);
 - connector to worker (the worker has no credential);
-- worker shell to git connector (push is checked here);
+- worker shell to GitHub connector (push and fetch are checked here);
 - connector to GitHub API (a token is sent only to the host that minted it, `push.rs:94`).
 
 ## Claims verified

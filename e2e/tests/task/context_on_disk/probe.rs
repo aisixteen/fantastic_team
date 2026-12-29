@@ -82,12 +82,12 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
         team::in_order(&seen, &wanted),
         format!("{:?}", &seen[seen.len().saturating_sub(40)..]),
     );
-    // no repository: the lead and its workers call no agent on a git or github connector and
+    // no repository: the lead and its workers call no agent on a github connector and
     // make none (the log names each call's caller: `[n] <agent> call <verb> by <caller>`)
     let after = cli::ids(team).await;
     let connectors: Vec<&String> = after
         .iter()
-        .filter(|(_, h)| h.as_str() == "team_git.tools" || h.as_str() == "team_github.tools")
+        .filter(|(_, h)| h.as_str() == "team_github.tools")
         .map(|(id, _)| id)
         .collect();
     let log = team.log();
@@ -110,7 +110,7 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
         })
         .collect();
     v.check(
-        "the lead and its workers called no git or github connector and made no `create_agent`",
+        "the lead and its workers called no github connector and made no `create_agent`",
         theirs
             .iter()
             .any(|(to, verb, who)| (*to, *verb, *who) == ("tasks", "add", LEAD))

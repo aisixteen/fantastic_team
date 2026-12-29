@@ -23,7 +23,6 @@ team-task-registry = { path = "../task_registry" }
 fantastic-exec-bridge.workspace = true
 fantastic-web.workspace = true
 fantastic-web-ws.workspace = true
-team-git-connector = { path = "../git_connector" }
 team-github-connector = { path = "../github_connector" }
 team-agent-view = { path = "../agent_view" }
 tokio.workspace = true

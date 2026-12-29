@@ -2148,7 +2148,6 @@ dependencies = [
  "serde_yaml",
  "team-agent-view",
  "team-agentic-resources",
- "team-git-connector",
  "team-github-connector",
  "team-task-registry",
  "tempfile",
@@ -7025,24 +7024,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "team-git-connector"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "base64 0.22.1",
- "fantastic-ai",
- "fantastic-bundle",
- "fantastic-credential-store",
- "fantastic-kernel",
- "fantastic-ram-store",
- "schemars 0.8.22",
- "serde",
- "serde_json",
- "tempfile",
- "tokio",
-]
-
-[[package]]
 name = "team-github-connector"
 version = "0.1.0"
 dependencies = [
@@ -7062,7 +7043,6 @@ dependencies = [
  "serde_json",
  "sha2",
  "team-agent-view",
- "team-git-connector",
  "tempfile",
  "tokio",
  "wiremock",

@@ -15,7 +15,7 @@ task `done` with its `report` and answers the person.
 
 Asserts: every scripted turn played, none past the end; the rows show `add`, `create`, the
 worker's `write` and `run`, `status`, `report` and `delete_agent` in order; the lead and its workers
-called no agent on `team_git.tools` or `team_github.tools` and made no `create_agent` (the log
+called no agent on `team_github.tools` and made no `create_agent` (the log
 names each call's caller), and no connector exists that the shipped tree did not have; both files hold what their workers wrote; `tasks`
 shows the task `done` with the person's line as `source`, its report and the lead in its
 history, and both parts under it, done, each reported for its worker; the lead was asked the

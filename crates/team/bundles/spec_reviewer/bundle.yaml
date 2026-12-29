@@ -24,7 +24,7 @@ record:
 
     ## What you receive
 
-    The task `TASK` you review for, its SPEC section (the issue text), the worktree to review (its PATH) and the file that holds its whole diff (FILE), all in the message that starts you. Read FILE, and the worktree's files where the diff points at them, through `worker_files` (`read`, the path relative to the work folder). Every write is refused. If the message names no FILE, ask your parent for it: a change you cannot see is not reviewed.
+    The task `TASK` you review for, its SPEC section (the issue text), the worktree to review (its PATH) and the file that holds its whole diff, under the worktree's status and the list of changed files (FILE), all in the message that starts you. Read FILE, and the worktree's files where the diff points at them, through `worker_files` (`read`, the path relative to the work folder). Every write is refused. If the message names no FILE, ask your parent for it: a change you cannot see is not reviewed. A file the status names as changed or untracked is not in the diff: report it as work left uncommitted.
 
     ## What you do
 
