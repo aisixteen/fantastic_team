@@ -71,3 +71,54 @@ test("the credentials line says what the auth read says, never a value (team#351
   assert.match(await shown({ mode: "personal" }), /credentialsa personal token \(the value is never shown\)/);
   assert.match(await shown({}), /credentials-/);
 });
+
+/** The element of the drawn view that carries the part `name` (`data-part`). */
+function part(v, name) {
+  const find = (n) => (n.dataset?.part === name ? n : (n.childNodes ?? []).map(find).find(Boolean));
+  const el = find(v.document.getElementById("pg"));
+  assert.ok(el, `the view draws ${name}`);
+  return el;
+}
+
+test("an event while a lookup field is typed in waits until the field is left", async () => {
+  const v = run();
+  await v.settle();
+  const field = part(v, "field.repo");
+  field.focus();
+  const before = v.sends.length;
+  await v.publish(ME, { type: "call_served", verb: "issues", target: "acme/widgets", result: "ok" });
+  assert.deepEqual(verbsSince(v, before, ME), [], "not redrawn under the cursor");
+  assert.equal(part(v, "field.repo"), field, "the field typed in is still the one drawn");
+  field.blur();
+  v.document.getElementById("pg").dispatch("focusout");
+  await v.settle();
+  assert.deepEqual(verbsSince(v, before, ME), ["reflect"], "read once the field is left");
+});
+
+test("a redraw keeps what was typed in the lookup and the answer it got", async () => {
+  calls = [];
+  const v = run();
+  await v.settle();
+  const type = (name, text) => {
+    const field = part(v, name);
+    field.value = text;
+    field.dispatch("input");
+    return field;
+  };
+  const repo = type("field.repo", "acme/widgets");
+  type("field.number", "7");
+  const before = v.sends.length;
+  part(v, "button.look_up").dispatch("click");
+  await v.settle();
+  assert.deepEqual(JSON.parse(JSON.stringify(v.since(before).map((s) => s.p))), [{ type: "pr_status", repo: "acme/widgets", number: 7 }]);
+  const text = () => v.document.getElementById("pg").textContent;
+  assert.match(text(), /stateopen/);
+  // the call it just served redraws the view
+  calls = [{ verb: "pr_status", target: "acme/widgets#7", result: "ok" }];
+  await v.publish(ME, { type: "call_served", verb: "pr_status", target: "acme/widgets#7", result: "ok" });
+  assert.match(text(), /pr_statusacme\/widgets#7ok/);
+  assert.notEqual(part(v, "field.repo"), repo, "the fields are drawn anew");
+  assert.equal(part(v, "field.repo").value, "acme/widgets");
+  assert.equal(part(v, "field.number").value, "7");
+  assert.match(text(), /stateopen/);
+});
