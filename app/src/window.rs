@@ -1,7 +1,9 @@
 //! The desktop window (#37): which URL it opens, with what title and size.
+//! And its menu's two items (#548): install the `fantastic_team` command, or remove it.
 //! The spec is pure and always compiled; the Tauri wiring sits behind the
 //! off-by-default `tauri` feature. No logic in the wiring.
 
+use crate::command::Place;
 use crate::validate_loopback;
 
 /// The window title (`app.windows[0].title` in `app/tauri.conf.json`).
@@ -32,6 +34,38 @@ pub fn window_spec(url: &str) -> Result<WindowSpec, String> {
         height: HEIGHT,
         url: url.to_string(),
     })
+}
+
+/// The id of the menu item that installs the command.
+pub const INSTALL: &str = "install_command";
+/// The id of the menu item that removes it.
+pub const REMOVE: &str = "remove_command";
+/// The text of [`REMOVE`].
+pub const REMOVE_TEXT: &str = "Remove the fantastic_team command";
+
+/// The text of [`INSTALL`]; `moved`: the installed command leads to a place the app has left.
+pub fn install_text(moved: bool) -> &'static str {
+    if moved {
+        "Install the fantastic_team command again (the app was moved)"
+    } else {
+        "Install the fantastic_team command"
+    }
+}
+
+/// What a click on the menu item `id` answers, done at `place`; `None` for any other item.
+pub fn clicked(id: &str, place: impl FnOnce() -> Result<Place, String>) -> Option<String> {
+    let act = match id {
+        INSTALL => Place::install,
+        REMOVE => Place::remove,
+        _ => return None,
+    };
+    Some(place().map_or_else(|e| e, |p| act(&p).to_string()))
+}
+
+/// Does the installed command lead to a place the app has left?
+#[cfg(feature = "tauri")]
+fn moved() -> bool {
+    crate::command::here().is_ok_and(|p| p.moved())
 }
 
 /// The error when a Linux session has neither an X11 nor a Wayland display
@@ -71,6 +105,33 @@ pub fn termination() -> Result<impl std::future::Future<Output = ()> + Send + 's
     })
 }
 
+/// The menu, and its [`INSTALL`] item, whose text changes. macOS: the system's usual menus, with
+/// the two items in the application menu under About; the other systems: one small menu.
+#[cfg(feature = "tauri")]
+fn menu(
+    app: &tauri::AppHandle,
+) -> tauri::Result<(
+    tauri::menu::Menu<tauri::Wry>,
+    tauri::menu::MenuItem<tauri::Wry>,
+)> {
+    use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
+
+    let install = MenuItem::with_id(app, INSTALL, install_text(moved()), true, None::<&str>)?;
+    let remove = MenuItem::with_id(app, REMOVE, REMOVE_TEXT, true, None::<&str>)?;
+    if !cfg!(target_os = "macos") {
+        let small = Submenu::with_items(app, "Command", true, &[&install, &remove])?;
+        return Ok((Menu::with_items(app, &[&small])?, install));
+    }
+    let menu = Menu::default(app)?;
+    let items = menu.items()?;
+    if let Some(application) = items.first().and_then(|i| i.as_submenu()) {
+        // About and its separator come first
+        let line = PredefinedMenuItem::separator(app)?;
+        application.insert_items(&[&install, &remove, &line], 2)?;
+    }
+    Ok((menu, install))
+}
+
 /// Open the window on the main thread and block until the app exits; then
 /// call `on_exit`. The packaged config already declares the `main` window,
 /// so it is pointed at the spec's URL; without one, it is built here.
@@ -93,7 +154,24 @@ pub fn run_window_with(
         .url
         .parse()
         .map_err(|e| format!("window url {}: {e}", spec.url))?;
+    let item = std::sync::Arc::new(std::sync::OnceLock::new());
+    let shown = item.clone();
     let app = tauri::Builder::default()
+        .menu(move |app| {
+            let (menu, install) = menu(app)?;
+            let _ = item.set(install);
+            Ok(menu)
+        })
+        .on_menu_event(move |_, event| {
+            let Some(answer) = clicked(event.id().as_ref(), crate::command::here) else {
+                return;
+            };
+            // On the app's output until it can show the system's message window (#548).
+            println!("fantastic-team-app: {answer}");
+            if let Some(install) = shown.get() {
+                let _ = install.set_text(install_text(moved()));
+            }
+        })
         .setup(move |app| {
             if let Some(w) = app.get_webview_window(spec.label) {
                 w.set_title(&spec.title)?;
@@ -147,6 +225,34 @@ mod tests {
         } else {
             assert!(display_error(None, None).is_none());
         }
+    }
+
+    #[test]
+    fn a_click_does_the_items_own_action_and_no_other() {
+        use std::cell::Cell;
+        let asked = Cell::new(0);
+        let click = |id: &str, place: Result<Place, String>| {
+            clicked(id, || {
+                asked.set(asked.get() + 1);
+                place
+            })
+        };
+        let package = || Ok(Place::Package("/usr/bin".into()));
+        let install = click(INSTALL, package()).unwrap();
+        assert!(install.contains("already installed"), "{install}");
+        let remove = click(REMOVE, package()).unwrap();
+        assert!(remove.contains("when the package is removed"), "{remove}");
+        assert_eq!(click(INSTALL, Err("no home".into())).unwrap(), "no home");
+        assert_eq!(asked.get(), 3);
+        // the system's own items reach the same listener
+        assert_eq!(click("quit", package()), None);
+        assert_eq!(asked.get(), 3, "another item looks at nothing");
+    }
+
+    #[test]
+    fn the_install_item_says_when_the_app_was_moved() {
+        assert_eq!(install_text(false), "Install the fantastic_team command");
+        assert!(install_text(true).contains("again"));
     }
 
     #[test]
