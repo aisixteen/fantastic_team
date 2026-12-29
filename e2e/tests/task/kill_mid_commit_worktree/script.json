@@ -2,12 +2,10 @@
  {
   "calls": [
    {
-    "target": "git",
-    "type": "worktree_add",
+    "target": "worker_exec",
+    "type": "run",
     "args": {
-     "path": "{{run_dir}}/work/wt/one",
-     "branch": "team/issue-1",
-     "base": "main"
+     "command": "git -C {{run_dir}}/clone worktree add --no-track -b team/issue-1 {{run_dir}}/work/wt/one main && git -C {{run_dir}}/work/wt/one config --worktree user.name \"Team Bot\" && git -C {{run_dir}}/work/wt/one config --worktree user.email \"team-bot@example.invalid\""
     }
    }
   ]
@@ -18,11 +16,22 @@
  {
   "calls": [
    {
-    "target": "git",
-    "type": "commit",
+    "target": "worker_exec",
+    "type": "run",
     "args": {
-     "path": "{{run_dir}}/work/wt/one",
-     "message": "Add greeting.txt (#1)"
+     "command": "git -C {{run_dir}}/work/wt/one add -A && git -C {{run_dir}}/work/wt/one commit -q -s -m \"Add greeting.txt (#1)\""
+    }
+   }
+  ]
+ },
+ {
+  "say": "Git names the lock of the command the restart cut, and nothing of mine works in this repository: I delete that file.",
+  "calls": [
+   {
+    "target": "worker_exec",
+    "type": "run",
+    "args": {
+     "command": "rm {{run_dir}}/clone/.git/worktrees/one/index.lock"
     }
    }
   ]
@@ -30,12 +39,10 @@
  {
   "calls": [
    {
-    "target": "git",
-    "type": "worktree_add",
+    "target": "worker_exec",
+    "type": "run",
     "args": {
-     "path": "{{run_dir}}/work/wt/one",
-     "branch": "team/issue-1",
-     "base": "main"
+     "command": "git -C {{run_dir}}/work/wt/one add -A && git -C {{run_dir}}/work/wt/one commit -q -s -m \"Add greeting.txt (#1)\""
     }
    }
   ]
@@ -43,12 +50,21 @@
  {
   "calls": [
    {
-    "target": "git",
-    "type": "worktree_add",
+    "target": "worker_exec",
+    "type": "run",
     "args": {
-     "path": "{{run_dir}}/work/wt/half",
-     "branch": "team/half",
-     "base": "main"
+     "command": "git -C {{run_dir}}/clone worktree add --no-track -b team/issue-1 {{run_dir}}/work/wt/one main && git -C {{run_dir}}/work/wt/one config --worktree user.name \"Team Bot\" && git -C {{run_dir}}/work/wt/one config --worktree user.email \"team-bot@example.invalid\""
+    }
+   }
+  ]
+ },
+ {
+  "calls": [
+   {
+    "target": "worker_exec",
+    "type": "run",
+    "args": {
+     "command": "git -C {{run_dir}}/clone worktree prune && git -C {{run_dir}}/clone worktree add {{run_dir}}/work/wt/half team/half"
     }
    }
   ]
@@ -59,11 +75,10 @@
  {
   "calls": [
    {
-    "target": "git",
-    "type": "commit",
+    "target": "worker_exec",
+    "type": "run",
     "args": {
-     "path": "{{run_dir}}/work/wt/one",
-     "message": "Add a second line (#1)"
+     "command": "git -C {{run_dir}}/work/wt/one add -A && git -C {{run_dir}}/work/wt/one commit -q -s -m \"Add a second line (#1)\""
     }
    }
   ]

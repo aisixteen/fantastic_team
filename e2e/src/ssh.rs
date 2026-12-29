@@ -24,9 +24,10 @@ use std::path::PathBuf;
 
 /// The box's clone (`~/repo`).
 pub const REPO: &str = "repo";
-pub const GIT: &str = "git";
-pub const GIT_STORE: &str = "git_credentials";
-pub const GIT_REF: &str = "git/forge";
+/// The github connector the lead makes for the run's repo (`git_credentials`).
+pub const GIT: &str = "github_widgets";
+pub const GIT_STORE: &str = crate::setup::GITHUB_KEYS;
+pub const GIT_REF: &str = crate::setup::GITHUB_REF;
 pub const GIT_ENV: &str = "E2E_GIT_TOKEN";
 pub const BRANCH: &str = "work/muler";
 pub const REVOKED: &str = "work/revoked";
@@ -58,6 +59,22 @@ pub fn auth_header(t: &TeamCtx) -> String {
 pub fn gitconfig(url: &str, header: &str) -> String {
     let base: String = url.rsplitn(3, '/').last().unwrap_or(url).to_string();
     format!("[http \"{base}/\"]\n\textraHeader = {header}\n")
+}
+
+/// The requests outside the repo's git endpoint that carried a credential, each once.
+#[must_use]
+pub fn asked_with_token(t: &TeamCtx) -> Vec<String> {
+    let git = format!("/{}.git/", crate::forge::REPO);
+    let mut asked: Vec<String> = t
+        .forge
+        .requests()
+        .iter()
+        .filter(|r| !r.path.starts_with(&git) && !r.header("authorization").is_empty())
+        .map(|r| format!("{} {}", r.method, r.path))
+        .collect();
+    asked.sort();
+    asked.dedup();
+    asked
 }
 
 /// The bare repo of the test's git server.
@@ -291,8 +308,13 @@ impl BoxRun {
         if landed {
             v.check(
                 format!("{label}both sides' commits landed on the git server"),
-                !local.is_empty() && !remote_c.is_empty() && !local.iter().any(|c| remote_c.contains(c)),
-                format!("local {local:?} box {remote_c:?} server {:?}", log.lines().take(5).collect::<Vec<_>>()),
+                !local.is_empty()
+                    && !remote_c.is_empty()
+                    && !local.iter().any(|c| remote_c.contains(c)),
+                format!(
+                    "local {local:?} box {remote_c:?} server {:?}",
+                    log.lines().take(5).collect::<Vec<_>>()
+                ),
             );
         }
         let jobs = t.team().result(EXEC, json!({"type": "status"})).await["jobs"]

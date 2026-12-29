@@ -1,6 +1,6 @@
 id: git_credentials
 group: gpu_cli_ssh
-title: '`cli_ssh/git_credentials` on a real model: the box never holds the git server''s token; the git connector here reads it from this host''s store, the box''s commit comes back over ssh; the grants told in plain words'
+title: '`cli_ssh/git_credentials` on a real model: the box never holds the git server''s token; the github connector here reads it from this host''s store, the box''s commit comes back over ssh; the grants told in plain words'
 runner: probe.rs
 runtimes: [rust]
 costs: gpu

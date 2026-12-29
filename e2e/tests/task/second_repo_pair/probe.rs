@@ -1,18 +1,17 @@
-//! A second repo gets its own git and github pair, made by the lead (team #414).
+//! A second repo gets its own github connector, made by the lead (team #414).
 //!
-//! The team starts with the first repo's pair (`git` and `github` on acme/widgets). The person
-//! has put a clone of a second repo, acme/gadgets, in the team's work folder. The scripted lead
-//! makes the folder for its worktrees with a command of the worker's exec (team #499), then
-//! makes that repo's pair under itself with `create_agent` (the lines the github connector needs
-//! set inside the create call), opens a worktree on the new git connector, starts a worker that
-//! commits there, then pushes and opens the draft pull request through the new github connector.
+//! The team starts with the first repo's connector (`github` on acme/widgets). The person has put
+//! a clone of a second repo, acme/gadgets, in the team's work folder. The scripted lead makes that
+//! repo's connector under itself with `create_agent` (the line it needs set inside the create
+//! call), fetches through it, opens a worktree with plain git, starts a worker that commits there,
+//! then pushes and opens the draft pull request through the new connector.
 
 use fantastic_team_e2e::prelude::*;
 use std::path::Path;
 
 const BRANCH: &str = "team/gadgets-1";
 const TITLE: &str = "Add notes";
-const BODY: &str = "Adds NOTES.md, made by a worker on the acme/gadgets pair.";
+const BODY: &str = "Adds NOTES.md, made by a worker on acme/gadgets.";
 const WORKER: &str = "w_gadgets";
 
 fantastic_team_e2e::probe!("second_repo_pair", body);
@@ -28,12 +27,12 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     let first = t.forge.bare();
     let first_main = git(&["rev-parse", "main"], &first);
     cli::boot(t).await?;
-    // the person's part: the second repo on the forge and its clone in the team's work folder.
-    // The folder for its worktrees is the lead's to make (the git connector refuses a
-    // `workspace_root` that does not exist)
+    // the person's part: the second repo on the forge and its clone in the team's work folder
     let second = forge::make_bare(&t.forge.root, forge::SECOND_REPO)?;
     let clone = work.join(forge::SECOND_NAME);
     forge::seed_clone(&second, &clone)?;
+    let url = format!("{}/{}.git", t.forge.url(), forge::SECOND_REPO);
+    cli::git_ok(&clone, &["remote", "set-url", "origin", &url])?;
     let second_main = git(&["rev-parse", "main"], &second);
     let played = cli::hand_over(
         t,
@@ -54,14 +53,14 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     let wanted = [
         ("worker_exec", "run"),
         ("kernel_state", "create_agent"),
-        ("kernel_state", "create_agent"),
-        ("git_gadgets", "worktree_add"),
+        ("github_gadgets", "fetch"),
+        ("worker_exec", "run"),
         ("bundles", "create"),
         ("worker_files", "write"),
         ("worker_exec", "run"),
         ("github_gadgets", "push"),
         ("github_gadgets", "pr_create"),
-        ("git_gadgets", "worktree_remove"),
+        ("worker_exec", "run"),
         ("kernel_state", "delete_agent"),
     ];
     v.check(
@@ -70,40 +69,30 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
         format!("{:?}", &seen[seen.len().saturating_sub(40)..]),
     );
     v.check(
-        "the lead made the folder for the second repo's worktrees",
+        "the second repo's worktrees went to a folder of its own",
         work.join("wt").join(forge::SECOND_NAME).is_dir(),
         "",
     );
-    // the new pair, under the lead, beside the first repo's pair
+    // the new connector, under the lead, beside the first repo's
     let tree = cli::tree(team).await;
     let parent = |id: &str| tree.get(id).map(|(_, p)| p.clone()).unwrap_or_default();
     v.check(
-        "both connectors of the new pair sit under the lead",
-        parent("git_gadgets") == "lead" && parent("github_gadgets") == "lead",
+        "the new connector sits under the lead",
+        parent("github_gadgets") == "lead",
         format!("{:?}", tree.keys().collect::<Vec<_>>()),
     );
     let agents = team.agents().await;
     let rec = |id: &str| agents.get(id).cloned().unwrap_or_default();
-    let g = rec("git_gadgets");
-    v.check(
-        "the new git connector holds the second repo's clone",
-        g["handler_module"] == "team_git.tools"
-            && g["repo_dir"] == clone.display().to_string()
-            && g["remote"] == format!("{}/{}.git", t.forge.url(), forge::SECOND_REPO),
-        g.to_string(),
-    );
     let gh = rec("github_gadgets");
     v.check(
-        "the new github connector names the second repo only and pushes through the new git connector",
-        gh["handler_module"] == "team_github.tools"
-            && gh["repos"] == json!([forge::SECOND_REPO])
-            && gh["git"] == "git_gadgets",
+        "the new github connector names the second repo only",
+        gh["handler_module"] == "team_github.tools" && gh["repos"] == json!([forge::SECOND_REPO]),
         gh.to_string(),
     );
     let gh1 = rec("github");
     v.check(
-        "the first repo's pair is unchanged",
-        gh1["repos"] == json!([forge::REPO]) && gh1["git"] == "git",
+        "the first repo's connector is unchanged",
+        gh1["repos"] == json!([forge::REPO]),
         gh1.to_string(),
     );
     v.check(
@@ -132,7 +121,7 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     );
     let author = git(&["log", "-1", "--format=%an %s", BRANCH], &clone).unwrap_or_default();
     v.check(
-        "the worker's plain git commit carries the author on the lead's git connector",
+        "the worker's plain git commit carries the author the lead gave the worktree",
         author == "Team Bot Add NOTES.md (acme/gadgets#1)",
         &author,
     );
@@ -162,10 +151,13 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
         .collect();
     v.check(
         "every git request to the second repo that got through carried the minted token",
-        gitreqs.iter().any(|r| r.authorized == Some(true))
-            && gitreqs
+        ["git-upload-pack", "git-receive-pack"].iter().all(|s| {
+            gitreqs
                 .iter()
-                .all(|r| r.authorized == Some(true) || !r.headers.contains_key("authorization")),
+                .any(|r| r.path.ends_with(s) && r.authorized == Some(true))
+        }) && gitreqs
+            .iter()
+            .all(|r| r.authorized == Some(true) || !r.headers.contains_key("authorization")),
         "",
     );
     v.check(

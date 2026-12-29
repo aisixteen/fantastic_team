@@ -10,7 +10,7 @@ use fantastic_kernel::{AgentId, Kernel};
 use reqwest::Method;
 use serde_json::{json, Value};
 
-use team_git_connector::git::scrub_all;
+use crate::git::scrub_all;
 
 use crate::api::Api;
 use crate::verbs::{self, Call};
@@ -48,6 +48,7 @@ fn verb_of(call: &Call) -> &'static str {
         Call::Directive(_) => "directive",
         Call::Whoami(_) => "whoami",
         Call::Push(_) => "push",
+        Call::Fetch(_) => "fetch",
         Call::PrCreate(_) => "pr_create",
         Call::Issues(_) => "issues",
         Call::IssueCreate(_) => "issue_create",
@@ -74,7 +75,6 @@ async fn route(call: Call, id: &AgentId, kernel: &Arc<Kernel>, cfg: &Cfg) -> Val
                 "sentence": MAN,
                 "repos": cfg.repos,
                 "api_url": cfg.api_url,
-                "git": cfg.git,
                 "directive": cfg.directive,
                 "recent_calls": crate::callog::recent(&id.to_string(), &cfg.api_url),
                 "rate": crate::callog::rate(&cfg.api_url),
@@ -91,6 +91,7 @@ async fn route(call: Call, id: &AgentId, kernel: &Arc<Kernel>, cfg: &Cfg) -> Val
         Call::Directive(_) => json!({"directive": cfg.directive}),
         Call::Whoami(_) => whoami(cfg).await,
         Call::Push(a) => push::push(id, kernel, cfg, &a).await,
+        Call::Fetch(a) => push::fetch(id, kernel, cfg, &a).await,
         Call::PrCreate(a) => pr_create(id, kernel, cfg, &a).await,
         Call::Merge(a) => merge(id, kernel, cfg, &a).await,
         Call::Issues(a) => issues(id, kernel, cfg, &a).await,

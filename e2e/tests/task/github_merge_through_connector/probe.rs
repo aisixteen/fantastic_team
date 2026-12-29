@@ -13,18 +13,19 @@ fantastic_team_e2e::probe!("github_merge_through_connector", body);
 async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     let keys = t.fake_keys()?;
     cli::start(t, Start { env: vec![("E2E_APP_ID".into(), keys.app_id.clone()), ("E2E_APP_PEM".into(), keys.pem.clone())], ..Start::default() }).await?;
-    std::fs::create_dir_all(t.work.join("work").join("wt"))?;
+    let clone = t.run_dir.join("clone");
     for (name, branch) in BRANCHES {
         let wt = t.run_dir.join("work").join("wt").join(name);
         let team = t.team();
-        let a = team.send("git", json!({"type": "worktree_add", "path": wt, "branch": branch, "base": "main"})).await;
+        let (made, _, _) = cli::git(&clone, &["worktree", "add", "-q", "-b", branch, &wt.display().to_string(), "main"]);
         let _ = std::fs::write(wt.join(format!("{name}.txt")), format!("{name}\n"));
-        let b = team.send("git", json!({"type": "commit", "path": wt, "message": format!("Add {name}.txt")})).await;
+        let (added, _, _) = cli::git(&wt, &["add", "-A"]);
+        let (committed, _, _) = cli::git(&wt, &["commit", "-q", "-m", &format!("Add {name}.txt")]);
         let c = team.send("github", json!({"type": "push", "branch": branch, "path": wt})).await;
         v.check(
             format!("{name}: the branch was made, committed and pushed"),
-            [&a, &b, &c].iter().all(|x| x["status"] == "completed") && !t.forge.rev(&format!("refs/heads/{branch}")).is_empty(),
-            cut(&json!([a, b, c]).to_string(), 300),
+            made && added && committed && c["status"] == "completed" && !t.forge.rev(&format!("refs/heads/{branch}")).is_empty(),
+            cut(&c.to_string(), 300),
         );
     }
     t.forge.set_checks("team/issue-2", vec![("lint", "completed", Some("success")), ("tests", "completed", Some("failure"))]);

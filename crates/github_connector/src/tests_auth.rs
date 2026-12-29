@@ -124,7 +124,7 @@ async fn personal_push_sends_the_token_to_git_only() {
     let forge = forge().await;
     setup(&f, &format!("{}/acme/widgets.git", forge.uri())).await;
     let r = f
-        .call(json!({"type": "push", "path": "w", "branch": "work/gh"}))
+        .call(json!({"type": "push", "path": "ws/w", "branch": "work/gh"}))
         .await;
     assert!(r.get("error").is_some(), "{r}");
     let want = basic_of(&pat());
@@ -224,7 +224,8 @@ async fn no_credential_means_local_only_for_every_verb() {
                "field": "F", "value": "V"}),
         json!({"type": "read_file", "repo": "acme/widgets", "path": "a.txt"}),
         json!({"type": "whoami"}),
-        json!({"type": "push", "path": "w", "branch": "work/gh"}),
+        json!({"type": "push", "path": "ws/w", "branch": "work/gh"}),
+        json!({"type": "fetch", "path": "repo"}),
     ];
     for c in calls {
         let r = f.call(c.clone()).await;

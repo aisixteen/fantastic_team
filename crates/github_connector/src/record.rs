@@ -22,9 +22,6 @@ pub struct Record {
     /// The GitHub API root (GitHub Enterprise: https://<host>/api/v3).
     #[serde(default = "api_url")]
     pub api_url: String,
-    /// The id of a git connector agent (team_git.tools) whose worktrees push uses.
-    #[schemars(length(min = 1), regex(pattern = r"\S"))]
-    pub git: Option<String>,
     /// What the lead and workers may do with this connector, and how — returned by the directive verb.
     #[schemars(length(min = 1), regex(pattern = r"\S"))]
     pub directive: String,

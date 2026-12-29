@@ -693,32 +693,8 @@ mod tests {
                 "{f} is the person's: {shipped_prov}"
             );
         }
-        // and the git key store empty beneath the lead, which holds the line on it it hands out
-        assert_eq!(
-            shipped_lead["can"]["git_credentials"],
-            json!({"call": ["get"]})
-        );
         // the root: no agent creates by position
         assert_eq!(shipped["root"]["position_creates"], json!(false));
-        // and writes a git agent's `can`, its key store's line among them, by its create line
-        // (on the root: the lead sits at the top, base#1270)
-        assert!(
-            shipped_lead["can"]["@root"]["create"]["what"]
-                .get("team_git.tools")
-                .is_some(),
-            "{shipped_lead}"
-        );
-        let shipped_git = entry_mut(&mut shipped["agents"], "git_credentials")
-            .unwrap()
-            .clone();
-        assert_eq!(
-            shipped_git["handler_module"], "credential_store.tools",
-            "{shipped_git}"
-        );
-        assert!(
-            shipped_git.get("refs").is_none(),
-            "its refs are the person's: {shipped_git}"
-        );
         assert_eq!(lead["can"]["bundles"], json!({"call": LEAD_BUNDLES_VERBS}));
         assert_eq!(lead["can"]["files"], json!({"update": LEAD_FILES_FIELDS}));
         let creates = |m: &Value| {
@@ -726,10 +702,10 @@ mod tests {
                 .as_object()
                 .is_some_and(|c| c.values().any(|l| l.get("create").is_some()))
         };
-        // the lead's one create line names the git and github connectors only: no AI agent
+        // the lead's one create line names the github connector only: no AI agent
         assert_eq!(
             lead["can"][ROOT_ID]["create"]["what"],
-            json!({"team_git.tools": {"*": "*"}, "team_github.tools": {"*": "*"}}),
+            json!({"team_github.tools": {"*": "*"}}),
             "{lead:?}"
         );
         assert!(
@@ -1038,13 +1014,12 @@ mod tests {
         let mut want = vec![sub.clone(), w1.clone(), pl.clone(), w2.clone()];
         want.sort();
         assert_eq!(running(&kernel).await, want);
-        // each holds its `lead` line beside its create line, so it makes a spec_reviewer (#441)
+        // each makes a spec_reviewer (#441), which reads files and holds no line on the lead's tree
         for asker in [&sub, &pl] {
             let r = create_as(&kernel, asker, "spec_reviewer").await;
-            assert_eq!(
-                meta(&kernel, &r)["can"][LEAD],
-                json!({"call": ["status", "diff_stat"]})
-            );
+            let can = &meta(&kernel, &r)["can"];
+            assert_eq!(can[WORKER_FILES], json!({"call": ["read"]}));
+            assert!(can.get(LEAD).is_none(), "{can}");
         }
         kernel.stop().await;
     }
@@ -1295,111 +1270,85 @@ mod tests {
         kernel.stop().await;
     }
 
+    /// Git by the test itself, as a person's shell runs it.
+    fn git(at: &Path, args: &[&str]) {
+        let out = std::process::Command::new("git")
+            .current_dir(at)
+            .args(["-c", "user.name=t", "-c", "user.email=t@t.test"])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "git {args:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+
+    /// `line` as the lead runs it: the `command` of a `run` on `worker_exec`.
+    async fn lead_runs(kernel: &Arc<Kernel>, line: &str) -> Value {
+        let call = json!({"type": "run", "command": line});
+        as_caller(kernel, LEAD, WORKER_EXEC, call).await
+    }
+
+    fn lead_card() -> String {
+        bundles::parse_card(bundles::LEAD, "lead")
+            .unwrap()
+            .directive
+    }
+
+    /// The command of the card's `text` that starts with `head`, its names in capitals filled
+    /// in by `names`, in their order.
+    fn command(text: &str, head: &str, names: &[(&str, &str)]) -> String {
+        let at = text
+            .find(&format!("`{head}"))
+            .unwrap_or_else(|| panic!("the card shows no `{head}`"));
+        let shown = text[at + 1..].split('`').next().unwrap().to_string();
+        names
+            .iter()
+            .fold(shown, |line, (name, value)| line.replace(name, value))
+    }
+
     /// team#441: a spec_reviewer the lead creates holds read-only lines on the worktree it is
-    /// given: it reads a file there (`worker_files`) and the worktree's status and diff (the
-    /// git agent in the lead's tree), and is refused every write (a file, a commit, a command).
+    /// given: it reads a file there and the file the lead wrote, as its card says, with the
+    /// worktree's status and its whole diff (`worker_files`); it is refused every write (a file,
+    /// a commit, a command).
     #[tokio::test(flavor = "multi_thread")]
     async fn a_spec_reviewer_reads_its_worktree_and_is_refused_a_write() {
         let (dir, kernel) = team().await;
-        let git = |at: &Path, args: &[&str]| {
-            let out = std::process::Command::new("git")
-                .current_dir(at)
-                .args(["-c", "user.name=t", "-c", "user.email=t@t.test"])
-                .args(args)
-                .output()
-                .unwrap();
-            assert!(
-                out.status.success(),
-                "git {args:?}: {}",
-                String::from_utf8_lossy(&out.stderr)
-            );
-        };
-        let repo = dir.path().join("repo");
+        let work = crate::worker_exec::work_dir(dir.path());
+        let repo = work.join("repo");
         std::fs::create_dir_all(&repo).unwrap();
         git(&repo, &["init", "-b", "main"]);
         std::fs::write(repo.join("README"), "one\n").unwrap();
         git(&repo, &["add", "-A"]);
         git(&repo, &["commit", "-m", "init"]);
-        // the worktrees sit in the work folder, as the git agent's workspace_root
-        let ws = crate::worker_exec::work_dir(dir.path()).join("wt");
-        std::fs::create_dir_all(&ws).unwrap();
-        let made = ask(
-            &kernel,
-            ROOT_ID,
-            json!({"type": "create_agent", "id": "git", "parent_id": LEAD,
-            "handler_module": "team_git.tools", "repo_dir": repo.to_string_lossy(),
-            "workspace_root": ws.to_string_lossy(), "remote": "origin", "default_branch": "main",
-            "author_name": "Team Bot", "author_email": "bot@team.test"}),
-        )
-        .await;
-        assert_eq!(made["id"], "git", "{made}");
-        let wt = as_caller(
-            &kernel,
-            LEAD,
-            "git",
-            json!({"type": "worktree_add", "path": "t1", "branch": "team/t1", "base": "main"}),
-        )
-        .await;
-        assert!(wt.get("error").is_none(), "{wt}");
-        // the finished work, committed on its branch, and its whole diff written by the lead
-        std::fs::write(ws.join("t1/README"), "uno\n").unwrap();
-        for (target, p) in [
-            (
-                "git",
-                json!({"type": "commit", "path": "t1", "message": "work"}),
-            ),
-            (
-                WORKER_EXEC,
-                json!({"type": "run", "command": "sh",
-                "args": ["-c", "git -C wt/t1 diff main...HEAD > wt/t1.diff"]}),
-            ),
-        ] {
-            let r = as_caller(&kernel, LEAD, target, p).await;
-            assert!(r.get("error").is_none(), "{target}: {r}");
-        }
-        std::fs::write(ws.join("t1/README"), "one\ntwo\n").unwrap();
+        let t1 = work.join("wt/t1");
+        git(
+            &repo,
+            &["worktree", "add", "-b", "team/t1", t1.to_str().unwrap()],
+        );
+        // the finished work, committed on its branch, and a file left uncommitted
+        std::fs::write(t1.join("README"), "uno\n").unwrap();
+        git(&t1, &["commit", "-am", "work"]);
+        std::fs::write(t1.join("LEFT"), "x\n").unwrap();
+        let card = lead_card();
+        let names = [("PATH", "wt/t1"), ("BASE", "main"), ("FILE", "wt/t1.diff")];
+        let r = lead_runs(&kernel, &command(&card, "(git -C PATH status", &names)).await;
+        assert_eq!(r["exit_code"], 0, "{r}");
         let rev = create_as(&kernel, LEAD, "spec_reviewer").await;
-        let patch = as_caller(
-            &kernel,
-            &rev,
-            WORKER_FILES,
-            json!({"type": "read", "path": "wt/t1.diff"}),
-        )
-        .await
-        .to_string();
+        let read = |path: &'static str| {
+            let call = json!({"type": "read", "path": path});
+            as_caller(&kernel, &rev, WORKER_FILES, call)
+        };
+        let patch = read("wt/t1.diff").await.to_string();
+        for want in ["## team/t1", "?? LEFT", "README | 2 +-", "-one", "+uno"] {
+            assert!(patch.contains(want), "{rev} reads `{want}`: {patch}");
+        }
+        let file = read("wt/t1/README").await;
         assert!(
-            patch.contains("-one") && patch.contains("+uno"),
-            "{rev} reads what was removed and added: {patch}"
-        );
-        let read = as_caller(
-            &kernel,
-            &rev,
-            WORKER_FILES,
-            json!({"type": "read", "path": "wt/t1/README"}),
-        )
-        .await;
-        assert!(
-            read.to_string().contains("two"),
-            "{rev} reads a file: {read}"
-        );
-        let st = as_caller(
-            &kernel,
-            &rev,
-            "git",
-            json!({"type": "status", "path": "t1"}),
-        )
-        .await;
-        assert_eq!(st["clean"], false, "{rev} reads the status: {st}");
-        let diff = as_caller(
-            &kernel,
-            &rev,
-            "git",
-            json!({"type": "diff_stat", "path": "t1"}),
-        )
-        .await;
-        assert!(
-            diff["stat"].to_string().contains("README"),
-            "{rev} reads the diff: {diff}"
+            file.to_string().contains("uno"),
+            "{rev} reads a file: {file}"
         );
         for (target, p) in [
             (
@@ -1407,187 +1356,194 @@ mod tests {
                 json!({"type": "write", "path": "wt/t1/README", "bytes": "x"}),
             ),
             (
-                "git",
-                json!({"type": "commit", "path": "t1", "message": "x"}),
+                WORKER_EXEC,
+                json!({"type": "run", "command": "git -C wt/t1 commit --allow-empty -m x"}),
             ),
             (
                 WORKER_EXEC,
                 json!({"type": "run", "command": "sh", "args": ["-c", "echo x > wt/t1/README"]}),
             ),
+            (
+                GITHUB,
+                json!({"type": "push", "path": "work/wt/t1", "branch": "team/t1"}),
+            ),
         ] {
             let r = as_caller(&kernel, &rev, target, p.clone()).await;
-            assert!(r.get("error").is_some(), "{rev} is refused {p}: {r}");
+            assert!(
+                r["error"].as_str().is_some_and(|e| e.contains(&rev)),
+                "{rev} is refused {p}: {r}"
+            );
         }
-        assert_eq!(
-            std::fs::read_to_string(ws.join("t1/README")).unwrap(),
-            "one\ntwo\n"
-        );
+        assert_eq!(std::fs::read_to_string(t1.join("README")).unwrap(), "uno\n");
         kernel.stop().await;
     }
 
-    /// team#414: one git and github pair per repo, made by the lead itself with its create
-    /// line (as the lead card says): a second repo is a second pair, each git agent on its own
-    /// clone, each github agent pushing through its own git agent.
+    /// team#414: one github connector per repo, made by the lead itself with its create line and
+    /// the one call its card shows: a second repo is a second connector, and neither pushes or
+    /// fetches for the other's clone.
     #[tokio::test(flavor = "multi_thread")]
-    async fn the_lead_makes_one_git_and_github_pair_per_repo() {
+    async fn the_lead_makes_one_github_connector_per_repo() {
         let (dir, kernel) = team().await;
-        let git = |at: &Path, args: &[&str]| {
-            let out = std::process::Command::new("git")
-                .current_dir(at)
-                .args(["-c", "user.name=t", "-c", "user.email=t@t.test"])
-                .args(args)
-                .output()
-                .unwrap();
-            assert!(
-                out.status.success(),
-                "git {args:?}: {}",
-                String::from_utf8_lossy(&out.stderr)
-            );
-        };
         let work = crate::worker_exec::work_dir(dir.path());
+        let card = lead_card();
+        let shown = card
+            .lines()
+            .find(|l| l.contains("\"create_agent\"") && l.contains("team_github.tools"))
+            .expect("the card shows the create");
         for name in ["alpha", "beta"] {
             let clone = work.join(name);
             std::fs::create_dir_all(&clone).unwrap();
             git(&clone, &["init", "-b", "main"]);
-            std::fs::write(clone.join("README"), format!("{name}\n")).unwrap();
-            git(&clone, &["add", "-A"]);
-            git(&clone, &["commit", "-m", "init"]);
-            let wt = work.join("wt").join(name);
-            std::fs::create_dir_all(&wt).unwrap();
-            let made = as_caller(
-                &kernel,
-                LEAD,
-                ROOT_ID,
-                json!({"type": "create_agent", "parent_id": LEAD,
-                "id": format!("git_{name}"), "handler_module": "team_git.tools",
-                "repo_dir": clone.to_string_lossy(), "workspace_root": wt.to_string_lossy(),
-                "remote": "origin", "default_branch": "main"}),
-            )
-            .await;
-            assert_eq!(made["id"], format!("git_{name}"), "{made}");
-            let made = as_caller(
-                &kernel,
-                LEAD,
-                ROOT_ID,
-                json!({"type": "create_agent", "parent_id": LEAD,
-                "id": format!("github_{name}"), "handler_module": "team_github.tools",
-                "repos": [format!("owner/{name}")], "git": format!("git_{name}"),
-                "app": {"credentials": {"store": "github_credentials", "ref": "github"}},
-                "directive": "Push a work branch and open a draft pull request."}),
-            )
-            .await;
+            git(&clone, &["commit", "--allow-empty", "-m", "init"]);
+            let url = format!("https://github.com/owner/{name}.git");
+            git(&clone, &["remote", "add", "origin", &url]);
+            let line = shown
+                .replace("OWNER/NAME", &format!("owner/{name}"))
+                .replace("NAME", name)
+                .replace("YOU", LEAD);
+            let mut call: Value = serde_json::from_str(line.trim()).unwrap();
+            let mut call = call["arguments"].take();
+            call.as_object_mut().unwrap().remove("routing");
+            let made = as_caller(&kernel, LEAD, ROOT_ID, call).await;
             assert_eq!(made["id"], format!("github_{name}"), "{made}");
             // the key store sits in the lead's tree (team #491): the lead reaches it by
-            // position, so it hands the connector it made the line on its key
-            let given = as_caller(
-                &kernel,
-                LEAD,
-                ROOT_ID,
-                json!({"type": "update_agent",
-                "id": format!("github_{name}"), "can": {"github_credentials": {"call": ["get"]}}}),
-            )
-            .await;
-            assert!(given.get("error").is_none(), "{given}");
-        }
-        for name in ["alpha", "beta"] {
-            let wt = as_caller(
-                &kernel,
-                LEAD,
-                &format!("git_{name}"),
-                json!({"type": "worktree_add", "path": "t1", "branch": "team/t1", "base": "main"}),
-            )
-            .await;
-            assert!(wt.get("error").is_none(), "{name}: {wt}");
-            let readme =
-                std::fs::read_to_string(work.join("wt").join(name).join("t1/README")).unwrap();
+            // position, so it hands the connector it makes the line on its key
             assert_eq!(
-                readme,
-                format!("{name}\n"),
-                "each git agent works on its own repo"
+                meta(&kernel, &format!("github_{name}"))["can"]["github_credentials"],
+                json!({"call": ["get"]})
             );
-            let gh = as_caller(
-                &kernel,
-                LEAD,
-                &format!("github_{name}"),
-                json!({"type": "reflect"}),
-            )
-            .await;
+        }
+        for (name, other) in [("alpha", "beta"), ("beta", "alpha")] {
+            let id = format!("github_{name}");
+            let gh = as_caller(&kernel, LEAD, &id, json!({"type": "reflect"})).await;
             assert_eq!(gh["repos"], json!([format!("owner/{name}")]), "{gh}");
-            assert_eq!(gh["git"], format!("git_{name}"), "{gh}");
+            let path = work.join(other).to_string_lossy().into_owned();
+            for call in [
+                json!({"type": "push", "path": path, "branch": "team/t1"}),
+                json!({"type": "fetch", "path": path}),
+            ] {
+                let r = as_caller(&kernel, LEAD, &id, call).await;
+                assert_eq!(r["repo"], format!("owner/{other}"), "{r}");
+                assert_eq!(r["reason"], "bad_arg", "{r}");
+            }
         }
         kernel.stop().await;
     }
 
     /// The lead opens a task's worktree with the calls its card names, in their order, after the
     /// remote moved on: the branch starts from the remote's newest commit, not from where the
-    /// clone was made.
+    /// clone was made, and a commit made there carries the author, which the clone's own folder
+    /// does not get.
     #[tokio::test(flavor = "multi_thread")]
     async fn a_worktree_opened_as_the_lead_card_says_starts_from_the_remotes_newest_commit() {
         let (dir, kernel) = team().await;
-        let git = |at: &Path, args: &[&str]| {
-            let out = std::process::Command::new("git")
-                .current_dir(at)
-                .args(["-c", "user.name=t", "-c", "user.email=t@t.test"])
-                .args(args)
-                .output()
-                .unwrap();
-            assert!(
-                out.status.success(),
-                "git {args:?}: {}",
-                String::from_utf8_lossy(&out.stderr)
-            );
-        };
         let work = crate::worker_exec::work_dir(dir.path());
+        std::fs::create_dir_all(&work).unwrap();
         let origin = dir.path().join("origin");
-        for d in [&origin, &work.join("wt")] {
-            std::fs::create_dir_all(d).unwrap();
-        }
+        std::fs::create_dir_all(&origin).unwrap();
         git(&origin, &["init", "-b", "main"]);
         git(&origin, &["commit", "--allow-empty", "-m", "init"]);
         git(&work, &["clone", &origin.to_string_lossy(), "alpha"]);
         std::fs::write(origin.join("MERGED"), "later\n").unwrap();
         git(&origin, &["add", "-A"]);
         git(&origin, &["commit", "-m", "a merged pull request"]);
-        let made = as_caller(
-            &kernel,
-            LEAD,
-            ROOT_ID,
-            json!({"type": "create_agent", "parent_id": LEAD, "id": "git_alpha",
-            "handler_module": "team_git.tools",
-            "repo_dir": work.join("alpha").to_string_lossy(),
-            "workspace_root": work.join("wt").to_string_lossy(),
-            "remote": "origin", "default_branch": "main"}),
-        )
-        .await;
-        assert_eq!(made["id"], "git_alpha", "{made}");
-        let card = bundles::parse_card(bundles::LEAD, "lead")
-            .unwrap()
-            .directive;
+        git(&origin, &["update-server-info"]);
+        // a forge that serves the repository as plain files
+        let forge = wiremock::MockServer::start().await;
+        let files = origin.join(".git");
+        wiremock::Mock::given(wiremock::matchers::method("GET"))
+            .respond_with(move |q: &wiremock::Request| {
+                let path = q.url.path().trim_start_matches("/owner/alpha.git/");
+                match std::fs::read(files.join(path)) {
+                    Ok(b) => wiremock::ResponseTemplate::new(200)
+                        .set_body_raw(b, "application/octet-stream"),
+                    Err(_) => wiremock::ResponseTemplate::new(404),
+                }
+            })
+            .mount(&forge)
+            .await;
+        let url = format!("{}/owner/alpha.git", forge.uri());
+        git(&work.join("alpha"), &["remote", "set-url", "origin", &url]);
+        for p in [
+            json!({"type": "update_agent", "id": GITHUB, "api_url": forge.uri(),
+                "repos": ["owner/alpha"]}),
+            json!({"type": "update_agent", "id": "github_credentials", "backend": "file",
+                "file": dir.path().join("keys.yaml").to_string_lossy(),
+                "refs": {"github": {"host": forge.uri()}}}),
+        ] {
+            let r = ask(&kernel, ROOT_ID, p).await;
+            assert!(r.get("error").is_none(), "{r}");
+        }
+        let set = json!({"type": "set", "ref": "github", "fields": {"token": "t1"}});
+        let r = ask(&kernel, "github_credentials", set).await;
+        assert_eq!(r["stored"], true, "{r}");
+
+        let card = lead_card();
         let open = card
             .lines()
             .find(|l| l.contains("**Open.**"))
             .expect("the card says how a worktree is opened");
-        let after = |head: &str| -> Vec<&str> {
-            open.split(head)
-                .skip(1)
-                .filter_map(|s| s.split('`').next())
-                .collect()
-        };
-        let base = after("`base` `")[0].replace("MAIN", "main");
-        for verb in after("the verb `") {
-            let mut call = json!({"type": verb});
-            if verb == "worktree_add" {
-                call["path"] = json!("t1");
-                call["branch"] = json!("team/t1");
-                call["base"] = json!(base);
-            }
-            let r = as_caller(&kernel, LEAD, "git_alpha", call).await;
-            assert!(r.get("error").is_none(), "{verb}: {r}");
-        }
+        let root = work.to_string_lossy();
+        let names = [
+            ("PATH", "WORK/wt/NAME/TASK"),
+            ("BRANCH", "team/TASK"),
+            ("WORK", &*root),
+            ("NAME", "alpha"),
+            ("TASK", "t1"),
+            ("MAIN", "main"),
+            ("AUTHOR", "Team Bot"),
+            ("EMAIL", "bot@team.test"),
+        ];
+        let once = command(&card, "git -C NAME config extensions", &names);
+        let r = lead_runs(&kernel, &once).await;
+        assert_eq!(r["exit_code"], 0, "{once}: {r}");
+        let path = command(open, "WORK/NAME", &names);
+        let r = as_caller(
+            &kernel,
+            LEAD,
+            GITHUB,
+            json!({"type": "fetch", "path": path}),
+        )
+        .await;
+        assert_eq!(r["fetched"], true, "{r}");
+        let add = command(open, "git -C WORK/NAME worktree add --no-track", &names);
+        let r = lead_runs(&kernel, &add).await;
+        assert_eq!(r["exit_code"], 0, "{add}: {r}");
+        let t1 = work.join("wt/alpha/t1");
         assert!(
-            work.join("wt/t1/MERGED").is_file(),
+            t1.join("MERGED").is_file(),
             "the worktree lacks what was merged after the clone"
         );
+        // left work is committed as the card says, by the author the person named
+        std::fs::write(t1.join("NEW"), "x\n").unwrap();
+        let names = [("PATH", "wt/alpha/t1"), ("MESSAGE", "work")];
+        let commit = command(&card, "git -C PATH add -A && git -C PATH commit", &names);
+        let r = lead_runs(&kernel, &commit).await;
+        assert_eq!(r["exit_code"], 0, "{commit}: {r}");
+        let log = "git -C wt/alpha/t1 log -1 --format='%an <%ae> %B'";
+        let r = lead_runs(&kernel, log).await;
+        let told = r.to_string();
+        assert!(
+            told.contains("Team Bot <bot@team.test> work")
+                && told.contains("Signed-off-by: Team Bot <bot@team.test>"),
+            "{r}"
+        );
+        let r = lead_runs(&kernel, "git -C alpha config user.name").await;
+        assert_ne!(r["exit_code"], 0, "the clone itself got an author: {r}");
+        // and it goes as the card says: refused while work is left in it, then removed
+        let names = [
+            ("PATH", "WORK/wt/NAME/TASK"),
+            ("WORK", &*root),
+            ("NAME", "alpha"),
+            ("TASK", "t1"),
+        ];
+        let remove = command(&card, "git -C WORK/NAME worktree remove PATH", &names);
+        std::fs::write(t1.join("LEFT"), "x\n").unwrap();
+        assert_ne!(lead_runs(&kernel, &remove).await["exit_code"], 0);
+        std::fs::remove_file(t1.join("LEFT")).unwrap();
+        let r = lead_runs(&kernel, &remove).await;
+        assert_eq!(r["exit_code"], 0, "{remove}: {r}");
+        assert!(!t1.exists());
         kernel.stop().await;
     }
 

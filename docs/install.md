@@ -55,8 +55,8 @@ Only needed for the GitHub side (pull requests, issue comments, labels). The mod
   - Checks: read
   - Metadata: read
   - Actions: read
-- Push needs the pair: a git agent under the lead (`parent_id: lead`, `team_git.tools`) and `git: <its id>` on the `github` record. A `github push` with no `git` is refused, naming that field.
-- Commits need an author: set `author_name` and `author_email` on the git agent's record, and name the same two in the lead's instructions for the git agents it makes for other repos. Every commit in their worktrees carries that author; without one, a worker's `git commit` finds no identity of its own.
+- `push` and `fetch` take the `path` of a clone or a worktree inside the folder the team was started on (clones live in its `work` folder). The clone's remote `origin` is the https address of a repo on the `github` record's `repos`, with no user or token in it: an ssh address is refused.
+- Commits need an author: name it (name and email) in the lead's instructions. The lead writes it into each worktree it opens, so every commit there carries it; without one, a worker's `git commit` finds no identity of its own.
 - Unset means local only: the team works with worktrees, branches and commits, and every GitHub verb says so.
 
 Never write a value in a file, a config, or a doc.
