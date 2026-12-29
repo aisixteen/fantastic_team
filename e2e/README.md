@@ -65,6 +65,11 @@ repo's path lies a read-only copy of what the program reads at run time: each te
 the records it documents), the worker's card and the names of the shipped bundles. It has no `probe.rs`, no test's
 README and no `.git`. A probe that starts to read another file needs it added to the script.
 
+With `BACKEND` set a real model plays, and a `script.json` would show it the solution, so the copy
+holds none: start the free tests, which read theirs, in a run of their own without `BACKEND`. Name
+`BACKEND=anthropic` for the `turns` tests too: without it they still play on anthropic, but the
+scripts are in the copy.
+
 Only the variables listed in the script are passed, by name, so a key is on no command line. A
 model server has to be reachable from the container, whose `127.0.0.1` is its own: one that listens
 only on this machine's loopback is not reached. `CHROME` has to name a file below `/usr` or `/opt`.
