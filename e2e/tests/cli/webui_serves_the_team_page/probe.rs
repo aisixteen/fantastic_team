@@ -1,6 +1,6 @@
 //! webui_serves_the_team_page (#224): the `webui` recipe word serves the team page from the
 //! built binary, on the team's own kernel; `webui` with `canvas`, in either order, is refused
-//! before anything is written.
+//! before anything is written, and so is a flag no program takes (#16).
 
 use fantastic_team_e2e::prelude::*;
 use fantastic_team_e2e::team::Team;
@@ -10,16 +10,22 @@ use std::time::Duration;
 fantastic_team_e2e::probe!("webui_serves_the_team_page", body);
 
 async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
-    // `webui` and `canvas` together: refused, exit 2, no state folder, in each order
-    for (i, order) in [["webui", "canvas"], ["canvas", "webui"]]
-        .iter()
-        .enumerate()
+    // `webui` and `canvas` together, in each order, and a flag no program takes: refused, exit 2,
+    // no state folder
+    let together = "`webui` and `canvas` cannot run together";
+    for (i, (word, last, says)) in [
+        ("webui", "canvas", together),
+        ("canvas", "webui", together),
+        ("webui", "--no-such-flag", "unknown `--no-such-flag`"),
+    ]
+    .iter()
+    .enumerate()
     {
         let dir = t.run_dir.join(format!("refused{i}"));
         std::fs::create_dir_all(&dir)?;
         let probe = Team::new(&t.binary, &dir, &[]);
         let port = fantastic_e2e::host::free_port()?.to_string();
-        let args = [order[0], "--port", &port, order[1]];
+        let args = [*word, "--port", &port, *last];
         let out = tokio::time::timeout(
             Duration::from_secs(30),
             tokio::process::Command::new(&t.binary)
@@ -39,10 +45,10 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
             Ok(Err(e)) => (None, e.to_string()),
             Err(_) => (None, "still running after 30 s".into()),
         };
-        let line = format!("{} --port N {}", order[0], order[1]);
+        let line = format!("{word} --port N {last}");
         v.check(
             format!("`{line}` is refused with exit 2 and says why"),
-            code == Some(2) && err.contains("`webui` and `canvas` cannot run together"),
+            code == Some(2) && err.contains(says),
             format!("exit {code:?}: {}", cut(&err, 400)),
         );
         v.check(

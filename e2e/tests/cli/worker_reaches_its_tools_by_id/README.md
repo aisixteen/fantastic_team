@@ -13,3 +13,11 @@ report in another form (`message`) as its last call of the pass, as a hosted mod
 lead refuses it, and the refusal wakes the worker at once (base: a refusal wakes, an ack does
 not), naming the verb to use. Its report in the form the card shows then reaches the lead in one
 call, and the lead reads it and deletes the worker.
+
+Between its `run` and its `write` it waits as its card says (#399): it starts a command (`start`: a second's
+sleep, then a line) and ends its pass with no further call. Its next turn plays only for a message
+(`on_message`), so an exec that sends no end leaves the script unplayed. Checks: the request it
+wakes to holds `[exec job N ended]` and the line the command printed; no `status`, `tail` or
+`output` reached the exec.
+
+Mutation: give the worker's turn after the `start` a `status` call, and the last check fails.

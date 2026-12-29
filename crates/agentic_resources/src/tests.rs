@@ -797,6 +797,84 @@ async fn create_answers_at_once_and_messages_the_asker_the_end() {
     assert!(!r.kernel.exists("w_capped"));
 }
 
+/// The next `agent_started` or `agent_done` a watcher of the registry got, waiting up to 5 s.
+async fn next_make(rx: &mut fantastic_kernel::inbox::InboxReceiver) -> Value {
+    loop {
+        let item = tokio::time::timeout(std::time::Duration::from_secs(5), rx.recv())
+            .await
+            .expect("no event of a make within 5 s")
+            .expect("inbox open");
+        if [AGENT_STARTED, AGENT_DONE].contains(&item.payload["type"].as_str().unwrap_or("")) {
+            return (*item.payload).clone();
+        }
+    }
+}
+
+/// The message `who` got that opens with `head` and holds `part`, waiting up to 1 s.
+async fn told(who: &str, head: &str, part: &str) -> Option<String> {
+    for _ in 0..50 {
+        let got = SENT
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|(to, t)| to == who && t.starts_with(head) && t.contains(part))
+            .map(|(_, t)| t.clone());
+        if got.is_some() {
+            return got;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    None
+}
+
+/// Every make a watcher of the registry follows has two events: `agent_started`, which holds what
+/// the asker's ack held, then `agent_done` with its status. A fresh child, a make that ends
+/// refused and a clone each publish both, and the asker reads each end as its own message; a
+/// create refused at its start publishes nothing.
+#[tokio::test]
+async fn every_make_publishes_its_start_and_its_end_and_tells_the_asker() {
+    let tmp = TempDir::new().unwrap();
+    let (r, src) = fork_rig(&tmp, &["lead"], &[("writer", WRITER)]).await;
+    let lead = &r.callers[0];
+    let w = AgentId::from("_t_view");
+    let mut rx = r.kernel.ensure_inbox(&w);
+    assert!(
+        fantastic_kernel::send::as_operator(r.kernel.watch(&AgentId::from(r.reg.as_str()), w))
+            .await
+            .is_none()
+    );
+    let refused = r
+        .call(
+            lead,
+            &r.reg,
+            json!({"type": "create", "bundle": "no_such_card"}),
+        )
+        .await;
+    assert_eq!(refused["reason"], "not_found", "{refused}");
+    let fresh = json!({"type": "create", "bundle": "writer", "id": "w_told"});
+    let clone = json!({"type": "create", "from": from(&src, 5)});
+    // the second create of one id is acked and ends refused
+    for (call, status) in [(&fresh, "done"), (&fresh, "error"), (&clone, "done")] {
+        let mut ack = r.call(lead, &r.reg, call.clone()).await;
+        assert_eq!(ack["status"], "running", "{ack}");
+        assert_eq!(ack["bundle"], "writer", "{ack}");
+        ack["type"] = json!(AGENT_STARTED);
+        assert_eq!(next_make(&mut rx).await, ack, "its start");
+        let end = next_make(&mut rx).await;
+        assert_eq!(end["type"], AGENT_DONE, "{end}");
+        assert_eq!(end["status"], status, "{end}");
+        let result = &end["result"];
+        assert_eq!(
+            result.get("error").is_some(),
+            status == "error",
+            "the end says it: {end}"
+        );
+        let head = format!("[bundles create {status}] ");
+        let text = told(lead, &head, &result.to_string()).await;
+        assert!(text.is_some(), "the asker read `{head}` with {result}");
+    }
+}
+
 /// A `create` of an id that exists is refused in its end (#514), and the agent that exists is
 /// left as it is: a `$self` card writes nothing on it.
 #[tokio::test]
@@ -916,6 +994,64 @@ async fn hold(r: &Rig, who: &str, exec: &str, line: Value) {
     )
     .await;
     assert!(up.get("error").is_none(), "{up}");
+}
+
+/// The rules of `r`'s writer give it `line` on `exec` by id, beside its line by kind; the
+/// registry holds `held` there.
+async fn rule_on(r: &Rig, exec: &str, held: Value, line: Value) {
+    let reg = r.meta(&r.reg);
+    let (mut can, mut rules) = (reg["can"].clone(), reg["rules"].clone());
+    can[exec] = held;
+    rules["lines"]["writer"][exec] = line;
+    let up = send(
+        &r.kernel,
+        "kernel_state",
+        json!({"type": "update_agent", "id": r.reg, "can": can, "rules": rules}),
+    )
+    .await;
+    assert!(up.get("error").is_none(), "{up}");
+}
+
+/// An asker whose line calls every verb (`*`, or an `update` line, which holds every call) gives
+/// its child all the verbs the rules allow there, and none past them.
+#[tokio::test]
+async fn an_asker_holding_every_verb_gives_the_child_all_the_rules_allow() {
+    let tmp = TempDir::new().unwrap();
+    let (r, worker_exec, _) = exec_rig(&tmp, &["run", "tail", "stop"]).await;
+    let lead = &r.callers[0];
+    for line in [json!({"call": ["*"]}), json!({"update": ["can"]})] {
+        hold(&r, lead, &worker_exec, line.clone()).await;
+        let w = id_of(&r.create_as(lead, json!({"bundle": "writer"})).await);
+        assert_eq!(
+            r.meta(&w)["can"][worker_exec.as_str()],
+            json!({"call": ["run", "tail", "stop"]}),
+            "its asker holds {line}"
+        );
+    }
+}
+
+/// The rules may give a child a line on an exec by id and by kind: the asker's verbs join the
+/// line given by id, each once, and an `update` line stays as it is (it calls every verb).
+#[tokio::test]
+async fn an_askers_verbs_join_the_line_the_rules_give_on_the_same_agent() {
+    let tmp = TempDir::new().unwrap();
+    let (r, worker_exec, _) = exec_rig(&tmp, &["run", "tail"]).await;
+    let lead = &r.callers[0];
+    let every = json!({"call": ["run", "tail", "write"]});
+    let update = json!({"update": ["can"]});
+    for (held, given, want) in [
+        (
+            every,
+            json!({"call": ["write", "run"]}),
+            json!({"call": ["write", "run", "tail"]}),
+        ),
+        (update.clone(), update.clone(), update),
+    ] {
+        rule_on(&r, &worker_exec, held.clone(), given).await;
+        hold(&r, lead, &worker_exec, held).await;
+        let w = id_of(&r.create_as(lead, json!({"bundle": "writer"})).await);
+        assert_eq!(r.meta(&w)["can"][worker_exec.as_str()], want);
+    }
 }
 
 /// Team #491 U4, the owner's case: a second team's lead holding a line on `team2_exec` makes
@@ -1331,6 +1467,26 @@ async fn operator_create_makes_a_child_of_the_registry() {
         r.meta(&id)["can"][PROV],
         json!({"call": ["complete", "watch", "models"]})
     );
+}
+
+/// The operator is no chat: a create of its own that names no `provider` is refused, says which
+/// argument is missing, and makes nothing.
+#[tokio::test]
+async fn an_operators_create_with_no_provider_is_refused() {
+    let tmp = TempDir::new().unwrap();
+    let r = rig(&tmp, &[], &[("reviewer", REVIEWER)]).await;
+    let before = r.kernel.agent_ids().len();
+    let out = r
+        .op(json!({"type": "create", "bundle": "reviewer", "model": "m1"}))
+        .await;
+    assert_eq!(out["reason"], "missing_arg", "{out}");
+    assert!(
+        out["error"]
+            .as_str()
+            .is_some_and(|e| e.contains("provider")),
+        "{out}"
+    );
+    assert_eq!(r.kernel.agent_ids().len(), before, "nothing was made");
 }
 
 #[tokio::test]

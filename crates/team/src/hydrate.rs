@@ -272,6 +272,25 @@ mod tests {
         }
     }
 
+    /// The page's look is the team's own pick (#490), each on the stock agent's own record field.
+    #[test]
+    fn the_blueprint_picks_the_pages_skin_and_background() {
+        let doc = declared(Path::new("/team"));
+        let picked = |bundle: &str, field: &str| {
+            doc["agents"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|e| e["bundle"] == bundle)
+                .map(|e| e[field].clone())
+        };
+        assert_eq!(picked("skin.tools", "skin"), Some(json!("ember")));
+        assert_eq!(
+            picked("background.tools", "background"),
+            Some(json!("halftone"))
+        );
+    }
+
     #[test]
     fn the_blueprint_holds_v9_lines_only() {
         let doc = declared(Path::new("/team"));

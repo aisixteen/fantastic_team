@@ -44,6 +44,34 @@ fn fantastic_s_one_shot_words_run_here() {
     );
 }
 
+/// A word or a flag no program takes is refused as fantastic refuses it (exit 2, the word named),
+/// beside words that would start the team too, and nothing is seeded (#16).
+#[test]
+fn an_unknown_word_is_refused_before_anything_is_written() {
+    for args in [
+        &["no-such-word"][..],
+        &["--headless", "--no-such-flag", "text"],
+        &["webui", "--no-such-flag", "text"],
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let o = Command::new(bin())
+            .args(args)
+            .current_dir(dir.path())
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        let said = text(&o.stderr);
+        assert_eq!(o.status.code(), Some(2), "{args:?}: {said}");
+        let word = args.iter().find(|a| a.contains("no-such")).unwrap();
+        assert!(
+            said.contains(&format!("unknown `{word}`")),
+            "{args:?}: {said}"
+        );
+        let left = std::fs::read_dir(dir.path()).unwrap().count();
+        assert_eq!(left, 0, "{args:?} wrote something");
+    }
+}
+
 /// The folder cannot take the team's own folders (`work` is a file there): said with the path,
 /// before a kernel starts or a state folder is written.
 #[test]
