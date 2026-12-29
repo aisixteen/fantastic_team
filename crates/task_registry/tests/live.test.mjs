@@ -1,6 +1,7 @@
 // THE TASK REGISTRY VIEW FOLLOWS ITS AGENT (team#351): run whole (the team's renderer harness, `ctx.agent`), it
 // watches the registry and re-reads `list` on each `task_changed` the registry publishes,
-// and on nothing else: no timer, and a call mirrored to the watcher is not an event.
+// and on nothing else: no timer reads, and a call mirrored to the watcher is not an event. The one timer
+// it sets, while a running task has a time, writes that time again.
 // Run: `node --test crates/task_registry/tests`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -64,4 +65,20 @@ test("copies of its own calls, and another client's reads, read nothing (the ker
   assert.ok(n > 0, "the event is read");
   await v.settle();
   assert.equal(v.sends.length - before, n, "no read on the copies of that read");
+});
+
+test("a running task's row shows the time on it, and its minute writes it again with no call", async () => {
+  const ago = (min) => ({ history: [{ from: null, to: "w", by: "lead", at: Date.now() / 1000 - min * 60 - 1 }] });
+  const mine = [{ id: "a", status: "running", holder: "w", ...ago(20) }, { id: "b", status: "paused", holder: "w", ...ago(20) }];
+  const v = runView(VIEW, ME, (_t, p) => (p.type === "list" ? { tasks: mine } : {}));
+  await v.settle();
+  const table = v.document.getElementById("tbl");
+  assert.match(table.textContent, /awrunning20 min/);
+  assert.equal(table.textContent.split(" min").length, 2, "the paused task has none");
+  assert.deepEqual(v.intervals.map((t) => t.ms), [60_000]);
+  const row = table.childNodes[2];
+  v.intervals[0].fn();
+  assert.equal(table.childNodes[2], row, "the row stays: only its time is written");
+  assert.match(table.textContent, /20 min/);
+  assert.deepEqual(verbsSince(v, 0, ME), ["list"], "a minute reads nothing");
 });

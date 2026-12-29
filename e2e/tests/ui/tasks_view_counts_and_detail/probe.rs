@@ -79,6 +79,11 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     page::click(ui, TASKS, "#tbl button.more", "more done").await?;
     let all = ui.until(10.0, || async { Ok(page::texts(ui, TASKS, "#tbl button.tr").await?.len() == 12) }).await?;
     v.check("a click on \"2 more done\" shows all twelve", all, "");
+    // the time worked, on the running tasks alone: held since the seed's `add`, some minutes at most
+    let timed = page::texts(ui, TASKS, "#tbl button.tr:has(.time) > span:first-child").await?;
+    let times = page::texts(ui, TASKS, "#tbl button.tr .time").await?;
+    let minutes = times.iter().all(|s| s == "under 1 min" || s.strip_suffix(" min").is_some_and(|n| n.parse::<u32>().is_ok()));
+    v.check("each running task, and no other, shows how long it has been worked on", timed == ["t03", "t04"] && times.len() == 2 && minutes, format!("{timed:?} {times:?}"));
 
     // the filters
     page::set_value(ui, TASKS, "#f-status", "running").await?;

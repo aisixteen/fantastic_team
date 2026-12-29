@@ -5,11 +5,13 @@
 //
 //   inputs     tasks, error, loaded (the last `list` reply; loaded: one has landed), entry and now (the
 //              last `get` of the picked task, and the clock when it landed), status and holder (the
-//              filters), moreOpen (the done fold opened), selected (the task picked)
-//   outputs    counts, holders, legend, holderChoices, shown, rows, note, history, report, versions
-//              (and statusChoices, the states, fixed)
+//              filters), moreOpen (the done fold opened), selected (the task picked), minute (the clock
+//              when the last list landed, and on each minute after it while a time is shown)
+//   outputs    counts, holders, legend, holderChoices, shown, rows, times, note, history, report,
+//              versions (and statusChoices, the states, fixed)
 //   commands   read(), filterStatus(state), filterHolder(key), showMore(), select(id)
-//   services   agent (ctx.agent: call, on), clock (now() in ms), page (ctx.page: onReconnect)
+//   services   agent (ctx.agent: call, on), clock (now() in ms, setInterval, clearInterval), page
+//              (ctx.page: onReconnect)
 // (`effect` is the view's: its script, in the same module, draws through it.)
 import { ViewModel, batch, computed, effect, signal } from "@fantastic/client/vm.js";
 
@@ -101,6 +103,30 @@ export function clockText(ts, now) {
   var same = d.getFullYear() === n.getFullYear() && d.getMonth() === n.getMonth() && d.getDate() === n.getDate();
   return same ? hm : d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate()) + " " + hm;
 }
+// since when a running task is worked on: the oldest `at` of its history, when it was first held (the
+// plan's rule, `task_since`); null for a task that is not running or that nobody held
+export function runningSince(t) {
+  if (stateOf(t) !== "running" || !Array.isArray(t.history)) return null;
+  var ats = t.history.map(function (x) { return x && x.at; }).filter(function (at) { return typeof at === "number" && isFinite(at); });
+  return ats.length ? Math.min.apply(null, ats) : null;
+}
+// a time worked, in seconds, as whole minutes: "under 1 min", "20 min", "2 h", "2 h 5 min"; a clock
+// behind the record is no time yet
+export function workedText(s) {
+  var m = Math.floor(Math.max(0, s) / 60), hours = Math.floor(m / 60);
+  if (m < 1) return "under 1 min";
+  if (!hours) return m + " min";
+  return hours + " h" + (m % 60 ? " " + (m % 60) + " min" : "");
+}
+// how long each running task has been worked on, by its id
+export function timesOf(tasks, now) {
+  var out = {};
+  tasks.forEach(function (t) {
+    var since = runningSince(t);
+    if (since !== null) out[t.id] = workedText(now - since);
+  });
+  return out;
+}
 // the assign history: each change as texts
 export function historyRows(entry, now) {
   var h = entry && Array.isArray(entry.history) ? entry.history : [];
@@ -143,6 +169,13 @@ export function noteOf(loaded, error, total, shown) {
   return null;
 }
 
+/** The page's own clock. */
+const CLOCK = {
+  now: () => Date.now(),
+  setInterval: (fn, ms) => setInterval(fn, ms),
+  clearInterval: (t) => clearInterval(t),
+};
+
 export class TasksVM extends ViewModel {
   tasks = signal([]);
   error = signal("");
@@ -153,6 +186,7 @@ export class TasksVM extends ViewModel {
   selected = signal("");
   entry = signal(null);
   now = signal(0);
+  minute = signal(0);
   statusChoices = STATES.map((s) => ({ key: s, text: s }));
   counts = computed(() => countsOf(this.tasks.value));
   holders = computed(() => holdersOf(this.tasks.value));
@@ -160,6 +194,8 @@ export class TasksVM extends ViewModel {
   holderChoices = computed(() => holderOptions(this.tasks.value));
   shown = computed(() => filterTasks(this.tasks.value, this.status.value, this.holder.value));
   rows = computed(() => groupedRows(this.shown.value, this.moreOpen.value));
+  times = computed(() => timesOf(this.tasks.value, this.minute.value));
+  #timed = computed(() => this.tasks.value.some((t) => runningSince(t) !== null));
   note = computed(() => noteOf(this.loaded.value, this.error.value, this.tasks.value.length, this.shown.value.length));
   history = computed(() => historyRows(this.entry.value, this.now.value));
   report = computed(() => reportOf(this.entry.value, this.now.value));
@@ -167,7 +203,7 @@ export class TasksVM extends ViewModel {
   #busy = false;
   #again = false;
 
-  constructor({ agent, clock = Date, page = {} }) {
+  constructor({ agent, clock = CLOCK, page = {} }) {
     super();
     this.agent = agent;
     this.clock = clock;
@@ -178,6 +214,13 @@ export class TasksVM extends ViewModel {
     }));
     // the page's socket came back: what changed meanwhile is read
     if (typeof page.onReconnect === "function") this.own(page.onReconnect(() => this.read()));
+    // the times go on by themselves: once a minute while a running task has one, until the view goes;
+    // it reads nothing
+    this.effect(() => {
+      if (!this.#timed.value) return undefined;
+      const t = this.clock.setInterval(() => { this.minute.value = this.clock.now() / 1000; }, 60_000);
+      return () => this.clock.clearInterval(t);
+    });
     this.read();
   }
 
@@ -205,6 +248,7 @@ export class TasksVM extends ViewModel {
       batch(() => {
         this.error.value = error;
         this.tasks.value = tasks;
+        this.minute.value = this.clock.now() / 1000;
         this.loaded.value = true;
         if (this.holder.value && !holderOptions(tasks).some((o) => o.key === this.holder.value)) this.holder.value = "";
         if (this.selected.value && !tasks.some((t) => t.id === this.selected.value)) {

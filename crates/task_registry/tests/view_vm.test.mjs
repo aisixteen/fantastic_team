@@ -1,7 +1,7 @@
 // THE TASK REGISTRY'S VIEW-MODEL (`TasksVM`, `src/view_vm.js`; aisixteen/fantastic#923): its state
 // space with no DOM, on base's fake kernel (`tests/testkit.js` of the pinned fantastic): loading, a
 // list, an empty registry and a refusal; each filter both ways; the done fold; a task picked, read,
-// gone; the events it reads on and those it does not. Run: `node --test crates/task_registry/tests`.
+// gone; the events it reads on and those it does not; the time on a running task, minute by minute. Run: `node --test crates/task_registry/tests`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
@@ -25,13 +25,13 @@ const TASKS = [
 
 /** A view-model on a fake kernel whose `list` answers `list` (a reply, or fn() of one), or is held for
  *  the test to settle (`held`); `get` answers likewise (held when not given). */
-function make({ list = { tasks: TASKS }, held = false, get, page } = {}) {
+function make({ list = { tasks: TASKS }, held = false, get, page, clock = fakeClock(1_760_000_000_000) } = {}) {
   const replies = {};
   if (!held) replies.list = () => structuredClone(typeof list === "function" ? list() : list);
   if (get !== undefined) replies.get = get;
   const kernel = fakeKernel({ replies });
-  const vm = new TasksVM({ agent: fakeAgent(kernel, ME), clock: fakeClock(1_760_000_000_000), page });
-  return { kernel, vm };
+  const vm = new TasksVM({ agent: fakeAgent(kernel, ME), clock, page });
+  return { kernel, vm, clock };
 }
 const ids = (vm) => vm.rows.value.filter((r) => r.kind === "item").map((r) => r.id);
 
@@ -209,4 +209,51 @@ test("the page's socket back reads again; disposed, it reads and changes nothing
   kernel.resolve("list", { tasks: TASKS });
   await flush();
   assert.deepEqual(vm.tasks.value, [], "a reply after dispose lands nowhere");
+});
+
+/** The history of a task held once, `s` seconds before the fake clock's start. */
+const heldFor = (s) => ({ history: [{ from: null, to: "w1", by: "lead", at: 1_760_000_000 - s }] });
+
+test("the time on a running task counts on by the minute with no new call; a paused task has none", async () => {
+  const tasks = [task("1", "running", "w1", heldFor(0)), task("2", "running", "w1", heldFor(59 * 60)), task("3", "paused", "w1", heldFor(1200))];
+  const { kernel, vm, clock } = make({ list: { tasks } });
+  assert.equal(clock.pending(), 0, "nothing to count before the list lands");
+  await flush();
+  assert.deepEqual(vm.times.value, { 1: "under 1 min", 2: "59 min" });
+  const rows = vm.rows.value;
+  clock.tick(59_000);
+  assert.deepEqual(vm.times.value, { 1: "under 1 min", 2: "59 min" }, "drawn again once a minute");
+  clock.tick(1_000);
+  assert.deepEqual(vm.times.value, { 1: "1 min", 2: "1 h" });
+  clock.tick(19 * 60_000);
+  assert.deepEqual(vm.times.value, { 1: "20 min", 2: "1 h 19 min" });
+  assert.equal(vm.rows.value, rows, "the table is not made again for it");
+  assert.deepEqual(kernel.sent(ME).map((p) => p.type), ["list"], "a minute reads nothing");
+});
+
+test("the minute stops with the last running task, and when the view goes", async () => {
+  let tasks = [task("1", "running", "w1", heldFor(60))];
+  const { kernel, vm, clock } = make({ list: () => ({ tasks }) });
+  const changed = async (status) => {
+    tasks = [task("1", status, "w1", heldFor(60))];
+    kernel.emit(ME, { type: "task_changed", change: "status", task: "1" });
+    await flush();
+  };
+  await flush();
+  assert.equal(clock.pending(), 1);
+  await changed("paused");
+  assert.deepEqual([clock.pending(), vm.times.value], [0, {}]);
+  clock.tick(5 * 60_000);
+  await changed("running");
+  assert.deepEqual([clock.pending(), vm.times.value], [1, { 1: "6 min" }], "its first hold still counts");
+  await changed("running");
+  assert.equal(clock.pending(), 1, "one timer, however often it reads");
+  vm.dispose();
+  assert.equal(clock.pending(), 0);
+});
+
+test("a clock behind the record shows no time yet, and no negative one", async () => {
+  const { vm } = make({ list: { tasks: [task("1", "running", "w1", heldFor(-300))] } });
+  await flush();
+  assert.deepEqual(vm.times.value, { 1: "under 1 min" });
 });

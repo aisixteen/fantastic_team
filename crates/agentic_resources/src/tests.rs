@@ -646,32 +646,68 @@ async fn create_runs_the_model_the_asker_names() {
 }
 
 /// The form a chat's model writes its calls in goes with the model: a child on its asker's model
-/// takes the asker's form, and so does that child's own child; one on another model does not.
+/// takes the asker's form, and so does that child's own child; one on another model does not. A
+/// lead is a chat, so its children are made by its own `subagent`, which copies its whole record
+/// (#519): the asker here is one (`sub`), beside the plain caller.
 #[tokio::test]
 async fn a_child_on_its_askers_model_writes_its_calls_in_the_askers_form() {
     let tmp = TempDir::new().unwrap();
-    let r = rig(&tmp, &["lead"], &[("sublead", SUBLEAD), ("writer", WRITER)]).await;
+    // a card that names a form of its own
+    let formed = format!("{WRITER}\n  call_form: json\n");
+    let sublead = SUBLEAD.replace("writer: ", "formed: {'*': '*'}, writer: ");
+    let cards = [
+        ("sublead", sublead.as_str()),
+        ("writer", WRITER),
+        ("formed", formed.as_str()),
+    ];
+    let r = rig(&tmp, &["lead"], &cards).await;
     let lead = &r.callers[0];
-    let form = |id: &str| r.meta(id).get(fantastic_ai::dialect::CALL_FORM).cloned();
+    // the form the child's record names; none (absent or null): base picks it by the model
+    let form = |id: &str| {
+        r.meta(id)
+            .get(fantastic_ai::dialect::CALL_FORM)
+            .and_then(Value::as_str)
+            .map(String::from)
+    };
+    let xml = Some("xml".to_string());
     let plain = id_of(&r.create_as(lead, json!({"bundle": "writer"})).await);
     assert_eq!(form(&plain), None, "the asker names none");
     let mut patch = Map::new();
     patch.insert(fantastic_ai::dialect::CALL_FORM.into(), json!("xml"));
     fantastic_kernel::test_support::update(&r.kernel, &AgentId::from(lead.as_str()), patch);
     let sub = id_of(&r.create_as(lead, json!({"bundle": "sublead"})).await);
-    assert_eq!(form(&sub), Some(json!("xml")));
-    let under = id_of(&r.create_as(&sub, json!({"bundle": "writer"})).await);
-    assert_eq!(form(&under), Some(json!("xml")), "a child's child too");
-    let named = id_of(
-        &r.create_as(lead, json!({"bundle": "writer", "model": "m1"}))
-            .await,
+    assert_eq!(form(&sub), xml);
+    assert!(
+        is_chat_of_kind(&r.kernel, &AgentId::from(sub.as_str()), "writer"),
+        "the asker is a chat of its child's kind, as a lead is"
     );
-    assert_eq!(form(&named), Some(json!("xml")), "the asker's model, named");
-    let other = id_of(
-        &r.create_as(lead, json!({"bundle": "writer", "model": "m2"}))
-            .await,
+    assert!(
+        !is_chat_of_kind(&r.kernel, &AgentId::from(lead.as_str()), "writer"),
+        "and the plain caller is none: both paths are taken"
     );
-    assert_eq!(form(&other), None, "another model's form is not known here");
+    for asker in [&sub, lead] {
+        let under = id_of(&r.create_as(asker, json!({"bundle": "writer"})).await);
+        assert_eq!(form(&under), xml, "{asker}: its own model, not named");
+        let named = json!({"bundle": "writer", "model": "m1"});
+        let named = id_of(&r.create_as(asker, named).await);
+        assert_eq!(form(&named), xml, "{asker}: its own model, named");
+        for other in [
+            json!({"bundle": "writer", "model": "m2"}),
+            json!({"bundle": "writer", "fields": {"model": "m2"}}),
+        ] {
+            let id = id_of(&r.create_as(asker, other.clone()).await);
+            assert_eq!(r.meta(&id)["model"], "m2", "{asker}: {other}");
+            assert_eq!(form(&id), None, "{asker}: another model's own: {other}");
+        }
+        // a form the call names is the child's, on any model
+        let said = json!({"bundle": "writer", "model": "m2", "fields": {"call_form": "json"}});
+        let said = id_of(&r.create_as(asker, said).await);
+        assert_eq!(form(&said).as_deref(), Some("json"), "{asker}: named");
+        // and so is its bundle's on another model
+        let its = json!({"bundle": "formed", "model": "m2"});
+        let its = id_of(&r.create_as(asker, its).await);
+        assert_eq!(form(&its).as_deref(), Some("json"), "{asker}: the bundle's");
+    }
 }
 
 #[tokio::test]
