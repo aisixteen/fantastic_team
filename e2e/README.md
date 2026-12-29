@@ -62,7 +62,7 @@ The root is the one of fantastic's own script (its `e2e/README.md`, "In a contai
 it): this machine's `/usr` and `/opt` read-only, a small `/etc`, `HOME` and `/tmp` in memory. At the
 repo's path lies a read-only copy of what the program reads at run time: each test's `test.yaml`,
 `script.json` and `bundles/`, `e2e/sampling.json` when there is one, the repo's `README.md` (one test lays
-the records it documents) and the names of the shipped bundles. It has no `probe.rs`, no test's
+the records it documents), the worker's card and the names of the shipped bundles. It has no `probe.rs`, no test's
 README and no `.git`. A probe that starts to read another file needs it added to the script.
 
 Only the variables listed in the script are passed, by name, so a key is on no command line. A

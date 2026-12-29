@@ -146,6 +146,8 @@ keep README.md
 # src/cli.rs (bundles_served) lists the NAMES of the shipped bundles, which are compiled into
 # the binary: without the folders that check would pass on an empty list
 for d in crates/team/bundles/*/; do mkdir -p "$tree/$d"; done
+# bundles/one_store_survives_restart holds a created worker's record against its card
+keep crates/team/bundles/worker/bundle.yaml
 
 # THE RUN FOLDER, the one place of this machine that can be written: a new one for each run, so
 # no earlier run's logs are in sight.
