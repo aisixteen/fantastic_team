@@ -42,7 +42,7 @@ async fn reviewed(t: &TeamCtx, v: &mut V, wt: &Path) {
     let reply = |k: usize| read.get(k).cloned().unwrap_or_default();
     let file = reply(1);
     v.check("the reviewer reads the whole diff from its file", file.contains("worker_files read") && file.contains("+hello from the team"), cut(&file, 600));
-    v.check("the reviewer reads the worktree's status there: its branch, nothing left uncommitted", file.contains(&format!("## {BRANCH}\\n greeting.txt")), cut(&file, 400));
+    v.check("the reviewer reads the worktree's status there: its branch, nothing left uncommitted", file.contains(&format!("{{\"n\":1,\"text\":\"## {BRANCH}\"}},{{\"n\":2,\"text\":\" greeting.txt | 1 +\"}}")), cut(&file, 400));
     v.check("the reviewer reads the diff's stat against main there", file.contains("greeting.txt | 1 +"), cut(&file, 400));
     v.check("the reviewer reads a file of the worktree", reply(2).contains("worker_files read") && reply(2).contains("hello from the team"), cut(&reply(2), 400));
     for (k, target, verb) in [(3, "worker_files", "write"), (4, "worker_exec", "run"), (5, "github", "push")] {
