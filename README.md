@@ -251,7 +251,7 @@ What happens:
 - 03:00, the check prints nothing: no message, no model call.
 - 03:00, the check prints a line: the lead gets the message and runs it as a task. A run ends at the draft pull request; you review and merge it.
 - The team was down over 03:00: one check when it starts.
-- A job that is due while its last run still works is skipped. While the check or the message of a slot has not settled, the next slot sends nothing. For the run itself the lead holds the lock: `pause` on the job's scheduler is its first call and `resume` its last, and a paused scheduler checks nothing. A run that dies before its `resume` leaves the job paused (`paused: true` in the scheduler's `reflect`) until you or the lead resume it: `fantastic_team send '{"target": "scheduler_coverage", "payload": {"type": "resume"}}'`.
+- A job that is due while its last run still works is skipped. While the check or the message of a slot has not settled, the next slot sends nothing. The same while the lead has not read the job's last message (a long step, a pause): it finds one message, not one per slot. For the run itself the lead holds the lock: `pause` on the job's scheduler is its first call and `resume` its last, and a paused scheduler checks nothing. A run that dies before its `resume` leaves the job paused (`paused: true` in the scheduler's `reflect`) until you or the lead resume it: `fantastic_team send '{"target": "scheduler_coverage", "payload": {"type": "resume"}}'`.
 - A check that is refused or fails (the scheduler has no `run` line, the program is missing) fires nothing and is written to the scheduler's history; its view shows `last: ERROR …`.
 
 See and stop a job:

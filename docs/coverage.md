@@ -26,7 +26,7 @@ Status words:
 
 ## Closed issues
 
-The inventory is `gh issue list --state closed` on aisixteen/fantastic_team (144 issues at 2026-12-22). The closing PRs of each are in the inventory after the table.
+The inventory is `gh issue list --state closed` on aisixteen/fantastic_team (185 issues at 2026-12-29). The closing PRs of each are in the inventory after the table.
 
 | issue | behaviour | unit tests | e2e | status |
 | --- | --- | --- | --- | --- |
@@ -47,6 +47,7 @@ The inventory is `gh issue list --state closed` on aisixteen/fantastic_team (144
 | #21 | Remote start over ssh with keys piped into the remote's environment; the remote-start, stop and logs scripts went in #312 (a team on another box is reached by the user's own ssh -L, #49) | none | n/a (removed by #312) | n/a |
 | #22 | Team tree is agent records (the blueprint's, seeded at the first run): the lead, its registries and connectors | `crates/team/src/new_team.rs::bundles_mode_the_lead_holds_the_registry_and_no_create_line`, `crates/team/src/hydrate.rs::every_declared_module_is_registered` | `e2e/tests/task/one_issue_to_draft_pr` | covered |
 | #25 | Open issues become tasks: the task registry's `pull` reads every open issue of the tracker and adds each one that is not a task yet as a waiting task (the puller and its task files went in #351) | `crates/task_registry/src/tests.rs::pull_adds_each_ready_issue_as_a_waiting_task_and_skips_known_ones`, `crates/task_registry/src/tests.rs::pull_skips_a_repo_whose_listing_fails_and_keeps_the_others`, `crates/task_registry/src/tests.rs::pull_is_disabled_without_a_tracker_and_reflect_names_it`, `crates/task_registry/src/tests.rs::pull_is_refused_to_an_agent_without_the_grant` | `e2e/tests/task/one_issue_to_draft_pr` | covered |
+| #27 | An issue writer and a reviewer in the team | none | n/a (closed as not planned) | n/a |
 | #28 | Issue-keeper bundle: edit one issue line, set a board field | `crates/github_connector/src/tests.rs::issue_edit_replaces_exactly_the_one_matching_line`, `crates/github_connector/src/tests.rs::project_field_set_sends_one_graphql_mutation_with_item_field_value` | `e2e/tests/task/issues_through_connector` | covered |
 | #29 | The plan (the board went in #351): the created tree and the registry's tasks read through the registries' public verbs, each agent's state from the tasks it holds; nothing here assigns | `crates/team/src/plan.rs::read_goes_through_the_public_verbs_only`, `crates/team/src/plan.rs::section_agent_state_comes_from_its_tasks`, `crates/team/src/plan.rs::rows_subtree_holder_marks_descendants_busy`, `crates/team/src/plan.rs::load_counts_the_tasks_and_the_busy` | `e2e/tests/cadencer/digest_reaches_driver` | covered |
 | #30 | App registration for third parties: manifest flow; removed by #303 | none | n/a (removed by #303: auth is configuration, env refs) | n/a |
@@ -59,7 +60,10 @@ The inventory is `gh issue list --state closed` on aisixteen/fantastic_team (144
 | #40 | Worker packs: pack and install a worker with its sub-agents; removed by #292 | none | n/a (removed by #292) | n/a |
 | #41 | Pack evals and a signed measured record, local until published; removed by #292 | none | n/a (removed by #292) | n/a |
 | #42 | Pack registry and listing: browse, install, update, report, take down; removed by #292 | none | n/a (removed by #292) | n/a |
+| #43 | Paid packs: keys and updates | none | n/a (closed as not planned) | n/a |
+| #45 | Hosted workers and code packs | none | n/a (closed as not planned) | n/a |
 | #46 | CI by hand: units by default, e2e with -f e2e=true | `crates/team/tests/ci_workflow.rs::ci_workflow_parses_and_is_dispatch_only`, `crates/team/tests/ci_workflow.rs::ci_workflow_has_e2e_boolean_input_default_false`, `crates/team/tests/ci_workflow.rs::ci_full_jobs_gated_on_e2e_and_units` | n/a (workflow file) | covered |
+| #47 | A team connected to another team over the relay | none | n/a (closed as not planned) | n/a |
 | #48 | Secured shift-to-shift links: design only | none | n/a (docs or design) | n/a |
 | #49 | Remote runner through a tunnel (the tunnel and the attach are dropped by #377: the app runs the kernel in its own process) | n/a | n/a | n/a |
 | #51 | README for AIs: the doc, printed as a section of fantastic's `readme` | `crates/team/tests/cli_is_fantastics.rs::the_team_s_text_is_a_section_of_fantastic_s_readme`, `crates/team/src/main.rs::ai_readme_names_fantastic_s_command_line` | n/a (docs or design) | covered |
@@ -85,6 +89,7 @@ The inventory is `gh issue list --state closed` on aisixteen/fantastic_team (144
 | #127 | Load view: code gives numbers, the LLM decides what to show | `crates/team/src/cadencer.rs::each_digests_load_line_counts_its_own_ai_members`, `crates/team/src/cadencer.rs::scripted_driver_receives_the_beat_digest_via_deliver` | `e2e/tests/cadencer/digest_reaches_driver` | covered |
 | #136 | One build (the GitHub build and its exec patch went in #312): workers get the stock exec with no forge refusal, and the github connector ships in it | `crates/team/src/worker_exec.rs::stock_record_passes_exec_validation_and_refuses_nothing`, `crates/team/tests/worker_exec.rs::gh_version_is_not_refused` | `e2e/tests/task/github_pr_through_connector` | covered |
 | #146 | README video back as an inline preview; later deleted by #152 | none | n/a (superseded by #152) | n/a |
+| #147 | Every closed issue has a row here naming the tests that prove it; a row that says `missing` or names a test that is gone fails the check | `crates/team/tests/coverage_doc.rs::every_closed_issue_row_has_a_status_not_missing`, `crates/team/tests/coverage_doc.rs::named_unit_tests_exist`, `crates/team/tests/coverage_doc.rs::named_e2e_tests_exist` | n/a (a check of this document) | units only |
 | #152 | Delete the how-it-works video and GIF from the repo and README | none | n/a (docs and repo files) | n/a |
 | #164 | CI cleanup steps optional, off by default | `crates/team/tests/closed_issues.rs::ci_cleanup_input_is_a_boolean_off_by_default`, `crates/team/tests/closed_issues.rs::every_workflow_saves_caches_only_when_cleanup_is_on` | n/a (workflow file) | covered |
 | #180 | App launcher is ready when the page path answers, not only / (the app now boots its kernel in its own process and serves the page: no wait loop) | `app/tests/launcher.rs::the_app_serves_the_page_from_its_own_process_and_stop_leaves_nothing` | `e2e/tests/app/shell_serves_the_page` | covered |
@@ -138,6 +143,7 @@ The inventory is `gh issue list --state closed` on aisixteen/fantastic_team (144
 | #306 | The kernel list is the base sidebar's, mounted by the page and collapsible; the team page is now the base canvas page and keeps no markup of its own (#390) | `crates/team/tests/webui.rs::webui_port_serves_the_canvas_page_and_its_socket`, `crates/team/src/hydrate.rs::the_seeded_page_leg_holds_exactly_its_stock_and_team_lines` | `e2e/tests/web/team_page_draws_its_views` | covered |
 | #307 | The agent tree is the base sidebar's agents list, drawing the team tree from the page leg's lines on the lead and its tools; the team draws no tree of its own (#390) | `crates/team/tests/webui.rs::webui_port_serves_the_canvas_page_and_its_socket`, `crates/team/src/hydrate.rs::the_seeded_page_leg_holds_exactly_its_stock_and_team_lines` | `e2e/tests/web/team_page_draws_its_views` | covered |
 | #311 | Depend on the base with the terminal UI feature off; dropped by the owner (the split was dropped, the dependency stays as it is) | none | n/a (not planned) | n/a |
+| #312 | A read-only audit of the team's code: what repeats the base is gone, texts and test cards are as the program is | `crates/team/src/bundles.rs::every_call_a_card_shows_is_whole` | `e2e/tests/web/team_page_draws_its_views`, `e2e/tests/ui/team_views_resume`, `e2e/tests/ui/tool_views_real_data` | covered |
 | #318 | The e2e scenarios run leads and workers as `ai_chat` chats with a `provider_id` (the Python fleets are gone; the Rust setup steps lay the lead's chat fields) | none (test data; no unit checks the laid chat fields) | `e2e/tests/cadencer/digest_reaches_driver`, `e2e/tests/task/one_issue_to_draft_pr` | e2e only |
 | #323 | The coding e2e folds a large reply, a thought and a recalled reply, reads folds again and reports the tokens per context part | `e2e/src/ledger.rs::shares_sum_to_the_total_exactly`, `e2e/src/ledger.rs::each_request_is_the_step_between_two_totals` | `e2e/tests/cli/single_lead`, `e2e/tests/cli_ssh/single_lead` | covered |
 | #325 | Free tests all start at once, each on its own ports and folders; `--lanes` bounds the model tests; a start whose port was taken meanwhile gets another | `e2e/src/selftest.rs::a_restart_gets_a_new_port_in_its_words`, `e2e/src/selftest.rs::each_box_has_its_own_container_and_a_port_podman_picks` (the lanes are base's launcher, tested there) | `e2e/tests/cli/webui_serves_the_team_page` | covered |
@@ -150,6 +156,7 @@ The inventory is `gh issue list --state closed` on aisixteen/fantastic_team (144
 | #375 | The team runs in a canvas: `webui` serves the base canvas page and the team's agents are drawn there | `crates/team/tests/webui.rs::webui_port_serves_the_canvas_page_and_its_socket` | `e2e/tests/cli/webui_serves_the_team_page`, `e2e/tests/web/team_page_draws_its_views` | covered |
 | #376 | The team on the current base: one pinned fantastic commit, v9 `can` lines only, the e2e in Rust | `crates/team/tests/fantastic_pin.rs::lock_pins_one_fantastic_commit`, `crates/team/tests/fantastic_pin.rs::the_e2e_lock_pins_the_same_fantastic_commit`, `crates/team/src/hydrate.rs::the_blueprint_holds_v9_lines_only` | `e2e/tests/bundles/app_team_create_trees` | covered |
 | #377 | The team's views are renderers on the base canvas page, and the app runs the kernel in its own process | `crates/agent_view/src/lib.rs::the_renderer_mounts_the_markup_and_runs_the_script_on_the_agents_own_calls`, `app/tests/launcher.rs::the_app_serves_the_page_from_its_own_process_and_stop_leaves_nothing` | `e2e/tests/ui/seeded_page_opens_agents`, `e2e/tests/ui/tool_views_real_data`, `e2e/tests/ui/tasks_view_counts_and_detail`, `e2e/tests/ui/worker_view_opens` | covered |
+| #389 | Sorting the modules of `crates/team` that are no agents | none | n/a (closed as not planned) | n/a |
 | #390 | The team page is the base canvas page (`kernels`, `agents`, canvas in fit); the team serves no page of its own; the page leg holds only its lines and never reaches the worker's tools | `crates/team/tests/webui.rs::webui_port_serves_the_canvas_page_and_its_socket`, `crates/team/src/hydrate.rs::the_seeded_page_leg_holds_exactly_its_stock_and_team_lines`, `crates/team/src/hydrate.rs::the_page_leg_is_refused_on_the_workers_tools` | `e2e/tests/web/team_page_draws_its_views` | covered |
 | #392 | Loose ends: the launcher's Rust twin (the app serves the page from its own process, a held folder's start names the running team's page, stop leaves nothing), the app probes in Rust, the dead CI step and the fleet wildcard gone | `app/tests/launcher.rs::the_app_serves_the_page_from_its_own_process_and_stop_leaves_nothing` | `e2e/tests/app/window_per_platform` | covered |
 | #393 | `github`, `bundles` and `tasks` sit under the lead (team #491; no `user` agent since base#1270), which reaches them by position and holds no written `github_credentials` line; a sub-lead's create line is its own, so it reaches no sibling | `crates/team/src/hydrate.rs::the_blueprint_declares_the_fixed_ids_under_their_parents`, `crates/team/src/hydrate.rs::the_lead_calls_its_tools_by_its_lines_only`, `crates/agentic_resources/src/tests.rs::a_sub_lead_reaches_no_sibling_nor_its_children` | `e2e/tests/bundles/app_team_create_trees` | covered |
@@ -185,10 +192,22 @@ The inventory is `gh issue list --state closed` on aisixteen/fantastic_team (144
 | #501 | The kill of `lead_chain_kill` comes once the kernel's store holds the call, so the notice after the restart can name it | `e2e/src/scenarios.rs::a_call_is_stored_once_the_kernels_store_holds_its_row` | `e2e/tests/cli/lead_chain_kill` | covered |
 | #503 | The gaps the coverage table still had: the registry's makes publish their start and end, a missing provider is refused, a bundle in the team's folder replaces a stock one, a word that starts no kernel writes nothing, the window app without a display says so, a SIGTERM ends it with its lock and port released | `crates/agentic_resources/src/tests.rs::every_make_publishes_its_start_and_its_end_and_tells_the_asker`, `crates/agentic_resources/src/tests.rs::an_operators_create_with_no_provider_is_refused`, `crates/team/src/new_team.rs::a_bundle_in_the_teams_folder_adds_to_or_replaces_a_stock_one`, `crates/team/tests/cli_is_fantastics.rs::a_word_that_starts_no_kernel_writes_nothing`, `app/tests/no_display.rs::without_a_display_the_app_says_so_and_starts_nothing` | `e2e/tests/app/window_per_platform` | covered |
 | #504 | A run with a model ends with one table of what each test used, and with `--budget` it ends itself on the tokens or on a low cache share of the lead: base's launcher, fed by the lines the real plug prints | `e2e/src/real.rs::a_booted_team_is_watched` | n/a (the harness itself; its rules are base's units) | covered |
+| #506 | The test of a team killed again and again plays each round's message only where the message is | `e2e/src/scripted.rs::a_message_turn_is_played_by_a_message_only` | `e2e/tests/task/kill_loop_fake_forge` | covered |
+| #508 | A card names agents by their ids, and an agent holds every id its card names | `crates/team/src/new_team.rs::a_created_agent_holds_every_id_its_card_names` | `e2e/tests/cli/worker_reaches_its_tools_by_id` | covered |
+| #509 | A worker's card shows once how its report to the parent is written | `crates/team/src/bundles.rs::the_worker_card_shows_its_reports_payload_once` | `e2e/tests/cli/worker_reaches_its_tools_by_id` | covered |
+| #510 | A fresh team home runs on a hosted provider of the OpenAI form with the records the README gives | none | `e2e/tests/cli/hosted_openai_wire_home` | e2e only |
+| #514 | A create of an id that exists ends as its refusal, and the agent that holds the id stays as it is | `crates/agentic_resources/src/tests.rs::a_create_of_an_id_that_exists_ends_as_its_refusal` | n/a (an answer to the lead, not seen on the page) | units only |
+| #515 | The cadencer has no limit on how long a worker holds a task | `crates/team/src/cadencer.rs::a_worker_that_does_not_change_adds_no_line_however_long_it_holds_its_task` | n/a (a setting that is gone) | units only |
+| #516 | A chat of another model than the lead's does not take the lead's context window | `crates/team/src/new_team.rs::the_leads_children_retry_and_keep_its_window_on_its_model_only` | n/a (the compaction itself is the base's, base tests it) | units only |
+| #517 | The lead and the chats it makes ask again after a lost connection to the provider | `crates/team/src/new_team.rs::the_leads_children_retry_and_keep_its_window_on_its_model_only` | n/a (the retry itself is the base's, base tests it) | units only |
+| #518 | A digest names no number that nothing measured | `crates/team/src/cadencer.rs::a_digest_names_no_figure_that_nothing_measures` | `e2e/tests/cadencer/digest_reaches_driver` | covered |
 | #519 | A child the registry makes on another model writes its calls in that model's own form; on its asker's model it keeps the asker's | `crates/agentic_resources/src/tests.rs::a_child_on_its_askers_model_writes_its_calls_in_the_askers_form` | deferred to the e2e phase | units only |
+| #520 | Moving team homes from before 19 December | none | n/a (the maintainer: no such home is in use) | n/a |
 | #521 | Rights: a project lead's workers get a worktree from its parent, a create's fields hold no lines and no nested agents, a clone gets only the lines the asker still holds, an epic is closed by no agent, the blueprint offers shipped bundles only | `crates/team/src/bundles.rs::a_project_lead_gets_its_workers_worktrees_from_its_parent`, `crates/agentic_resources/src/tests.rs::fields_set_the_record_and_never_the_lines`, `crates/agentic_resources/src/tests.rs::a_clone_of_the_asker_gets_only_the_lines_the_asker_still_holds`, `crates/github_connector/src/tests.rs::closing_an_epic_is_refused_whoever_the_caller_says_it_is`, `crates/team/src/hydrate.rs::the_blueprints_create_lines_name_shipped_bundles_only` | n/a (checks of the registry and the connector, each at its own call) | units only |
 | #522 | The cards tell the lead and the workers what the program does: a task starts from the remote's newest commit, the reviewer gets the whole diff, a finished worker is deleted when nothing goes back to it, no agent is stopped for a refused call | `crates/team/src/new_team.rs::a_worktree_opened_as_the_lead_card_says_starts_from_the_remotes_newest_commit`, `crates/team/src/bundles.rs::the_reviewer_is_handed_the_whole_diff`, `crates/team/src/bundles.rs::the_lead_deletes_a_worker_that_is_done`, `crates/team/src/bundles.rs::a_lead_sends_a_sub_lead_its_instructions_only`, `crates/team/src/bundles.rs::the_lead_stops_no_agent_for_a_refused_call`, `crates/team/src/bundles.rs::every_agent_a_card_sends_to_is_laid_or_a_name_it_explains` | n/a (instructions to a model; a scripted run cannot show what a model makes of them) | covered |
+| #523 | Two edits of one issue at the same moment both stay; a pull holds up no other call; the work folder is the one the program runs in | `crates/github_connector/src/tests.rs::two_edits_of_one_issue_at_the_same_moment_both_stay`, `crates/task_registry/src/tests.rs::a_write_goes_through_while_a_pull_waits_for_the_tracker`, `crates/team/src/main.rs::the_work_folder_is_the_flags_then_the_recorded_then_the_current` | `e2e/tests/task/issues_through_connector` | covered |
 | #524 | Each cadencer has its own settings and timer; no tool counts as an idle worker; a chat with no model is sent nothing until it has one; a paused lead is not asked; a beat that only asks writes no row; a bridge added or removed is told; a task keeps one row; a bundle that failed to load is listed with its error | `crates/team/src/cadencer.rs::a_second_cadencer_leaves_the_first_its_settings_and_its_timer`, `crates/team/src/cadencer.rs::heartbeat_counts_no_tool_as_an_idle_worker`, `crates/team/src/cadencer.rs::a_chat_with_no_model_is_sent_nothing_until_it_has_one`, `crates/team/src/cadencer.rs::a_paused_lead_is_not_asked_until_it_is_resumed`, `crates/team/src/cadencer.rs::a_beat_that_only_asks_an_idle_lead_appends_no_row`, `crates/team/src/team_notice.rs::a_bridge_added_and_then_removed_is_told_to_its_lead`, `crates/task_registry/src/tests.rs::a_task_keeps_one_row_however_often_it_changes`, `crates/agentic_resources/src/tests.rs::reflect_lists_a_bundle_that_failed_to_load_with_its_error` | `e2e/tests/cadencer/no_model_quiet` | covered |
+| #525 | The desktop app takes a free port when its own is taken | `app/tests/launcher.rs::a_taken_packaged_port_gives_way_to_a_free_one` | `e2e/tests/ui/seeded_page_opens_agents` | covered |
 | #526 | What the binary and its web page say is in resource files, word for word; the last old-form test cards are bundle files | `crates/team/src/webui.rs::bad_flags_are_refused_in_fantastic_s_words`, `crates/team/src/webui.rs::canvas_and_run_do_not_go_with_it` | n/a (texts and tests only) | units only |
 | #531 | The main lead sets what the page's file list shows, the folder and what of it; the open page follows, and a folder outside the work folder is refused | `crates/team/src/new_team.rs::the_main_lead_sets_what_the_file_list_shows` | `e2e/tests/web/lead_shows_files_and_gives_rights` | covered |
 | #532 | A lead gives an agent it started a line it holds while that agent runs, and its card, the worker's and the registry's refusal say so | `crates/team/src/new_team.rs::a_lead_gives_an_agent_it_started_a_line_of_its_own`, `crates/team/src/bundles.rs::the_cards_say_how_a_right_is_given_and_asked_for`, `crates/agentic_resources/src/tests.rs::fields_set_the_record_and_never_the_lines` | `e2e/tests/web/lead_shows_files_and_gives_rights` | covered |
@@ -218,6 +237,7 @@ Each closed issue with the merged PRs that name it as their issue (`For`, `Part 
 - #21 Remote start: launch a team on another machine over SSH, keys piped into its environment (never on its disk): #60
 - #22 The team tree from config: the binary creates the tools under the first agent, so the lead can grant them to its workers: #69
 - #25 puller/monitor agent replaces the dispatcher: pulls labelled issues into task files, watches lanes and leases — no dispatching: #68
+- #27 Issue-writer and reviewer roles: strong-model agents in the team write specs and review PRs, project in memory (after caching): none
 - #28 Issue-keeper role: a small-model agent does the issue bookkeeping (links, checklists, board fields, labels, closing on merge): #66, #169
 - #29 The team board: an agent that pulls all open issues, tracks who does what, audits and asks — never assigns — with a TUI and a web view: #73, #108
 - #30 App registration for third parties: the manifest flow shipped in this repo: #72
@@ -230,7 +250,10 @@ Each closed issue with the merged PRs that name it as their issue (`For`, `Part 
 - #40 Worker packs: pack and install a worker with its sub-agents: #83, #86, #91, #132, #150, #158, #161, #173
 - #41 Pack evals and a measured record: a pack proves it works on the buyer's own models: #90, #93, #133, #144, #150, #156, #162, #165, #174
 - #42 Pack registry and listing: browse, install and update packs: #89, #92, #93, #144, #150, #156, #163, #175
+- #43 Paid packs: license keys and updates: none
+- #45 Later: hosted workers and code packs: none
 - #46 CI by hand, like fantastic: units by default, units + e2e with -f e2e=true: #125, #135, #138, #139
+- #47 Team to team: a team connects to other teams through our relay: none
 - #48 Secured shift-to-shift links: design first (no code yet): none (not planned)
 - #49 Remote runner through a tunnel: start the team on the GPU box, reach it from the laptop: #60
 - #51 README for AIs: a CLI AI that reads it knows how to run a team: #74
@@ -256,6 +279,7 @@ Each closed issue with the merged PRs that name it as their issue (`For`, `Part 
 - #127 Load and progress view: code gives the numbers, the LLM decides what to show (no coded modes): #140
 - #136 Two builds: a general build (stock exec) and a GitHub build that applies the exec patch; the github connector in both: #141
 - #146 README: bring the how-it-works video back, playing inline as an animated preview (lost in #82): #148
+- #147 Test coverage for every closed issue: units and e2e, mapped in docs/coverage.md: #204, #421, #426, #427, #496, #560, #563
 - #152 Later: delete the how-it-works video and its GIF from the repo and the README: #153
 - #164 CI: make cleanup steps optional, off by default: #168
 - #180 App launcher never ready: waits for 200 at / but the binary's --port answers 404 there: #188
@@ -309,6 +333,7 @@ Each closed issue with the merged PRs that name it as their issue (`For`, `Part 
 - #306 Kernel sidebar: a separate agent with its own view, built to move into the base canvas later: #348
 - #307 Agent and file tree: one tree view rooted at the Lead, files enter through folder and file views: #348
 - #311 Depend on the base with the terminal UI feature off: none (not planned)
+- #312 Team code audit 2026-11-10: checklist (repeats, terminal UI and canvas work, own views, tests of base): #313, #314, #315, #316, #421, #546, #552, #553, #554, #558, #561
 - #318 e2e: fleets and probes still use providers as chats (13 reds after the chat/provider split): #320
 - #323 Coding e2e: every coding scenario covers the three atomic folds and rereads, and reports tokens per context part: #324, #431, #434
 - #329 Task registry: chat fields through a team meta bundle, not a Kernel::update stamp after create: #330
@@ -319,6 +344,7 @@ Each closed issue with the merged PRs that name it as their issue (`For`, `Part 
 - #375 Team binary canvas mode: team instantiable inside canvases: none
 - #376 Team CLI on the current base: repin, v9 grants, Rust e2e launcher, Python deleted: none
 - #377 Team web wave: the 2-col agent, views as renderers, embedded app, ui/app twins in Rust: #432, #433
+- #389 Team as a canvas: sort the non-agent modules of crates/team (TBD): none
 - #390 Team UI aligned with base canvas layout: kernels / agents / canvas (fit on the selected agent): #391
 - #392 Loose ends: dead CI step, old Python app tests, launcher test twin, exec files wildcard: none
 - #393 Grants: the lead owns github/bundles/tasks by position; sub-lead lines keyed to the main lead; team patches base records: #395, #396
@@ -345,6 +371,18 @@ Each closed issue with the merged PRs that name it as their issue (`For`, `Part 
 - #484 Cards: custom-code agents go through bundles.create; delete is final, pause keeps, from-copy restores: #486, #487
 - #490 Team page: its own skin and a low-GPU 2D styled background: #493
 - #491 Ids follow consumption: team composition errors (base #1271): #492
+- #506 e2e: task/kill_loop_fake_forge fails on main: round 2 sees one request of its pass, then the last round stalls: #512, #527
+- #508 Worker directive: role placeholders (EXEC, FILES, ROOT…) map to no id in the worker's can: #511, #527
+- #509 Worker report to its parent: the payload form is not stated; refused reports get lost: #511, #527
+- #510 A fresh team home cannot run on a hosted OpenAI-wire model without hand-edited records: #513, #527
+- #514 The registry reports a refused create as done when the id exists, and may rewrite that agent's grants: none
+- #515 Cadencer: remove the stall limit (stall_after, STALLED): #527
+- #516 Fixes: compaction and context window: #527
+- #517 Fixes: model providers, retries, limits, settings: #527
+- #518 Fixes: tokens and cost: #527
+- #520 Fixes: moving old homes, repin: #527
+- #523 Fixes: Git and GitHub: #527
+- #525 Fixes: web page and app: #527, #551
 
 ## Gaps still open
 
@@ -377,4 +415,4 @@ The gate: `scripts/coverage-floor.txt` records each crate's line-coverage floor 
 
 ## Unreached public functions and error paths
 
-Not yet inventoried: it needs the llvm-cov run above. When it exists, each public function, verb handler and error path no unit test reaches gets a test or a line saying why not.
+Checked on 2026-12-28 (#561): the functions, verb handlers and error paths no unit test reached got 51 unit tests. The git connector, the one crate left out then, has since been removed (#500).
