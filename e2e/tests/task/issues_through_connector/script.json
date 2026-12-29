@@ -83,5 +83,72 @@
  },
  {
   "text": "finished"
+ },
+ {
+  "calls": [
+   {
+    "target": "github",
+    "type": "staleness",
+    "args": {
+     "versions": [
+      {
+       "repo": "acme/widgets",
+       "branch": "main",
+       "commit": "{{mark_commit}}"
+      }
+     ],
+     "issue": {
+      "repo": "acme/widgets",
+      "number": 100,
+      "source_version": "{{mark_version}}"
+     }
+    }
+   }
+  ]
+ },
+ {
+  "text": "the mark holds"
+ },
+ {
+  "calls": [
+   {
+    "target": "github",
+    "type": "staleness",
+    "args": {
+     "versions": [
+      {
+       "repo": "acme/widgets",
+       "branch": "main",
+       "commit": "{{mark_commit}}"
+      }
+     ],
+     "issue": {
+      "repo": "acme/widgets",
+      "number": 100,
+      "source_version": "{{mark_version}}"
+     }
+    }
+   }
+  ]
+ },
+ {
+  "text": "the mark is stale"
+ },
+ {
+  "calls": [
+   {
+    "target": "github",
+    "type": "issue_create",
+    "args": {
+     "repo": "acme/widgets",
+     "title": "Docs pass",
+     "body": "# Docs\n- [ ] guide\n- [ ] faq\n",
+     "project": "PVT_1"
+    }
+   }
+  ]
+ },
+ {
+  "text": "the issue is there already"
  }
 ]

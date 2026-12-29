@@ -1,12 +1,11 @@
 //! A repo with no clone yet, and a project that exists nowhere (team #499).
 //!
-//! The team starts with the first repo's pair. A second repo, acme/gadgets, is on the forge with
-//! its first commit and has no clone on disk; a third project, `fresh`, exists nowhere. The
+//! The team starts with the first repo's connector. A second repo, acme/gadgets, is on the forge
+//! with its first commit and has no clone on disk; a third project, `fresh`, exists nowhere. The
 //! scripted lead clones acme/gadgets with a command of the worker's exec (a remote that needs no
-//! key: here the bare repo's path), makes the folder for its worktrees and its pair, and takes one
-//! task to a draft pull request. It starts `fresh` with `git init` and a first commit, makes its
-//! git connector alone (no remote, so no github connector), and takes one task to a commit on a
-//! work branch.
+//! key: here the bare repo's path), makes its connector, and takes one task to a draft pull
+//! request. It starts `fresh` with `git init` and a first commit (no remote, so no connector), and
+//! takes one task to a commit on a work branch.
 
 use fantastic_team_e2e::prelude::*;
 use std::path::Path;
@@ -59,15 +58,16 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     let wanted = [
         ("worker_exec", "run"),
         ("kernel_state", "create_agent"),
-        ("kernel_state", "create_agent"),
-        ("git_gadgets", "worktree_add"),
+        ("github_gadgets", "fetch"),
+        ("worker_exec", "run"),
         ("github_gadgets", "push"),
         ("github_gadgets", "pr_create"),
         ("worker_exec", "run"),
-        ("kernel_state", "create_agent"),
-        ("git_fresh", "worktree_add"),
-        ("git_fresh", "status"),
-        ("git_fresh", "worktree_remove"),
+        ("kernel_state", "delete_agent"),
+        ("worker_exec", "run"),
+        ("bundles", "create"),
+        ("worker_exec", "run"),
+        ("kernel_state", "delete_agent"),
     ];
     v.check(
         "the rows show the calls in order",
@@ -89,31 +89,19 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
         .is_some_and(|s| s == "Team Bot <team-bot@example.invalid> Start fresh"),
         git(&["log", "--format=%an <%ae> %s", "main"], &fresh).unwrap_or_default(),
     );
-    // the connectors the lead made: two git, one github
+    // the one connector the lead made: a repository with no remote needs none
     let tree = cli::tree(team).await;
     let made: Vec<(&String, &str)> = tree
         .iter()
         .filter(|(id, _)| !before.contains_key(*id))
-        .filter(|(_, (h, _))| h == "team_git.tools" || h == "team_github.tools")
+        .filter(|(_, (h, _))| h == "team_github.tools")
         .map(|(id, (h, _))| (id, h.as_str()))
         .collect();
     let parent = |id: &str| tree.get(id).map(|(_, p)| p.clone()).unwrap_or_default();
     v.check(
-        "the lead made two git connectors and one github connector, under itself",
-        made.len() == 3
-            && made.iter().filter(|(_, h)| *h == "team_git.tools").count() == 2
-            && ["git_gadgets", "github_gadgets", "git_fresh"]
-                .iter()
-                .all(|id| parent(id) == "lead"),
+        "the lead made one github connector, for the second repo, under itself",
+        made.len() == 1 && made[0].0 == "github_gadgets" && parent("github_gadgets") == "lead",
         format!("{made:?}"),
-    );
-    let agents = team.agents().await;
-    let rec = |id: &str| agents.get(id).cloned().unwrap_or_default();
-    let gf = rec("git_fresh");
-    v.check(
-        "the new repository's git connector is on it, its remote a name with no address",
-        gf["repo_dir"] == fresh.display().to_string() && gf["remote"] == "origin",
-        gf.to_string(),
     );
     // the first: a branch on the forge and one draft pull request
     let on_forge = git(&["rev-parse", BRANCH], &second).unwrap_or_default();
@@ -147,17 +135,17 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     );
     let author = git(&["log", "-1", "--format=%an %s", FRESH_BRANCH], &fresh).unwrap_or_default();
     v.check(
-        "the worker's commit there carries the author on the lead's git connector",
+        "the worker's commit there carries the author the lead gave the worktree",
         author == "Team Bot Add PLAN.md (fresh-plan)",
         &author,
     );
     let remote: Vec<&(String, String)> = seen
         .iter()
-        .filter(|(to, verb)| to == "git_fresh" && (verb == "fetch" || verb == "push"))
+        .filter(|(_, verb)| verb == "fetch" || verb == "push")
         .collect();
     v.check(
-        "no `fetch` and no `push` went to the new repository's connector",
-        remote.is_empty(),
+        "the one `fetch` and the one `push` were the second repo's: the new repository had none",
+        remote.len() == 2 && remote.iter().all(|(to, _)| to == "github_gadgets"),
         format!("{remote:?}"),
     );
     v.check(

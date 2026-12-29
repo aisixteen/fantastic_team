@@ -65,6 +65,11 @@ repo's path lies a read-only copy of what the program reads at run time: each te
 the records it documents), the worker's card and the names of the shipped bundles. It has no `probe.rs`, no test's
 README and no `.git`. A probe that starts to read another file needs it added to the script.
 
+With `BACKEND` set a real model plays, and a `script.json` would show it the solution, so the copy
+holds none: start the free tests, which read theirs, in a run of their own without `BACKEND`. Name
+`BACKEND=anthropic` for the `turns` tests too: without it they still play on anthropic, but the
+scripts are in the copy.
+
 Only the variables listed in the script are passed, by name, so a key is on no command line. A
 model server has to be reachable from the container, whose `127.0.0.1` is its own: one that listens
 only on this machine's loopback is not reached. `CHROME` has to name a file below `/usr` or `/opt`.
@@ -87,13 +92,13 @@ Run these outside of it. `--rerun-changed` needs `.git`, so it runs outside too.
   async: a `send`'s ack gives the sender no pass, a report or a check-in does).
 - `forge.rs`: a fake GitHub (its API, merges, check runs) and git over smart HTTP (`git
   http-backend`), the minted installation token only; a second repo (`acme/gadgets`, no issue)
-  once a probe makes its bare repo, for a second git and github pair (team #414).
+  once a probe makes its bare repo, for a second github connector (team #414).
 - `team.rs`: the team binary as fantastic's CLI in a run folder, started on exactly the shipped
   tree (its own first-run seed), every call through the kernel's MCP channel as the `mcp` leg
   (its lines are the shipped team blueprint's `web_mcp.tools` entry). An agent's record
   is its own `reflect` over its file on disk; the list of agents is the root's id index.
 - `setup.rs`: a test's case set up by calls after the start, as a person does (`setup:` in
-  `test.yaml` names the steps): the provider and its store, key refs, a git agent, a cadencer, the lead's provider and lines, a tree a test lays out. No record file is written.
+  `test.yaml` names the steps): the provider and its store, key refs, the forge's clone, a cadencer, the lead's provider and lines, a tree a test lays out. No record file is written.
 - `cli.rs`, `scenarios.rs`, `folds.rs`: the fixture repo, the five cli scenarios defined once (the
   scripted and the real-model twins share them), the three atomic folds.
 - `remote.rs`, `ssh.rs`: the box of the ssh twins, a CLEAN Podman container reached over ssh

@@ -535,7 +535,7 @@ mod tests {
         }
     }
 
-    /// A project lead opens no worktree (its rules give it no git agent), so its card says who
+    /// A project lead opens no worktree (the clone and its fetch are the main lead's), so its card says who
     /// does, and hands each worker the worktree `push` needs the path of.
     #[test]
     fn a_project_lead_gets_its_workers_worktrees_from_its_parent() {
@@ -927,6 +927,38 @@ mod tests {
             .contains(&format!("the moment you meet a blocker, {LINE}")));
     }
 
+    /// #444: both leads' cards say how several tasks run side by side: the open choices settled
+    /// first, a follow-up to the worker that holds the context, one shared build folder, and the
+    /// branches brought together only once every task is coded.
+    #[test]
+    fn the_leads_cards_say_how_several_tasks_run_at_once() {
+        for file in ["lead", "project_lead"] {
+            let d = card(file).directive;
+            let s = section(&d, "Several tasks at once");
+            let steps: Vec<&str> = s.lines().filter(|l| l.starts_with("- ")).collect();
+            for (step, says) in [
+                ("- Settle the open choices first.", "one question at a time"),
+                (
+                    "- A follow-up on a task goes to the worker that coded it",
+                    "no clear",
+                ),
+                (
+                    "- Workers on the same area share one build output folder",
+                    "the narrowest test that covers the change",
+                ),
+                (
+                    "- Code first, integrate after.",
+                    "run one verify on that merged head",
+                ),
+            ] {
+                assert!(
+                    steps.iter().any(|l| l.starts_with(step) && l.contains(says)),
+                    "{file}: no step `{step}` with `{says}`: {s}"
+                );
+            }
+        }
+    }
+
     /// #450: after a restart, or once a refused key is set again, the lead re-reads its ledger
     /// and the task registry and reconciles them before going on: no task lost or doubled.
     #[test]
@@ -982,12 +1014,15 @@ mod tests {
         for file in ["lead", "project_lead"] {
             let d = card(file).directive;
             assert!(
-                section(&d, "Done when").contains("write the whole diff to a file FILE"),
+                section(&d, "Done when")
+                    .contains("write the worktree's status and the whole diff to a file FILE"),
                 "{file}"
             );
         }
         let r = card("spec_reviewer").directive;
-        assert!(section(&r, "What you receive").contains("the file that holds its whole diff"));
+        let s = section(&r, "What you receive");
+        assert!(s.contains("the file that holds its whole diff, under the worktree's status"));
+        assert!(s.contains("report it as work left uncommitted"), "{s}");
     }
 
     /// Every agent a card says to `send` to is one the blueprint lays, or a name in capitals
@@ -1077,7 +1112,9 @@ mod tests {
         let w = card("worker").directive;
         let rule = w
             .lines()
-            .find(|l| l.contains("Never end your run (an answer with no call) while you hold a task"))
+            .find(|l| {
+                l.contains("Never end your run (an answer with no call) while you hold a task")
+            })
             .expect("the rule");
         assert!(
             rule.contains("unless a job you started still runs or your `blocked:` message is sent"),
@@ -1182,17 +1219,17 @@ mod tests {
             .contains("a finished one you delete only when the user asks"));
     }
 
-    /// Only the main lead holds the create line for a connector pair; every lead reads the
+    /// Only the main lead holds the create line for a github connector; every lead reads the
     /// same card, so the section says whose it is and what a sub-lead does.
     #[test]
-    fn the_lead_card_gives_the_connector_pair_to_the_main_lead_alone() {
+    fn the_lead_card_gives_the_connector_to_the_main_lead_alone() {
         let root = &rule("lead")["@root"];
         assert!(
             root.get("create").is_none(),
             "a sub-lead makes no connector: {root}"
         );
         let d = card("lead").directive;
-        let s = section(&d, "One repo, one git and github pair (the main lead)");
+        let s = section(&d, "One repo, one github connector (the main lead)");
         assert!(
             s.contains("A sub-lead holds no such line: it asks its parent"),
             "{s}"
@@ -1266,7 +1303,7 @@ mod tests {
             "{s}"
         );
         assert!(s.contains("`worker_exec`"), "{s}");
-        assert!(d.find("## The work and its tools") < d.find("## One repo, one git"));
+        assert!(d.find("## The work and its tools") < d.find("## One repo, one github"));
         let adds: Vec<_> = sends(&d)
             .into_iter()
             .filter(|(to, call)| to == TASKS && call["type"] == "add")

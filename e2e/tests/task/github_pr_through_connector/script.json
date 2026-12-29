@@ -26,12 +26,10 @@
  {
   "calls": [
    {
-    "target": "git",
-    "type": "worktree_add",
+    "target": "worker_exec",
+    "type": "run",
     "args": {
-     "path": "{{run_dir}}/work/wt/greeting",
-     "branch": "team/issue-1",
-     "base": "main"
+     "command": "git -C {{run_dir}}/clone worktree add --no-track -b team/issue-1 {{run_dir}}/work/wt/greeting main && git -C {{run_dir}}/work/wt/greeting config --worktree user.name \"Team Bot\" && git -C {{run_dir}}/work/wt/greeting config --worktree user.email \"team-bot@example.invalid\""
     }
    }
   ]
@@ -65,11 +63,10 @@
  {
   "calls": [
    {
-    "target": "git",
-    "type": "commit",
+    "target": "worker_exec",
+    "type": "run",
     "args": {
-     "path": "{{run_dir}}/work/wt/greeting",
-     "message": "Add greeting.txt (#1)"
+     "command": "git -C {{run_dir}}/work/wt/greeting add -A && git -C {{run_dir}}/work/wt/greeting commit -q -s -m \"Add greeting.txt (#1)\""
     }
    }
   ]
@@ -87,7 +84,7 @@
   ]
  },
  {
-  "say": "The push is refused: the connector's record names no git agent. I wait until it does."
+  "say": "The push is refused: the clone's `origin` is no https address. I wait until it is."
  },
  {
   "calls": [

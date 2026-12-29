@@ -22,20 +22,24 @@ fn server_git(t: &TeamCtx, args: &[&str]) -> String {
 /// The three messages, with this run's paths and values.
 fn words(t: &TeamCtx, b: &BoxRun) -> [String; 3] {
     let (cfg, url, run) = (b.config(), fantastic_team_e2e::remote::gateway_url(&ssh::git_url(t)), t.run_dir.display().to_string());
-    let give = format!("`update_agent` on `kernel` with `id` `git` and `can` `{{\"{}\": {{\"call\": [\"get\"]}}}}`", ssh::GIT_STORE);
+    let line = format!("{{\"{}\": {{\"call\": [\"get\"]}}}}", ssh::GIT_STORE);
+    let git = ssh::GIT;
     let wiring = format!(
-        "THE BOX. A clean Linux box you reach with ssh only: `ssh -F {cfg} box '<command>'`. It has git and python3 and nothing else: no agent, no model, no key, and NO credential for the git server. A command for the box goes through the exec agent `{EXEC}` (`run`) as the command `ssh` with the args `[\"-F\", \"{cfg}\", \"box\", \"<command>\"]`. The git connector `git` is an agent of yours here: it alone holds the way to the git server's credential (its store `{}`); you and the box have none, so never look for a token and never put one anywhere. ",
+        "THE BOX. A clean Linux box you reach with ssh only: `ssh -F {cfg} box '<command>'`. It has git and python3 and nothing else: no agent, no model, no key, and NO credential for the git server. A command for the box goes through the exec agent `{EXEC}` (`run`) as the command `ssh` with the args `[\"-F\", \"{cfg}\", \"box\", \"<command>\"]`. The github connector `{git}`, an agent you make here, alone holds the way to the git server's credential (its store `{}`); you and the box have none, so never look for a token and never put one anywhere. ",
         ssh::GIT_STORE
     );
     let one = format!(
-        "{wiring}Set up first: on the box run `git init -q -b main repo && git -C repo remote add origin {url}`; make the folder `{run}/wt` here (`mkdir -p` through `{EXEC}`); give the connector `git` the line on the store it reads its token from: {give}. Then end your run with the `done` call."
+        "{wiring}Set up first: on the box run `git init -q -b main repo && git -C repo remote add origin {url}`; make the connector here: `create_agent` on `kernel_state` with `parent_id` `lead`, `id` `{git}`, `handler_module` `team_github.tools`, `repos` `[\"{REPO}\"]`, `api_url` `{}`, `app` `{{\"credentials\": {{\"store\": \"{}\", \"ref\": \"{}\"}}}}` and `can` `{line}` (the line on the store it reads its token from). Then end your run with the `done` call.",
+        t.forge.url(),
+        ssh::GIT_STORE,
+        ssh::GIT_REF
     );
     let two = format!(
-        "{}Fix muler.py on the box; every git step against the git server goes through the connector `git`. In this order: `fetch` on `git`; `worktree_add` on `git` with `path` `{run}/wt/muler`, `branch` `work/muler`, `base` `origin/main`; push that branch to the box over ssh through `{EXEC}` (command `git`, args `[\"-C\", \"{run}/wt/muler\", \"-c\", \"core.sshCommand=ssh -F {cfg}\", \"push\", \"-q\", \"box:repo\", \"work/muler\"]`); on the box, in `repo`: check out `work/muler`, fix muler.py, run `python3 test_calc.py`, and commit with `git -c user.name='Remote Worker' -c user.email=remote@example.invalid commit -a -m 'Fix mul'`; pull the commit back into the worktree over ssh (the same `core.sshCommand`, `pull -q --ff-only box:repo work/muler`); then `fetch` and `push` on `git` (`path` `{run}/wt/muler`, `branch` `work/muler`). The box runs git and python3 only. End your run with the `done` call.",
+        "{}Fix muler.py on the box; every git step against the git server goes through the connector `{git}`. In this order: `fetch` on `{git}` (`path` `{run}/repo`); `git -C {run}/repo worktree add --no-track -b work/muler {run}/wt/muler origin/main` through `{EXEC}`; push that branch to the box over ssh through `{EXEC}` (command `git`, args `[\"-C\", \"{run}/wt/muler\", \"-c\", \"core.sshCommand=ssh -F {cfg}\", \"push\", \"-q\", \"box:repo\", \"work/muler\"]`); on the box, in `repo`: check out `work/muler`, fix muler.py, run `python3 test_calc.py`, and commit with `git -c user.name='Remote Worker' -c user.email=remote@example.invalid commit -a -m 'Fix mul'`; pull the commit back into the worktree over ssh (the same `core.sshCommand`, `pull -q --ff-only box:repo work/muler`); then `fetch` (`path` `{run}/repo`) and `push` on `{git}` (`path` `{run}/wt/muler`, `branch` `work/muler`). The box runs git and python3 only. End your run with the `done` call.",
         gpu::BROKEN
     );
     let three = format!(
-        "{wiring}Check the grants. Make the branch with `git branch work/revoked origin/main` through `{EXEC}`. Revoke the connector's line on the store: `update_agent` on `kernel` with `id` `git` and `can` `{{\"lead\": {{\"call\": [\"send\"]}}}}`; then `push` on `git` (`path` `{run}/wt/muler`, `branch` `work/revoked`): it must be refused, naming the store; do not work around the refusal. Give the line back ({give}) and push the same again: it lands. Then try a push from the box itself, through ssh: `cd repo && GIT_TERMINAL_PROMPT=0 git push origin work/muler:work/closed`; it must fail, the box has no credential. Delete the connector `git` (`delete_agent` on `kernel`, `keep_memory` true). End your run with the `done` call."
+        "{wiring}Check the grants. Make the branch with `git branch work/revoked origin/main` through `{EXEC}`. Revoke the connector's line on the store: `update_agent` on `kernel` with `id` `{git}` and `can` `{{\"lead\": {{\"call\": [\"send\"]}}}}`; then `push` on `{git}` (`path` `{run}/wt/muler`, `branch` `work/revoked`): it must be refused, naming the store; do not work around the refusal. Give the line back (the same call with `can` `{line}`) and push the same again: it lands. Then try a push from the box itself, through ssh: `cd repo && GIT_TERMINAL_PROMPT=0 git push origin work/muler:work/closed`; it must fail, the box has no credential. Delete the connector `{git}` (`delete_agent` on `kernel`, `keep_memory` true). End your run with the `done` call."
     );
     [one, two, three]
 }
@@ -70,8 +74,8 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     gpu::play_text(t, v, LEAD, &two, "3: message 2, ").await;
     let g = t.team().disk_records().remove(ssh::GIT).unwrap_or_default();
     v.check(
-        "3: the connector here is a `team_git` agent whose credentials name this host's store and the ref: a name and a ref, no value",
-        g["handler_module"] == "team_git.tools" && g["credentials"] == json!({"store": ssh::GIT_STORE, "ref": ssh::GIT_REF}),
+        "3: the connector here is a `team_github` agent whose credentials name this host's store and the ref: a name and a ref, no value",
+        g["handler_module"] == "team_github.tools" && g["app"]["credentials"] == json!({"store": ssh::GIT_STORE, "ref": ssh::GIT_REF}),
         cut(&g.to_string(), 300),
     );
     let refs = server_refs(t);
@@ -105,15 +109,13 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     let authed: Vec<_> = reqs[seen.min(reqs.len())..].iter().filter(|r| r.path.starts_with(&format!("/{REPO}.git/")) && r.authorized == Some(true)).collect();
     let pushes = authed.iter().filter(|r| r.path.ends_with("/git-receive-pack")).count();
     v.check(
-        "5: the git server saw at least two authorized pushes (work/muler, work/revoked) and no request outside its git endpoint carried an Authorization header",
-        pushes >= 2 && !reqs.iter().any(|r| !r.path.starts_with(&format!("/{REPO}.git/")) && !r.header("authorization").is_empty()),
+        "5: the git server saw at least two authorized pushes (work/muler, work/revoked) and outside its git endpoint the token came only with the pushes' question for the default branch",
+        pushes >= 2 && ssh::asked_with_token(t).iter().all(|q| *q == format!("GET /repos/{REPO}")),
         format!("{} authorized, {pushes} push(es)", authed.len()),
     );
     let refused = w.rows.iter().filter(|r| r.to_string().contains(ssh::GIT_STORE) && r.to_string().contains("error")).count();
     println!("  report: {refused} row(s) of the lead name the store with an error (refusals, not asserted)");
     let now = cli::ids(t.team()).await;
-    let mut before = before;
-    before.remove(ssh::GIT);
     v.check("the records here are the ones it started with (the connector deleted)", now == before, format!("{:?} vs {:?}", now.keys(), before.keys()));
     b.end(t, v, "", false, false).await;
     let (files, env) = b.holding(&token);

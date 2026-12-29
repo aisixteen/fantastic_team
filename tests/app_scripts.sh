@@ -9,6 +9,7 @@ LC_ALL=C
 export LC_ALL
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 T=$(mktemp -d "${TMPDIR:-/tmp}/app_scripts.XXXXXX")
+T=$(cd "$T" && pwd) # as the scripts print it: a Mac's TMPDIR ends in a slash
 trap 'rm -rf "$T"' EXIT
 PASS=0
 FAIL=0
@@ -255,6 +256,26 @@ if [ "$sign_ok" = 1 ]; then
   ok scripts_never_sign
 else
   bad scripts_never_sign
+fi
+
+# 10. bundle_refuses_a_deb_without_the_headless_cli
+# The .deb ships the headless CLI too (#377): one that lists the app alone fails, before any checksum.
+fresh nocli
+run nocli-app app.sh --target x86_64-unknown-linux-gnu
+mkdir -p "$T/bin3"
+cat >"$T/bin3/dpkg-deb" <<'EOF'
+#!/bin/sh
+echo "-rwxr-xr-x root/root 1 2026-01-01 00:00 ./usr/bin/fantastic_team_app"
+EOF
+chmod +x "$T/bin3/dpkg-deb"
+(cd "$R" && env -u CARGO_TARGET_DIR PATH="$T/bin3:$T/bin:$PATH" FAKE_LOG="$LOG" \
+  sh scripts/bundle.sh --target x86_64-unknown-linux-gnu) >"$T/out.nocli" 2>&1
+RC=$?
+if [ "$RC" = 1 ] && grep -q 'the .deb carries no usr/bin/fantastic_team' "$T/out.nocli" \
+  && [ ! -f "$R/dist/installers/SHA256SUMS" ]; then
+  ok bundle_refuses_a_deb_without_the_headless_cli
+else
+  bad bundle_refuses_a_deb_without_the_headless_cli "rc=$RC $(cat "$T/out.nocli")"
 fi
 
 echo "app_scripts: $PASS passed, $FAIL failed"

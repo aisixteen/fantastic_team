@@ -1,6 +1,6 @@
 //! THE LAUNCHER, as the user runs it: the real `fantastic_team_app` binary. It boots the team's
 //! kernel IN ITS OWN PROCESS (no child), prints the page URL, answers it, and at Ctrl-C exits 0
-//! with the port closed. A folder another app holds is refused.
+//! with the port closed. A folder whose team already runs is answered with that team's page.
 #![cfg(unix)]
 
 use std::path::Path;
@@ -138,7 +138,15 @@ async fn the_app_serves_the_page_from_its_own_process_and_stop_leaves_nothing() 
         "the kernel runs in the app's process: no child"
     );
     assert!(team.join(".fantastic").is_dir(), "the folder was seeded");
-    // a second app on the held folder is refused
+    // the running team is told by its web host's record, stored a moment after the line above
+    let web = team.join(".fantastic/agents/web/agent.yaml");
+    let named = format!("port: {port}");
+    let by = Instant::now() + Duration::from_secs(30);
+    while !std::fs::read_to_string(&web).is_ok_and(|r| r.lines().any(|l| l == named)) {
+        assert!(Instant::now() < by, "the web host's record names its port");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    // a second app on the folder names the running team's page and starts nothing (#548)
     let log2 = dir.path().join("second.log");
     let mut b = app(
         &[
@@ -150,10 +158,13 @@ async fn the_app_serves_the_page_from_its_own_process_and_stop_leaves_nothing() 
         &log2,
     );
     let code = exit_within(&mut b, Duration::from_secs(60));
-    assert!(
-        code.is_some_and(|c| c != 0),
-        "a held folder is refused: {code:?}"
+    let said = std::fs::read_to_string(&log2).unwrap_or_default();
+    let want = format!(
+        "this folder's team already runs (pid {}): http://127.0.0.1:{port}{path}",
+        a.id()
     );
+    assert_eq!((code, said.trim()), (Some(0), want.as_str()));
+    assert!(answers(port, &path).await, "the running team still answers");
     interrupt(&a);
     assert_eq!(
         exit_within(&mut a, Duration::from_secs(30)),

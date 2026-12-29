@@ -5,7 +5,6 @@
 # make a run pass. One crate per line: <crate> <percent>.
 team 97.69
 app 92.74
-git_connector 92.34
 github_connector 94.43
 agentic_resources 93.25
 task_registry 97.25

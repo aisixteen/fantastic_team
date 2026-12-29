@@ -1,9 +1,11 @@
 //! worker_reaches_its_tools_by_id (team #508, #509): a fresh worker on the stock card reads its
 //! exec and file bridge by the ids its `can` holds, reaches both by those ids; a report in
 //! another form sent with its `done` is refused and the refusal wakes it at once; its report in
-//! the form its card shows reaches the lead in one call.
+//! the form its card shows reaches the lead in one call. It waits for a command by starting it
+//! and ending its pass: the job's end wakes it (#399).
 
 use fantastic_team_e2e::prelude::*;
+use fantastic_team_e2e::scripted::newest;
 
 fantastic_team_e2e::probe!("worker_reaches_its_tools_by_id", body);
 
@@ -78,6 +80,22 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
         "the worker's exec answered its `run` by id (exit code 0)",
         ran,
         format!("{} worker requests", all.len()),
+    );
+    // #399: it started a command and ended its pass; what it reads next is the job's end
+    let ended = w.get(2).map(|b| newest(b)).unwrap_or_default();
+    v.check(
+        "the end of the command the worker started woke it, with what the command printed",
+        ended.contains("[exec job ") && ended.contains(" ended]") && ended.contains("WAITED-42"),
+        cut(&ended, 400),
+    );
+    let asked: Vec<(String, String)> = log_calls(&t.team().log())
+        .into_iter()
+        .filter(|(a, b)| a == "worker_exec" && ["status", "tail", "output"].contains(&b.as_str()))
+        .collect();
+    v.check(
+        "nobody asked the exec how the command stands meanwhile",
+        asked.is_empty(),
+        format!("{asked:?}"),
     );
     let note = std::fs::read_to_string(t.work.join("work").join("note.txt")).unwrap_or_default();
     v.check(

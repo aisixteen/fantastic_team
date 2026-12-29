@@ -16,7 +16,6 @@ body:
       options:
         - headless binary (fantastic_team)
         - workers / lead (directives, the queue, claims)
-        - git connector
         - github connector (the GitHub App)
         - remote runner / tunnel
         - web UI (webui --port)

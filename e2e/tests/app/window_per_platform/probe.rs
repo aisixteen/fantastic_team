@@ -1,6 +1,7 @@
 //! app/window_per_platform (#37): the packaged window opens on the web UI (the kernel runs in the app's
-//! own process), and closing it ends the app and closes the port. Scripted on Linux (a display and
-//! xdotool) and on macOS (the system's own `osascript`); a Skip without the window build or those.
+//! own process), and closing it ends the app and closes the port; so does a SIGTERM
+//! (#212). Scripted on Linux (a display and xdotool) and on macOS (the system's own `osascript`); a
+//! Skip without the window build or those.
 
 use fantastic_e2e::browser::host_proc::Proc as HostProc;
 use fantastic_team_e2e::prelude::*;
@@ -70,6 +71,23 @@ async fn until(timeout: f64, mut f: impl FnMut() -> bool) -> bool {
     false
 }
 
+/// The app in `folder` on `port`, its output in `log`.
+fn open_app(t: &TeamCtx, app: &std::path::Path, folder: &std::path::Path, port: u16, log: &std::path::Path) -> Result<HostProc> {
+    let f = std::fs::File::create(log)?;
+    let mut cmd = tokio::process::Command::new(app);
+    cmd.args(["--port", &port.to_string(), "--dir", &folder.display().to_string()])
+        .env_clear()
+        .env("PATH", fantastic_team_e2e::path_var())
+        // the web view keeps its own files under the home it is given: the run folder's
+        .env("HOME", t.run_dir.join("home"))
+        .envs(fantastic_team_e2e::display_env())
+        .current_dir(&t.run_dir)
+        .stdin(Stdio::null())
+        .stdout(f.try_clone()?)
+        .stderr(f);
+    HostProc::spawn(&mut cmd)
+}
+
 async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     let gone = missing();
     if !gone.is_empty() {
@@ -86,22 +104,9 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     seed.start(&cli::webui_args(picked)).await?;
     let port = seed.port.unwrap_or(picked);
     seed.stop().await;
-    // the web view keeps its own files under the home it is given: the run folder's
-    let home = t.run_dir.join("home");
-    std::fs::create_dir_all(&home)?;
+    std::fs::create_dir_all(t.run_dir.join("home"))?;
     let log = t.run_dir.join("window.log");
-    let f = std::fs::File::create(&log)?;
-    let mut cmd = tokio::process::Command::new(&tauri);
-    cmd.args(["--port", &port.to_string(), "--dir", &folder.display().to_string()])
-        .env_clear()
-        .env("PATH", fantastic_team_e2e::path_var())
-        .env("HOME", &home)
-        .envs(fantastic_team_e2e::display_env())
-        .current_dir(&t.run_dir)
-        .stdin(Stdio::null())
-        .stdout(f.try_clone()?)
-        .stderr(f);
-    let mut w = HostProc::spawn(&mut cmd)?;
+    let mut w = open_app(t, &tauri, &folder, port, &log)?;
     let read = || fantastic_e2e::oslayer::read_lossy(&log);
     let printed = until(90.0, || read().contains("web UI at")).await;
     v.check("the app prints the web UI URL", printed, tail(&read(), 400));
@@ -127,6 +132,20 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     v.check("the folder's lock is released", !lock.exists(), lock.display().to_string());
     let refused = until(10.0, || std::net::TcpStream::connect(("127.0.0.1", port)).is_err()).await;
     v.check("the port refuses connections", refused, "");
+    w.stop().await;
+
+    // #212: a SIGTERM (a logout, a service manager) stops the team as closing the window does
+    let log = t.run_dir.join("window-sigterm.log");
+    let mut w = open_app(t, &tauri, &folder, port, &log)?;
+    let read = || fantastic_e2e::oslayer::read_lossy(&log);
+    let up = until(90.0, || read().contains("web UI at")).await;
+    v.check("started again in the folder, the app prints the web UI URL", up, tail(&read(), 400));
+    w.term();
+    let code = w.wait(30.0).await;
+    v.check("a SIGTERM ends the app with exit code 0", code == Some(0), format!("exit {code:?} · {}", tail(&read(), 400)));
+    v.check("after the SIGTERM the folder's lock is released", !lock.exists(), lock.display().to_string());
+    let refused = until(10.0, || std::net::TcpStream::connect(("127.0.0.1", port)).is_err()).await;
+    v.check("after the SIGTERM the port refuses connections", refused, "");
     w.stop().await;
     Ok(())
 }

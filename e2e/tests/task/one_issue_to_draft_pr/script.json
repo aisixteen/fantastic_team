@@ -15,12 +15,21 @@
  {
   "calls": [
    {
-    "target": "git",
-    "type": "worktree_add",
+    "target": "github",
+    "type": "fetch",
     "args": {
-     "path": "{{run_dir}}/work/wt/greeting",
-     "branch": "team/issue-1",
-     "base": "main"
+     "path": "{{run_dir}}/clone"
+    }
+   }
+  ]
+ },
+ {
+  "calls": [
+   {
+    "target": "worker_exec",
+    "type": "run",
+    "args": {
+     "command": "git -C {{run_dir}}/clone worktree add --no-track -b team/issue-1 {{run_dir}}/work/wt/greeting origin/main && git -C {{run_dir}}/work/wt/greeting config --worktree user.name \"Team Bot\" && git -C {{run_dir}}/work/wt/greeting config --worktree user.email \"team-bot@example.invalid\""
     }
    }
   ]
@@ -54,27 +63,22 @@
  {
   "calls": [
    {
-    "target": "git",
-    "type": "commit",
+    "target": "worker_exec",
+    "type": "run",
     "args": {
-     "path": "{{run_dir}}/work/wt/greeting",
-     "message": "Add greeting.txt (#1)"
+     "command": "git -C {{run_dir}}/work/wt/greeting add -A && git -C {{run_dir}}/work/wt/greeting commit -q -s -m \"Add greeting.txt (#1)\""
     }
    }
   ]
  },
  {
-  "say": "The work is committed: I write its whole diff to a file for the review.",
+  "say": "The work is committed: I write the worktree's status and the whole diff to a file for the review.",
   "calls": [
    {
     "target": "worker_exec",
     "type": "run",
     "args": {
-     "command": "sh",
-     "args": [
-      "-c",
-      "git -C wt/greeting diff main...HEAD > wt/greeting.diff"
-     ]
+     "command": "(git -C wt/greeting status -sb && git -C wt/greeting diff --stat -p main...HEAD) > wt/greeting.diff"
     }
    }
   ]
@@ -97,7 +101,7 @@
     "target": "reviewer",
     "type": "send",
     "args": {
-     "text": "[lane:rev] Your parent is lead. Review acme/widgets#1. SPEC: add a file greeting.txt that says hello, and check it with cat. PATH: wt/greeting (for `git`: {{run_dir}}/work/wt/greeting). FILE: wt/greeting.diff. Send me your review."
+     "text": "[lane:rev] Your parent is lead. Review acme/widgets#1. SPEC: add a file greeting.txt that says hello, and check it with cat. PATH: wt/greeting. FILE: wt/greeting.diff. Send me your review."
     }
    }
   ]
@@ -138,10 +142,10 @@
  {
   "calls": [
    {
-    "target": "git",
-    "type": "worktree_remove",
+    "target": "worker_exec",
+    "type": "run",
     "args": {
-     "path": "{{run_dir}}/work/wt/greeting"
+     "command": "git -C {{run_dir}}/clone worktree remove {{run_dir}}/work/wt/greeting"
     }
    }
   ]
@@ -169,31 +173,6 @@
     "type": "read",
     "args": {
      "path": "wt/greeting/greeting.txt"
-    }
-   }
-  ]
- },
- {
-  "lane": "rev",
-  "calls": [
-   {
-    "target": "git",
-    "type": "status",
-    "args": {
-     "path": "{{run_dir}}/work/wt/greeting"
-    }
-   }
-  ]
- },
- {
-  "lane": "rev",
-  "calls": [
-   {
-    "target": "git",
-    "type": "diff_stat",
-    "args": {
-     "path": "{{run_dir}}/work/wt/greeting",
-     "base": "main"
     }
    }
   ]
@@ -231,11 +210,11 @@
   "lane": "rev",
   "calls": [
    {
-    "target": "git",
-    "type": "commit",
+    "target": "github",
+    "type": "push",
     "args": {
      "path": "{{run_dir}}/work/wt/greeting",
-     "message": "changed by the reviewer"
+     "branch": "team/issue-1"
     }
    }
   ]

@@ -4,7 +4,7 @@
 
 use std::time::Duration;
 
-use fantastic_kernel::{Item, Outcome, Status};
+use fantastic_kernel::{Outcome, Status};
 use rsa::pkcs1::EncodeRsaPrivateKey;
 use serde_json::{json, Value};
 use wiremock::matchers::{header, method, path};
@@ -12,7 +12,8 @@ use wiremock::{Mock, ResponseTemplate};
 
 use crate::app::{read_cred, Cred, CredErr};
 use crate::tests::{
-    basic_of, forge, fx, fx_fields, mock_app, pat, setup, test_key, token, Fx, APP_ID, REF, STORE,
+    basic_of, forge, fx, fx_fields, mock_app, pat, setup, sh_git, test_key, token, Fx, APP_ID, REF,
+    STORE,
 };
 use crate::tests_errors::{answer, ask, on_widgets, BASE};
 use crate::GithubConnectorBundle;
@@ -366,57 +367,56 @@ async fn the_call_log_holds_the_named_target_cut_to_its_length() {
 // ── the push ────────────────────────────────────────────────────────
 
 fn push() -> Value {
-    json!({"type": "push", "path": "w", "branch": "work/gh"})
+    json!({"type": "push", "path": "ws/w", "branch": "work/gh"})
 }
 
-/// Give the git agent another remote.
-async fn set_remote(f: &Fx, remote: &str) {
-    let r = fantastic_kernel::test_support::send_settled(
-        &f.k,
-        vec![Item::new(
-            "kernel",
-            json!({"type": "update_agent", "id": "git", "remote": remote}),
-        )],
-    )
-    .await
-    .remove(0)
-    .result;
-    assert!(r.get("error").is_none(), "{r}");
+fn fetch() -> Value {
+    json!({"type": "fetch", "path": "repo"})
+}
+
+/// Give the clone another remote.
+fn set_remote(f: &Fx, remote: &str) {
+    let repo = f.tmp.path().join("repo");
+    sh_git(&repo, &["remote", "set-url", "origin", remote]);
 }
 
 /// A remote a token may not be sent to is refused before one is made, and its address is
 /// never told.
 #[tokio::test(flavor = "multi_thread")]
-async fn push_refuses_a_remote_no_token_may_go_to_and_withholds_it() {
+async fn push_and_fetch_refuse_a_remote_no_token_may_go_to_and_withhold_it() {
     let f = fx(json!({})).await;
     mock_app(&f.gh).await;
     setup(&f, "https://github.example/acme/widgets.git").await;
     let https = "must be an https URL of a GitHub repository";
     let named = "does not name a repository as owner/name";
+    let creds = "carries a user or password";
     for (remote, want) in [
         ("http://github.example/acme/widgets.git", https),
         ("ssh://git@github.example/acme/widgets.git", https),
         ("http://127.0.0.1:9/hidden.git", named),
         ("http://127.0.0.1:9/a/hidden/c.git", named),
+        ("https://bob:hidden@github.example/acme/widgets.git", creds),
     ] {
-        set_remote(&f, remote).await;
-        let r = ask(&f, push()).await;
-        assert_eq!(r["reason"], "bad_arg", "{r}");
-        assert!(r["error"].as_str().unwrap().contains(want), "{r}");
-        assert_eq!(r["remote"], "[url withheld]", "{r}");
-        let told = r.to_string();
-        assert!(
-            !told.contains("github.example") && !told.contains("hidden"),
-            "{r}"
-        );
+        set_remote(&f, remote);
+        for call in [push(), fetch()] {
+            let r = ask(&f, call).await;
+            assert_eq!(r["reason"], "bad_arg", "{r}");
+            assert!(r["error"].as_str().unwrap().contains(want), "{r}");
+            assert_eq!(r["remote"], "[url withheld]", "{r}");
+            let told = r.to_string();
+            assert!(
+                !told.contains("github.example") && !told.contains("hidden"),
+                "{r}"
+            );
+        }
     }
-    // a remote's name the clone does not have: git's own answer
-    set_remote(&f, "nowhere").await;
-    let r = ask(&f, push()).await;
-    assert!(
-        r["error"].as_str().unwrap().contains("remote: git failed"),
-        "{r}"
-    );
+    // a clone with no `origin` (a new repository)
+    sh_git(&f.tmp.path().join("repo"), &["remote", "remove", "origin"]);
+    for call in [push(), fetch()] {
+        let r = ask(&f, call).await;
+        let told = r["error"].as_str().unwrap();
+        assert!(told.contains("the clone has no remote `origin`"), "{r}");
+    }
     assert!(
         f.gh.received_requests().await.unwrap().is_empty(),
         "a token was made"
@@ -485,6 +485,9 @@ async fn a_push_the_forge_takes_is_told_as_pushed() {
             .await;
     }
     setup(&f, &format!("{}/acme/widgets.git", forge.uri())).await;
+    // the clone's own settings add no repository to a push
+    let repo = f.tmp.path().join("repo");
+    sh_git(&repo, &["config", "push.recurseSubmodules", "only"]);
     let r = ask(&f, push()).await;
     assert!(r.get("error").is_none(), "{r}");
     assert_eq!(r["pushed"], true, "{r}");

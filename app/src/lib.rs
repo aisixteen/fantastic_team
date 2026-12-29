@@ -16,6 +16,7 @@ use std::time::Duration;
 
 use fantastic_tui::fantastic_kernel::Kernel;
 
+pub mod command;
 pub mod window;
 
 /// The loopback port the packaged window names (`app/tauri.conf.json`), served on when it is

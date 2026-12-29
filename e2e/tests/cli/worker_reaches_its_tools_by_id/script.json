@@ -55,6 +55,23 @@
   "lane": "w1",
   "calls": [
    {
+    "target": "worker_exec",
+    "type": "start",
+    "args": {
+     "command": "sh",
+     "args": [
+      "-c",
+      "sleep 1; echo WAITED-$((40+2))"
+     ]
+    }
+   }
+  ]
+ },
+ {
+  "lane": "w1",
+  "on_message": true,
+  "calls": [
+   {
     "target": "worker_files",
     "type": "write",
     "args": {

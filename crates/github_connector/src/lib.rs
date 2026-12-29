@@ -1,6 +1,6 @@
 //! The github connector agent (`team_github.tools`): a personal token or a GitHub
-//! App, bound by configuration. It pushes work branches through a git connector
-//! agent, opens draft pull requests, and reads and writes issues, comments, labels
+//! App, bound by configuration. It pushes work branches and fetches for a clone
+//! (the two git steps that need the key), opens draft pull requests, and reads and writes issues, comments, labels
 //! and PR status on an allowlist of repositories. Without a credential it is local
 //! only: every GitHub verb says so.
 //!
@@ -12,7 +12,7 @@
 //! In app mode a JWT and an installation token are minted per call. Neither they nor
 //! a personal token live anywhere but local variables of that call, and never appear
 //! in a reply, an error, a log line, a record, a payload sent to another agent, argv,
-//! a URL or a file. Every error string passes through `redact_all` before it is returned.
+//! a URL or a file. Git gets one only through its child's environment ([`git`]). Every error string passes through `redact_all` before it is returned.
 #![deny(missing_docs)]
 
 mod api;
@@ -20,6 +20,8 @@ mod app;
 mod callog;
 mod calls;
 mod footer;
+mod git;
+mod paths;
 mod push;
 pub mod record;
 mod repeat;
@@ -35,6 +37,8 @@ mod tests;
 mod tests_auth;
 #[cfg(test)]
 mod tests_errors;
+#[cfg(test)]
+mod tests_git;
 #[cfg(test)]
 mod tests_read_file;
 #[cfg(test)]
@@ -97,8 +101,6 @@ pub(crate) struct Cfg {
     pub repos: Vec<String>,
     /// The API root, without a trailing slash.
     pub api_url: String,
-    /// The id of the git connector agent push uses.
-    pub git: Option<String>,
     /// What the connector may be used for.
     pub directive: String,
     /// Seconds one request may take.
@@ -159,7 +161,6 @@ impl GithubConnectorBundle {
                 .unwrap_or_default()
                 .trim_end_matches('/')
                 .to_string(),
-            git: field_text(meta, "git").filter(|s| !s.is_empty()),
             directive: field_text(meta, "directive").unwrap_or_default(),
             timeout_s: record::RECORD
                 .get(meta, "timeout_s")

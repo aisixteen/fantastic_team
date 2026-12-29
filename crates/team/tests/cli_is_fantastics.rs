@@ -44,6 +44,34 @@ fn fantastic_s_one_shot_words_run_here() {
     );
 }
 
+/// A word or a flag no program takes is refused as fantastic refuses it (exit 2, the word named),
+/// beside words that would start the team too, and nothing is seeded (#16).
+#[test]
+fn an_unknown_word_is_refused_before_anything_is_written() {
+    for args in [
+        &["no-such-word"][..],
+        &["--headless", "--no-such-flag", "text"],
+        &["webui", "--no-such-flag", "text"],
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let o = Command::new(bin())
+            .args(args)
+            .current_dir(dir.path())
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        let said = text(&o.stderr);
+        assert_eq!(o.status.code(), Some(2), "{args:?}: {said}");
+        let word = args.iter().find(|a| a.contains("no-such")).unwrap();
+        assert!(
+            said.contains(&format!("unknown `{word}`")),
+            "{args:?}: {said}"
+        );
+        let left = std::fs::read_dir(dir.path()).unwrap().count();
+        assert_eq!(left, 0, "{args:?} wrote something");
+    }
+}
+
 /// The folder cannot take the team's own folders (`work` is a file there): said with the path,
 /// before a kernel starts or a state folder is written.
 #[test]
@@ -61,6 +89,32 @@ fn a_folder_the_team_cannot_be_seeded_in_is_refused_before_the_boot() {
     assert!(said.contains("fantastic_team: init failed: "), "{said}");
     assert!(said.contains("work"), "{said}");
     assert!(!dir.path().join(".fantastic").exists());
+}
+
+/// Only a word that starts a kernel seeds the folder: the readme and a one-shot word leave the
+/// folder they are typed in as it was.
+#[test]
+fn a_word_that_starts_no_kernel_writes_nothing() {
+    for args in [
+        &[
+            "send",
+            r#"{"target":"kernel_state","payload":{"type":"reflect"}}"#,
+        ][..],
+        &[],
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let o = Command::new(bin())
+            .args(args)
+            .current_dir(dir.path())
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        let left: Vec<_> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert!(left.is_empty(), "{args:?}: {left:?}: {}", text(&o.stderr));
+    }
 }
 
 /// The launcher passes the team's text to `main_with` as a `readme` section; fantastic

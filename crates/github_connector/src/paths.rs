@@ -1,16 +1,13 @@
-//! Path rules: every worktree path stays inside `workspace_root`, and a
-//! verb that works on a worktree first checks that the path really is one of
-//! `repo_dir`'s worktrees.
+//! Path rules: a folder a call names stays inside the folder the team was started on.
 
 use std::path::{Component, Path, PathBuf};
 
 use serde_json::{json, Value};
 
-use crate::git;
-use crate::{bad, text, Cfg};
+use crate::{bad, text};
 
-/// Refusal: the path is outside the workspace root.
-pub(crate) fn outside(verb: &str, path: &str, root: &Path) -> Value {
+/// Refusal: the path is outside the folder the team was started on.
+fn outside(verb: &str, path: &str, root: &Path) -> Value {
     bad(
         text(
             "outside",
@@ -25,17 +22,10 @@ pub(crate) fn outside(verb: &str, path: &str, root: &Path) -> Value {
     )
 }
 
-/// Refusal: the path is not a worktree of `repo_dir`.
-pub(crate) fn not_worktree(verb: &str, path: &str, repo_dir: &Path) -> Value {
+/// Refusal: the path is not the top folder of a git worktree.
+pub(crate) fn not_worktree(verb: &str, path: &str) -> Value {
     bad(
-        text(
-            "not_worktree",
-            &[
-                ("verb", verb),
-                ("path", path),
-                ("repo", &repo_dir.display().to_string()),
-            ],
-        ),
+        text("not_worktree", &[("verb", verb), ("path", path)]),
         "path",
         json!(path),
     )
@@ -83,7 +73,7 @@ pub(crate) fn canon(p: &Path) -> Option<PathBuf> {
 }
 
 /// Resolve `raw` against the root and clamp it. Returns the canonical path,
-/// which must be strictly inside the canonical root.
+/// which must be the canonical root (a team started in its clone) or inside it.
 pub(crate) fn inside_root(root: &Path, raw: &str, verb: &str) -> Result<PathBuf, Value> {
     if Path::new(raw)
         .components()
@@ -115,22 +105,10 @@ pub(crate) fn inside_root(root: &Path, raw: &str, verb: &str) -> Result<PathBuf,
     for part in tail.iter().rev() {
         resolved.push(part);
     }
-    if !resolved.starts_with(&canon_root) || resolved == canon_root {
+    if !resolved.starts_with(&canon_root) {
         return Err(outside(verb, raw, root));
     }
     Ok(resolved)
-}
-
-/// True when `path` is a worktree of `cfg.repo_dir`: same git common dir, and
-/// its own top level is `path`. Any git failure is false.
-pub(crate) async fn is_worktree_of(cfg: &Cfg, path: &Path) -> bool {
-    let common_here = git::common_dir(path).await;
-    let common_repo = git::common_dir(&cfg.repo_dir).await;
-    let top = git::toplevel(path).await;
-    match (common_here, common_repo, top) {
-        (Some(a), Some(b), Some(t)) => a == b && t == canon(path).unwrap_or(path.to_path_buf()),
-        _ => false,
-    }
 }
 
 #[cfg(test)]

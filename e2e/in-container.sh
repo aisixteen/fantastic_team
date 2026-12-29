@@ -135,10 +135,15 @@ tree=$work/tree
 mkdir -p "$tree/e2e/runs"
 cd "$REPO"
 keep() { cp -R --parents -t "$tree" -- "$@"; }
-# the suite: each test's yaml, the scripted model's lines, and the bundles a cli test (and its
-# real-model twin) lays into the team's folder
-find e2e/tests -type f \( -name test.yaml -o -name script.json -o -name bundle.yaml \) \
+# the suite: each test's yaml, and the bundles a cli test (and its real-model twin) lays into the
+# team's folder
+find e2e/tests -type f \( -name test.yaml -o -name bundle.yaml \) \
     -exec cp --parents -t "$tree" -- {} +
+# the scripted model's lines, unless a real model plays: a script is the solution of the task its
+# real-model twin sets, and no test with a real model reads one
+if [ -z "${BACKEND:-}" ]; then
+    find e2e/tests -type f -name script.json -exec cp --parents -t "$tree" -- {} +
+fi
 # the model plug's sampling knobs (src/real.rs), when this machine has them
 [ ! -f e2e/sampling.json ] || keep e2e/sampling.json
 # cli/hosted_openai_wire_home lays the records that the product's README documents

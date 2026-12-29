@@ -52,20 +52,62 @@ team_github: `api_url` must be an https URL (or http to 127.0.0.1, ::1 or localh
 @@ url_withheld
 [url withheld]
 
-@@ push_no_git
-team_github push: no `git` on the record — set `git: <id of a git agent>` on this github agent (update_agent); a push without a git agent has no credential path
+@@ force
+team_github push: a force push is never made — push a new branch name instead
 
-@@ push_not_git
-team_github push: `{git}` is not a git connector agent (team_git.tools)
+@@ short_names
+team_github push: branch names are short names (no refs/ prefix): {branch}
 
-@@ push_not_https
-team_github push: the git agent's remote must be an https URL of a GitHub repository
+@@ dash
+team_github push: `branch` must not start with `-`
 
-@@ push_other_host
-team_github push: the git agent's remote is on `{remote}`, not on `{host}` — a token is sent only to the GitHub that minted it
+@@ bad_branch
+team_github push: `{branch}` is not a valid branch name
 
-@@ push_no_repo
-team_github push: the git agent's remote does not name a repository as owner/name
+@@ protected
+team_github push: `{branch}` is a protected branch (the default branch, main or master) — push a work branch instead
+
+@@ no_default
+team_github push: GitHub did not name the default branch of `{repo}`, so `{branch}` is not pushed
+
+@@ outside
+team_github {verb}: path `{path}` is outside the folder the team was started on, `{root}`
+
+@@ root_missing
+team_github: the folder the team was started on, `{root}`, does not exist
+
+@@ not_worktree
+team_github {verb}: `{path}` is not a clone or a worktree of one (give its top folder)
+
+@@ remote_not_https
+team_github {verb}: the clone's remote `origin` must be an https URL of a GitHub repository
+
+@@ remote_creds
+team_github {verb}: the clone's remote `origin` carries a user or password — remove it (`git remote set-url`); the connector brings its own key
+
+@@ remote_other_host
+team_github {verb}: the clone's remote `origin` is on `{remote}`, not on `{host}` — a token is sent only to the GitHub that minted it
+
+@@ remote_no_repo
+team_github {verb}: the clone's remote `origin` does not name a repository as owner/name
+
+@@ no_remote
+team_github {verb}: the clone has no remote `origin`
+
+@@ partial
+team_github {verb}: `{path}` is of a partial clone (made with `--filter`), which does not hold every file its commits name — use a clone made without `--filter`
+
+@@ temp_inside
+team_github {verb}: the temporary folder `{temp}` is inside the folder the team works in, and the key is not used there — start the team with a TMPDIR outside of it
+
+@@ no_private
+team_github {verb}: could not make a private folder for git: {error}
+
+@@ git_not_run
+team_github {verb}: could not run git: {error}
+
+@@ git_failed
+team_github {verb}: git failed (exit {code}): {stderr}
 
 @@ repo_not_listed
 team_github {verb}: `{repo}` is not in this connector's repos ({repos})

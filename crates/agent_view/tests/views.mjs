@@ -166,7 +166,7 @@ export async function modelOf(file, fill = {}) {
 /**
  * Mount the view `file` as agent `agent`; `reply(target, payload)` answers each call, `fill` fills more
  * placeholders. Returns the harness: `sends` [{target, p}], `watches`, `intervals`, `settle`, `publish`,
- * `since`, and `document`, the text DOM.
+ * `since`, `document`, the text DOM, and `unmount`, what the page calls when the view goes.
  */
 export function runView(file, agent, reply, fill = {}) {
   const source = asScript(moduleOf(file, fill));
@@ -220,7 +220,7 @@ export function runView(file, agent, reply, fill = {}) {
   win.globalThis = win;
   vm.runInContext(source, win);
   // `real.importNode` is never reached (no node is parsed)
-  win.exports.mount(ctx);
+  const unmount = win.exports.mount(ctx);
   const turn = () => new Promise((r) => setImmediate(r));
   const settle = async () => {
     for (let i = 0; i < 20; i++) {
@@ -243,6 +243,7 @@ export function runView(file, agent, reply, fill = {}) {
     },
     since: (mark) => sends.slice(mark),
     document,
+    unmount,
   };
 }
 

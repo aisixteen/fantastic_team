@@ -1,6 +1,6 @@
 id: gitflow_from_scratch
 group: task
-title: 'No clone yet: the lead clones a repo that needs no key and starts a new one with git init, makes their connectors, and a worker does a task on each'
+title: 'No clone yet: the lead clones a repo that needs no key and starts a new one with git init, makes a connector for the first, and a worker does a task on each'
 runner: probe.rs
 runtimes: [rust]
 costs: free

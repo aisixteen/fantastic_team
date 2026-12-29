@@ -13,7 +13,7 @@ You are reading the text of the `fantastic_team` binary, the team's start-up. Us
 
 Run it from the directory the team lives in (`cd` there first).
 
-- The command line is fantastic's, unchanged: `--headless`, `canvas`, `run …`, `mcp` and `send` are fantastic's words, and `webui` is the team's own. `--headless` (no screen; the page's `web` host listens on its recorded or a free 127.0.0.1 port), `webui [--port N] [--host ADDR]` (serves the team page; refused with `canvas`). It runs in the directory it is started in: there is no `--dir`. `--tui`, a bare `--port`, `--instructions` and `--resend-instructions` are gone; fantastic refuses them.
+- The command line is fantastic's, unchanged: `--headless`, `canvas`, `run …`, `mcp` and `send` are fantastic's words, and `webui` is the team's own. `--headless` (no screen; the page's `web` host listens on its recorded or a free 127.0.0.1 port), `webui [--port N] [--host ADDR]` (serves the team page; refused with `canvas`). It runs in the directory it is started in: there is no `--dir`. In a folder whose team already runs, a word that would start one prints `this folder's team already runs (pid N): <page address>` and exits 0. `--tui`, a bare `--port`, `--instructions` and `--resend-instructions` are gone; fantastic refuses them.
 
 Nothing is read from a config file: the team is the agent records in `.fantastic/agents/`. Make them with `send` (`create_agent` payloads, under ids you choose; see section 3). The first run in a folder writes the team's own from its blueprint (`crates/team/blueprint.yaml`); later runs read the records alone.
 
@@ -25,7 +25,7 @@ The agents are record files under `.fantastic/agents/` that the kernel loads at 
 
 - An AI agent's settings are its record's own fields: `handler_module`, `model`, `endpoint`, `credentials` (a store and a ref), prices, `can`.
 - The first agent is an ordinary AI record. Its directive is its `system_prompt_file` (read through its `file_bridge_id`), or a message sent with `send`. The caller defines the agents: nothing is created behind the records.
-- Connectors, the task registry, the memory store and the credential store are agent records with their own fields (`team_git.tools` with `repo_dir`, `workspace_root`, `remote`, `default_branch`, the commit author `author_name` and `author_email`, and a `directive`; `team_github.tools`; `task_registry.tools` with `task_store_id` and `task_tracker_id`; `sqlite_store.tools`; `credential_store.tools`).
+- Connectors, the task registry, the memory store and the credential store are agent records with their own fields (`team_github.tools` with `repos`, `app`, `api_url` and a `directive`; `task_registry.tools` with `task_store_id` and `task_tracker_id`; `sqlite_store.tools`; `credential_store.tools`).
 - The cadencer's `cadence`, `quiet` and `enabled`, for its scope (its parent's subtree), and its `task_registry_id`.
 - The bundles: meta bundles (`base: ai_chat.tools`, `sentence`, `record: {post_system_prompt}`; no provider, no model and no lines: the registry's `rules` give those), built into the binary and listed by `reflect` with `bundles: all`. A `.fantastic/bundles/<name>/bundle.yaml` you write adds one, or replaces the built-in one of that name. The bundles registry creates each child for its asker (the asker must hold the bundle's lines) and holds no limit; `create {bundle, model?}` runs the child on its asker's backend with the model the asker names; it sends the child nothing (the asker then `send`s it its work).
 
@@ -38,7 +38,7 @@ Work comes from GitHub issues. Every open issue of the tracker is work; the issu
 ## 5. Rules
 
 - Never put a key, token or password in a file, an argument, a commit or a log. Keys come from the credential store.
-- Never push to the default branch (`main`), and never force-push. Workers push work branches through the git connector only.
+- Never push to the default branch (`main`), and never force-push. Work branches are pushed through the github connector only.
 - The shipped main lead holds the connector's `merge`: it merges an open pull request into the default branch, names the state of its checks and reads no review. Only GitHub's branch protection requires an approval.
 
 ## 6. Troubleshooting

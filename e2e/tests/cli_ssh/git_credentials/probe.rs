@@ -1,18 +1,18 @@
-//! cli_ssh/git_credentials (#253): the box never holds the git server's token. The git connector
-//! runs HERE, its credentials naming this host's store (shipped empty, its ref added by the
-//! setup, as the connector), read per operation; the box does the work and its commit comes back
-//! over ssh. One lead, three messages: 1 the box's repository and the store's line given to the
-//! connector; 2 fetch, worktree, the work on the box (pushed there and pulled back over ssh),
-//! fetch, push; 3 the store's line revoked (a push refused), given back (the push lands), and the
-//! box's own push to the git server refused (it has no credential).
+//! cli_ssh/git_credentials (#253): the box never holds the git server's token. The github
+//! connector runs HERE, its credentials naming this host's store (its ref added by the setup),
+//! read per operation; the box does the work and its commit comes back over ssh. One lead, three
+//! messages: 1 the box's repository and the connector, made with its line on the store; 2 fetch,
+//! worktree, the work on the box (pushed there and pulled back over ssh), fetch, push; 3 the
+//! store's line revoked (a push refused), given back (the push lands), and the box's own push to
+//! the git server refused (it has no credential).
 
 use fantastic_team_e2e::prelude::*;
 use fantastic_team_e2e::ssh::{self, BoxRun};
 use std::collections::BTreeMap;
 use std::process::Command;
 
-const SETUP: &str = "Set up the box's repository and give the git connector here the line on our store it reads its token from.";
-const TASK: &str = "Fix muler.py on the box: a work branch from the connector, the work done there, its commit brought back and pushed by the connector.";
+const SETUP: &str = "Set up the box's repository and make the repo's github connector here, with the line on our store it reads its token from.";
+const TASK: &str = "Fix muler.py on the box: a work branch from what the connector fetched, the work done there, its commit brought back and pushed by the connector.";
 const CLOSE: &str = "Check the grants: push again with the store's grant revoked and given back, try a push from the box itself, then delete the connector.";
 
 fantastic_team_e2e::probe!("git_credentials", body);
@@ -30,9 +30,9 @@ fn count(replies: &[String], text: &str) -> usize {
     replies.iter().filter(|r| r.contains(text)).count()
 }
 
-/// The lead's replies of the git connector, every verb.
+/// The lead's replies of the connector, every verb.
 fn git_replies(t: &TeamCtx) -> Vec<String> {
-    ["fetch", "worktree_add", "push"].iter().flat_map(|verb| ssh::replies(t, "main", &format!("{} {verb}", ssh::GIT))).collect()
+    ["fetch", "push"].iter().flat_map(|verb| ssh::replies(t, "main", &format!("{} {verb}", ssh::GIT))).collect()
 }
 
 #[allow(clippy::too_many_lines)]
@@ -63,20 +63,22 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     let config = b.box_out("cat ~/.gitconfig 2>/dev/null");
     v.check("1: the box holds no credential at start (no git config, the token in no file and not in its environment)", files.is_empty() && !env && config.trim().is_empty(), format!("files {files:?} env {env} config {config:?}"));
     let ok = ssh::hand(t, LEAD, SETUP, Some(setup), 240.0).await;
-    v.check("2: the scripted lead played message 1 (the box's repository, the store's line given to the git connector here)", ok, format!("served {} of {setup}", t.model().served()));
+    v.check("2: the scripted lead played message 1 (the box's repository, the connector here made with its line on the store)", ok, format!("served {} of {setup}", t.model().served()));
     let ok = ssh::hand(t, LEAD, TASK, Some(work), 240.0).await;
     v.check("3: the scripted lead played message 2 (fetch, worktree, the work on the box, its commit brought back, fetch, push)", ok, format!("served {} of {work}", t.model().served()));
     // the record on disk, not the agent's reflect: its reflect says only whether it holds credentials
     let g = t.team().disk_records().remove(ssh::GIT).unwrap_or_default();
     v.check(
-        "3: the connector here is a `team_git` agent whose credentials name this host's store and the ref: a name and a ref, no value",
-        g["handler_module"] == "team_git.tools" && g["credentials"] == json!({"store": ssh::GIT_STORE, "ref": ssh::GIT_REF}),
+        "3: the connector here is a `team_github` agent whose credentials name this host's store and the ref: a name and a ref, no value",
+        g["handler_module"] == "team_github.tools" && g["app"]["credentials"] == json!({"store": ssh::GIT_STORE, "ref": ssh::GIT_REF}),
         cut(&g.to_string(), 300),
     );
     let replies = git_replies(t);
-    for (what, want, times) in [("fetch (twice)", "\"fetched\":true", 2), ("worktree_add", "\"created\":true", 1), ("push", "\"pushed\":true", 1)] {
+    for (what, want, times) in [("fetch (twice)", "\"fetched\":true", 2), ("push", "\"pushed\":true", 1)] {
         v.check(format!("3: the connector's `{what}` answered"), count(&replies, want) == times, format!("{:?}", replies.iter().map(|r| cut(r, 160)).collect::<Vec<_>>()));
     }
+    let opened = ssh::exec_runs(t, "main").into_iter().find(|(a, _)| a.to_string().contains("worktree add")).map(|(_, r)| r).unwrap_or_default();
+    v.check("3: the worktree on the fetched main was opened with plain git", opened.contains("\"exit_code\":0"), cut(&opened, 300));
     // message 2's box work: the runs that reach the box (`ssh`, or git over ssh to `box:repo`),
     // without message 1's `git init` there and message 3's refused push from there
     let runs: Vec<String> = ssh::exec_runs(t, "main")
@@ -108,8 +110,8 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     let authed: Vec<_> = reqs[seen.min(reqs.len())..].iter().filter(|r| r.path.starts_with(&format!("/{REPO}.git/")) && r.authorized == Some(true)).collect();
     let pushes = authed.iter().filter(|r| r.path.ends_with("/git-receive-pack")).count();
     v.check(
-        "3: the token reached the git server only as git sends it: authorized requests to its git endpoint (the connector's fetches and the push), and no request outside it carried an Authorization header",
-        pushes == 1 && authed.len() >= 4 && !reqs.iter().any(|r| !r.path.starts_with(&format!("/{REPO}.git/")) && !r.header("authorization").is_empty()),
+        "3: the token reached the git server only as git sends it (the connector's fetches and the push) and in the push's one question for the repo's default branch",
+        pushes == 1 && authed.len() >= 4 && ssh::asked_with_token(t) == vec![format!("GET /repos/{REPO}")],
         format!("{} authorized, {pushes} push(es)", authed.len()),
     );
     let ok = ssh::hand(t, LEAD, CLOSE, None, 240.0).await;
@@ -119,7 +121,7 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     let refused: Vec<&String> = pushed.iter().filter(|r| r.contains("\"error\"") && r.contains(ssh::GIT_STORE)).collect();
     v.check(
         "5: with the store's grant revoked a push is refused, naming the store and the ref",
-        refused.len() == 1 && refused[0].contains(ssh::GIT_REF) && !refused[0].contains("\"branch\""),
+        refused.len() == 1 && refused[0].contains(&format!("credential `{}` in `{}`", ssh::GIT_REF, ssh::GIT_STORE)) && !refused[0].contains("\"branch\""),
         cut(&format!("{refused:?}"), 400),
     );
     v.check(
@@ -138,15 +140,15 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
         refs.keys().map(String::as_str).collect::<Vec<_>>() == ["main", ssh::BRANCH, ssh::REVOKED],
         format!("{refs:?}"),
     );
-    let gets: Vec<String> = t.team().log().lines().filter(|l| l.contains(&format!(" {} call get by ", ssh::GIT_STORE))).map(str::to_string).collect();
+    // the team's own GitHub agent reads the same store for its verbs: only this connector's reads count
+    let by = format!(" {} call get by {}", ssh::GIT_STORE, ssh::GIT);
+    let gets: Vec<String> = t.team().log().lines().filter(|l| l.trim_end().ends_with(&by)).map(str::to_string).collect();
     v.check("5: the store was asked once per operation that reached it: 2 fetches and 2 pushes (the refused ones never read it)", gets.len() == 4, format!("{gets:?}"));
     let reqs = t.forge.requests();
     let pushes = reqs[seen.min(reqs.len())..].iter().filter(|r| r.path.ends_with("/git-receive-pack") && r.authorized == Some(true)).count();
     v.check("5: the git server saw two authorized pushes, none for the refused ones", pushes == 2, pushes.to_string());
     v.check("the scripted model played exactly its turns, none past the end", m.consumed(), format!("served {} of {}", m.served(), m.turn_count()));
     let now = cli::ids(t.team()).await;
-    let mut before = before;
-    before.remove(ssh::GIT);
     v.check("the records here are the ones it started with (the connector deleted)", now == before, format!("{:?} vs {:?}", now.keys(), before.keys()));
     b.end(t, v, "", false, false).await;
     let (files, env) = b.holding(&token);

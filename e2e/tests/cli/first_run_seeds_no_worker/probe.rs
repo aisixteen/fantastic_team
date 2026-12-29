@@ -1,7 +1,7 @@
 //! first_run_seeds_no_worker (#192): a first run in an empty folder, by the CLI and by the app,
-//! seeds the blueprint's lead and its tool agents only. No worker, no other AI agent and no git
-//! connector is made by default: workers are created through the registry, and a repo's git and
-//! github pair by the lead (#414).
+//! seeds the blueprint's lead and its tool agents only. No worker and no other AI agent is made
+//! by default: workers are created through the registry, and another repo's github connector by
+//! the lead (#414).
 
 use fantastic_e2e::browser::host_proc::Proc as HostProc;
 use fantastic_team_e2e::prelude::*;
@@ -12,14 +12,13 @@ use std::process::Stdio;
 fantastic_team_e2e::probe!("first_run_seeds_no_worker", body);
 
 /// The lead's tools in the blueprint (the agents seeded under it).
-const LEAD_TOOLS: [&str; 8] = [
+const LEAD_TOOLS: [&str; 7] = [
     "bundles",
     "tasks",
     "cadencer",
     "github",
     "worker_exec",
     "worker_files",
-    "git_credentials",
     "github_credentials",
 ];
 
@@ -48,8 +47,11 @@ fn seeded_only_the_lead_and_its_tools(
         ids(),
     );
     v.check(
-        format!("{how}: no git connector is seeded (the lead makes a repo's pair)"),
-        !tree.values().any(|(h, _)| h == "team_git.tools"),
+        format!("{how}: one github connector is seeded (the lead makes another repo's)"),
+        tree.values()
+            .filter(|(h, _)| h == "team_github.tools")
+            .count()
+            == 1,
         ids(),
     );
     let mut under: Vec<&str> = tree

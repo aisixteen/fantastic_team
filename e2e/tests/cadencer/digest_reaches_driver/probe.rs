@@ -4,6 +4,27 @@ use fantastic_team_e2e::prelude::*;
 
 fantastic_team_e2e::probe!("digest_reaches_driver", body);
 
+/// #193: the state of each agent of the tree comes from the tasks it holds in the registry. One
+/// worker gets a paused task, the other a done one: the lead reads it so in its digest, and the
+/// registry lists both with their source and holder.
+async fn states_from_tasks(t: &TeamCtx, v: &mut V, workers: &[String]) {
+    for (w, state) in workers.iter().zip(["paused", "done"]) {
+        let add = json!({"type": "add", "id": format!("task_{state}"), "source": format!("spec:{state}"), "holder": w, "status": state});
+        let added = t.team().send("tasks", add).await;
+        v.check(format!("a worker holds a {state} task"), added["status"] == "completed" && added["result"]["status"] == state, added.to_string());
+        let line = format!("{w}: {state} ");
+        let shown = cli::wait_model_body(t.model(), &line, 30.0, true).await;
+        v.check(format!("the digest shows the worker as {state}"), shown.is_some(), line);
+    }
+    let load = "load: busy 0 idle 0 · held 0 done 1 blocked 0 queued 0";
+    let counted = cli::wait_model_body(t.model(), load, 30.0, true).await;
+    v.check("the digest's load counts neither worker as busy or idle, and the done task", counted.is_some(), load);
+    let list = t.team().result("tasks", json!({"type": "list"})).await;
+    let rows = list["tasks"].as_array().cloned().unwrap_or_default();
+    let listed = workers.iter().zip(["paused", "done"]).all(|(w, s)| rows.iter().any(|r| r["holder"] == w.as_str() && r["status"] == s && r["source"] == format!("spec:{s}").as_str()));
+    v.check("the registry lists both tasks with source, holder and status", rows.len() == 2 && listed, cut(&list.to_string(), 600));
+}
+
 async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     cli::boot(t).await?;
     let made = cli::create_project_lead(t).await?;
@@ -30,6 +51,7 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
         body.contains("load: busy 0 idle 2") && workers.iter().all(|w| body.find(&format!("{w}: idle")).is_none_or(|i| load.is_some_and(|l| i < l))),
         "",
     );
+    states_from_tasks(t, v, &workers).await;
     let st = t.team().result("cadencer", json!({"type": "status"})).await;
     v.check("the timer ticked by itself", st["ticks"].as_u64().unwrap_or(0) >= 1, st.to_string());
     v.check("a digest was counted as sent", st["digests_sent"].as_u64().unwrap_or(0) >= 1, st.to_string());

@@ -6,5 +6,5 @@ runtimes: [rust]
 costs: free
 timeout: 240
 plug: scripted
-setup: provider_{{provider_shape}} github_app github_git merge_lead
+setup: provider_{{provider_shape}} github_app forge_clone merge_lead
 hard_stop_minutes: 6

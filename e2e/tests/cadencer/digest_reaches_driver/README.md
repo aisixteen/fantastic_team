@@ -7,3 +7,7 @@ Asserts: a model request reaches the lead holding the digest (both created worke
 The digest tree is the one under the registry's `project_lead` (`crates/team/src/plan.rs` `tree_rows`), so the scripted lead is the created `project_lead`, not the stock `lead`.
 
 Mutation: return early in `restart_timer` (`crates/team/src/cadencer.rs`) before the timer is created and the test fails.
+
+Then the state of each agent comes from the tasks it holds (#193): the probe adds a `paused` task held by one worker and a `done` one held by the other. Asserts: the lead's digest shows each worker in that state; the load line counts neither as busy or idle and one task as done; the task registry lists both with their source, holder and status.
+
+Mutation: let `rows_of` (`crates/team/src/plan.rs`) answer `idle` for an agent whose task is paused and the paused check fails.

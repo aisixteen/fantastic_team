@@ -1,6 +1,6 @@
 [
  {
-  "say": "acme/gadgets has no clone in the work folder and its remote needs no key: I clone it, then make the folder for its worktrees.",
+  "say": "acme/gadgets has no clone in the work folder and its remote needs no key: I clone it.",
   "calls": [
    {
     "target": "worker_exec",
@@ -23,31 +23,7 @@
     "target": "worker_exec",
     "type": "run",
     "args": {
-     "command": "mkdir",
-     "args": [
-      "-p",
-      "wt/gadgets"
-     ]
-    }
-   }
-  ]
- },
- {
-  "say": "Its pair: the git connector, then the github connector.",
-  "calls": [
-   {
-    "target": "kernel_state",
-    "type": "create_agent",
-    "args": {
-     "parent_id": "lead",
-     "id": "git_gadgets",
-     "handler_module": "team_git.tools",
-     "repo_dir": "{{run_dir}}/work/gadgets",
-     "workspace_root": "{{run_dir}}/work/wt/gadgets",
-     "remote": "{{forge_url}}/acme/gadgets.git",
-     "default_branch": "main",
-     "author_name": "Team Bot",
-     "author_email": "team-bot@example.invalid"
+     "command": "git -C gadgets remote set-url origin {{forge_url}}/acme/gadgets.git && git -C gadgets config extensions.worktreeConfig true"
     }
    }
   ]
@@ -64,7 +40,6 @@
      "repos": [
       "acme/gadgets"
      ],
-     "git": "git_gadgets",
      "api_url": "{{forge_url}}",
      "app": {
       "credentials": {
@@ -82,17 +57,27 @@
      }
     }
    }
+  ],
+  "say": "The repo has no connector yet: I make it."
+ },
+ {
+  "calls": [
+   {
+    "target": "github_gadgets",
+    "type": "fetch",
+    "args": {
+     "path": "{{run_dir}}/work/gadgets"
+    }
+   }
   ]
  },
  {
   "calls": [
    {
-    "target": "git_gadgets",
-    "type": "worktree_add",
+    "target": "worker_exec",
+    "type": "run",
     "args": {
-     "path": "{{run_dir}}/work/wt/gadgets/issue-1",
-     "branch": "team/gadgets-1",
-     "base": "main"
+     "command": "git -C {{run_dir}}/work/gadgets worktree add --no-track -b team/gadgets-1 {{run_dir}}/work/wt/gadgets/issue-1 origin/main && git -C {{run_dir}}/work/wt/gadgets/issue-1 config --worktree user.name \"Team Bot\" && git -C {{run_dir}}/work/wt/gadgets/issue-1 config --worktree user.email \"team-bot@example.invalid\""
     }
    }
   ]
@@ -142,7 +127,7 @@
      "repo": "acme/gadgets",
      "branch": "team/gadgets-1",
      "title": "Add notes",
-     "body": "Adds NOTES.md, made by a worker on the acme/gadgets pair."
+     "body": "Adds NOTES.md, made by a worker on acme/gadgets."
     }
    }
   ]
@@ -150,10 +135,10 @@
  {
   "calls": [
    {
-    "target": "git_gadgets",
-    "type": "worktree_remove",
+    "target": "worker_exec",
+    "type": "run",
     "args": {
-     "path": "{{run_dir}}/work/wt/gadgets/issue-1"
+     "command": "git -C {{run_dir}}/work/gadgets worktree remove {{run_dir}}/work/wt/gadgets/issue-1"
     }
    }
   ]
@@ -171,7 +156,7 @@
   ]
  },
  {
-  "say": "The second project exists nowhere yet: a new repository with a first commit, then the folder for its worktrees.",
+  "say": "The second project exists nowhere yet: a new repository with a first commit.",
   "calls": [
    {
     "target": "worker_exec",
@@ -214,36 +199,13 @@
   ]
  },
  {
+  "say": "It has no remote: no github connector.",
   "calls": [
    {
     "target": "worker_exec",
     "type": "run",
     "args": {
-     "command": "mkdir",
-     "args": [
-      "-p",
-      "wt/fresh"
-     ]
-    }
-   }
-  ]
- },
- {
-  "say": "It has no remote: its git connector alone.",
-  "calls": [
-   {
-    "target": "kernel_state",
-    "type": "create_agent",
-    "args": {
-     "parent_id": "lead",
-     "id": "git_fresh",
-     "handler_module": "team_git.tools",
-     "repo_dir": "{{run_dir}}/work/fresh",
-     "workspace_root": "{{run_dir}}/work/wt/fresh",
-     "remote": "origin",
-     "default_branch": "main",
-     "author_name": "Team Bot",
-     "author_email": "team-bot@example.invalid"
+     "command": "git -C fresh config extensions.worktreeConfig true"
     }
    }
   ]
@@ -251,12 +213,10 @@
  {
   "calls": [
    {
-    "target": "git_fresh",
-    "type": "worktree_add",
+    "target": "worker_exec",
+    "type": "run",
     "args": {
-     "path": "{{run_dir}}/work/wt/fresh/plan",
-     "branch": "team/fresh-1",
-     "base": "main"
+     "command": "git -C {{run_dir}}/work/fresh worktree add --no-track -b team/fresh-1 {{run_dir}}/work/wt/fresh/plan main && git -C {{run_dir}}/work/wt/fresh/plan config --worktree user.name \"Team Bot\" && git -C {{run_dir}}/work/wt/fresh/plan config --worktree user.email \"team-bot@example.invalid\""
     }
    }
   ]
@@ -288,10 +248,10 @@
   "on_message": true,
   "calls": [
    {
-    "target": "git_fresh",
-    "type": "status",
+    "target": "worker_exec",
+    "type": "run",
     "args": {
-     "path": "{{run_dir}}/work/wt/fresh/plan"
+     "command": "git -C wt/fresh/plan status -sb"
     }
    }
   ]
@@ -299,10 +259,10 @@
  {
   "calls": [
    {
-    "target": "git_fresh",
-    "type": "worktree_remove",
+    "target": "worker_exec",
+    "type": "run",
     "args": {
-     "path": "{{run_dir}}/work/wt/fresh/plan"
+     "command": "git -C {{run_dir}}/work/fresh worktree remove {{run_dir}}/work/wt/fresh/plan"
     }
    }
   ]

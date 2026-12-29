@@ -2,9 +2,9 @@
 
 use std::time::Duration;
 
+use crate::git::redact_all;
 use reqwest::Method;
 use serde_json::{json, Value};
-use team_git_connector::git::redact_all;
 
 /// The entries GitHub gives in one page of a list, at most.
 const PAGE: usize = 100;

@@ -19,27 +19,25 @@
  {
   "calls": [
    {
-    "target": "worker_exec",
-    "type": "run",
+    "target": "kernel_state",
+    "type": "create_agent",
     "args": {
-     "command": "mkdir",
-     "args": [
-      "-p",
-      "{{run_dir}}/wt"
-     ]
-    }
-   }
-  ]
- },
- {
-  "calls": [
-   {
-    "target": "kernel",
-    "type": "update_agent",
-    "args": {
-     "id": "git",
+     "parent_id": "lead",
+     "id": "github_widgets",
+     "handler_module": "team_github.tools",
+     "repos": [
+      "acme/widgets"
+     ],
+     "api_url": "{{forge_url}}",
+     "app": {
+      "credentials": {
+       "store": "github_credentials",
+       "ref": "github"
+      }
+     },
+     "directive": "Push a work branch and open a draft pull request. Never the default branch, never a force.",
      "can": {
-      "git_credentials": {
+      "github_credentials": {
        "call": [
         "get"
        ]
@@ -55,21 +53,21 @@
  {
   "calls": [
    {
-    "target": "git",
+    "target": "github_widgets",
     "type": "fetch",
-    "args": {}
+    "args": {
+     "path": "{{run_dir}}/repo"
+    }
    }
   ]
  },
  {
   "calls": [
    {
-    "target": "git",
-    "type": "worktree_add",
+    "target": "worker_exec",
+    "type": "run",
     "args": {
-     "path": "{{run_dir}}/wt/muler",
-     "branch": "work/muler",
-     "base": "origin/main"
+     "command": "git -C {{run_dir}}/repo worktree add --no-track -b work/muler {{run_dir}}/wt/muler origin/main"
     }
    }
   ]
@@ -171,16 +169,18 @@
  {
   "calls": [
    {
-    "target": "git",
+    "target": "github_widgets",
     "type": "fetch",
-    "args": {}
+    "args": {
+     "path": "{{run_dir}}/repo"
+    }
    }
   ]
  },
  {
   "calls": [
    {
-    "target": "git",
+    "target": "github_widgets",
     "type": "push",
     "args": {
      "path": "{{run_dir}}/wt/muler",
@@ -214,7 +214,7 @@
     "target": "kernel",
     "type": "update_agent",
     "args": {
-     "id": "git",
+     "id": "github_widgets",
      "can": {
       "lead": {
        "call": [
@@ -229,7 +229,7 @@
  {
   "calls": [
    {
-    "target": "git",
+    "target": "github_widgets",
     "type": "push",
     "args": {
      "path": "{{run_dir}}/wt/muler",
@@ -244,9 +244,9 @@
     "target": "kernel",
     "type": "update_agent",
     "args": {
-     "id": "git",
+     "id": "github_widgets",
      "can": {
-      "git_credentials": {
+      "github_credentials": {
        "call": [
         "get"
        ]
@@ -259,7 +259,7 @@
  {
   "calls": [
    {
-    "target": "git",
+    "target": "github_widgets",
     "type": "push",
     "args": {
      "path": "{{run_dir}}/wt/muler",
@@ -291,7 +291,7 @@
     "target": "kernel",
     "type": "delete_agent",
     "args": {
-     "id": "git"
+     "id": "github_widgets"
     }
    }
   ]

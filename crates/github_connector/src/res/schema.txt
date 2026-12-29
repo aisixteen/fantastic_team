@@ -8,16 +8,22 @@ Read this before using the connector. Returns {directive}.
 Who the credential is. Returns {app: {id, slug, name}} (app) or {user: {login, id}} (personal), plus repos, api_url.
 
 @@ verb.push
-Push a work branch from a worktree of the record's git agent. Returns {repo, branch, path, pushed}.
+Push a work branch of a clone, from its worktree, to the clone's `origin` on GitHub; never the default branch, `main` or `master`, and never a force. Returns {repo, branch, path, pushed}.
 
 @@ verb.push.path
-The worktree's folder, inside the git agent's workspace_root.
+The worktree's folder, inside the folder the team was started on (a relative path is joined to it).
 
 @@ verb.push.branch
 The work branch to push, a short name.
 
 @@ verb.push.force
 Never honoured: a force push is refused.
+
+@@ verb.fetch
+Fetch the clone's `origin` from GitHub: its branches become `origin/<branch>`, for the clone and each of its worktrees. Returns {repo, path, fetched}.
+
+@@ verb.fetch.path
+The folder of the clone or of one of its worktrees, inside the folder the team was started on (a relative path is joined to it).
 
 @@ verb.pr_create
 Open a pull request, as a draft only; an open pull request from the same branch is answered instead of a second one. Returns {repo, number, url, draft, base}.
@@ -261,9 +267,6 @@ The allowlist: ["owner/name", …] — every other repo is refused.
 
 @@ record.Record.api_url
 The GitHub API root (GitHub Enterprise: https://<host>/api/v3).
-
-@@ record.Record.git
-The id of a git connector agent (team_git.tools) whose worktrees push uses.
 
 @@ record.Record.directive
 What the lead and workers may do with this connector, and how — returned by the directive verb.

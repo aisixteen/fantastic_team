@@ -10,7 +10,6 @@ fn no_verb_declaration_holds_a_text_of_its_own() {
     let mut found = Vec::new();
     for dir in [
         "agentic_resources/src",
-        "git_connector/src",
         "github_connector/src",
         "task_registry/src",
         "team/src/cadencer",
