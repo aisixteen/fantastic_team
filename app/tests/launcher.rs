@@ -138,6 +138,14 @@ async fn the_app_serves_the_page_from_its_own_process_and_stop_leaves_nothing() 
         "the kernel runs in the app's process: no child"
     );
     assert!(team.join(".fantastic").is_dir(), "the folder was seeded");
+    // the running team is told by its web host's record, stored a moment after the line above
+    let web = team.join(".fantastic/agents/web/agent.yaml");
+    let named = format!("port: {port}");
+    let by = Instant::now() + Duration::from_secs(30);
+    while !std::fs::read_to_string(&web).is_ok_and(|r| r.lines().any(|l| l == named)) {
+        assert!(Instant::now() < by, "the web host's record names its port");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
     // a second app on the folder names the running team's page and starts nothing (#548)
     let log2 = dir.path().join("second.log");
     let mut b = app(

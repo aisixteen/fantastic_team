@@ -140,7 +140,9 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
         refs.keys().map(String::as_str).collect::<Vec<_>>() == ["main", ssh::BRANCH, ssh::REVOKED],
         format!("{refs:?}"),
     );
-    let gets: Vec<String> = t.team().log().lines().filter(|l| l.contains(&format!(" {} call get by ", ssh::GIT_STORE))).map(str::to_string).collect();
+    // the team's own GitHub agent reads the same store for its verbs: only this connector's reads count
+    let by = format!(" {} call get by {}", ssh::GIT_STORE, ssh::GIT);
+    let gets: Vec<String> = t.team().log().lines().filter(|l| l.trim_end().ends_with(&by)).map(str::to_string).collect();
     v.check("5: the store was asked once per operation that reached it: 2 fetches and 2 pushes (the refused ones never read it)", gets.len() == 4, format!("{gets:?}"));
     let reqs = t.forge.requests();
     let pushes = reqs[seen.min(reqs.len())..].iter().filter(|r| r.path.ends_with("/git-receive-pack") && r.authorized == Some(true)).count();
