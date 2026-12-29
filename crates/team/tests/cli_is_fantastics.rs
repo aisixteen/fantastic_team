@@ -63,6 +63,33 @@ fn a_folder_the_team_cannot_be_seeded_in_is_refused_before_the_boot() {
     assert!(!dir.path().join(".fantastic").exists());
 }
 
+/// Only a word that starts a kernel seeds the folder: the readme, a one-shot word and a refused
+/// command line leave the folder they are typed in as it was.
+#[test]
+fn a_word_that_starts_no_kernel_writes_nothing() {
+    for args in [
+        &[
+            "send",
+            r#"{"target":"kernel_state","payload":{"type":"reflect"}}"#,
+        ][..],
+        &["--no-such-flag"],
+        &[],
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let o = Command::new(bin())
+            .args(args)
+            .current_dir(dir.path())
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        let left: Vec<_> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert!(left.is_empty(), "{args:?}: {left:?}: {}", text(&o.stderr));
+    }
+}
+
 /// The launcher passes the team's text to `main_with` as a `readme` section; fantastic
 /// owns how sections print.
 #[test]

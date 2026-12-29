@@ -78,6 +78,36 @@ mod tests {
         booted.stop().await;
     }
 
+    /// A bundle a person puts in the team's folder adds to the shipped ones, or stands in place
+    /// of the shipped one of its name; the others stay the binary's own.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_bundle_in_the_teams_folder_adds_to_or_replaces_a_stock_one() {
+        let dir = tempfile::TempDir::new().unwrap();
+        crate::hydrate::seed(dir.path()).unwrap();
+        for (name, directive) in [("worker", "the house rules"), ("scribe", "take notes")] {
+            let at = dir.path().join(".fantastic/bundles").join(name);
+            std::fs::create_dir_all(&at).unwrap();
+            let text = format!(
+                "base: ai_chat.tools\nsentence: A bundle of this team.\nrecord:\n  post_system_prompt: {directive}\n"
+            );
+            std::fs::write(at.join("bundle.yaml"), text).unwrap();
+        }
+        let booted = boot_at(dir.path(), Seed::Team, &[], None).await;
+        let cards = team_agentic_resources::cards::of(&booted);
+        let directive = |name: &str| {
+            let of_name = cards.iter().filter(|c| c.name == name);
+            of_name.map(|c| c.directive.trim()).collect::<Vec<_>>()
+        };
+        assert_eq!(directive("worker"), ["the house rules"]);
+        assert_eq!(directive("scribe"), ["take notes"]);
+        assert_eq!(cards.len(), bundles::ALL.len() + 1, "{cards:?}");
+        for (name, text) in bundles::ALL.into_iter().filter(|(n, _)| *n != "worker") {
+            let shipped = bundles::parse_card(text, name).unwrap().directive;
+            assert_eq!(directive(name), [shipped.trim()], "{name}");
+        }
+        booted.stop().await;
+    }
+
     /// An agent that stands for a lead or a worker (the real ones are backends that need a
     /// model): a test makes its calls AS IT ([`as_caller`]), so the gate and `create` see a
     /// real lead.
