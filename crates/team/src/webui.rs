@@ -15,7 +15,7 @@
 use std::path::Path;
 
 use fantastic_tui::find;
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 /// What `webui` was given.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -37,13 +37,14 @@ pub fn page_url(host: &str, port: u16, page: &str, canvas: &str) -> String {
 }
 
 /// One agent the state folder holds: its id, its parent (none at the top: the root's), its
-/// bundle and whether its record says `main: true`. Disk position is the parent.
+/// bundle, whether its record says `main: true`, and the record. Disk position is the parent.
 #[derive(Debug, Clone)]
 struct Held {
     id: String,
     parent: Option<String>,
     bundle: String,
     main: bool,
+    record: Map<String, Value>,
 }
 
 /// Every agent record under `state/agents`, parents first, each level in name order.
@@ -75,6 +76,7 @@ fn held(state: &Path) -> Result<Vec<Held>, String> {
                 parent: parent.map(str::to_string),
                 bundle: rec["handler_module"].as_str().unwrap_or_default().into(),
                 main: rec["main"].as_bool() == Some(true),
+                record: rec.as_object().cloned().unwrap_or_default(),
             });
             walk(&p.join("agents"), Some(&id), out)?;
         }
@@ -85,12 +87,10 @@ fn held(state: &Path) -> Result<Vec<Held>, String> {
     Ok(out)
 }
 
-/// The page `webui` announces for the state folder `state`, at `host` on `port`: the main canvas
-/// (the canvases no other canvas holds, a `main` one first, then in id order) on the canvas page
-/// the first web host holding one holds (each by its bundle, `fantastic_tui::find`'s names), or
-/// why there is none.
-pub fn main_page(state: &Path, host: &str, port: u16) -> Result<String, String> {
-    let all = held(state)?;
+/// The main canvas (the canvases no other canvas holds, a `main` one first, then in id order), and
+/// the first web host that holds a canvas page with that page (each by its bundle,
+/// `fantastic_tui::find`'s names): `(web host, page, canvas)`, or why there is none.
+fn main_of(all: &[Held]) -> Result<(&Held, &Held, &Held), String> {
     let bundle_of = |id: &str| all.iter().find(|a| a.id == id).map(|a| a.bundle.as_str());
     let of = |b: &str| {
         let mut ids: Vec<&Held> = all.iter().filter(|a| a.bundle == b).collect();
@@ -102,20 +102,45 @@ pub fn main_page(state: &Path, host: &str, port: u16) -> Result<String, String> 
         .filter(|c| c.parent.as_deref().and_then(bundle_of) != Some(find::CANVAS))
         .collect();
     tops.sort_by_key(|c| !c.main);
-    let canvas = tops
+    let canvas = *tops
         .first()
-        .map(|c| c.id.clone())
         .ok_or_else(|| crate::text("no_canvas", &[("bundle", find::CANVAS)]))?;
-    let page = of(find::WEB)
-        .iter()
+    let (web, page) = of(find::WEB)
+        .into_iter()
         .find_map(|w| {
             of(find::PAGE)
                 .into_iter()
                 .find(|p| p.parent.as_deref() == Some(w.id.as_str()))
+                .map(|p| (w, p))
         })
-        .map(|p| p.id.clone())
         .ok_or_else(|| crate::text("no_page", &[("bundle", find::PAGE)]))?;
-    Ok(page_url(host, port, &page, &canvas))
+    Ok((web, page, canvas))
+}
+
+/// The page `webui` announces for the state folder `state`, at `host` on `port`: the main canvas
+/// on the canvas page ([`main_of`]), or why there is none.
+pub fn main_page(state: &Path, host: &str, port: u16) -> Result<String, String> {
+    let all = held(state)?;
+    let (_, page, canvas) = main_of(&all)?;
+    Ok(page_url(host, port, &page.id, &canvas.id))
+}
+
+/// What a start says instead of starting when the team of the state folder `state` already runs
+/// (#548): its pid and its main page, at the address and the port its web host's record names.
+/// `None` when nobody holds the lock (a dead holder's is no team), and when the folder names no
+/// page or no port: that start goes on to fantastic's own refusal.
+pub fn running(state: &Path) -> Option<String> {
+    let pid = fantastic_kernel::lock::held(state).ok()??;
+    let all = held(state).ok()?;
+    let (web, page, canvas) = main_of(&all).ok()?;
+    let port = web.record.get("port").and_then(Value::as_u64)?;
+    let port = u16::try_from(port).ok().filter(|p| *p > 0)?;
+    let host = fantastic_web::listen_host(&web.record);
+    let url = page_url(&host, port, &page.id, &canvas.id);
+    Some(crate::text(
+        "team_runs",
+        &[("pid", &pid.to_string()), ("page", &url)],
+    ))
 }
 
 /// Cut `webui [--port N] [--host ADDR]` out of `argv`. Returns what it was given (none
@@ -321,6 +346,49 @@ mod tests {
         put(s, "c", "id: c\nhandler_module: canvas.tools\n");
         let e = main_page(s, "127.0.0.1", 9).unwrap_err();
         assert!(e.contains("canvas_page.tools"), "{e}");
+    }
+
+    /// #548: the page of a team that runs is told from its folder, only while its lock is held.
+    #[test]
+    fn a_running_team_is_told_by_its_pid_and_its_page() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let s = dir.path();
+        let host = |more: &str| {
+            put(
+                s,
+                "host",
+                &format!("id: host\nhandler_module: web.tools\n{more}"),
+            )
+        };
+        put(s, "c", "id: c\nhandler_module: canvas.tools\n");
+        put(
+            s,
+            "host/agents/pg",
+            "id: pg\nhandler_module: canvas_page.tools\n",
+        );
+        host("port: 8123\n");
+        assert_eq!(running(s), None, "no lock");
+        std::fs::write(s.join("lock.yaml"), "pid: 1\n").unwrap();
+        assert_eq!(running(s), None, "a lock its dead holder left");
+        fantastic_kernel::lock::acquire(s).unwrap();
+        let said = |url: &str| {
+            let pid = std::process::id();
+            Some(format!(
+                "this folder's team already runs (pid {pid}): {url}/pg/file/index.html?canvas=c"
+            ))
+        };
+        assert_eq!(running(s), said("http://127.0.0.1:8123"));
+        // the address its listener binds, as a browser dials it
+        host("port: 8123\nbind: 0.0.0.0\n");
+        assert_eq!(running(s), said("http://localhost:8123"));
+        // no port to name: the start gets fantastic's refusal
+        for more in ["", "port: 0\n", "port: 70000\n"] {
+            host(more);
+            assert_eq!(running(s), None, "{more:?}");
+        }
+        fantastic_kernel::lock::release(s).unwrap();
+        host("port: 8123\n");
+        assert_eq!(running(s), None, "the team stopped");
     }
 
     /// The stock tree a first run seeds: its main canvas on the canvas page its web host holds.

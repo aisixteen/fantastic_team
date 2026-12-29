@@ -7,7 +7,8 @@ fn fail(msg: &str) -> ! {
     std::process::exit(1);
 }
 
-/// The command line: `--port` and `--dir`; a bad one exits with 2.
+/// The command line: `--port` and `--dir`; a bad one exits with 2. A folder whose team already
+/// runs ends it here with 0: that team's page is the answer, and nothing starts (#548).
 fn parse_args() -> (PathBuf, Option<u16>) {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let opts = match parse(&args) {
@@ -21,6 +22,10 @@ fn parse_args() -> (PathBuf, Option<u16>) {
         Ok(d) => d,
         Err(e) => fail(&format!("the current directory: {e}")),
     };
+    if let Some(said) = fantastic_team::webui::running(&dir.join(".fantastic")) {
+        println!("{said}");
+        std::process::exit(0);
+    }
     (dir, opts.port)
 }
 

@@ -1,6 +1,6 @@
 //! #224: `fantastic_team webui [--port N] [--host ADDR]` serves the team page from the
 //! binary, on a real kernel: the page and its socket answer on the port, `--host` is the
-//! address the web host binds, a kernel already running refuses the word, and `webui`
+//! address the web host binds, a team already running answers with its page, and `webui`
 //! with `canvas` is refused before anything is written. Unix only: the tests send signals.
 #![cfg(unix)]
 
@@ -363,6 +363,8 @@ fn webui_and_canvas_together_are_refused_before_anything_is_written() {
     }
 }
 
+/// #548: every word that would start a team is answered with the running one's page, and exits 0.
+/// (`docs/coverage.md` names this test, so it keeps its name until that row is written again.)
 #[test]
 fn a_kernel_already_running_here_refuses_webui() {
     let _s = serial();
@@ -371,22 +373,32 @@ fn a_kernel_already_running_here_refuses_webui() {
     let mut team = start(dir.path(), &["webui", "--port", &port.to_string()]);
     wait_page(&mut team, port);
     let other = free_port();
-    let o = run_to_end(dir.path(), &["webui", "--port", &other.to_string()]);
-    assert_eq!(o.status.code(), Some(2), "{}", text(&o.stderr));
-    assert!(
-        text(&o.stderr).contains("already running on this state folder"),
-        "{}",
-        text(&o.stderr)
+    let other_port = other.to_string();
+    let state = dir.path().join(".fantastic");
+    let page = fantastic_team::webui::main_page(&state, "127.0.0.1", port).unwrap();
+    let want = format!(
+        "this folder's team already runs (pid {}): {page}\n",
+        team.0.id()
     );
+    for args in [
+        &["webui", "--port", &other_port][..],
+        &["webui"],
+        &["--headless"],
+        &["canvas"],
+    ] {
+        let o = run_to_end(dir.path(), args);
+        assert_eq!(o.status.code(), Some(0), "{args:?}: {}", text(&o.stderr));
+        assert_eq!(text(&o.stdout), want, "{args:?}");
+    }
     assert!(
         team.0.try_wait().unwrap().is_none(),
         "the running team is untouched"
     );
-    // The refusal wrote nothing into the running team's records: its web host does not
-    // name the refused command's port.
+    // The answer wrote nothing into the running team's records: its web host does not
+    // name the second command's port.
     let rec = std::fs::read_to_string(dir.path().join(".fantastic/agents/web/agent.yaml")).unwrap();
     assert!(!rec.contains(&format!("port: {other}")), "{rec}");
-    // And the team still serves. The refused start is over; the question is whether the
+    // And the team still serves. The second start is over; the question is whether the
     // running team answers, which `wait_page_within` asks until it does or the limit
     // passes (#241: a single try raced the team's own accept on a loaded machine).
     wait_page_within(&mut team, port, Duration::from_secs(30));

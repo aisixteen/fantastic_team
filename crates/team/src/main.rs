@@ -25,8 +25,17 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    let starts = fantastic_tui::starts_kernel(&argv);
+    // A folder whose team already runs: its page is the answer, and nothing starts (#548).
+    if starts && !joins(&argv) {
+        let state = fantastic_tui::state_dir_of(&argv);
+        if let Some(said) = state.ok().and_then(|s| fantastic_team::webui::running(&s)) {
+            println!("{said}");
+            return ExitCode::SUCCESS;
+        }
+    }
     // The launcher seeds the folder before the kernel starts; fantastic never seeds.
-    if fantastic_tui::starts_kernel(&argv) {
+    if starts {
         if let Err(e) = fantastic_tui::state_dir_of(&argv).and_then(|state| {
             fantastic_team::hydrate::seed_at(&state, &work_dir_of(&argv, &state)?)
         }) {
@@ -57,6 +66,13 @@ fn main() -> ExitCode {
             ExitCode::from(1)
         }
     }
+}
+
+/// True when `argv` joins the team that runs in its folder instead of starting one: `mcp` attaches
+/// its client, and the bare command (`--statedir` only finds the folder) its terminal, as
+/// fantastic does (its `changes_a_running_kernel`, which it does not export).
+fn joins(argv: &[String]) -> bool {
+    argv.first().is_some_and(|a| a == "mcp") || argv.chunks(2).all(|c| c[0] == "--statedir")
 }
 
 /// The work folder fantastic runs `argv` in: `--workdir`, else the one the root record in
@@ -95,7 +111,7 @@ fn webui_argv(w: &fantastic_team::webui::WebUi, mut rest: Vec<String>) -> Vec<St
 
 #[cfg(test)]
 mod tests {
-    use super::{webui_argv, work_dir_of};
+    use super::{joins, webui_argv, work_dir_of};
     use fantastic_team::webui::WebUi;
 
     fn v(a: &[&str]) -> Vec<String> {
@@ -144,6 +160,29 @@ mod tests {
             webui_argv(&WebUi::default(), v(&["--headless"])),
             v(&["--headless"])
         );
+    }
+
+    /// #548: only a word that would start a team is answered with the running one's page.
+    #[test]
+    fn mcp_and_the_bare_command_join_a_running_team() {
+        for argv in [
+            &[] as &[&str],
+            &["--statedir", "/s"],
+            &["mcp"],
+            &["mcp", "--workdir", "/w"],
+        ] {
+            assert!(joins(&v(argv)), "{argv:?}");
+        }
+        for argv in [
+            &["--headless"][..],
+            &["--headless", "--port", "8123"],
+            &["canvas"],
+            &["run", "htop"],
+            &["--statedir", "/s", "--headless"],
+            &["--workdir", "/w"],
+        ] {
+            assert!(!joins(&v(argv)), "{argv:?}");
+        }
     }
 
     #[test]

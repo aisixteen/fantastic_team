@@ -21,3 +21,6 @@ no web host holds a canvas page (`{bundle}`)
 
 @@ host_without_value
 --host needs an IP address
+
+@@ team_runs
+this folder's team already runs (pid {pid}): {page}
