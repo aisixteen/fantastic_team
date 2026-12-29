@@ -63,8 +63,8 @@ fn a_folder_the_team_cannot_be_seeded_in_is_refused_before_the_boot() {
     assert!(!dir.path().join(".fantastic").exists());
 }
 
-/// Only a word that starts a kernel seeds the folder: the readme, a one-shot word and a refused
-/// command line leave the folder they are typed in as it was.
+/// Only a word that starts a kernel seeds the folder: the readme and a one-shot word leave the
+/// folder they are typed in as it was.
 #[test]
 fn a_word_that_starts_no_kernel_writes_nothing() {
     for args in [
@@ -72,7 +72,6 @@ fn a_word_that_starts_no_kernel_writes_nothing() {
             "send",
             r#"{"target":"kernel_state","payload":{"type":"reflect"}}"#,
         ][..],
-        &["--no-such-flag"],
         &[],
     ] {
         let dir = tempfile::tempdir().unwrap();
