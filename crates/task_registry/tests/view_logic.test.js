@@ -116,6 +116,27 @@ test("a time is HH:MM on the viewer's day and dated before it", () => {
   assert.equal(api.clockText("1", now), "");
 });
 
+test("the time worked: under a minute, whole minutes, hours; a clock behind the record is no time yet", () => {
+  for (const [s, text] of [
+    [0, "under 1 min"], [59.9, "under 1 min"], [60, "1 min"], [20 * 60 + 30, "20 min"], [3599, "59 min"],
+    [3600, "1 h"], [3660, "1 h 1 min"], [2 * 3600 + 5 * 60, "2 h 5 min"], [26 * 3600, "26 h"], [-300, "under 1 min"],
+  ]) assert.equal(api.workedText(s), text, `${s} s`);
+});
+
+test("a running task is worked on since its history's oldest `at`; no other state has a time", () => {
+  const now = 1_760_000_000;
+  // held first 20 minutes ago, handed on 5 minutes ago (its steps in any order)
+  const history = [{ from: "w1", to: "w2", by: "lead", at: now - 300 }, { from: null, to: "w1", by: "lead", at: now - 1200 }];
+  for (const status of api.STATES) {
+    const t = task("1", status, "w2", { history });
+    assert.equal(api.runningSince(t), status === "running" ? now - 1200 : null, status);
+    assert.deepEqual(plain(api.timesOf([t], now)), status === "running" ? { 1: "20 min" } : {}, status);
+  }
+  for (const none of [undefined, [], "junk", [null, { from: null, to: "w1", at: null }]]) {
+    assert.equal(api.runningSince(task("1", "running", "w1", { history: none })), null, "nobody held it: no time");
+  }
+});
+
 test("the history is each step as texts: from, to, by, at", () => {
   const now = 1_760_000_000;
   const entry = { history: [
