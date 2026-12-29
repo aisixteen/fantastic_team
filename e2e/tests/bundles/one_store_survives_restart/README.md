@@ -8,4 +8,8 @@ Asserts: the agent list holds exactly one `sqlite_store.tools` agent, `memory`, 
 
 The scripted model serves the lead only: the create carries no task, so the worker calls the model never.
 
+What the registry writes on an agent (#329): with the team stopped the probe reads the created worker's record on disk. Asserts: it is a `worker` under the lead with its card's directive; every other field is the kernel's (`id`, `handler_module`, `parent_id`, `can`), its card's (`crates/team/bundles/worker/bundle.yaml`) or the lead's own with the same value; it holds no `role`, `created_by`, `spawned_by`, `lead` or `limits`. A fork (`create` with `from`) is not made here: the shipped lines refuse to copy a chat (#521).
+
+Mutation: in `make` of `crates/agentic_resources/src/lib.rs` insert a field of the registry's own into `fields`.
+
 A free test: `cargo run --manifest-path e2e/Cargo.toml -- --free --no-model --group bundles --id one_store_survives_restart`; CI runs it with the other free tests.

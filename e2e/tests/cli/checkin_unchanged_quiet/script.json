@@ -13,6 +13,20 @@
  {
   "calls": [
    {
+    "target": "tasks",
+    "type": "add",
+    "args": {
+     "id": "watched",
+     "source": "spec:watched",
+     "holder": "{{id:1}}",
+     "status": "running"
+    }
+   }
+  ]
+ },
+ {
+  "calls": [
+   {
     "target": "{{id:1}}",
     "type": "send",
     "args": {
@@ -45,7 +59,14 @@
       "text": "[check-in agents] check your agents. If the status is unchanged since your last check-in, answer \"unchanged\" and make no call.",
       "client_id": "lead"
      },
-     "interval_seconds": 1
+     "interval_seconds": 1,
+     "only_if": {
+      "target": "tasks",
+      "payload": {
+       "type": "list",
+       "status": "running"
+      }
+     }
     }
    }
   ]
@@ -67,6 +88,28 @@
   "after": [
    "w1"
   ]
+ },
+ {
+  "after": [
+   "w1"
+  ],
+  "calls": [
+   {
+    "target": "tasks",
+    "type": "status",
+    "args": {
+     "id": "watched",
+     "status": "done"
+    }
+   }
+  ]
+ },
+ {
+  "text": "finished"
+ },
+ {
+  "on_message": true,
+  "say": "The next task runs: I keep checking in."
  },
  {
   "calls": [

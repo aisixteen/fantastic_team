@@ -40,5 +40,34 @@
  },
  {
   "say": "Both workers are started."
+ },
+ {
+  "say": "Starting a sub-lead for the docs.",
+  "calls": [
+   {
+    "target": "bundles",
+    "type": "create",
+    "args": {
+     "bundle": "lead",
+     "id": "sub_docs"
+    }
+   }
+  ]
+ },
+ {
+  "say": "Asking it how the docs stand.",
+  "calls": [
+   {
+    "target": "sub_docs",
+    "type": "inquiry",
+    "args": {
+     "text": "[lane:sub] How do the docs stand? Look before you answer."
+    }
+   }
+  ]
+ },
+ {
+  "lane": "sub",
+  "say": "I look at the docs first."
  }
 ]

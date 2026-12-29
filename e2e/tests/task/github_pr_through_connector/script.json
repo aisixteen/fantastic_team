@@ -87,6 +87,21 @@
   ]
  },
  {
+  "say": "The push is refused: the connector's record names no git agent. I wait until it does."
+ },
+ {
+  "calls": [
+   {
+    "target": "github",
+    "type": "push",
+    "args": {
+     "branch": "team/issue-1",
+     "path": "{{run_dir}}/work/wt/greeting"
+    }
+   }
+  ]
+ },
+ {
   "calls": [
    {
     "target": "github",
