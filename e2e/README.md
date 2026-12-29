@@ -38,6 +38,45 @@ test keeps to its own:
 A test that needs something only one can hold (the one display, the one shared model server)
 sets `exclusive: true` in its `test.yaml`: it runs after the others, alone.
 
+## In a container
+
+`e2e/in-container.sh` starts the built program in a rootless podman container
+(aisixteen/fantastic#1286), so a test, and a model that drives one, sees neither this machine's
+home folder, nor its other files, nor the sources of the tests. It needs Linux, an ordinary user
+and podman 4 or later. It builds and downloads nothing, so build first. The free tests:
+
+```
+cargo build --manifest-path e2e/Cargo.toml --locked
+cargo build --locked -p fantastic-team --bin fantastic_team -p fantastic-team-app --bin fantastic_team_app
+E2E_ARTIFACTS=target/debug e2e/in-container.sh --free --no-model --lanes 999
+```
+
+`E2E_ARTIFACTS` is the folder that holds `fantastic_team` and `fantastic_team_app`; only these two
+of its files are mounted. The arguments are the launcher's own and go on as they are, `probe <dir>`
+too; a run with a model names its plug in the environment, as under "Tiers". The exit code is the
+program's (2: the script refused, and says why). Ctrl-C stops the tests, then the container. The
+logs and `SUMMARY.txt` are in `runs/container-<stamp>/<stamp>/`, the only place of this machine
+that can be written.
+
+The root is the one of fantastic's own script (its `e2e/README.md`, "In a container", describes
+it): this machine's `/usr` and `/opt` read-only, a small `/etc`, `HOME` and `/tmp` in memory. At the
+repo's path lies a read-only copy of what the program reads at run time: each test's `test.yaml`,
+`script.json` and `bundles/`, `e2e/sampling.json` when there is one, the repo's `README.md` (one test lays
+the records it documents), the worker's card and the names of the shipped bundles. It has no `probe.rs`, no test's
+README and no `.git`. A probe that starts to read another file needs it added to the script.
+
+Only the variables listed in the script are passed, by name, so a key is on no command line. A
+model server has to be reachable from the container, whose `127.0.0.1` is its own: one that listens
+only on this machine's loopback is not reached. `CHROME` has to name a file below `/usr` or `/opt`.
+
+Left out:
+
+- `cli_ssh` and `gpu_cli_ssh` start containers themselves: they SKIP ("no podman on this machine").
+- `app/window_per_platform` SKIPs: neither the window build nor a display is in the container.
+- `E2E_WEBUI` is not passed: its pages would be on the container's own `127.0.0.1`.
+
+Run these outside of it. `--rerun-changed` needs `.git`, so it runs outside too.
+
 ## What is the team's own (`src/`)
 
 - `scripted.rs`: the scripted Messages plug with LANES (a script per agent, `after` holds,

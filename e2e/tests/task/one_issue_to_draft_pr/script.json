@@ -64,6 +64,52 @@
   ]
  },
  {
+  "say": "The work is committed: I write its whole diff to a file for the review.",
+  "calls": [
+   {
+    "target": "worker_exec",
+    "type": "run",
+    "args": {
+     "command": "sh",
+     "args": [
+      "-c",
+      "git -C wt/greeting diff main...HEAD > wt/greeting.diff"
+     ]
+    }
+   }
+  ]
+ },
+ {
+  "calls": [
+   {
+    "target": "bundles",
+    "type": "create",
+    "args": {
+     "bundle": "spec_reviewer",
+     "id": "reviewer"
+    }
+   }
+  ]
+ },
+ {
+  "calls": [
+   {
+    "target": "reviewer",
+    "type": "send",
+    "args": {
+     "text": "[lane:rev] Your parent is lead. Review acme/widgets#1. SPEC: add a file greeting.txt that says hello, and check it with cat. PATH: wt/greeting (for `git`: {{run_dir}}/work/wt/greeting). FILE: wt/greeting.diff. Send me your review."
+    }
+   }
+  ]
+ },
+ {
+  "after": [
+   "rev"
+  ],
+  "on_message": true,
+  "say": "The review approves the change."
+ },
+ {
   "calls": [
    {
     "target": "github",
@@ -102,5 +148,108 @@
  },
  {
   "text": "finished"
+ },
+ {
+  "lane": "rev",
+  "calls": [
+   {
+    "target": "worker_files",
+    "type": "read",
+    "args": {
+     "path": "wt/greeting.diff"
+    }
+   }
+  ]
+ },
+ {
+  "lane": "rev",
+  "calls": [
+   {
+    "target": "worker_files",
+    "type": "read",
+    "args": {
+     "path": "wt/greeting/greeting.txt"
+    }
+   }
+  ]
+ },
+ {
+  "lane": "rev",
+  "calls": [
+   {
+    "target": "git",
+    "type": "status",
+    "args": {
+     "path": "{{run_dir}}/work/wt/greeting"
+    }
+   }
+  ]
+ },
+ {
+  "lane": "rev",
+  "calls": [
+   {
+    "target": "git",
+    "type": "diff_stat",
+    "args": {
+     "path": "{{run_dir}}/work/wt/greeting",
+     "base": "main"
+    }
+   }
+  ]
+ },
+ {
+  "lane": "rev",
+  "calls": [
+   {
+    "target": "worker_files",
+    "type": "write",
+    "args": {
+     "path": "wt/greeting/greeting.txt",
+     "bytes": "changed by the reviewer\n"
+    }
+   }
+  ]
+ },
+ {
+  "lane": "rev",
+  "calls": [
+   {
+    "target": "worker_exec",
+    "type": "run",
+    "args": {
+     "command": "sh",
+     "args": [
+      "-c",
+      "echo changed by the reviewer > wt/greeting/greeting.txt"
+     ]
+    }
+   }
+  ]
+ },
+ {
+  "lane": "rev",
+  "calls": [
+   {
+    "target": "git",
+    "type": "commit",
+    "args": {
+     "path": "{{run_dir}}/work/wt/greeting",
+     "message": "changed by the reviewer"
+    }
+   }
+  ]
+ },
+ {
+  "lane": "rev",
+  "calls": [
+   {
+    "target": "lead",
+    "type": "send",
+    "args": {
+     "text": "review acme/widgets#1\nMissing: none\nWrong: none\nExtra: none\napprove"
+    }
+   }
+  ]
  }
 ]
