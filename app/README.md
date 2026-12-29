@@ -49,23 +49,24 @@ Two menu items install the app's programs as commands, `fantastic_team` and
 `fantastic_team_app`, or remove them: **Install the fantastic_team command** and
 **Remove the fantastic_team command**. They are in the application menu on macOS
 and in the menu **Command** on Windows and Linux. Nothing is installed before a
-person clicks. The answer is printed on the app's output; the app has no message
-window yet.
+person clicks. The answer is shown in the system's own message window, and printed
+on the app's output.
 
 | System | Install | Undo it by hand |
 |---|---|---|
 | macOS | links in `/usr/local/bin` | `sudo rm /usr/local/bin/fantastic_team /usr/local/bin/fantastic_team_app` |
 | Linux | links in `~/.local/bin`; when that folder is not on the PATH, the answer has the line to add (no shell file is edited) | `rm ~/.local/bin/fantastic_team ~/.local/bin/fantastic_team_app` |
 | Linux, from the .deb | nothing to do: the programs are in `/usr/bin` | remove the package |
-| Windows | the answer names the app's folder, to be added to your own `Path` by hand; the app does not write it yet | take the folder out of your own `Path` |
+| Windows | the app's folder, once, in your own `Path` (`HKCU\Environment`), never the machine's; sign out and in again before a terminal finds the commands | take the folder out of your own `Path` ("Edit environment variables for your account") |
 
 - **A name that is taken** by any other file, folder or link is left alone: the
   answer says what is there, and neither command is installed.
 - **No right to write:** the app asks for no password. The answer has the
   `sudo ln -s ...` lines to run.
-- **Removing** deletes only links that lead to this app.
-- **A moved app:** at its start the app looks whether its links lead to a place
-  that is gone. The first item then reads **Install the fantastic_team command
+- **Removing** deletes only links that lead to this app, or this app's folder in
+  the `Path`.
+- **A moved app (macOS, Linux):** at its start the app looks whether its links
+  lead to a place that is gone. The first item then reads **Install the fantastic_team command
   again (the app was moved)**, and a click replaces the dead links.
 
 After that, `fantastic_team` in a folder runs the team of that folder. When it

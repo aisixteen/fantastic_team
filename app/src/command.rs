@@ -4,7 +4,7 @@
 //! ```text
 //!   macOS    links in /usr/local/bin
 //!   Linux    links in ~/.local/bin; a package put the programs in /usr/bin: nothing to do
-//!   Windows  the app's folder in the person's own Path, by hand for now ([`with_folder`])
+//!   Windows  the app's folder in the person's own Path (HKCU\Environment), never the machine's
 //! ```
 //!
 //! What is there is looked at first: only a free name, or a dead link of ours (the app was moved),
@@ -34,8 +34,8 @@ pub enum Place {
     },
     /// The system's package put the programs in this folder, on every PATH.
     Package(PathBuf),
-    /// Windows: the app's folder is an entry of the person's Path, or not yet.
-    UserPath { programs: PathBuf, listed: bool },
+    /// Windows: the app's folder is an entry of the person's own Path.
+    UserPath { programs: PathBuf },
 }
 
 /// What an action did, in the words the person reads ([`fmt::Display`]).
@@ -65,8 +65,8 @@ pub enum Answer {
     },
     /// The package's programs are the package's to remove.
     Packaged(PathBuf),
-    /// Windows: the folder to add to the Path, or to take out of it.
-    ByHand { folder: PathBuf, add: bool },
+    /// Windows: the folder is in the person's Path now, or out of it.
+    PathChanged { folder: PathBuf, added: bool },
     /// The system refused.
     Failed(String),
 }
@@ -126,10 +126,21 @@ impl fmt::Display for Answer {
                 "The system's package put the commands in {}. They go when the package is removed.",
                 folder.display()
             ),
-            Answer::ByHand { folder, add } => write!(
+            // Nothing tells the running desktop of the change: a new session reads it.
+            Answer::PathChanged {
+                folder,
+                added: true,
+            } => write!(
                 f,
-                "This app does not change the Path itself yet. In \"Edit environment variables for your account\", {} your own Path:\n{}",
-                if *add { "add this folder to" } else { "take this folder out of" },
+                "{} is in your Path now. Sign out and in again; after that a terminal finds `{team}` and `{app}`.",
+                folder.display()
+            ),
+            Answer::PathChanged {
+                folder,
+                added: false,
+            } => write!(
+                f,
+                "{} is out of your Path. Terminals may still find the commands until you sign out.",
                 folder.display()
             ),
             Answer::Failed(why) => write!(f, "It did not work: {why}"),
@@ -190,12 +201,7 @@ pub fn place(
                 searched,
             })
         }
-        "windows" => {
-            let listed = path.is_some_and(|p| {
-                with_folder(&p.to_string_lossy(), &programs.to_string_lossy()).is_none()
-            });
-            Ok(Place::UserPath { programs, listed })
-        }
+        "windows" => Ok(Place::UserPath { programs }),
         other => Err(format!("no way to install the command on {other}")),
     }
 }
@@ -295,12 +301,20 @@ impl Place {
                     line: None,
                 }
             }
-            Place::UserPath { programs, listed } => {
+            Place::UserPath { programs } => {
+                let program =
+                    |name| programs.join(format!("{name}{}", std::env::consts::EXE_SUFFIX));
+                if let Some(missing) = NAMES.map(program).into_iter().find(|p| !p.is_file()) {
+                    return Answer::Missing(missing);
+                }
                 let folder = programs.clone();
-                return if *listed {
-                    Answer::Already { folder, line: None }
-                } else {
-                    Answer::ByHand { folder, add: true }
+                return match edit_path(with_folder, programs, user_path::read, user_path::write) {
+                    Ok(true) => Answer::PathChanged {
+                        folder,
+                        added: true,
+                    },
+                    Ok(false) => Answer::Already { folder, line: None },
+                    Err(e) => Answer::Failed(format!("your Path: {e}")),
                 };
             }
         };
@@ -352,16 +366,18 @@ impl Place {
         let (mut gone, mut left, mut lines) = (Vec::new(), Vec::new(), Vec::new());
         match self {
             Place::Package(folder) => return Answer::Packaged(folder.clone()),
-            Place::UserPath {
-                programs,
-                listed: true,
-            } => {
-                return Answer::ByHand {
-                    folder: programs.clone(),
-                    add: false,
+            Place::UserPath { programs } => {
+                match edit_path(without_folder, programs, user_path::read, user_path::write) {
+                    Ok(true) => {
+                        return Answer::PathChanged {
+                            folder: programs.clone(),
+                            added: false,
+                        }
+                    }
+                    Ok(false) => {}
+                    Err(e) => return Answer::Failed(format!("your Path: {e}")),
                 }
             }
-            Place::UserPath { listed: false, .. } => {}
             Place::Links {
                 programs, links, ..
             } => {
@@ -438,6 +454,92 @@ pub fn without_folder(path: &str, folder: &str) -> Option<String> {
     (kept.len() < path.split(';').count()).then(|| kept.join(";"))
 }
 
+/// Change the Path that `read` gives with `change` for `folder`, and `write` it when that changes
+/// anything: whether it did.
+fn edit_path(
+    change: fn(&str, &str) -> Option<String>,
+    folder: &Path,
+    read: impl FnOnce() -> io::Result<String>,
+    write: impl FnOnce(&str) -> io::Result<()>,
+) -> io::Result<bool> {
+    // no letter of the folder is lost on the way in
+    let folder = folder.to_str().ok_or(ErrorKind::InvalidData)?;
+    match change(&read()?, folder) {
+        Some(path) => write(&path).map(|()| true),
+        None => Ok(false),
+    }
+}
+
+/// The person's own Path in the registry, `HKCU\Environment`.
+#[cfg(windows)]
+mod user_path {
+    use std::ffi::OsString;
+    use std::io::{self, ErrorKind};
+
+    use winreg::enums::{HKEY_CURRENT_USER, KEY_READ, KEY_WRITE, REG_EXPAND_SZ, REG_SZ};
+    use winreg::types::FromRegValue;
+    use winreg::{RegKey, RegValue};
+
+    const NAME: &str = "Path";
+
+    fn key() -> io::Result<RegKey> {
+        RegKey::predef(HKEY_CURRENT_USER)
+            .open_subkey_with_flags("Environment", KEY_READ | KEY_WRITE)
+    }
+
+    /// The value as it is kept, its `%VARIABLES%` not filled in; `None` when there is none.
+    fn raw(key: &RegKey) -> io::Result<Option<RegValue<'static>>> {
+        match key.get_raw_value(NAME) {
+            Ok(v) if v.vtype == REG_SZ || v.vtype == REG_EXPAND_SZ => Ok(Some(v)),
+            Ok(_) => Err(ErrorKind::InvalidData.into()),
+            Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+
+    pub fn read() -> io::Result<String> {
+        match raw(&key()?)? {
+            // text this app could not write back whole is not touched
+            Some(v) => OsString::from_reg_value(&v)?
+                .into_string()
+                .map_err(|_| ErrorKind::InvalidData.into()),
+            None => Ok(String::new()),
+        }
+    }
+
+    /// Write `path` as the kind of value it was.
+    pub fn write(path: &str) -> io::Result<()> {
+        let key = key()?;
+        let vtype = raw(&key)?.map_or(REG_EXPAND_SZ, |v| v.vtype);
+        let bytes: Vec<u8> = path
+            .encode_utf16()
+            .chain([0])
+            .flat_map(u16::to_le_bytes)
+            .collect();
+        key.set_raw_value(
+            NAME,
+            &RegValue {
+                bytes: bytes.into(),
+                vtype,
+            },
+        )
+    }
+}
+
+/// Only Windows keeps the Path in a registry.
+#[cfg(not(windows))]
+mod user_path {
+    use std::io::{self, ErrorKind};
+
+    pub fn read() -> io::Result<String> {
+        Err(ErrorKind::Unsupported.into())
+    }
+
+    pub fn write(_path: &str) -> io::Result<()> {
+        Err(ErrorKind::Unsupported.into())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -508,33 +610,63 @@ mod tests {
         assert!(with_folder(other, app).is_some());
     }
 
+    /// The registry stands in as a cell: no test touches the person's own Path.
     #[test]
-    fn windows_names_the_folder_to_add_or_to_take_out() {
-        let app = r"C:\Apps\Team";
-        for (path, listed) in [(r"C:\Tools", false), (r"C:\Tools;c:\apps\team\", true)] {
-            let p = place("windows", Path::new(app), None, Some(OsStr::new(path))).unwrap();
-            assert_eq!(
-                p,
-                Place::UserPath {
-                    programs: app.into(),
-                    listed
-                }
-            );
-            let (install, remove) = (p.install(), p.remove());
-            if listed {
-                assert!(matches!(install, Answer::Already { .. }), "{install:?}");
-                assert_eq!(
-                    remove,
-                    Answer::ByHand {
-                        folder: app.into(),
-                        add: false
-                    }
-                );
-            } else {
-                assert!(install.to_string().ends_with(app), "{install}");
-                assert_eq!(remove.to_string(), "No command of this app is installed.");
+    fn the_path_is_written_only_when_it_changes() {
+        use std::cell::RefCell;
+        let app = Path::new(r"C:\Apps\Team");
+        let kept = RefCell::new(r"%USERPROFILE%\bin".to_string());
+        let writes = RefCell::new(0);
+        let edit = |change| {
+            edit_path(
+                change,
+                app,
+                || Ok(kept.borrow().clone()),
+                |p| {
+                    *writes.borrow_mut() += 1;
+                    *kept.borrow_mut() = p.to_string();
+                    Ok(())
+                },
+            )
+            .unwrap()
+        };
+        assert!(edit(with_folder));
+        assert_eq!(*kept.borrow(), r"%USERPROFILE%\bin;C:\Apps\Team");
+        assert!(!edit(with_folder), "added once");
+        assert!(edit(without_folder));
+        assert_eq!(*kept.borrow(), r"%USERPROFILE%\bin");
+        assert!(!edit(without_folder));
+        assert_eq!(*writes.borrow(), 2);
+        // a Path that cannot be read is not written
+        let e = edit_path(
+            with_folder,
+            app,
+            || Err(ErrorKind::InvalidData.into()),
+            |_| panic!("written"),
+        );
+        assert_eq!(e.unwrap_err().kind(), ErrorKind::InvalidData);
+    }
+
+    #[test]
+    fn windows_has_the_apps_folder_and_never_a_moved_link() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = place("windows", dir.path(), None, None).unwrap();
+        assert_eq!(
+            p,
+            Place::UserPath {
+                programs: dir.path().into()
             }
-            assert!(!p.moved());
+        );
+        assert!(!p.moved());
+        // no program there: the Path is not looked at
+        assert!(matches!(p.install(), Answer::Missing(m) if m.starts_with(dir.path())));
+        for (added, want) in [
+            (true, "is in your Path now"),
+            (false, "is out of your Path"),
+        ] {
+            let folder = dir.path().to_path_buf();
+            let said = Answer::PathChanged { folder, added }.to_string();
+            assert!(said.contains(want), "{said}");
         }
     }
 
