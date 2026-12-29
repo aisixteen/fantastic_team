@@ -1,10 +1,16 @@
 //! One store agent: every AI agent's memory and the task registry use it, and the task rows
 //! survive a restart. (Grant model v9: a caller holds the line, the store keeps no list of
-//! callers, so "the store admits X" reads X's own `memory` line.)
+//! callers, so "the store admits X" reads X's own `memory` line.) The record the registry writes for
+//! the created worker holds no field of the registry's own (#329).
 
 use fantastic_team_e2e::prelude::*;
 use fantastic_team_e2e::team::Team;
 use std::collections::BTreeMap;
+
+/// What every record holds and the kernel judges: who the agent is, where it sits, its lines.
+const KERNELS: [&str; 4] = ["id", "handler_module", "parent_id", "can"];
+/// The fields the registry stamped on the agents it made before #329.
+const STAMPED: [&str; 5] = ["role", "created_by", "spawned_by", "lead", "limits"];
 
 fantastic_team_e2e::probe!("one_store_survives_restart", body);
 
@@ -14,6 +20,41 @@ async fn task_rows(team: &Team) -> Value {
 
 fn holds_memory(a: &Value) -> bool {
     a["can"]["memory"]["call"].as_array().is_some_and(|v| !v.is_empty())
+}
+
+/// #329: the created worker's record on disk, with the team stopped. A field is the kernel's, the
+/// card's or the lead's own (a chat runs as the one that started it); the lead's create named nothing
+/// but the bundle, so any other field would be the registry's invention.
+fn record_as_made(t: &TeamCtx, v: &mut V, worker: &str) -> Result<()> {
+    let disk = t.team().disk_records();
+    let rec = |id: &str| disk.get(id).and_then(|r| r.as_object().cloned()).unwrap_or_default();
+    let (made, lead) = (rec(worker), rec(LEAD));
+    let card: Value = serde_yaml::from_str(&std::fs::read_to_string(cli::repo_bundles().join("worker").join("bundle.yaml"))?)?;
+    let same = |a: &Value, b: &Value| match (a.as_str(), b.as_str()) {
+        (Some(a), Some(b)) => a.trim_end() == b.trim_end(),
+        _ => a == b,
+    };
+    let mut invented: Vec<&String> = Vec::new();
+    for (k, x) in &made {
+        let theirs = card["record"].get(k).or_else(|| lead.get(k));
+        if !KERNELS.contains(&k.as_str()) && !theirs.is_some_and(|y| same(x, y)) {
+            invented.push(k);
+        }
+    }
+    v.check(
+        "the created worker's record on disk holds only what its card and its lead say",
+        !made.is_empty() && invented.is_empty(),
+        format!("not theirs: {invented:?} of {:?}", made.keys().collect::<Vec<_>>()),
+    );
+    let directive = &card["record"]["post_system_prompt"];
+    v.check(
+        "it is a worker under the lead, with its card's directive",
+        made.get("handler_module") == Some(&json!("worker")) && made.get("parent_id") == Some(&json!(LEAD)) && directive.is_string() && made.get("post_system_prompt").is_some_and(|d| same(d, directive)),
+        format!("{:?} under {:?}", made.get("handler_module"), made.get("parent_id")),
+    );
+    let stamped: Vec<&&str> = STAMPED.iter().filter(|k| made.contains_key(**k)).collect();
+    v.check("it does not say who made it, a role or a limit", stamped.is_empty(), format!("{stamped:?}"));
+    Ok(())
 }
 
 async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
@@ -73,7 +114,9 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     );
     let held = scenarios::stored_task_rows(&db, "acme/widgets#1");
     v.check("the store holds one row of the task after 12 changes", held == 1, format!("{held} rows"));
+    let worker = workers.first().and_then(|w| w["id"].as_str()).unwrap_or_default().to_string();
     t.team_mut().stop().await;
+    record_as_made(t, v, &worker)?;
     t.team_mut().start_headless().await?;
     let t2 = task_rows(t.team()).await;
     v.check("after a restart tasks lists the same rows", t2 == t1, format!("{t1} vs {t2}"));
