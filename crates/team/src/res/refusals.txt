@@ -7,6 +7,9 @@ the tree holds no canvas (`{bundle}`)
 @@ no_page
 no web host holds a canvas page (`{bundle}`)
 
+@@ no_listen
+nothing can listen on {at}: {e}
+
 @@ webui_twice
 `webui` is named twice
 

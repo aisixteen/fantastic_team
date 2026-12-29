@@ -52,6 +52,7 @@ fn main() -> ExitCode {
             .unwrap_or(fantastic_web::DEFAULT_HOST);
         match fantastic_tui::state_dir_of(&argv)
             .and_then(|state| fantastic_team::webui::main_page(&state, host, port))
+            .and_then(|url| fantastic_team::webui::listens(host, port).map(|()| url))
         {
             Ok(url) => println!("the team page: {url}"),
             Err(e) => eprintln!("fantastic_team: the team page: {e}"),

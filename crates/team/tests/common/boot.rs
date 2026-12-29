@@ -61,8 +61,8 @@ async fn boot_kernel(
     let started = fantastic_tui::done(move |r: Result<Arc<Kernel>, String>| async move {
         let _ = started_tx.send(r);
     });
-    let served = fantastic_tui::done(move |()| async move {
-        let _ = served_tx.send(());
+    let served = fantastic_tui::done(move |r: Result<(), String>| async move {
+        let _ = served_tx.send(r);
     });
     fantastic_tui::boot_kernel(state, work, extras, web_port, None, started, served).await;
     let kernel = started_rx
@@ -70,7 +70,7 @@ async fn boot_kernel(
         .map_err(|_| "boot: no started answer".to_string())??;
     served_rx
         .await
-        .map_err(|_| "boot: no served answer".to_string())?;
+        .map_err(|_| "boot: no served answer".to_string())??;
     Ok(kernel)
 }
 

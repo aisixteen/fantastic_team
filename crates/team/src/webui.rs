@@ -125,6 +125,18 @@ pub fn main_page(state: &Path, host: &str, port: u16) -> Result<String, String> 
     Ok(page_url(host, port, &page.id, &canvas.id))
 }
 
+/// Whether a web host can listen at `host` on `port` now, or why not: a port another program holds
+/// answers for that program, so no page is named on it (base#1443).
+pub fn listens(host: &str, port: u16) -> Result<(), String> {
+    match std::net::TcpListener::bind((host, port)) {
+        Ok(_) => Ok(()),
+        Err(e) => Err(crate::text(
+            "no_listen",
+            &[("at", &format!("{host}:{port}")), ("e", &e.to_string())],
+        )),
+    }
+}
+
 /// What a start says instead of starting when the team of the state folder `state` already runs
 /// (#548): its pid and its main page, at the address and the port its web host's record names.
 /// `None` when nobody holds the lock (a dead holder's is no team), and when the folder names no
@@ -389,6 +401,19 @@ mod tests {
         fantastic_kernel::lock::release(s).unwrap();
         host("port: 8123\n");
         assert_eq!(running(s), None, "the team stopped");
+    }
+
+    /// base#1443: a port another program holds is told, not named as the team's page.
+    #[test]
+    fn a_port_another_program_holds_is_told() {
+        let other = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = other.local_addr().unwrap().port();
+        let e = listens("127.0.0.1", port).unwrap_err();
+        assert!(
+            e.starts_with(&format!("nothing can listen on 127.0.0.1:{port}: ")),
+            "{e}"
+        );
+        assert_eq!(listens("127.0.0.1", 0), Ok(()));
     }
 
     /// The stock tree a first run seeds: its main canvas on the canvas page its web host holds.

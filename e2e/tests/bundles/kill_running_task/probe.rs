@@ -23,7 +23,7 @@ fn on_disk(t: &TeamCtx, worker: &str) -> bool {
 /// The requests whose newest message holds `wake`, oldest first.
 fn woken(m: &fantastic_team_e2e::scripted::Scripted, wake: &str) -> Vec<String> {
     let newest = |b: &str| serde_json::from_str::<Value>(b).ok().and_then(|q| q["messages"].as_array().and_then(|a| a.last().map(Value::to_string))).unwrap_or_default();
-    m.raw_bodies().into_iter().chain(m.notice_bodies()).filter(|b| newest(b).contains(wake)).collect()
+    m.woken_bodies().into_iter().filter(|b| newest(b).contains(wake)).collect()
 }
 
 async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {

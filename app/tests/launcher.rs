@@ -203,6 +203,32 @@ async fn a_taken_packaged_port_gives_way_to_a_free_one() {
     assert_eq!(code, Some(0), "exits 0 on Ctrl-C");
 }
 
+/// A `--port` another program holds ends the app with the reason (base#1443): what answers there
+/// is not the team's page, so no address is printed.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_taken_port_asked_for_ends_the_app_and_names_no_page() {
+    let _one = SERIAL.lock().await;
+    let other = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let port = other.local_addr().unwrap().port();
+    let dir = tempfile::tempdir().unwrap();
+    let team = dir.path().join("team");
+    std::fs::create_dir_all(&team).unwrap();
+    let log = dir.path().join("start.log");
+    let mut a = app(
+        &["--port", &port.to_string(), "--dir", team.to_str().unwrap()],
+        &log,
+    );
+    let code = exit_within(&mut a, Duration::from_secs(60));
+    let said = std::fs::read_to_string(&log).unwrap_or_default();
+    let _ = a.kill();
+    assert_eq!(code, Some(1), "{said}");
+    assert!(!said.contains("web UI at"), "{said}");
+    assert!(
+        said.contains(&format!("cannot listen on 127.0.0.1:{port}")),
+        "{said}"
+    );
+}
+
 #[test]
 fn a_bad_port_is_refused_with_exit_2_before_anything_starts() {
     let dir = tempfile::tempdir().unwrap();

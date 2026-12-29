@@ -12,11 +12,11 @@ const ASKED: &str = "sub_docs";
 
 fantastic_team_e2e::probe!("quiet_heartbeat", body);
 
-/// The newest message of each of `agent`'s model requests that holds `needle` there, the notices
+/// The newest message of each of `agent`'s model requests that holds `needle` there, those
 /// answered outside the script last.
 fn told(m: &Scripted, agent: &str, needle: &str) -> Vec<String> {
     let mine = format!("You are `{agent}`");
-    m.raw_bodies().iter().chain(m.notice_bodies().iter()).filter(|b| b.contains(&mine)).map(|b| newest(b)).filter(|n| n.contains(needle)).collect()
+    m.woken_bodies().iter().filter(|b| b.contains(&mine)).map(|b| newest(b)).filter(|n| n.contains(needle)).collect()
 }
 
 /// #115: the project lead starts a sub-lead, which holds no task, and asks it something (`inquiry`).
@@ -55,7 +55,7 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     let added = t.team().send("tasks", json!({"type": "add", "id": "queued-1", "source": "gh:acme/widgets#1"})).await;
     v.check("one task waits in the task registry", added["status"] == "completed" && added["result"]["status"] == "waiting", added.to_string());
     let m = t.model().clone();
-    let any_beat = |m: &fantastic_team_e2e::scripted::Scripted| m.raw_bodies().iter().chain(m.notice_bodies().iter()).any(|b| b.contains("heartbeat:"));
+    let any_beat = |m: &fantastic_team_e2e::scripted::Scripted| m.woken_bodies().iter().any(|b| b.contains("heartbeat:"));
     v.check("no heartbeat was sent before the cadence was set", !any_beat(&m), "");
     let r = t.team().send("cadencer", json!({"type": "set", "cadence": 1})).await;
     v.check("the operator sets the cadence to 1s", r["status"] == "completed", r.to_string());
