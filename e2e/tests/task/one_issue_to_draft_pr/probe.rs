@@ -25,9 +25,7 @@ fn git(args: &[&str], cwd: &Path) -> Option<String> {
 
 /// Whether `reply` answers the reviewer's `verb` on `target` with a refusal of the kernel's gate.
 fn refused(reply: &str, target: &str, verb: &str) -> bool {
-    reply.contains(&format!("{target} {verb}"))
-        && reply.contains("\"error\"")
-        && (reply.contains(&format!("holds no call {verb} on {target}")) || reply.contains(&format!("no agent {target}")))
+    reply.contains(&format!("{target} {verb}")) && reply.contains(&format!("holds no call '{verb}' on '{target}'"))
 }
 
 /// #441: what the reviewer read of the worktree, what it was refused, and the worktree after it.

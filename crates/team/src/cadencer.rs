@@ -833,6 +833,10 @@ fn mark_inquiries(
                             && st["inquiry_from"]
                                 .as_array()
                                 .is_some_and(|askers| !askers.is_empty());
+                        // working on an inquiry is work: its lead reads it as busy (#115)
+                        if n.open_inquiry && matches!(n.state.as_str(), "idle" | "done") {
+                            n.state = "busy".into();
+                        }
                         n.generating = st["generating"] == json!(true);
                         // only its own word counts: a status that errors or does not say
                         // it is a chat with a model
@@ -2425,6 +2429,12 @@ mod tests {
         for id in ["pl", "w1", "w2", "w3"] {
             assert!(!open(id), "{id}");
         }
+        // #115: it is busy in its lead's digest, not idle
+        let state = |id: &str| nodes.iter().find(|n| n.id == id).unwrap().state.clone();
+        assert_eq!(
+            (state("sub").as_str(), state("w3").as_str()),
+            ("busy", "idle")
+        );
         let asked = peers.asked.lock().unwrap().clone();
         for lead in ["pl", "sub"] {
             assert!(asked.contains(&(lead.to_string(), "status".to_string())));
@@ -2764,7 +2774,8 @@ mod tests {
         let ds = beat(&mut i);
         assert_eq!(checks_to(&ds, "L"), 1, "{ds:?}");
         assert!(
-            ds.iter().any(|d| d.to == "L" && d.lines.iter().any(|l| l.contains("W"))),
+            ds.iter()
+                .any(|d| d.to == "L" && d.lines.iter().any(|l| l.contains("W"))),
             "the change below it is told too: {ds:?}"
         );
     }
@@ -2788,7 +2799,11 @@ mod tests {
             let sent = peers.sent_to(to);
             sent.iter().filter(|t| t.contains(CHECK.trim_end())).count()
         };
-        assert_eq!(peers.sent_to("pl"), Vec::<String>::new(), "no model, no message");
+        assert_eq!(
+            peers.sent_to("pl"),
+            Vec::<String>::new(),
+            "no model, no message"
+        );
         assert_eq!(asked("sub"), 3, "a status that errors silences nobody");
         peers
             .statuses
