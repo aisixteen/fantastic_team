@@ -21,10 +21,17 @@
 //! `E2E_MAX_REQUESTS` (default 60 on anthropic, 200 else) it stops the team, so the run ends and
 //! the test fails. `cost.json` in the run folder: tokens, requests, the model, a USD estimate when
 //! `E2E_PRICE_IN_PER_MTOK` and `E2E_PRICE_OUT_PER_MTOK` are both set. It holds no key.
+//!
+//! WHAT THE LAUNCHER READS (team #504): the poller prints the provider's count (`  · usage …`) when
+//! it changed, and each answered request of the lead (`  · request …`), base's own lines. From them
+//! the run ends with one table, and with `--budget` it ends itself
+//! ([`fantastic_e2e::ai::halt`], fantastic #1284).
 
 use crate::team::Team;
 use crate::Result;
 use fantastic_e2e::ai::backends::Env;
+use fantastic_e2e::ai::halt::Requests;
+use fantastic_e2e::ai::usage;
 use serde_json::{json, Map, Value};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -37,6 +44,8 @@ pub const BACKENDS: [&str; 3] = ["vllm", "anthropic", "openai"];
 struct Seen {
     /// The provider's last `usage` reply.
     agents: Option<Value>,
+    /// The last `usage` line printed.
+    line: String,
 }
 
 /// A running real plug.
@@ -147,6 +156,7 @@ impl RealPlug {
         let (state, dir) = (team.state(), team.dir.clone());
         let me = self.clone();
         let task = tokio::spawn(async move {
+            let mut lead = Requests::new(crate::cli::LEAD);
             loop {
                 // NO EVENT: the agents' `usage` is kept by the provider agent and pushed to
                 // nobody (the model is reached directly, past the harness), so the count is
@@ -155,6 +165,15 @@ impl RealPlug {
                 let total = me.read_usage(&state).await;
                 me.served
                     .store(total["requests"].as_u64().unwrap_or(0), Ordering::SeqCst);
+                me.tell(&total);
+                let rows = json!({"type": "rows", "limit": 200, "after": lead.row()});
+                let rows =
+                    fantastic_e2e::mcp::session::call_settled(&state, crate::cli::LEAD, rows, 60.0)
+                        .await;
+                let rows = rows["result"]["rows"].as_array();
+                for line in lead.take(rows.map_or(&[], Vec::as_slice)) {
+                    println!("{line}");
+                }
                 if me.served() > me.cap {
                     println!("  {} plug: request cap of {} reached (E2E_MAX_REQUESTS); stopping the team", me.name, me.cap);
                     me.capped.store(true, Ordering::SeqCst);
@@ -169,6 +188,20 @@ impl RealPlug {
             }
         });
         *self.poller.lock().expect("poller") = Some(task);
+    }
+
+    /// Print the provider's count `total` when it says more than the last one printed: an unchanged
+    /// one is no progress of the test.
+    fn tell(&self, total: &Value) {
+        if total["requests"].as_u64().unwrap_or(0) == 0 {
+            return;
+        }
+        let line = usage::line(crate::cli::PROVIDER, total);
+        let mut seen = self.seen.lock().expect("seen");
+        if seen.line != line {
+            println!("{line}");
+            seen.line = line;
+        }
     }
 
     async fn read_usage(&self, state: &Path) -> Value {
@@ -198,7 +231,8 @@ impl RealPlug {
         if let Some(p) = self.poller.lock().expect("poller").take() {
             p.abort();
         }
-        let _ = self.read_usage(&team.state()).await;
+        let total = self.read_usage(&team.state()).await;
+        self.tell(&total);
         let t = self.totals();
         let _ = std::fs::write(
             self.run_dir.join("cost.json"),

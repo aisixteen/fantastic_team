@@ -74,11 +74,16 @@ fn no_script_puts_the_team_on_the_box() {
 
 #[test]
 fn every_ssh_placeholder_is_one_the_box_binds() {
-    // `parent` is filled at play (the agent that handed the lane its task), the others by the bind
-    let bound: BTreeSet<&str> = ["ssh_config", "remote_git_url", "run_dir", "parent"]
-        .into_iter()
-        .chain(crate::folds::ROW_NAMES)
-        .collect();
+    // `parent` is filled at play (the agent that handed the lane its task), `forge_url` by the
+    // world itself, the others by the bind
+    let names = [
+        "ssh_config",
+        "remote_git_url",
+        "run_dir",
+        "forge_url",
+        "parent",
+    ];
+    let bound: BTreeSet<&str> = names.into_iter().chain(crate::folds::ROW_NAMES).collect();
     let r = regex::Regex::new(r"\{\{(\w+)\}\}").expect("a valid pattern");
     let mut left = Vec::new();
     for (name, turns) in ssh_scripts() {

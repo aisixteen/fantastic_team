@@ -140,6 +140,11 @@ anthropic, 200 else); past it the team is stopped. `cost.json` (tokens, requests
 estimate with `E2E_PRICE_IN_PER_MTOK` and `E2E_PRICE_OUT_PER_MTOK`) is written in the run folder;
 it holds no key. `E2E_WORKER_MODEL` names the workers' model.
 
+A run with a model ends with one table of what each test used, and with `--budget TEST/RUN` (tokens,
+as `3M/20M`) it ends itself: past the budget, or when the lead reads too little from the provider's
+cache. A request right after a fold does not count, so a test that folds needs no mark. Both are the
+base launcher's (its `e2e/README.md`).
+
 ## The web wave
 
 The `app` group drives the app shell (`fantastic_team_app`, built beside the team binary; a Skip
