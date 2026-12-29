@@ -927,6 +927,38 @@ mod tests {
             .contains(&format!("the moment you meet a blocker, {LINE}")));
     }
 
+    /// #444: both leads' cards say how several tasks run side by side: the open choices settled
+    /// first, a follow-up to the worker that holds the context, one shared build folder, and the
+    /// branches brought together only once every task is coded.
+    #[test]
+    fn the_leads_cards_say_how_several_tasks_run_at_once() {
+        for file in ["lead", "project_lead"] {
+            let d = card(file).directive;
+            let s = section(&d, "Several tasks at once");
+            let steps: Vec<&str> = s.lines().filter(|l| l.starts_with("- ")).collect();
+            for (step, says) in [
+                ("- Settle the open choices first.", "one question at a time"),
+                (
+                    "- A follow-up on a task goes to the worker that coded it",
+                    "no clear",
+                ),
+                (
+                    "- Workers on the same area share one build output folder",
+                    "the narrowest test that covers the change",
+                ),
+                (
+                    "- Code first, integrate after.",
+                    "run one verify on that merged head",
+                ),
+            ] {
+                assert!(
+                    steps.iter().any(|l| l.starts_with(step) && l.contains(says)),
+                    "{file}: no step `{step}` with `{says}`: {s}"
+                );
+            }
+        }
+    }
+
     /// #450: after a restart, or once a refused key is set again, the lead re-reads its ledger
     /// and the task registry and reconciles them before going on: no task lost or doubled.
     #[test]

@@ -2616,6 +2616,24 @@ mod tests {
         }
     }
 
+    /// One beat sends an agent one message: whoever this beat's digest already reaches gets no
+    /// wake beside it, its members that hold a task still do.
+    #[test]
+    fn a_lead_that_gets_a_digest_gets_no_wake_in_the_same_beat() {
+        let mut i = quiet_inner(["idle", "idle"], ["T1", ""], 0);
+        i.tree[0].lead = true;
+        i.tree[0].task = "T0".into();
+        // the tree is new to this cadencer: a digest is due, and so are the wakes of a restart
+        i.prev = Vec::new();
+        i.fresh = true;
+        let ds = beat(&mut i);
+        let lead = to_a(&ds);
+        assert_eq!(lead.len(), 1, "one message: {ds:?}");
+        assert!(lead[0].lines[0].starts_with("A1: idle"), "{lead:?}");
+        assert!(wakes_to(&ds, "drv").is_empty(), "{lead:?}");
+        assert_eq!(wakes_to(&ds, "A1"), ["wake: you hold T1, continue"]);
+    }
+
     /// A task held by a whole subtree is its root's to continue: after a restart the agents below
     /// are not told they hold it, and one with a task of its own shows and gets that one,
     /// whatever order the registry lists them in.
