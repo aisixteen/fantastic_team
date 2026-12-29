@@ -1903,6 +1903,48 @@ mod repeat_after_a_kill {
         assert_eq!(posts_to(&f.gh, "/repos/acme/widgets/issues").await, 1);
     }
 
+    /// The first try's issue may have been closed since: the check asks GitHub for issues of
+    /// every state (its list holds the open ones only, unless asked).
+    #[tokio::test(flavor = "multi_thread")]
+    async fn issue_create_answers_its_first_try_that_was_closed_since() {
+        let f = fx(json!({})).await;
+        mock_app(&f.gh).await;
+        Mock::given(method("GET"))
+            .and(path("/repos/acme/widgets/issues"))
+            .and(query_param("state", "all"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!([
+                {"number": 5, "title": "T", "state": "closed", "html_url": "https://x/5",
+                 "node_id": "I_5", "created_at": before_start(),
+                 "performed_via_github_app": {"id": 12345}}
+            ])))
+            .with_priority(1)
+            .mount(&f.gh)
+            .await;
+        // GitHub's list without that state: the closed issue is not in it
+        Mock::given(method("GET"))
+            .and(path("/repos/acme/widgets/issues"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!([])))
+            .with_priority(2)
+            .mount(&f.gh)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/repos/acme/widgets/issues"))
+            .respond_with(
+                ResponseTemplate::new(201).set_body_json(
+                    json!({"number": 9, "html_url": "https://x/9", "node_id": "I_9"}),
+                ),
+            )
+            .mount(&f.gh)
+            .await;
+        let r = f
+            .call(
+                json!({"type": "issue_create", "repo": "acme/widgets", "title": "T", "body": "B"}),
+            )
+            .await;
+        assert_eq!(r["number"], 5, "the closed first try is answered: {r}");
+        assert_eq!(posts_to(&f.gh, "/repos/acme/widgets/issues").await, 0);
+    }
+
     #[tokio::test(flavor = "multi_thread")]
     async fn a_personal_token_matches_its_own_login() {
         let f = fx_fields(json!({}), json!({"token": pat()})).await;
