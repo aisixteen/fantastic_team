@@ -1130,6 +1130,15 @@ impl Scripted {
     pub fn outside(&self) -> Vec<(String, String)> {
         self.st().outside.clone()
     }
+    /// Every request that a message woke: the script's, then the notices and the late wakes. A
+    /// notice that lands in one pass with a call's reply is a late wake, not a notice.
+    #[must_use]
+    pub fn woken_bodies(&self) -> Vec<String> {
+        let st = self.st();
+        let outside = st.outside.iter().filter(|(k, _)| k == "notice" || k == "late");
+        let outside = outside.map(|(_, b)| b);
+        st.raw_bodies.iter().chain(outside).cloned().collect()
+    }
     /// The lanes whose conversation held a check-in.
     #[must_use]
     pub fn check_in_lanes(&self) -> BTreeSet<String> {
@@ -1742,6 +1751,8 @@ mod tests {
         assert_eq!(n.map(|p| p.0), Some(m.st().done.clone()));
         assert_eq!(m.notice_bodies().len(), 1);
         assert_eq!(m.served(), 1);
+        // the turn, the late wake and the notice were each woken by a message
+        assert_eq!(m.woken_bodies().len(), 3);
         // the digest that holds it plays the turn
         let asked = "[from cadencer · msg 8]\nw1: busy · t1 · 9s on task\nCheck: is it done?\nload: busy 1 idle 0";
         let d = m

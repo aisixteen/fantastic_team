@@ -130,7 +130,8 @@ fn pick() -> Result<u16, String> {
 
 /// Seed `dir` when it is fresh (the team's blueprint), boot its kernel in this process with
 /// the team's bundles, and serve its web host on `port` (none: the one [`pick`] gives). A folder another kernel holds is
-/// refused with the lock error; every refusal names the folder.
+/// refused with the lock error, and a port another program holds with the web host's own words
+/// (base#1443: what answers there is that program); every refusal names the folder.
 pub async fn serve(dir: &Path, port: Option<u16>) -> Result<Served, String> {
     let named = |e: String| format!("{}: {e}", dir.display());
     let state = dir.join(".fantastic");
@@ -143,8 +144,8 @@ pub async fn serve(dir: &Path, port: Option<u16>) -> Result<Served, String> {
         let _ = up_tx.send(r);
     });
     let (tx, rx) = tokio::sync::oneshot::channel();
-    let served = fantastic_tui::done(move |()| async move {
-        let _ = tx.send(());
+    let served = fantastic_tui::done(move |r: Result<(), String>| async move {
+        let _ = tx.send(r);
     });
     let extras: &[fantastic_tui::Extra] = &[fantastic_team::register_team];
     fantastic_tui::boot_kernel(
@@ -165,6 +166,7 @@ pub async fn serve(dir: &Path, port: Option<u16>) -> Result<Served, String> {
     let url = match rx
         .await
         .map_err(|_| "the web never said it served".to_string())
+        .and_then(|r| r)
         .and_then(|()| main_page(&kernel, port))
     {
         Ok(url) => url,
