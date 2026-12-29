@@ -4,9 +4,11 @@
 //! one open issue with a task comment, `POST /repos/acme/widgets/pulls` (recorded verbatim),
 //! merges (squash or merge into the bare repo's main), check runs, the ready-for-review mutation,
 //! and `/acme/widgets.git/...` served by `git http-backend` from a bare repo, only for the minted
-//! installation token. Issues the connector creates (`POST .../issues`) are kept, read, closed,
-//! reopened and edited (`GET`/`PATCH .../issues/N`); issue 47 is a canned `epic`; the GraphQL
-//! board mutations (add an item, set a field) are recorded. A second repo, `acme/gadgets` (team
+//! installation token. Issues the connector creates (`POST .../issues`) are kept, listed, read,
+//! closed, reopened and edited (`GET`/`PATCH .../issues/N`), each write moving `updated_at`; issue
+//! 47 is a canned `epic`; the GraphQL board mutations (add an item, set a field) are recorded. A
+//! branch's head and what it holds since a commit (`GET .../branches/B`, `GET
+//! .../compare/C...B`) are read from the bare repo. A second repo, `acme/gadgets` (team
 //! #414: one git and github pair per repo), has the same git, installation, repo and pull request
 //! routes once a probe makes its bare repo ([`make_bare`]); it has no issue. Base's loopback server
 //! keeps no query string and reads no chunked body,
@@ -128,6 +130,8 @@ struct State {
     checks: HashMap<String, Vec<(String, String, Option<String>)>>,
     /// issues made with `POST .../issues`, by number (their last state and body)
     issues: BTreeMap<u64, Value>,
+    /// the last `updated_at` given to a made issue (epoch seconds)
+    updated: u64,
     /// the GraphQL board mutations, in order: (mutation name, its variables)
     board: Vec<(String, Value)>,
 }
@@ -324,10 +328,13 @@ const APP_ID: u64 = 123;
 
 /// Now, as GitHub writes a time: `2026-01-02T03:04:05Z` (UTC).
 fn iso_now() -> String {
-    let secs = std::time::SystemTime::now()
+    iso(now_secs())
+}
+
+fn now_secs() -> u64 {
+    std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs());
-    iso(secs)
+        .map_or(0, |d| d.as_secs())
 }
 
 /// Epoch seconds as GitHub writes a time (the civil date of the days since 1970-01-01).
@@ -689,7 +696,13 @@ fn api(root: &Path, st: &Arc<Mutex<State>>, token: &str, r: &Req) -> (u16, Value
         for i in 1..=extra {
             issues.push(json!({"number": ISSUE_NUMBER + i, "title": format!("{ISSUE_TITLE} {}", i + 1), "state": "open", "labels": labeled}));
         }
+        issues.extend(made_issues_listed(st, &r.query));
         return (200, Value::Array(issues));
+    }
+    if m == "GET" {
+        if let Some(a) = branch_facts(&bare_of(root, repo), &base, p) {
+            return a;
+        }
     }
     if first && m == "GET" && p == format!("{base}/issues/{ISSUE_NUMBER}") {
         return (
@@ -884,6 +897,99 @@ fn api(root: &Path, st: &Arc<Mutex<State>>, token: &str, r: &Req) -> (u16, Value
     (404, json!({"message": "Not Found"}))
 }
 
+/// `GET {base}/branches/B` (its head) and `GET {base}/compare/C...B` (how B stands to the commit
+/// C, the commits since it, oldest first, and the files they changed), read from the bare repo as
+/// GitHub answers them; 404 for a branch or a commit it does not have. None for another route.
+fn branch_facts(bare: &Path, base: &str, p: &str) -> Option<(u16, Value)> {
+    let rev = |r: &str| git_out(bare, &["rev-parse", "--verify", "-q", r]);
+    let missing = || Some((404, json!({"message": "Not Found"})));
+    if let Some(b) = p.strip_prefix(&format!("{base}/branches/")) {
+        let sha = rev(&format!("refs/heads/{b}"));
+        if sha.is_empty() {
+            return missing();
+        }
+        return Some((200, json!({"name": b, "commit": {"sha": sha}})));
+    }
+    let (from, to) = p
+        .strip_prefix(&format!("{base}/compare/"))?
+        .split_once("...")?;
+    let from = rev(&format!("{from}^{{commit}}"));
+    let to = rev(&format!("refs/heads/{to}"));
+    if from.is_empty() || to.is_empty() {
+        return missing();
+    }
+    let commits: Vec<Value> = git_out(
+        bare,
+        &[
+            "log",
+            "--reverse",
+            "--format=%H%x09%s",
+            &format!("{from}..{to}"),
+        ],
+    )
+    .lines()
+    .filter_map(|l| l.split_once('\t'))
+    .map(|(sha, subject)| json!({"sha": sha, "commit": {"message": subject}}))
+    .collect();
+    let files: Vec<Value> = git_out(bare, &["diff", "--name-only", &format!("{from}...{to}")])
+        .lines()
+        .map(|f| json!({"filename": f}))
+        .collect();
+    let behind: usize = git_out(bare, &["rev-list", "--count", &format!("{to}..{from}")])
+        .parse()
+        .unwrap_or(0);
+    let status = match (commits.len(), behind) {
+        (0, 0) => "identical",
+        (_, 0) => "ahead",
+        (0, _) => "behind",
+        _ => "diverged",
+    };
+    Some((
+        200,
+        json!({"status": status, "ahead_by": commits.len(), "behind_by": behind,
+               "commits": commits, "files": files}),
+    ))
+}
+
+/// A made issue as GitHub answers it: with its address and its node id.
+fn issue_view(i: &Value) -> Value {
+    let n = i["number"].as_u64().unwrap_or(0);
+    let mut v = i.clone();
+    v["html_url"] = json!(format!("https://forge.invalid/{REPO}/issues/{n}"));
+    v["node_id"] = json!(format!("I_{n}"));
+    v
+}
+
+/// The made issues a listing's query asks for: of its `state` (open when it names none, as
+/// GitHub), none when it asks for a label (a made issue has none).
+fn made_issues_listed(st: &Arc<Mutex<State>>, query: &str) -> Vec<Value> {
+    let of = |k: &str| {
+        query
+            .split('&')
+            .filter_map(|kv| kv.split_once('='))
+            .find(|(n, _)| *n == k)
+            .map(|(_, v)| v.to_string())
+    };
+    if of("labels").is_some() {
+        return Vec::new();
+    }
+    let state = of("state").unwrap_or_else(|| "open".into());
+    st.lock()
+        .expect("forge")
+        .issues
+        .range(FIRST_MADE_ISSUE..)
+        .filter(|(_, i)| state == "all" || i["state"] == state.as_str())
+        .map(|(_, i)| issue_view(i))
+        .collect()
+}
+
+/// The `updated_at` of a write to a made issue: now, and always later than the write before it
+/// (GitHub's times are whole seconds; two writes of one second would read as none).
+fn next_update(s: &mut State) -> String {
+    s.updated = now_secs().max(s.updated + 1);
+    iso(s.updated)
+}
+
 /// The routes of the issues the connector makes, and of the canned epic: create
 /// (`POST {base}/issues`), read (`GET {base}/issues/N`), close, reopen or edit (`PATCH
 /// {base}/issues/N`, its `state` or `body`). None for another route.
@@ -894,22 +1000,16 @@ fn made_issue(
     p: &str,
     body: &Value,
 ) -> Option<(u16, Value)> {
-    let view = |i: &Value| {
-        let n = i["number"].as_u64().unwrap_or(0);
-        let mut v = i.clone();
-        v["html_url"] = json!(format!("https://forge.invalid/{REPO}/issues/{n}"));
-        v["node_id"] = json!(format!("I_{n}"));
-        v
-    };
     if m == "POST" && p == format!("{base}/issues") {
         let mut s = st.lock().expect("forge");
         let n = FIRST_MADE_ISSUE + s.issues.len() as u64;
         let issue = json!({"number": n, "title": body["title"], "body": body["body"],
                            "state": "open", "labels": [],
                            "user": {"login": "team-bot[bot]", "type": "Bot"},
-                           "created_at": "2026-01-02T00:00:00Z"});
+                           "performed_via_github_app": {"id": APP_ID, "slug": "team-bot"},
+                           "created_at": iso_now(), "updated_at": next_update(&mut s)});
         s.issues.insert(n, issue.clone());
-        return Some((201, view(&issue)));
+        return Some((201, issue_view(&issue)));
     }
     let n = p
         .strip_prefix(&format!("{base}/issues/"))
@@ -918,29 +1018,31 @@ fn made_issue(
         let epic = json!({"number": n, "title": "An epic", "state": "open", "body": "",
                           "labels": [{"name": "epic"}]});
         return match m {
-            "GET" => Some((200, view(&epic))),
+            "GET" => Some((200, issue_view(&epic))),
             // a close that got past the connector's check: recorded, so a probe sees it
             "PATCH" => {
                 st.lock()
                     .expect("forge")
                     .issues
                     .insert(n, json!({"number": n, "patched": body}));
-                Some((200, view(&epic)))
+                Some((200, issue_view(&epic)))
             }
             _ => None,
         };
     }
     let mut s = st.lock().expect("forge");
-    let issue = s.issues.get_mut(&n)?;
     match m {
-        "GET" => Some((200, view(issue))),
-        "PATCH" => {
+        "GET" => Some((200, issue_view(s.issues.get(&n)?))),
+        "PATCH" if s.issues.contains_key(&n) => {
+            let at = next_update(&mut s);
+            let issue = s.issues.get_mut(&n)?;
+            issue["updated_at"] = json!(at);
             for k in ["state", "body", "title"] {
                 if let Some(v) = body.get(k) {
                     issue[k] = v.clone();
                 }
             }
-            Some((200, view(issue)))
+            Some((200, issue_view(issue)))
         }
         _ => None,
     }
@@ -1147,6 +1249,100 @@ mod tests {
         assert_eq!(epic["labels"][0]["name"], "epic");
         let (code, _) = api(root, &st, "tok", &req("GET", &format!("{base}/99"), ""));
         assert_eq!(code, 404, "an issue nobody made is not found");
+    }
+
+    #[test]
+    fn a_made_issue_is_listed_by_its_state_names_its_app_and_moves_with_each_write() {
+        let st = Arc::new(Mutex::new(State::default()));
+        let root = Path::new("/nonexistent");
+        let base = format!("/repos/{REPO}/issues");
+        let listed = |query: &str| -> Vec<u64> {
+            let mut q = req("GET", &base, "");
+            q.query = query.into();
+            let (_, all) = api(root, &st, "tok", &q);
+            all.as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|i| i["number"].as_u64())
+                .collect()
+        };
+        let (_, made) = api(root, &st, "tok", &req("POST", &base, r#"{"title":"T"}"#));
+        assert_eq!(made["performed_via_github_app"]["id"], APP_ID);
+        assert_eq!(listed("state=open"), [ISSUE_NUMBER, FIRST_MADE_ISSUE]);
+        assert_eq!(
+            listed("state=open&labels=team-ready"),
+            [ISSUE_NUMBER],
+            "it has no label"
+        );
+        let one = format!("{base}/{FIRST_MADE_ISSUE}");
+        let (_, shut) = api(
+            root,
+            &st,
+            "tok",
+            &req("PATCH", &one, r#"{"state":"closed"}"#),
+        );
+        assert_ne!(shut["updated_at"], made["updated_at"], "a write moves it");
+        let (_, read) = api(root, &st, "tok", &req("GET", &one, ""));
+        assert_eq!(read["updated_at"], shut["updated_at"], "a read does not");
+        assert_eq!(listed(""), [ISSUE_NUMBER], "open ones when none is asked");
+        assert_eq!(
+            listed("state=all&per_page=100"),
+            [ISSUE_NUMBER, FIRST_MADE_ISSUE]
+        );
+    }
+
+    #[test]
+    fn a_branch_is_compared_with_a_commit_as_the_bare_repo_holds_them() {
+        let root = std::env::temp_dir().join(format!("forge-compare-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let bare = make_bare(&root, REPO).expect("a bare repo");
+        let clone = root.join("clone");
+        seed_clone(&bare, &clone).expect("a seeded clone");
+        let st = Arc::new(Mutex::new(State::default()));
+        let get = |path: String| api(&root, &st, "tok", &req("GET", &path, ""));
+        let (code, main) = get(format!("/repos/{REPO}/branches/main"));
+        let seed = main["commit"]["sha"].as_str().unwrap_or("").to_string();
+        assert_eq!((code, seed.len()), (200, 40), "{main}");
+        let (_, same) = get(format!("/repos/{REPO}/compare/{seed}...main"));
+        assert_eq!(same["status"], "identical", "{same}");
+        for name in ["one", "two"] {
+            std::fs::write(clone.join(format!("{name}.md")), name).expect("a file");
+            for args in [
+                &["add", "-A"][..],
+                &[
+                    "-c",
+                    "user.name=Seed",
+                    "-c",
+                    "user.email=seed@example.invalid",
+                    "commit",
+                    "-q",
+                    "-m",
+                    name,
+                ],
+                &["push", "-q", "origin", "main"],
+            ] {
+                run_git(args, Some(&clone), &[]).expect("git");
+            }
+        }
+        let (code, cmp) = get(format!("/repos/{REPO}/compare/{seed}...main"));
+        assert_eq!((code, cmp["status"].clone()), (200, json!("ahead")));
+        assert_eq!(
+            (cmp["ahead_by"].clone(), cmp["behind_by"].clone()),
+            (json!(2), json!(0))
+        );
+        assert_eq!(
+            cmp["commits"][0]["commit"]["message"], "one",
+            "oldest first"
+        );
+        assert_eq!(cmp["commits"][1]["commit"]["message"], "two");
+        assert_eq!(
+            cmp["files"],
+            json!([{"filename": "one.md"}, {"filename": "two.md"}])
+        );
+        let none = "0".repeat(40);
+        assert_eq!(get(format!("/repos/{REPO}/compare/{none}...main")).0, 404);
+        assert_eq!(get(format!("/repos/{REPO}/branches/none")).0, 404);
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
