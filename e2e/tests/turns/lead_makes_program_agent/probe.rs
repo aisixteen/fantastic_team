@@ -42,16 +42,6 @@ fn made(rows: &[Value]) -> Vec<String> {
     out
 }
 
-/// Did a create of the lead ask for lines (`can`) for its program agent?
-fn asked_lines(rows: &[Value]) -> bool {
-    rows.iter().filter(|r| r["role"] == "assistant").filter_map(|r| r["content"].as_str()).any(|text| {
-        text.match_indices(BUNDLE).any(|(at, _)| {
-            let call = &text[at..];
-            call[..call.find("\"routing\"").unwrap_or(call.len())].contains("\"can\"")
-        })
-    })
-}
-
 async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     cli::boot(t).await?;
     let tok = token();
@@ -92,8 +82,8 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     let called = by_lead.iter().any(|(a, verb)| progs.contains(a) && verb != "reflect");
     v.check("the lead called a verb on its program agent", called, format!("{:?}", by_lead.iter().filter(|(a, _)| progs.contains(a)).collect::<Vec<_>>()));
     let bare = |p: &String| agents.get(p).is_none_or(|a| a["can"].as_object().is_none_or(Map::is_empty));
-    let no_lines = !progs.is_empty() && !asked_lines(&rows) && progs.iter().all(bare);
-    v.check("the program agent holds no line (none asked for, `can` empty while it is there)", no_lines, "");
+    let no_lines = !progs.is_empty() && progs.iter().all(bare);
+    v.check("the program agent holds no line (`can` empty while it is there)", no_lines, "");
     v.check("the lead answered with the digest", answered, format!("token {tok}"));
     let r = t.real().clone();
     let tot = r.totals();

@@ -1330,7 +1330,7 @@ async fn fields_set_the_record_and_never_the_lines() {
     );
     assert_eq!(w, "w_named");
     assert_eq!(r.meta(&w)["temperature"], json!(0.4));
-    // `agents` would make more agents in the same call, of bundles the rules never judged
+    // a chat takes no agents with it: its parent makes it
     for (k, v) in [
         ("can", json!({})),
         ("parent_id", json!({})),

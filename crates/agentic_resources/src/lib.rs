@@ -448,11 +448,11 @@ where
         "id",
         "parent_id",
         "handler_module",
-        // more agents in the same call: the rules judge only the bundle named
+        // a card's child is a chat made by its parent: it takes no agents with it
         "agents",
     ]
     .into_iter()
-    .find(|k| fields.contains_key(*k))
+    .find(|k| fields.contains_key(*k) && (*k != "agents" || card.is_some()))
     {
         let want = match k {
             "can" => LINES_LATER.to_string(),
@@ -484,6 +484,18 @@ where
                 for (k, v) in tier {
                     fields.entry(k).or_insert(v);
                 }
+            }
+            Err(r) => return done(r).await,
+        }
+    }
+    // more agents in the same call, each judged as a create of its own
+    let mut with: Vec<String> = Vec::new();
+    if let Some(asked) = fields.remove("agents") {
+        match made_with(kernel, reg, &rules, caller.as_ref(), &child, asked) {
+            Ok(entries) => {
+                let ids = entries.iter().filter_map(|e| e["id"].as_str());
+                with = ids.map(str::to_string).collect();
+                fields.insert("agents".to_string(), Value::Array(entries));
             }
             Err(r) => return done(r).await,
         }
@@ -533,12 +545,17 @@ where
     // THE REGISTRY MAKES IT, as itself: its create line and its lines are the ones judged; who
     // asked for it is kept while it is made (`makes`)
     let makes = Makes::of(kernel);
-    makes.open(&child, caller);
+    with.push(child);
+    for id in &with {
+        makes.open(id, caller.clone());
+    }
     let k = Arc::clone(kernel);
     let reg = reg.clone();
     kernel
         .call_then(make, move |out| async move {
-            makes.close(&child);
+            for id in &with {
+                makes.close(id);
+            }
             let made = out.result;
             // A REFUSED MAKE (#514): its refusal may carry the id of the agent that exists, and
             // that agent is not the registry's to write
@@ -801,6 +818,63 @@ fn in_tree(kernel: &Kernel, asker: Option<&AgentId>, id: &str) -> bool {
 /// The refusal of a start the rules do not allow.
 fn not_ruled(bundle: &str, why: &str) -> Value {
     refusal::refusal(refusal::NOT_ALLOWED, not_ruled_text(bundle, why))
+}
+
+/// THE AGENTS MADE WITH A TOOL AGENT (`fields.agents`, the kernel's own field; a program agent's
+/// exec agent and file agent), judged entry by entry as a create of its own: the rules let the
+/// asker start its bundle, a tool's, and give its lines. Its own `can` joins them, and names only
+/// agents of this call (`child` and the other entries): a line on any other agent is the rules'.
+/// The kernel makes all of them, or none. `Err` is the refusal.
+fn made_with(
+    kernel: &Kernel,
+    reg: &AgentId,
+    rules: &RulesNow,
+    asker: Option<&AgentId>,
+    child: &str,
+    asked: Value,
+) -> Result<Vec<Value>, Value> {
+    let want = || refusal::bad("create", "fields.agents", &text("agents_want", &[]));
+    // `fields` declares no field of its own: a JSON text of the list or of a `can` is read here
+    let shape = json!({"properties": {"agents": {"type": "array", "items": {"type": "object",
+        "properties": {"can": {"type": "object"}}}}}});
+    let given = Map::from_iter([("agents".to_string(), asked)]);
+    let read = fantastic_kernel::typing::read_map(&shape, &given);
+    let Value::Array(entries) = &read["agents"] else {
+        return Err(want());
+    };
+    let ids: Vec<&str> = entries.iter().filter_map(|e| e["id"].as_str()).collect();
+    let cards = cards::of(kernel);
+    let mut out = Vec::new();
+    for entry in entries {
+        let (Some(mut e), Some(id)) = (entry.as_object().cloned(), entry["id"].as_str()) else {
+            return Err(want());
+        };
+        let bundle = entry["handler_module"].as_str().unwrap_or_default();
+        if e.contains_key("agents") || cards.iter().any(|c| c.name == bundle) {
+            return Err(want());
+        }
+        may_start(kernel, reg, rules, asker, bundle)?;
+        let Some(lines) = rules.lines.get(bundle).cloned() else {
+            return Err(not_ruled(bundle, &text("no_lines", &[])));
+        };
+        let picked = asker_lines(kernel, reg, asker, &lines);
+        let mut can = resolve_lines(kernel, lines, &e, id, picked);
+        let own = match e.remove("can") {
+            None => Map::new(),
+            Some(Value::Object(own)) => own,
+            Some(_) => return Err(want()),
+        };
+        for (target, line) in own {
+            if target != child && !ids.contains(&target.as_str()) {
+                let why = text("agents_line", &[("target", &quote_str(&target))]);
+                return Err(refusal::bad("create", "fields.agents", &why));
+            }
+            can.insert(target, line);
+        }
+        e.insert("can".to_string(), Value::Object(can));
+        out.push(Value::Object(e));
+    }
+    Ok(out)
 }
 
 fn not_ruled_text(bundle: &str, why: &str) -> String {

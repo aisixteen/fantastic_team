@@ -23,7 +23,7 @@ The child's id (made up when absent).
 Where the child goes: you, or an agent in your tree (you when absent).
 
 @@ verb.create.fields
-Record fields of the child, set over its bundle's record and what it takes from you. Never `can`: the registry gives the lines.
+Record fields of the child, set over its bundle's record and what it takes from you. Never `can`: the registry gives the lines. A tool agent's `agents` makes more tool agents in the same call, each its child, all or none (a program's exec agent and file agent): `[{id, handler_module, ...fields}]`, where a `can` names only agents of this call.
 
 @@ verb.create.from
 A fork point of an existing agent.

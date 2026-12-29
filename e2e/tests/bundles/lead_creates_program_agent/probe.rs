@@ -27,7 +27,7 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
         .find_iter(&all)
         .map(|x| cut(x.as_str(), 300))
         .collect();
-    let made: Vec<String> = Regex::new(r#"\\?"id\\?":\s*\\?"(py_agent_[0-9a-f]{6,})"#)?
+    let made: Vec<String> = Regex::new(r#"\[bundles create done\] \{[^\n]{0,40}?\\?"id\\?":\s*\\?"(\w+)"#)?
         .captures_iter(&all)
         .map(|c| c[1].to_string())
         .fold(Vec::new(), |mut a, s| {
@@ -53,8 +53,17 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     );
     let can_empty = rec["can"].as_object().is_none_or(Map::is_empty);
     v.check("the registry handed the program agent no line (`can` empty)", can_empty, format!("can {}", rec["can"]));
+    // the two agents it goes through, made in the same call, below it (fantastic #1325)
+    let (exec, files) = (format!("{second}_exec"), format!("{second}_files"));
+    let below = |id: &String, kind: &str| tree.get(id).is_some_and(|(_, p)| *p == second) && agents.get(id).is_some_and(|a| a["handler_module"] == kind);
+    v.check(
+        "its exec agent and its file agent sit below it; the exec agent's one line is `result` on it",
+        below(&exec, "exec_bridge.tools") && below(&files, "file_bridge.tools") && agents[&exec]["can"] == json!({second.as_str(): {"call": ["result"]}}),
+        format!("{exec}: {}", cut(&agents.get(&exec).cloned().unwrap_or(Value::Null).to_string(), 300)),
+    );
     let first = made.first().cloned().unwrap_or_default();
-    v.check("the starter agent the lead deleted is gone", !first.is_empty() && !tree.contains_key(&first), format!("{first}"));
+    let left: Vec<&String> = tree.keys().filter(|id| !first.is_empty() && id.starts_with(&first)).collect();
+    v.check("the starter agent the lead deleted is gone, its two agents with it", !first.is_empty() && left.is_empty(), format!("{first}: {left:?}"));
     // THE PAGE, LIVE: the registry's stream carried each make's end and each new agent
     let events = page.snapshot();
     let done_for = |id: &str| events.iter().any(|e| e["type"] == "agent_done" && e["status"] == "done" && e["result"]["id"] == id);

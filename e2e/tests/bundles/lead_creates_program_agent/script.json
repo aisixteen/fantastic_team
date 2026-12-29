@@ -8,11 +8,39 @@
      "bundle": "py_agent.tools",
      "fields": {
       "starter": "python_agent",
-      "folder": "{{run_dir}}/work/hello_tool",
-      "inherit_env": [
-       "PATH"
+      "folder": "hello_tool",
+      "exec_bridge_id": "hello_tool_exec",
+      "file_bridge_id": "hello_tool_files",
+      "agents": [
+       {
+        "id": "hello_tool_exec",
+        "handler_module": "exec_bridge.tools",
+        "cwd": "{{run_dir}}/work/hello_tool",
+        "allowed": [
+         ".*"
+        ],
+        "inherit_env": [
+         "PATH"
+        ],
+        "can": {
+         "hello_tool": {
+          "call": [
+           "result"
+          ]
+         }
+        }
+       },
+       {
+        "id": "hello_tool_files",
+        "handler_module": "file_bridge.tools",
+        "root": "{{run_dir}}/work",
+        "allow": [
+         "hello_tool"
+        ]
+       }
       ]
-     }
+     },
+     "id": "hello_tool"
     }
    }
   ]
@@ -20,7 +48,7 @@
  {
   "calls": [
    {
-    "target": "{{minted:1}}",
+    "target": "hello_tool",
     "type": "hello",
     "args": {
      "name": "e2e"
@@ -46,7 +74,7 @@
     "target": "kernel",
     "type": "delete_agent",
     "args": {
-     "id": "{{minted:1}}"
+     "id": "hello_tool"
     }
    }
   ]
@@ -77,11 +105,39 @@
         }
        }
       },
-      "folder": "{{run_dir}}/work/hello_tool",
-      "inherit_env": [
-       "PATH"
+      "folder": "hello_tool",
+      "exec_bridge_id": "echo_tool_exec",
+      "file_bridge_id": "echo_tool_files",
+      "agents": [
+       {
+        "id": "echo_tool_exec",
+        "handler_module": "exec_bridge.tools",
+        "cwd": "{{run_dir}}/work/hello_tool",
+        "allowed": [
+         ".*"
+        ],
+        "inherit_env": [
+         "PATH"
+        ],
+        "can": {
+         "echo_tool": {
+          "call": [
+           "result"
+          ]
+         }
+        }
+       },
+       {
+        "id": "echo_tool_files",
+        "handler_module": "file_bridge.tools",
+        "root": "{{run_dir}}/work",
+        "allow": [
+         "hello_tool"
+        ]
+       }
       ]
-     }
+     },
+     "id": "echo_tool"
     }
    }
   ]
@@ -89,7 +145,7 @@
  {
   "calls": [
    {
-    "target": "{{minted:2}}",
+    "target": "echo_tool",
     "type": "echo",
     "args": {
      "text": "e2e-echo-7"

@@ -158,8 +158,8 @@ agents:
       # team's lead holding a line on its own exec makes workers on that exec.
       rules:
         create:
-          lead: [lead, project_lead, worker, issue_keeper, issue_writer, spec_reviewer, scheduler.tools, py_agent.tools, exec_bridge.tools]
-          project_lead: [lead, project_lead, worker, issue_keeper, issue_writer, spec_reviewer, scheduler.tools, py_agent.tools, exec_bridge.tools]
+          lead: [lead, project_lead, worker, issue_keeper, issue_writer, spec_reviewer, scheduler.tools, py_agent.tools, exec_bridge.tools, file_bridge.tools]
+          project_lead: [lead, project_lead, worker, issue_keeper, issue_writer, spec_reviewer, scheduler.tools, py_agent.tools, exec_bridge.tools, file_bridge.tools]
         lines:
           lead:
             $parent: {call: [send]}
@@ -224,8 +224,11 @@ agents:
             lead: {call: [send, status]}
             'bundle:task_registry.tools': {call: [list]}
             '@root': {call: [reflect]}
-          # a program agent (custom code, run by `py_agent`): it is called, it calls nothing
+          # a program agent (custom code, run by `py_agent`): it is called, it calls nothing. It
+          # runs through an exec agent of its own and reads its folder through a file agent of its
+          # own, both made with it, below it (`fields.agents`): it reaches them by position
           py_agent.tools: {}
+          file_bridge.tools: {}
           # a lead's terminal (#540): it is called, it calls nothing. Its lead reaches it by
           # position; no rule above hands it on (a child copies its asker's written lines only)
           exec_bridge.tools: {}

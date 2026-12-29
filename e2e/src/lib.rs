@@ -123,11 +123,11 @@ pub fn tauri_app() -> Option<PathBuf> {
         .filter(|p| p.is_absolute() && p.is_file())
 }
 
-/// The display a window opens on: `DISPLAY`, `XAUTHORITY` and `XDG_RUNTIME_DIR` of this process,
-/// those that are set.
+/// The display a window opens on: `DISPLAY`, `XAUTHORITY`, `XDG_RUNTIME_DIR` and the session bus
+/// (without one the toolkit waits for it before it draws) of this process, those that are set.
 #[must_use]
 pub fn display_env() -> Vec<(String, String)> {
-    ["DISPLAY", "XAUTHORITY", "XDG_RUNTIME_DIR"]
+    ["DISPLAY", "XAUTHORITY", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"]
         .iter()
         .filter_map(|k| env(k).map(|v| ((*k).to_string(), v)))
         .collect()
