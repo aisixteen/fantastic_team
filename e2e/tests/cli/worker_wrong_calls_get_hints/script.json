@@ -22,6 +22,40 @@
   ]
  },
  {
+  "on_message": true,
+  "calls": [
+   {
+    "target": "{{id:1}}",
+    "type": "context_clear",
+    "args": {}
+   }
+  ]
+ },
+ {
+  "calls": [
+   {
+    "target": "{{id:1}}",
+    "type": "send",
+    "args": {
+     "text": "[lane:w1] Your task is count: count the files of the box, then report done count: RESULT."
+    }
+   }
+  ]
+ },
+ {
+  "on_message": true,
+  "calls": [
+   {
+    "target": "{{id:1}}",
+    "type": "send",
+    "args": {
+     "text": "You are not done with count yet: go on."
+    }
+   }
+  ]
+ },
+ {
+  "on_message": true,
   "calls": [
    {
     "target": "kernel",
@@ -120,6 +154,32 @@
     "type": "send",
     "args": {
      "text": "done: HINTS-OK every wrong call was refused with its fix"
+    }
+   }
+  ]
+ },
+ {
+  "lane": "w1",
+  "on_message": true,
+  "calls": [
+   {
+    "target": "{{parent}}",
+    "type": "send",
+    "args": {
+     "text": "half of count is done"
+    }
+   }
+  ]
+ },
+ {
+  "lane": "w1",
+  "on_message": true,
+  "calls": [
+   {
+    "target": "{{parent}}",
+    "type": "send",
+    "args": {
+     "text": "done count: COUNTED-OK"
     }
    }
   ]

@@ -1,6 +1,6 @@
 id: worker_wrong_calls_get_hints
 group: cli
-title: 'a worker''s wrong calls each come back with the fix in the refusal (a verb the lead does not answer, a call with a stray brace, run args it does not take, a shell line as the command, a tail past its cap), and its corrected report reaches the lead'
+title: 'a worker''s wrong calls each come back with the fix in the refusal (a verb the lead does not answer, a call with a stray brace, run args it does not take, a shell line as the command, a tail past its cap), its corrected report reaches the lead, and the lead hands it its next task on a clear context'
 runner: probe.rs
 runtimes: [rust]
 costs: free
