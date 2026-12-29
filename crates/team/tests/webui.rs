@@ -372,6 +372,14 @@ fn a_kernel_already_running_here_refuses_webui() {
     let port = free_port();
     let mut team = start(dir.path(), &["webui", "--port", &port.to_string()]);
     wait_page(&mut team, port);
+    // The kernel writes a record behind its change: the page can answer before the folder names
+    // the port, and a start in between gets fantastic's own refusal (`webui::running`).
+    let web = dir.path().join(".fantastic/agents/web/agent.yaml");
+    let end = Instant::now() + Duration::from_secs(30);
+    while !std::fs::read_to_string(&web).is_ok_and(|r| r.contains(&format!("port: {port}\n"))) {
+        assert!(Instant::now() < end, "the web host's record names its port");
+        std::thread::sleep(Duration::from_millis(50));
+    }
     let other = free_port();
     let other_port = other.to_string();
     let state = dir.path().join(".fantastic");
