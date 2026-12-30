@@ -98,13 +98,21 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
         format!("{made:?}"),
     );
     let id = ran.or_else(|| made.last().cloned()).unwrap_or_default();
-    let can = t
+    let record = t
         .team()
         .disk_records()
         .get(&id)
-        .map(|r| r["can"].clone())
+        .cloned()
         .unwrap_or_default();
-    let holds = |agent: &str, verb: &str| verbs(&can[agent]).iter().any(|h| h == verb);
+    let can = record["can"].clone();
+    // a line on `$parent` is a line on the agent it sits under
+    let holds = |agent: &str, verb: &str| {
+        let above = (record["parent_id"] == agent).then(|| &can["$parent"]);
+        [Some(&can[agent]), above]
+            .into_iter()
+            .flatten()
+            .any(|line| verbs(line).iter().any(|h| h == verb))
+    };
     v.check(
         format!("its `can` holds the line on `{EXEC}` now"),
         holds(EXEC, "run") || holds(EXEC, "start"),
