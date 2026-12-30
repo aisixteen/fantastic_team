@@ -7,7 +7,7 @@ Twelve tasks are added with the registry's `add` before the browser opens, as th
 line on `tasks`): 2 waiting, 2 running, 1 blocked, 5 done, 1 failed, 1 paused; held by agents
 (`lead`, `github`), a subtree (`lead`) and nobody; one carries a version.
 
-Checks on the page: the head line and the key figures counted from the registry; the status legend
+Checks on the page: the key figures counted from the registry; the status legend
 equals the seeded tasks per state, failed and paused included; the done group shows three and "2 more
 done"; the two running tasks, and no other, show how long they have been worked on (since they were
 first held); the status filter and the holder filter change the rows (alone and cleared), and each

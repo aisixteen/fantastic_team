@@ -12,8 +12,9 @@
 //   commands   read(), filterStatus(state), filterHolder(key), showMore(), select(id)
 //   services   agent (ctx.agent: call, on), clock (now() in ms, setInterval, clearInterval), page
 //              (ctx.page: onReconnect)
-// (`effect` is the view's: its script, in the same module, draws through it.)
+// (`effect` and `faceSvg` are the view's: its script, in the same module, draws with them.)
 import { ViewModel, batch, computed, effect, signal } from "@fantastic/client/vm.js";
+import { faceSvg } from "@fantastic/client/face.js";
 
 export const STATES = ["waiting", "running", "blocked", "done", "failed", "paused"];
 export const GROUP_ORDER = ["blocked", "failed", "running", "paused", "waiting", "done"];
@@ -57,12 +58,10 @@ export function holdersOf(tasks) {
   return { total: agents + subtrees, agents: agents, subtrees: subtrees };
 }
 export function plural(n, one, many) { return n + " " + (n === 1 ? one : many); }
-// "22 tasks · 6 held · 1 blocked"
-export function subline(c) { return plural(c.total, "task", "tasks") + " · " + c.held + " held · " + c.blocked + " blocked"; }
-// "6 held · 3 waiting · 1 blocked"
-export function kpiTasks(c) { return c.held + " held · " + c.waiting + " waiting · " + c.blocked + " blocked"; }
-// "5 agents · 1 subtree"
-export function kpiHolders(h) { return plural(h.agents, "agent", "agents") + " · " + plural(h.subtrees, "subtree", "subtrees"); }
+// "6 held, 3 waiting, 1 blocked"
+export function kpiTasks(c) { return c.held + " held, " + c.waiting + " waiting, " + c.blocked + " blocked"; }
+// "5 agents, 1 subtree", "1 agent"
+export function kpiHolders(h) { return plural(h.agents, "agent", "agents") + (h.subtrees ? ", " + plural(h.subtrees, "subtree", "subtrees") : ""); }
 // the status bar and legend: the states that have tasks, in the mock's order, as the shared bar's parts {key, n, label, color}
 export function legendRows(c) {
   return LEGEND_ORDER.filter(function (s) { return c[s] > 0; }).map(function (s) { return { key: s, n: c[s], label: LABELS[s].toLowerCase(), color: SWATCH[s] }; });

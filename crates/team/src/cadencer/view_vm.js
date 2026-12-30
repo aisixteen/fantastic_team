@@ -47,8 +47,8 @@ export function chipOf(reply) {
 export function kpisOf(status) {
   var errs = count(status && status.delivery_errors);
   return [
-    { label: "ticks", value: count(status && status.ticks), note: "since process start", cls: null },
-    { label: "digests sent", value: count(status && status.digests_sent), note: "bytes/h " + bytesText(status && status.digest_bytes_per_hour), cls: null },
+    { label: "ticks", value: count(status && status.ticks), note: "since it started", cls: null },
+    { label: "digests sent", value: count(status && status.digests_sent), note: bytesText(status && status.digest_bytes_per_hour) + " an hour", cls: null },
     { label: "delivery errors", value: errs, note: "counted, never fatal", cls: errs > 0 ? "warn" : null }
   ];
 }

@@ -37,12 +37,13 @@ function put(parent) {
   return parent;
 }
 function pillOf(text, cls) { return h("span", "pill" + (cls ? " " + cls : ""), text); }
-function section(title, via, sub) {
-  var s = h("div", "sec");
+// a card: its title, a few words after it, and what stands at its end
+function section(title, sub, end) {
   var sh = put(h("div", "sh"), h("h2", null, title));
-  if (sub) put(sh, h("span", "sub", sub));
-  put(sh, h("span", "gap"), via ? h("span", "via", via) : null);
-  put(s, sh);
+  if (sub) put(sh, h("small", "dim", sub));
+  if (end) put(sh, h("span", "gap"), end);
+  var s = put(h("section", "sec"), sh);
+  s.setAttribute("aria-label", title);
   return s;
 }
 function kpi(label, value, note, cls) {

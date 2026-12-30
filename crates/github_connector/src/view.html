@@ -1,4 +1,3 @@
-<span class="chip" id="auth" hidden>-</span>
 <div class="pg" id="pg"></div>
 <script>
 {{helpers}}
@@ -8,9 +7,7 @@
 var PARTS = ["field.repo", "field.number", "button.look_up", "call.target"];
 // the connector's own verbs, filled when `reflect` is answered
 var VERBS = {{verbs}};
-var AGENT = "{{agent}}";
 var pg = document.getElementById("pg");
-var authChipEl = document.getElementById("auth");
 // a field of the view being typed in (the page's focus on an input)
 var vm = new GithubVM({ agent: ctx.agent, page: ctx.page, typing: function () { var a = document.activeElement; return !!a && a.tagName === "INPUT"; } });
 var boxOff = null;
@@ -31,7 +28,7 @@ function renderLookup(box) {
   put(box, dl);
 }
 function prSection() {
-  var sec = section("Pull request", "pr_status");
+  var sec = section("Pull request");
   var inn = h("div", "in");
   var row = h("div", "row2");
   // the fields show what was typed (a redraw keeps it); typing redraws nothing
@@ -58,28 +55,22 @@ function prSection() {
 function render() {
   if (vm.loading.value) return;
   if (!vm.answered.value) { pg.textContent = ""; put(pg, h("div", "err", "The connector does not answer.")); return; }
-  var chip = vm.chip.value;
-  authChipEl.textContent = chip.text;
-  authChipEl.className = "chip " + chip.cls;
   var focus = document.activeElement && document.activeElement.getAttribute ? document.activeElement.getAttribute("aria-label") : null;
   pg.textContent = "";
-  // the chip sits at the end of the name row (the page's title bar says the path)
-  put(pg, put(h("div", "ttl"), h("h1", null, AGENT), pillOf("tool"), h("span", "gap"), authChipEl));
-  authChipEl.hidden = false;
 
-  var idn = section("Identity and auth", "reflect.auth · repos · api_url");
+  var idn = section("Identity", "", pillOf(vm.chip.value.text, vm.chip.value.cls));
   var dl = h("dl", "kv");
   var allow = h("span");
   vm.allowlist.value.forEach(function (x) { put(allow, pillOf(x), document.createTextNode(" ")); });
-  kvRow(dl, "allowlist", allow);
-  kvRow(dl, "api url", h("span", "m", vm.apiUrl.value));
+  kvRow(dl, "allowed", allow);
+  kvRow(dl, "API", h("span", "m", vm.apiUrl.value));
   kvRow(dl, "credentials", h("span", "t2", vm.credentials.value));
   put(idn, put(h("div", "in"), dl));
 
   var calls = vm.calls.value;
-  var rc = section("Recent calls", "reflect.recent_calls (last 50)", "newest first");
+  var rc = section("Recent calls", "newest first");
   var tbl = h("div", "tbl");
-  tbl.style.setProperty("--c", "1fr 1.7fr 74px");
+  tbl.style.setProperty("--c", "minmax(0,1fr) minmax(0,1.7fr) auto");
   put(tbl, put(h("div", "tr th"), h("span", null, "verb"), h("span", null, "target"), h("span", null, "result")));
   calls.forEach(function (c) {
     var target = h("span", "m t2 ell", c.target);
@@ -89,14 +80,14 @@ function render() {
   if (calls.length === 0) put(tbl, h("div", "empty", "No calls yet."));
   put(rc, tbl);
 
-  var vb = section("Verbs", "verb_docs");
+  var vb = section("Verbs");
   var pills = h("div", "row2");
-  pills.style.gap = "4px";
+  pills.style.gap = "6px";
   VERBS.forEach(function (v) { put(pills, pillOf(v)); });
   put(vb, put(h("div", "in"), pills));
 
-  var left = put(h("div", "col"), idn, rc, vb);
-  var right = put(h("div", "col"), prSection());
+  var left = put(h("div", "col"), rc, vb);
+  var right = put(h("div", "col"), prSection(), idn);
   put(pg, put(h("div", "two"), left, right));
   if (focus) { var again = pg.querySelector('[aria-label="' + focus + '"]'); if (again) again.focus(); }
 }

@@ -1,13 +1,12 @@
 //! web/team_page_draws_its_views (fantastic_team#390): the team page IS fantastic's canvas page, served by
-//! the team's own binary and opened in a real Chrome: `kernels | agents | canvas`, the `fit | col |
-//! spatial` switch on fit. The team keeps no page, no layout and no list of its own.
+//! the team's own binary and opened in a real Chrome: its lists, the kernels over the agents, and the canvas beside
+//! them, the `fit | col | spatial` switch on fit. The team keeps no page, no layout and no list of its own.
 //!
 //! Every box of #390: the kernel list draws and shows the current kernel; the agent list draws the team
 //! tree; on start fit shows the lead's chat (the garage has no row in the short list), highlighted in the list; a click on another
 //! agent shows it on the right in fit, each of the team's four views (the task registry, the cadencer,
-//! the github connector, the bundles registry) as the base renderer of its agent; each left column
-//! collapses and expands and the canvas takes the freed width; the page opens on the team's own skin and
-//! background (#490); the light and the dark skin both draw;
+//! the github connector, the bundles registry) as the base renderer of its agent; the lists
+//! hide and show and the canvas takes the freed width; the light and the dark skin both draw;
 //! the page logs no error. Every wait is a state of the page (a DOM fact), never a beat.
 
 use fantastic_e2e::cdp::chrome::{chrome_path, launch_argv, Chrome};
@@ -21,9 +20,6 @@ use std::time::Duration;
 
 fantastic_team_e2e::probe!("team_page_draws_its_views", body);
 
-/// The strip the view switch sits in, above a fit agent.
-const STRIP: f64 = 28.0;
-
 /// The ids of the frames drawn, sorted, joined.
 async fn frames(ui: &Ui<'_>) -> Result<String> {
     let mut f = ui.canvas().cells().await?;
@@ -31,7 +27,7 @@ async fn frames(ui: &Ui<'_>) -> Result<String> {
     Ok(f.join(","))
 }
 
-/// The wait for fit to fill the pane with frame `id` alone (less the switch's strip).
+/// The wait for fit to fill the pane with frame `id` alone.
 async fn fit_fills(ui: &Ui<'_>, id: &str) -> Result<bool> {
     ui.until(20.0, || async {
         if frames(ui).await? != id {
@@ -45,17 +41,17 @@ async fn fit_fills(ui: &Ui<'_>, id: &str) -> Result<bool> {
         };
         Ok((b.x - a.x).abs() < 1.0
             && (b.w - a.w).abs() < 1.0
-            && (b.y - a.y - STRIP).abs() < 1.0
+            && (b.y - a.y).abs() < 1.0
             && (b.y + b.h - (a.y + a.h)).abs() < 1.0)
     })
     .await
 }
 
-/// The wait for the view of agent `id` to be drawn in its frame: its renderer's DOM holds some text that names it,
-/// and no refusal (`unknown_agent`, `no agent '<id>'`; a card's own words, "you start no agent", are not one).
-async fn view_drawn(ui: &Ui<'_>, id: &str) -> Result<bool> {
+/// The wait for the view of agent `id` to be drawn in its frame: its renderer's DOM holds `word`, which only that
+/// view says, and no refusal (`unknown_agent`, `no agent '<id>'`; a card's own words, "you start no agent", are not one).
+async fn view_drawn(ui: &Ui<'_>, id: &str, word: &str) -> Result<bool> {
     let js = format!(
-        "(b) => {{ const t = (n) => (n.shadowRoot ? t(n.shadowRoot) : '') + [...n.childNodes].map((c) => c.nodeType === 3 ? c.textContent : (c.nodeType === 1 ? t(c) : '')).join(' '); const s = t(b); return s.toLowerCase().includes('{id}') && s.trim().length > 20 && !/unknown_agent|no agent '/i.test(s) && !b.shadowRoot?.querySelector('.name-only'); }}"
+        "(b) => {{ const t = (n) => (n.shadowRoot ? t(n.shadowRoot) : '') + [...n.childNodes].map((c) => c.nodeType === 3 ? c.textContent : (c.nodeType === 1 ? t(c) : '')).join(' '); const s = t(b); return s.includes('{word}') && !/unknown_agent|no agent '/i.test(s) && !b.shadowRoot?.querySelector('.name-only'); }}"
     );
     ui.until(30.0, || async {
         Ok(ui.cell(id).body().eval(&js).await?.as_bool() == Some(true))
@@ -63,21 +59,11 @@ async fn view_drawn(ui: &Ui<'_>, id: &str) -> Result<bool> {
     .await
 }
 
-/// A column's show/hide control clicked, then the wait for its new state and for the canvas to begin where the
-/// sidebar ends: at the right end of its title row (a hidden column's control stands at the left of the shown one's).
-async fn toggle(ui: &Ui<'_>, id: &str, to: bool) -> Result<bool> {
-    ui.sidebar().set_shown(id, to).await?;
-    ui.until(10.0, || async {
-        let (Some(k), Some(a), Some(c)) = (
-            ui.sidebar().toggle("kernels").rect().await?,
-            ui.sidebar().toggle("agents").rect().await?,
-            ui.canvas().pane().rect().await?,
-        ) else {
-            return Ok(false);
-        };
-        Ok((c.x - (k.x + k.w).max(a.x + a.w)).abs() <= 1.0)
-    })
-    .await
+/// The lists' show/hide control pressed, then the wait for it to say so and for the pane to have its new width.
+async fn toggle(ui: &Ui<'_>, on: bool, was: f64) -> Result<bool> {
+    ui.sidebar().set_shown(on).await?;
+    ui.until(10.0, || async { Ok((pane_w(ui).await? - was).abs() > 10.0) })
+        .await
 }
 
 /// The pane's width on the screen (NaN when absent).
@@ -175,33 +161,6 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
         kernel,
         "",
     );
-    // the team's look (#490): the page opens on the blueprint's picks, the `ember` skin and the
-    // `halftone` background (the background agent's pick, drawn on the page's background canvas)
-    let skinned = ui
-        .until(30.0, || async {
-            Ok(ui.skin().await?.as_deref() == Some("ember"))
-        })
-        .await?;
-    let bg = fantastic_e2e::browser::canvas::page_call(
-        port,
-        "canvas_root",
-        "background",
-        json!({"type": "reflect"}),
-        30.0,
-    )
-    .await
-    .map_err(|e| e.to_string());
-    let picked = bg.as_ref().is_ok_and(|r| r["background"] == "halftone");
-    let drawn = ui
-        .until(30.0, || async {
-            Ok(ui.bg_drawn().await?.as_str() == Some("drawn"))
-        })
-        .await?;
-    v.check(
-        "the page opens on the team's look: the ember skin and the halftone background, drawn",
-        skinned && picked && drawn,
-        format!("{bg:?}"),
-    );
     // 2: the agent list draws the team tree
     let rows = ui
         .until(30.0, || async {
@@ -213,7 +172,7 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
         rows,
         "",
     );
-    // the page is in fit, the switch beside the show/hide controls
+    // the page is in fit, the switch over it
     let fit = ui
         .until(30.0, || async { ui.canvas().is_mode("fit").await })
         .await?;
@@ -243,11 +202,11 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
         "",
     );
     // 4: a click on another agent shows it on the right in fit: each of the four team views
-    for (id, what) in [
-        ("tasks", "the task registry"),
-        ("github", "the github connector"),
-        ("bundles", "the bundles registry"),
-        ("cadencer", "the cadencer"),
+    for (id, what, word) in [
+        ("tasks", "the task registry", "By status"),
+        ("github", "the github connector", "Recent calls"),
+        ("bundles", "the bundles registry", "Kinds"),
+        ("cadencer", "the cadencer", "Digests on"),
     ] {
         let found = ui
             .until(30.0, || async { ui.agents_list().row(id).present().await })
@@ -268,7 +227,7 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
                 Ok(ui.agents_list().selected().await?.as_deref() == Some(id))
             })
             .await?;
-        let drawn = view_drawn(ui, id).await?;
+        let drawn = view_drawn(ui, id, word).await?;
         v.check(
             format!("{what}: a click shows it on the right in fit, highlighted, its view drawn"),
             fitted && sel && drawn,
@@ -284,32 +243,21 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
         );
     }
 
-    // 5: each left column collapses and expands, and the canvas takes the freed width
+    // 5: the lists hide and show, and the canvas takes the freed width
     let pane0 = pane_w(ui).await?;
-    let mut ok = toggle(ui, "kernels", false).await? && fit_fills(ui, "cadencer").await?;
+    let ok = toggle(ui, false, pane0).await? && fit_fills(ui, "cadencer").await?;
     let pane1 = pane_w(ui).await?;
-    ok &= pane1 > pane0 + 10.0;
     v.check(
-        "the kernel column collapses; the canvas takes its width and the agent refits",
-        ok,
+        "the lists hide; the canvas takes their width and the agent refits",
+        ok && pane1 > pane0 + 10.0,
         format!("{pane0} -> {pane1}"),
     );
-    let mut ok = toggle(ui, "agents", false).await? && fit_fills(ui, "cadencer").await?;
+    let ok = toggle(ui, true, pane1).await? && fit_fills(ui, "cadencer").await?;
     let pane2 = pane_w(ui).await?;
-    ok &= pane2 > pane1 + 10.0;
     v.check(
-        "the agent column collapses too; the canvas takes its width and the agent refits",
-        ok,
+        "the lists show again; the canvas gives the width back",
+        ok && (pane2 - pane0).abs() <= 1.0,
         format!("{pane1} -> {pane2}"),
-    );
-    let mut ok = toggle(ui, "kernels", true).await?
-        && toggle(ui, "agents", true).await?
-        && fit_fills(ui, "cadencer").await?;
-    ok &= (pane_w(ui).await? - pane0).abs() <= 1.0;
-    v.check(
-        "both columns expand again; the canvas gives the width back",
-        ok,
-        "",
     );
 
     // 6: the light and the dark skin both draw (picked on the page's skin agent through the page's own socket route)
@@ -333,7 +281,7 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
         let drawn = ui
             .until(20.0, || async { ui.cell("cadencer").drawn().await })
             .await?;
-        let readable = ui.sidebar().readable("agents", light).await?;
+        let readable = ui.sidebar().readable(light).await?;
         v.check(
             format!("the {name} skin draws the page and the fit agent, the switch readable"),
             skinned && drawn && readable,

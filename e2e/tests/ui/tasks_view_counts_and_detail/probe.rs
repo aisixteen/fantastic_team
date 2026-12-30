@@ -57,16 +57,14 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     let ui = &Ui::new(&b.page);
     let opened = page::open_agent(ui, TASKS).await?;
     v.check("a click on the task registry in the agent list selects it", opened, "");
-    let (ok, sub) = page::text_until(ui, TASKS, "#sub", 30.0, |s| s == "12 tasks · 2 held · 1 blocked").await?;
-    v.check("the view's head line counts the registry's tasks: 12 tasks · 2 held · 1 blocked", ok, sub);
 
     // the counts
-    let k = page::text(ui, TASKS, "#k-tasks").await?;
+    let (ok, k) = page::text_until(ui, TASKS, "#k-tasks", 30.0, |s| s == "12").await?;
     let ks = page::text(ui, TASKS, "#k-tasks-s").await?;
-    v.check("the key figure is the number of tasks, with held, waiting and blocked under it", k == "12" && ks == "2 held · 2 waiting · 1 blocked", format!("{k} / {ks}"));
+    v.check("the key figure is the number of tasks, with held, waiting and blocked under it", ok && ks == "2 held, 2 waiting, 1 blocked", format!("{k} / {ks}"));
     let kh = page::text(ui, TASKS, "#k-holders").await?;
     let khs = page::text(ui, TASKS, "#k-holders-s").await?;
-    v.check("the holders are counted from the tasks: 2 agents and 1 subtree", kh == "3" && khs == "2 agents · 1 subtree", format!("{kh} / {khs}"));
+    v.check("the holders are counted from the tasks: 2 agents and 1 subtree", kh == "3" && khs == "2 agents, 1 subtree", format!("{kh} / {khs}"));
     let mut legend = page::texts(ui, TASKS, "#status-in .leg > span").await?;
     legend.sort();
     let want = ["1 blocked", "1 failed", "1 paused", "2 running", "2 waiting", "5 done"];
@@ -121,8 +119,8 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
 
     // a task added outside the page shows without a reload
     let r = t.team().send(TASKS, json!({"type": "add", "id": "t13", "source": "gh:o/r#13"})).await;
-    let (ok, sub) = page::text_until(ui, TASKS, "#sub", 15.0, |s| s.starts_with("13 tasks")).await?;
-    v.check("a task added outside the page shows in the counts without a reload", ok, format!("{sub}; {}", r["status"]));
+    let (ok, k) = page::text_until(ui, TASKS, "#k-tasks", 15.0, |s| s == "13").await?;
+    v.check("a task added outside the page shows in the counts without a reload", ok, format!("{k}; {}", r["status"]));
 
     let errs = b.errors();
     v.check("the page logged no error", errs.is_empty(), errs.join("\n"));

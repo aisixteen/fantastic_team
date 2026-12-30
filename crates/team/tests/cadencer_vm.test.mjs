@@ -44,8 +44,8 @@ test("an answer: the settings, the chip, the key figures and the load", async ()
   assert.deepEqual(vm.settings.value, { enabled: true, quiet: false, cadence: 60 });
   assert.deepEqual(vm.chip.value, { text: "on", cls: "ok" });
   assert.deepEqual(vm.kpis.value.map((k) => [k.label, k.value, k.note, k.cls]), [
-    ["ticks", 4, "since process start", null],
-    ["digests sent", 2, "bytes/h 5.2 KB", null],
+    ["ticks", 4, "since it started", null],
+    ["digests sent", 2, "5.2 KB an hour", null],
     ["delivery errors", 1, "counted, never fatal", "warn"],
   ]);
   assert.deepEqual(vm.load.value.map((p) => [p.key, p.n]), [["busy", 3], ["idle", 2]]);

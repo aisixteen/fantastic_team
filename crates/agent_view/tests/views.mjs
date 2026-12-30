@@ -35,7 +35,7 @@ await import(new URL("tests/import_map.js", CANVAS).href);
 /** Base's view-model test kit: `fakeKernel`, `fakeAgent`, `fakePage`, `fakeClock`, `flush`. */
 export const kit = await import(new URL("tests/testkit.js", CANVAS).href);
 /** The base modules a renderer imports, by the bare name it imports them by. */
-const BASE = { "@fantastic/client/vm.js": await import("@fantastic/client/vm.js") };
+const BASE = { "@fantastic/client/vm.js": await import("@fantastic/client/vm.js"), "@fantastic/client/face.js": await import("@fantastic/client/face.js") };
 
 /** A stand-in DOM element that keeps its children, text, attributes and listeners. */
 class TextNode {
