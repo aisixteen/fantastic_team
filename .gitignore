@@ -6,3 +6,16 @@
 /app/binaries/
 /dist/
 e2e/web/backends/sampling.json
+# Xcode and signing: the project is made anew from app/buildconfig/project.yml, the only file kept there
+/app/buildconfig/*
+!/app/buildconfig/project.yml
+*.xcodeproj/
+*.xcworkspace/
+*.xcconfig
+xcuserdata/
+DerivedData/
+*.mobileprovision
+*.provisionprofile
+*.p12
+*.p8
+*.cer

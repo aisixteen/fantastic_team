@@ -29,7 +29,9 @@ cargo tauri --version >/dev/null 2>&1 || {
 }
 
 app_say "cargo tauri bundle --bundles $BUNDLES --target $TARGET (version $VERSION, unsigned)"
-(cd "$APP_DIR" && cargo tauri bundle --ci --bundles "$BUNDLES" --target "$TARGET" \
+# CI=true: the DMG is made without asking Finder to arrange its window. That needs a right a person
+# gives in a dialog, and the bundle fails when nobody answers it.
+(cd "$APP_DIR" && CI=true cargo tauri bundle --ci --bundles "$BUNDLES" --target "$TARGET" \
   --no-sign --no-binary-patching \
   --config tauri.bundle.json --config "{\"version\":\"$VERSION\"}")
 

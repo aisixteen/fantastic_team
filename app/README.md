@@ -31,6 +31,11 @@ kernel IN ITS OWN PROCESS (the fantastic crates are linked in; there is no
 
 Ctrl-C stops the kernel in its own order and exits 0.
 
+**The packed app on macOS** takes the same flags:
+`open -n "Fantastic Team.app" --args --dir <path>`. Without a folder (a double click) it has no
+place to work in and ends. For a folder on an external disk macOS asks once whether the app may
+open it.
+
 **The window.** `cargo run -p fantastic-team-app --features tauri -- <flags>`
 builds the launcher with the Tauri window (tauri 2.12.1, tauri-build 2.7.1,
 built like `aisixteen/fantastic` `src/app`; needs Rust 1.90 or newer and, on
@@ -115,6 +120,18 @@ CI does the same by hand, unsigned: `gh workflow run installers.yml --ref
 with a fake cargo; `crates/team/tests/app_packaging.rs` and
 `crates/team/tests/installers_workflow.rs` check the config and the workflow.
 
+## The Xcode project (macOS)
+
+`app/buildconfig/project.yml` is the recipe of an Xcode project, for XcodeGen:
+
+    (cd app/buildconfig && xcodegen)
+    open app/buildconfig/FantasticTeam.xcodeproj
+
+Its one target builds the programs with `scripts/app.sh`, puts them in `Fantastic Team.app` and
+signs it for this Mac only; a team is chosen in Xcode, under Signing. The recipe is the only file git
+keeps there: the project, its settings and all signing files are ignored. The installers need no
+Xcode project.
+
 ## Signing and notarization (maintainer only)
 
 Signing runs on the maintainer's laptop only. Nothing in this repository
@@ -147,8 +164,7 @@ Not in this slice:
   relay (#47, #49); connections and waiting-for-you panels from real data.
 - Mobile.
 - Signing and notarization stay on the maintainer's laptop.
-- The installers have not been built on any OS yet: `scripts/app.sh`,
-  `scripts/bundle.sh` and `installers.yml` are checked with a fake cargo and by
-  reading them, not by a real bundle. Each OS needs one run by hand (macOS, Windows,
-  Linux), then an install and a launch.
+- The app was built, packed and started by hand on macOS (Apple silicon): `Fantastic Team.app`
+  opens on a folder given on the command line, and quits clean. Windows and Linux need one such
+  run each, with an install and a launch; `installers.yml` has not been run.
 - App end-to-end test (launch, window, quit) on Windows; Linux and macOS have it, run by hand.

@@ -68,6 +68,23 @@ fn page_state(w: &tauri::WebviewWindow, end: Instant) -> (bool, String) {
     (false, last)
 }
 
+/// With several screens connected the window goes to the smallest one: a person works on the other.
+fn on_the_smallest_screen(app: &tauri::AppHandle) {
+    let Some(w) = app.get_webview_window("main") else {
+        return;
+    };
+    let screens = w.available_monitors().unwrap_or_default();
+    let area = |m: &tauri::Monitor| u64::from(m.size().width) * u64::from(m.size().height);
+    if let Some(m) = screens.iter().min_by_key(|m| area(m)) {
+        if screens.len() > 1 && w.set_position(*m.position()).is_ok() {
+            ok(&format!(
+                "the window is on the smallest screen, of {}",
+                screens.len()
+            ));
+        }
+    }
+}
+
 /// Read the page in the window, then close the window as its close button does.
 fn drive(app: &tauri::AppHandle, page: &str) {
     let end = Instant::now() + LIMIT / 2;
@@ -131,6 +148,7 @@ fn main() {
         {
             let page = page.clone();
             move |app| {
+                on_the_smallest_screen(&app);
                 std::thread::spawn(move || drive(&app, &page));
             }
         },
