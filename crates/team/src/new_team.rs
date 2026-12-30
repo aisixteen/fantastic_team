@@ -502,6 +502,34 @@ mod tests {
         kernel.stop().await;
     }
 
+    /// A COPY OF AN AGENT WITH ITS CONVERSATION (`create` with `from`) on the shipped team (#521):
+    /// the registry holds no `copy` on the store, so where there are rows to copy it is refused,
+    /// and no agent is left behind.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_copy_with_rows_is_refused_and_leaves_no_agent() {
+        let _turn = REAL_LEAD.lock().await;
+        // no pass runs: nothing answers at the endpoint
+        let (_dir, kernel, _) = build(Some("http://127.0.0.1:9/v1/messages")).await;
+        let as_lead = |p: Value| {
+            create_done(
+                &kernel,
+                fantastic_kernel::test_support::as_agent(LEAD, ask(&kernel, BUNDLES, p)),
+            )
+        };
+        let made = as_lead(json!({"type": "create", "bundle": "worker"})).await;
+        let src = made["id"].as_str().unwrap_or_else(|| panic!("{made}"));
+        let rows = json!({"type": "append", "rows": [
+            {"role": "user", "content": "one"}, {"role": "assistant", "content": "two"}]});
+        let kept = fantastic_kernel::test_support::as_agent(src, ask(&kernel, MEMORY, rows)).await;
+        assert!(kept.get("error").is_none(), "{kept}");
+        let at = kept["ids"][1].as_i64().unwrap_or_else(|| panic!("{kept}"));
+        let before = kernel.agent_ids().len();
+        let r = as_lead(json!({"type": "create", "from": {"agent": src, "at": at}})).await;
+        assert!(r.get("error").is_some(), "{r}");
+        assert_eq!(kernel.agent_ids().len(), before, "an agent is left: {r}");
+        kernel.stop().await;
+    }
+
     /// THE TEAM NOTICE on the shipped team (team #539): a lead that makes a worker through the
     /// registry and deletes it is told nothing; the worker gets its own notice; a worker made or
     /// deleted under the lead by somebody else is named to the lead.

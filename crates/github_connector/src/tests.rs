@@ -24,10 +24,31 @@ pub(crate) const REF: &str = "github/app";
 
 static ISOLATE: Once = Once::new();
 
+/// The connections the proxy of the home's git config got ([`isolate`]).
+pub(crate) static PROXIED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// The git config of the home every test runs with: it names a proxy and turns certificate checks
+/// off. No git that holds a key reads it (`the_homes_git_config_does_not_reach_the_keyed_git`).
 pub(crate) fn isolate() {
     ISOLATE.call_once(|| {
-        let p = std::env::temp_dir().join("team-github-tests.gitconfig");
-        std::fs::write(&p, "").unwrap();
+        let proxy = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let at = proxy.local_addr().unwrap();
+        std::thread::spawn(move || {
+            for asked in proxy.incoming() {
+                PROXIED.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                drop(asked);
+            }
+        });
+        // where git itself looks for a home's config, and named for a git that is told where
+        let home = std::env::temp_dir().join(format!("team-github-tests-{}", std::process::id()));
+        std::fs::create_dir_all(home.join("git")).unwrap();
+        let p = home.join("git/config");
+        std::fs::write(
+            &p,
+            format!("[http]\n\tproxy = http://{at}\n\tsslVerify = false\n"),
+        )
+        .unwrap();
+        std::env::set_var("XDG_CONFIG_HOME", &home);
         std::env::set_var("GIT_CONFIG_GLOBAL", &p);
         std::env::set_var("GIT_CONFIG_NOSYSTEM", "1");
     });
@@ -412,6 +433,36 @@ async fn the_record_is_validated() {
         no_app["error"].as_str().unwrap().contains("app"),
         "{no_app}"
     );
+    // a token goes only to https (or this machine), and only for `owner/name`
+    let stored = || {
+        let meta = f.k.resolve_target("github").unwrap().record().meta;
+        (meta["api_url"].clone(), meta["repos"].clone())
+    };
+    let before = stored();
+    for (field, value) in [
+        ("api_url", json!("http://api.example.test")),
+        ("api_url", json!("ftp://api.example.test")),
+        ("api_url", json!("https://api.example.test/?a=b")),
+        ("api_url", json!("https://api.example.test/#a")),
+        ("api_url", json!("api.example.test")),
+        ("repos", json!(["noslash"])),
+        ("repos", json!(["acme/widgets", "a/b/c"])),
+        ("repos", json!(["acme/.."])),
+    ] {
+        let up = json!({"type": "update_agent", "id": "github", field: value});
+        let r = fantastic_kernel::test_support::send_settled(&f.k, vec![Item::new("kernel", up)])
+            .await
+            .remove(0)
+            .result;
+        assert_eq!(r["reason"], "invalid_meta", "{field} {value}: {r}");
+        assert_eq!(stored(), before, "{field} {value}");
+    }
+    let up = json!({"type": "update_agent", "id": "github", "api_url": "https://github.example.test/api/v3"});
+    let r = fantastic_kernel::test_support::send_settled(&f.k, vec![Item::new("kernel", up)])
+        .await
+        .remove(0)
+        .result;
+    assert!(r.get("error").is_none(), "{r}");
 }
 
 #[tokio::test(flavor = "multi_thread")]

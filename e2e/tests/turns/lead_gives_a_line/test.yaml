@@ -1,0 +1,12 @@
+id: lead_gives_a_line
+group: turns
+title: 'A real model asked to have an agent do what its kind may not do gives it the one line it lacks and takes none away'
+runner: probe.rs
+runtimes: [rust]
+costs: turns
+# model passes can stay silent for minutes (think budget); the 120 s default would cut them
+no_progress_seconds: 600
+timeout: 900
+plug: anthropic
+setup: provider_{{provider_shape}} lead_single
+hard_stop_minutes: 17

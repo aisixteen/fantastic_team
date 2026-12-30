@@ -1548,6 +1548,25 @@ mod tests {
             .expect("the first cadencer beats on");
         };
         beat().await;
+        // the second one's own beats: it ticks each second when it is deleted
+        ask("cad2", json!({"type": "set", "cadence": 1})).await;
+        let w2 = AgentId::from("_t_beats_2");
+        let mut rx2 = kernel.ensure_inbox(&w2);
+        let hear = |w: AgentId| {
+            let k = kernel.kernel();
+            async move {
+                fantastic_kernel::send::as_operator(k.watch(&AgentId::from("cad2"), w)).await
+            }
+        };
+        hear(w2.clone()).await;
+        let mut second = async |within: u64| {
+            tokio::time::timeout(Duration::from_secs(within), async {
+                while rx2.recv().await.expect("inbox open").payload["type"] != TICKED {}
+            })
+            .await
+            .is_ok()
+        };
+        assert!(second(10).await, "the second cadencer beats");
         ask(
             DEFAULT_ROOT_ID,
             json!({"type": "delete_agent", "id": "cad2"}),
@@ -1555,10 +1574,12 @@ mod tests {
         .await;
         beat().await;
         beat().await;
-        // made again under the same id: nothing of the deleted one is left
+        // made again under the same id: nothing of the deleted one is left, its timer included
         ask(DEFAULT_ROOT_ID, make("cad2", "sub", HANDLER_MODULE)).await;
         let again = ask("cad2", json!({"type": "status"})).await;
         assert_eq!(again["settings"], settings_json(&Settings::default()));
+        hear(w2).await;
+        assert!(!second(3).await, "the deleted cadencer's timer beats on");
         kernel.stop().await;
     }
 

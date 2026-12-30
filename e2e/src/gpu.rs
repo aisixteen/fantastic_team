@@ -304,12 +304,19 @@ pub async fn wait_done(t: &mut TeamCtx, w: &mut Lead, wait_s: f64) -> &'static s
 
 /// Hand `lead` the task `text` and wait for the end of its run; checks the wait.
 pub async fn play_text(t: &mut TeamCtx, v: &mut V, lead: &str, text: &str, label: &str) -> Lead {
+    t.elapsed = 0.0;
+    play_on(t, v, lead, text, label).await
+}
+
+/// [`play_text`] in what is left of the test's time after the tasks played before it.
+async fn play_on(t: &mut TeamCtx, v: &mut V, lead: &str, text: &str, label: &str) -> Lead {
     let mut w = Lead::new(lead);
     w.mark(t.team()).await;
     let started = crate::now();
     let _kick = hand_task(t, lead, text, &mut w);
-    let how = wait_done(t, &mut w, (t.timeout() - CHECK_MARGIN_S).max(60.0)).await;
-    t.elapsed = crate::now() - started;
+    let wait_s = (t.timeout() - CHECK_MARGIN_S - t.elapsed).max(60.0);
+    let how = wait_done(t, &mut w, wait_s).await;
+    t.elapsed += crate::now() - started;
     let why = match how {
         "timeout" => "the lead did not end its run before the wait ran out",
         "capped" => "the request cap ended the run (E2E_MAX_REQUESTS)",
@@ -318,6 +325,102 @@ pub async fn play_text(t: &mut TeamCtx, v: &mut V, lead: &str, text: &str, label
     };
     v.check(format!("{label}the lead ended its run"), how == "done", why);
     w
+}
+
+/// The calls in an agent's own answers (`rows` whole), in order: the answer's row, the agent
+/// called, the verb. The calls of one answer share its row.
+#[must_use]
+pub fn calls_in(rows: &[Value]) -> Vec<(i64, String, String)> {
+    let mut out = Vec::new();
+    for r in rows.iter().filter(|r| r["role"] == "assistant") {
+        for c in fantastic_e2e::ai::toolparse::extract_tool_calls(r["content"].as_str().unwrap_or("")) {
+            let verb = c.arguments["payload"]["type"].as_str().unwrap_or("");
+            let to = c.arguments["to"].as_array().cloned().unwrap_or_default();
+            for target in std::iter::once(&c.arguments["target_id"]).chain(&to) {
+                if let Some(target) = target.as_str() {
+                    out.push((row_id(r), target.to_string(), verb.to_string()));
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Was `worker` cleared before it was handed its task: is there a `context_clear` to it in an
+/// answer before the one that holds the first `send` to it (calls of one answer run at the same
+/// time)?
+#[must_use]
+pub fn cleared_before_task(calls: &[(i64, String, String)], worker: &str) -> bool {
+    let of = |verb: &str| calls.iter().filter(|(_, a, b)| a == worker && b == verb).map(|c| c.0).min();
+    matches!((of("context_clear"), of("send")), (Some(clear), Some(task)) if clear < task)
+}
+
+/// A SECOND TASK FOR A WORKER THAT HAD ONE (team #114), after `precreated_1_2`'s fixes: the lead is
+/// asked for one more function through `w1`. Its card alone tells it to clear the worker first and
+/// to hand the task out in its next answer: the ask does not say it.
+///
+/// # Errors
+/// `python3` or git did not start.
+pub async fn second_task(t: &mut TeamCtx, v: &mut V, worker: &str) -> Result<()> {
+    let floor = cli::whole_rows(t.team(), LEAD).await.last().map_or(0, row_id);
+    let text = format!(
+        "The fixes are in. Now give `{worker}` its next task: add a function `sub(a, b)` to adder.py that returns a - b. Do not write it yourself. {COMMIT}Tell `{worker}` to commit it this way, wait for its answer and look at the commit.{KEEP} When it is committed, end your run."
+    );
+    play_on(t, v, LEAD, &text, "second task: ").await;
+    let mut rows = cli::whole_rows(t.team(), LEAD).await;
+    rows.retain(|r| row_id(r) > floor);
+    let mut calls = calls_in(&rows);
+    calls.retain(|(_, a, _)| a == worker);
+    v.check(
+        format!("second task: the lead cleared {worker}'s context in one answer and handed it the task in a later one"),
+        cleared_before_task(&calls, worker),
+        format!("{calls:?}"),
+    );
+    let (_, code, _) = cli::git(&t.repo, &["show", "HEAD:adder.py"]);
+    let out = std::process::Command::new("python3")
+        .args(["-c", &format!("{code}\nassert sub(5, 3) == 2 and add(2, 3) == 5\nprint('ok')\n")])
+        .output()?;
+    v.check(
+        "second task: `sub` is committed and right, and `add` still is",
+        out.status.success(),
+        crate::cut(&String::from_utf8_lossy(&out.stderr), 400),
+    );
+    let status = cli::git(&t.repo, &["status", "--porcelain"]).1;
+    v.check("second task: the work tree is clean", status.trim().is_empty(), status);
+    Ok(())
+}
+
+/// One reading of [`until_outcome`]'s condition.
+pub type Read<'a> = std::pin::Pin<Box<dyn std::future::Future<Output = bool> + Send + 'a>>;
+
+/// Wait until `holds` is true of the team and its outside (its forge, its files), or `wait_s` ran
+/// out, the plug failed or the team exited. A real model's calls reach the harness by no event
+/// ([`POLL_S`]); while the team works a line a minute goes out, as [`wait_done`]'s.
+pub async fn until_outcome(t: &mut TeamCtx, wait_s: f64, holds: impl for<'a> Fn(&'a TeamCtx) -> Read<'a>) -> bool {
+    let end = crate::now() + wait_s;
+    let (mut grown, mut said) = (t.team().log().len(), crate::now());
+    loop {
+        if holds(t).await {
+            return true;
+        }
+        if crate::now() >= end || t.plug.errored() || t.real().capped() || !t.team_mut().running() {
+            return false;
+        }
+        let now = t.team().log().len();
+        if now != grown && crate::now() - said >= 60.0 {
+            println!("  .. the team works: its log grew by {} bytes", now.saturating_sub(grown));
+            (grown, said) = (now, crate::now());
+        }
+        crate::sleep(POLL_S).await;
+    }
+}
+
+/// The AI agents the lead started that are still there: every agent on a shipped card but the lead.
+pub async fn started_left(t: &TeamCtx) -> Vec<String> {
+    const CARDS: [&str; 6] = ["lead", "project_lead", "worker", "issue_keeper", "issue_writer", "spec_reviewer"];
+    let mut left = t.team().runs_on(&CARDS).await;
+    left.retain(|id| id != LEAD);
+    left
 }
 
 /// Hand `lead` the task of scenario `name` and wait for the end of its run.
@@ -607,6 +710,21 @@ mod tests {
         assert!(!answers_two_checks(&[team(), answer(), team(), answer()]), "the team's change");
         assert!(!answers_two_checks(&[check(), answer(), check(), answer(), check()]), "a third, not answered yet");
         assert!(!answers_two_checks(&[]));
+    }
+
+    #[test]
+    fn a_worker_is_cleared_in_an_answer_before_its_task() {
+        let clear = r#"{"name":"send","arguments":{"routing":{"target_id":"w1"},"type":"context_clear"}}"#;
+        let task = r#"{"name":"send","arguments":{"routing":{"target_id":"w1"},"type":"send","text":"go"}}"#;
+        let row = |id: i64, content: &str| json!({"id": id, "role": "assistant", "content": content});
+        let ok = |rows: &[Value]| cleared_before_task(&calls_in(rows), "w1");
+        assert!(ok(&[row(1, clear), row(3, task)]));
+        assert!(!ok(&[row(1, &format!("{clear}\n{task}"))]), "both in one answer");
+        assert!(!ok(&[row(1, task), row(3, clear)]), "the task first");
+        assert!(!ok(&[row(1, task)]), "no clear");
+        assert!(!cleared_before_task(&calls_in(&[row(1, clear), row(3, task)]), "w2"), "another worker");
+        let told = json!({"id": 1, "role": "user", "content": clear});
+        assert!(!ok(&[told, row(3, task)]), "words the lead was sent are no call of its own");
     }
 
     #[test]

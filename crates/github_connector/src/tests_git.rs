@@ -397,6 +397,33 @@ async fn a_proxy_the_clone_names_is_not_asked() {
     assert_eq!(pushed["pushed"], true, "{pushed}");
 }
 
+/// The person's own git config (the home's) does not reach the git that holds the key: a proxy it
+/// names is not asked, and certificate checks it turns off stay on.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_homes_git_config_does_not_reach_the_keyed_git() {
+    let f = fx(json!({})).await;
+    let (forge, _) = hosted(&f, || {}).await;
+    let repo = f.tmp.path().join("repo");
+    let off = ["config", "--get", "http.sslVerify"];
+    let read = crate::git::plain(&repo, &off).await;
+    assert_eq!(read.as_deref().map(str::trim), Some("false"), "the home's");
+    let own = Private::make(f.tmp.path(), "fetch").await.unwrap();
+    let auth = crate::git::Auth {
+        token: token(),
+        host: forge.address().to_string(),
+        proto: "http".into(),
+    };
+    let kept = own.keyed(&off, &auth, "fetch").await;
+    own.close().await;
+    assert!(kept.is_err(), "the keyed git read the home's config");
+    let fetched = f.call(fetch("repo")).await;
+    let pushed = f.call(push("ws/w", "work/gh")).await;
+    assert_eq!(fetched["fetched"], true, "{fetched}");
+    assert_eq!(pushed["pushed"], true, "{pushed}");
+    let asked = crate::tests::PROXIED.load(std::sync::atomic::Ordering::SeqCst);
+    assert_eq!(asked, 0, "the home's proxy was asked");
+}
+
 /// The key goes to the address that was checked: no rule of the clone that rewrites it is
 /// followed, nor a remote of the clone that has the address for its name.
 #[tokio::test(flavor = "multi_thread")]
