@@ -26,7 +26,7 @@ Status words:
 
 ## Closed issues
 
-The inventory is `gh issue list --state closed` on aisixteen/fantastic_team (185 issues at 2026-12-29). The closing PRs of each are in the inventory after the table.
+The inventory is `gh issue list --state closed` on aisixteen/fantastic_team (186 issues at 2026-12-30). The closing PRs of each are in the inventory after the table.
 
 | issue | behaviour | unit tests | e2e | status |
 | --- | --- | --- | --- | --- |
@@ -214,6 +214,7 @@ The inventory is `gh issue list --state closed` on aisixteen/fantastic_team (185
 | #534 | The calls the cards show and the script plug writes hold the verb and its arguments beside the routing, the base's one form | `crates/team/src/bundles.rs::every_call_a_card_shows_is_whole`, `e2e/src/scripted.rs::a_send_renders_in_the_json_call_form` | `e2e/tests/cli/worker_wrong_calls_get_hints` | covered |
 | #536 | The cadencer the first run seeds carries `delete_lock`: the lead changes its settings, and its delete is refused until an update clears the lock | `crates/team/src/hydrate.rs::the_lead_sets_its_cadencer_and_deletes_it_not` | n/a (the kernel's own lock, base tests it) | units only |
 | #539 | The team notice names what was added and removed; a lead is told only what others changed, and only the agent added whom to report to | `crates/team/src/new_team.rs::a_lead_is_told_what_others_changed_in_its_team_and_not_what_it_did`, `crates/team/src/team_notice.rs::message_names_what_changed_and_each_member_with_parent_and_bundle` | `e2e/tests/cli/lead_creates_two` | covered |
+| #540 | A lead and a project lead make a terminal through `bundles`, start its shell in the work folder, type into it and read it; a worker is refused one and told of its exec | `crates/team/src/new_team.rs::a_lead_makes_a_terminal_and_drives_its_shell`, `crates/team/src/new_team.rs::a_worker_is_refused_a_terminal_and_told_of_its_exec`, `crates/team/src/bundles.rs::the_leads_cards_take_a_terminal_step_by_step` | `e2e/tests/cli/lead_drives_a_terminal`, `e2e/tests/ui/lead_terminal_opens`, `e2e/tests/turns/lead_makes_a_terminal` | covered |
 | #548 | Two items of the app's menu install and remove the `fantastic_team` command, and where the app may not write it shows the line to type; a start in a folder whose team already runs prints that team's page | `app/src/command.rs::install_links_both_programs_once_and_remove_takes_both`, `app/src/command.rs::no_right_to_write_gives_the_line_and_changes_nothing`, `app/src/command.rs::the_windows_path_gains_the_folder_once_and_loses_only_it`, `app/src/window.rs::a_click_does_the_items_own_action_and_no_other`, `crates/team/src/webui.rs::a_running_team_is_told_by_its_pid_and_its_page` | n/a (a native menu; the start on a running team is `crates/team/tests/webui.rs::a_kernel_already_running_here_refuses_webui`) | covered |
 
 ### Inventory: closing PRs
@@ -383,6 +384,7 @@ Each closed issue with the merged PRs that name it as their issue (`For`, `Part 
 - #520 Fixes: moving old homes, repin: #527
 - #523 Fixes: Git and GitHub: #527
 - #525 Fixes: web page and app: #527, #551
+- #540 A lead cannot create a terminal agent: allow it, describe it, unit and end-to-end tests: #543, #544
 
 ## Gaps still open
 
