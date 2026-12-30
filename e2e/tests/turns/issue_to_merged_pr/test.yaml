@@ -1,0 +1,12 @@
+id: issue_to_merged_pr
+group: turns
+title: 'A real model takes an open issue to its end: one pull request merged, the issue closed after it, the task done, no agent and no worktree of its left'
+runner: probe.rs
+runtimes: [rust]
+costs: turns
+# model passes can stay silent for minutes (think budget); the 120 s default would cut them
+no_progress_seconds: 600
+timeout: 2700
+plug: anthropic
+setup: provider_{{provider_shape}} team_forge
+hard_stop_minutes: 47

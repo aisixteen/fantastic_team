@@ -1,0 +1,12 @@
+id: work_with_no_repo
+group: turns
+title: 'A real model does work that has no repository and no issue: the files are right, one task holds it to its report, no agent of its left'
+runner: probe.rs
+runtimes: [rust]
+costs: turns
+# model passes can stay silent for minutes (think budget); the 120 s default would cut them
+no_progress_seconds: 600
+timeout: 1800
+plug: anthropic
+setup: provider_{{provider_shape}}
+hard_stop_minutes: 32
