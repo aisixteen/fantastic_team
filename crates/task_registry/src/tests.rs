@@ -1481,10 +1481,6 @@ async fn reflect_carries_the_html_view_with_its_two_read_calls() {
             "the registry is drawn by its renderer: {refl}"
         );
         let bytes = team_agent_view::renderer(VIEW, VIEW_MODEL, &[]);
-        assert!(
-            bytes.contains("var ME = ctx.id;"),
-            "the view knows its agent"
-        );
         assert!(!bytes.contains("{{agent}}"), "the placeholder is filled");
     }
     // a disabled registry is drawn too: the view shows the refusal

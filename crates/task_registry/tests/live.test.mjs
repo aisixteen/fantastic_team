@@ -24,12 +24,12 @@ test("the view watches its own registry once and sets no timer", async () => {
 test("a task_changed re-reads the list and draws what the registry now holds", async () => {
   const v = runView(VIEW, ME, reply);
   await v.settle();
-  assert.equal(v.document.getElementById("sub").textContent, "1 task · 0 held · 0 blocked");
+  assert.equal(v.document.getElementById("k-tasks-s").textContent, "0 held, 1 waiting, 0 blocked");
   tasks = [{ id: "o/r#1", status: "blocked", holder: null }, { id: "o/r#2", status: "running", holder: "w" }];
   const before = v.sends.length;
   await v.publish(ME, { type: "task_changed", change: "status", task: "o/r#1" });
   assert.deepEqual(verbsSince(v, before, ME), ["list"]);
-  assert.equal(v.document.getElementById("sub").textContent, "2 tasks · 1 held · 1 blocked");
+  assert.equal(v.document.getElementById("k-tasks-s").textContent, "1 held, 0 waiting, 1 blocked");
 });
 
 test("a call mirrored to the watcher, a refusal or another agent's event reads nothing", async () => {
@@ -73,12 +73,12 @@ test("a running task's row shows the time on it, and its minute writes it again 
   const v = runView(VIEW, ME, (_t, p) => (p.type === "list" ? { tasks: mine } : {}));
   await v.settle();
   const table = v.document.getElementById("tbl");
-  assert.match(table.textContent, /awrunning20 min/);
+  assert.match(table.textContent, /aw20 min/);
   assert.equal(table.textContent.split(" min").length, 2, "the paused task has none");
   assert.deepEqual(v.intervals.map((t) => t.ms), [60_000]);
-  const row = table.childNodes[2];
+  const row = table.childNodes[1];
   v.intervals[0].fn();
-  assert.equal(table.childNodes[2], row, "the row stays: only its time is written");
+  assert.equal(table.childNodes[1], row, "the row stays: only its time is written");
   assert.match(table.textContent, /20 min/);
   assert.deepEqual(verbsSince(v, 0, ME), ["list"], "a minute reads nothing");
 });

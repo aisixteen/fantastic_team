@@ -112,7 +112,7 @@ async fn shown(ui: &Ui<'_>, id: &str, n: usize) -> Result<bool> {
             field == Some(cadence(n).to_string())
         }
         // its first fact is the list of repos
-        GH => holds(&page::text(ui, GH, "dl.kv dd").await?, &repo(n)),
+        GH => holds(&page::text(ui, GH, "section[aria-label=\"Identity\"] dl.kv dd").await?, &repo(n)),
         // the last fact of the kind picked is its grants: the targets of its lines
         _ => {
             let facts = page::texts(ui, REG, ".two .col:last-child dl.kv dd").await?;

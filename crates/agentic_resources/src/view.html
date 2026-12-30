@@ -3,12 +3,11 @@
 {{helpers}}
 // THE VIEW of the registry's view-model (`BundlesVM`, `view_vm.js`): drawn whole in `view()` on each
 // change of what it reads; a row's click only calls its command.
-var AGENT = "{{agent}}";
 var pg = document.getElementById("pg");
 var vm = new BundlesVM({ agent: ctx.agent, page: ctx.page });
 
 function kindDetail(row, card) {
-  var sec = section(row.name, "reflect {bundles: all, bundle_names}");
+  var sec = section(row.name);
   var inn = h("div", "in");
   if (!card) { put(inn, h("div", "err", "The kind cannot be read.")); return put(sec, inn); }
   var dl = h("dl", "kv");
@@ -16,7 +15,7 @@ function kindDetail(row, card) {
   var gs = h("span");
   grantNames(card.grants).forEach(function (g) { put(gs, pillOf(g), document.createTextNode(" ")); });
   put(dl, h("dt", null, "grants"), put(h("dd"), gs));
-  put(inn, dl, h("div", "sub", "directive"), put(h("div", "code"), h("pre", null, txt(card.directive))));
+  put(inn, dl, h("div", "sub", "Directive"), put(h("div", "code"), h("pre", null, txt(card.directive))));
   return put(sec, inn);
 }
 function render() {
@@ -25,17 +24,13 @@ function render() {
   var rows = vm.rows.value;
   var sel = vm.selected.value;
   pg.textContent = "";
-  // the chip sits at the end of the name row (the page's title bar says the path)
-  put(pg, put(h("div", "ttl"), h("h1", null, AGENT), pillOf("tool"), h("span", "gap")));
-
-  var kinds = section("Kinds", "kinds · reflect {bundles: all, bundle_names}");
+  var kinds = section("Kinds");
   var tbl = h("div", "tbl");
-  tbl.style.setProperty("--c", "1fr 1.7fr");
-  put(tbl, put(h("div", "tr th"), h("span", null, "kind"), h("span", null, "purpose")));
+  tbl.style.setProperty("--c", "minmax(0,1fr) minmax(0,2.4fr)");
   rows.forEach(function (r) {
     var b = h("button", "tr" + (sel && sel.name === r.name ? " on" : ""));
     b.setAttribute("aria-label", "kind " + r.name);
-    put(b, put(h("span", "m"), h("b", null, r.name)), h("span", "t2 ell", r.purpose));
+    put(b, h("b", "ell", r.name), h("span", "t2 ell", r.purpose));
     b.addEventListener("click", function () { vm.pick(r.name); });
     put(tbl, b);
   });
@@ -45,7 +40,7 @@ function render() {
   var et = errorsText(errors);
   if (et) {
     var er = put(h("div", "row2"), pillOf(et, "warn"), h("span", "m t2", errorLine(errors[0])));
-    er.style.padding = "10px 14px 14px";
+    er.style.marginTop = "10px";
     put(kinds, er);
   }
   var left = put(h("div", "col"), kinds);

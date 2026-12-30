@@ -59,7 +59,7 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
 
     // the connector: its auth mode (the seed holds no credential)
     let opened = page::open_agent(ui, "github").await?;
-    let (ok, auth) = page::text_until(ui, "github", "#auth", 30.0, |s| s == "auth: local").await?;
+    let (ok, auth) = page::text_until(ui, "github", "section[aria-label=\"Identity\"] .sh .pill", 30.0, |s| s == "auth: local").await?;
     v.check("a click on the connector opens its view with its auth mode (local)", opened && ok, auth);
 
     // the bundles registry: the shipped bundles

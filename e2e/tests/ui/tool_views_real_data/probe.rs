@@ -56,7 +56,7 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
 
     // ---- the cadencer ----
     let opened = page::open_agent(ui, CAD).await?;
-    let (on, state) = page::text_until(ui, CAD, "#state", 30.0, |s| s == "on").await?;
+    let (on, state) = page::text_until(ui, CAD, "section[aria-label=\"Switch and settings\"] .sh .pill", 30.0, |s| s == "on").await?;
     v.check(
         "a click on the cadencer opens its view: its switch reads on, as its record says",
         opened && on,
@@ -136,7 +136,7 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
 
     // ---- the GitHub connector ----
     let opened = page::open_agent(ui, GH).await?;
-    let (ok, auth) = page::text_until(ui, GH, "#auth", 30.0, |s| s == "auth: invalid").await?;
+    let (ok, auth) = page::text_until(ui, GH, "section[aria-label=\"Identity\"] .sh .pill", 30.0, |s| s == "auth: invalid").await?;
     v.check(
         "a click on the connector opens its view with its auth mode (invalid: its credential is for another host than its api url)",
         opened && ok,
@@ -156,7 +156,7 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
             Ok(!page::texts(
                 ui,
                 GH,
-                ".two .col:last-child dl.kv, .two .col:last-child .err",
+                "section[aria-label=\"Pull request\"] dl.kv, section[aria-label=\"Pull request\"] .err",
             )
             .await?
             .is_empty())
@@ -165,7 +165,7 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     v.check(
         "a pull request looked up in the view gets the connector's answer",
         answered,
-        format!("{:?}", page::texts(ui, GH, ".two .col:last-child").await?),
+        format!("{:?}", page::texts(ui, GH, "section[aria-label=\"Pull request\"]").await?),
     );
     let newest = ui
         .until(15.0, || async {

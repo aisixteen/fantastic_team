@@ -37,9 +37,7 @@ test("the six real states are the states; an unknown or missing status reads as 
 test("counts per state, the total, and held = running (the plan's rule)", () => {
   const c = plain(api.countsOf(TASKS));
   assert.deepEqual(c, { total: 11, held: 2, waiting: 1, running: 2, blocked: 1, done: 5, failed: 1, paused: 1 });
-  assert.equal(api.subline(c), "11 tasks · 2 held · 1 blocked");
-  assert.equal(api.kpiTasks(c), "2 held · 1 waiting · 1 blocked");
-  assert.equal(api.subline(api.countsOf([task("1", "running", "a")])), "1 task · 1 held · 0 blocked");
+  assert.equal(api.kpiTasks(c), "2 held, 1 waiting, 1 blocked");
 });
 
 test("a holder is an agent id, a subtree or nobody; distinct holders are counted by kind", () => {
@@ -52,8 +50,8 @@ test("a holder is an agent id, a subtree or nobody; distinct holders are counted
   assert.equal(api.holderKey(null), "");
   const h = plain(api.holdersOf(TASKS));
   assert.deepEqual(h, { total: 4, agents: 3, subtrees: 1 });
-  assert.equal(api.kpiHolders(h), "3 agents · 1 subtree");
-  assert.equal(api.kpiHolders({ agents: 1, subtrees: 0 }), "1 agent · 0 subtrees");
+  assert.equal(api.kpiHolders(h), "3 agents, 1 subtree");
+  assert.equal(api.kpiHolders({ agents: 1, subtrees: 0 }), "1 agent");
 });
 
 test("the status bar lists the states that have tasks, in the mock's order, each with a skin token (the shared bar's parts)", () => {

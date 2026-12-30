@@ -26,12 +26,12 @@ test("settings_changed and ticked re-read the status; the switch then reads what
   enabled = false;
   const v = runView(VIEW, ME, reply);
   await v.settle();
-  assert.equal(v.document.getElementById("state").textContent, "off");
+  assert.match(v.document.getElementById("pg").textContent, /^Switch and settingsoff/);
   enabled = true;
   let before = v.sends.length;
   await v.publish(ME, { type: "settings_changed", settings: { enabled: true } });
   assert.deepEqual(verbsSince(v, before, ME), ["status"]);
-  assert.equal(v.document.getElementById("state").textContent, "on");
+  assert.match(v.document.getElementById("pg").textContent, /^Switch and settingson/);
   before = v.sends.length;
   await v.publish(ME, { type: "ticked", ticks: 1, sent: 0, delivery_errors: 0 });
   assert.deepEqual(verbsSince(v, before, ME), ["status"]);

@@ -234,9 +234,8 @@ mod tests {
         walk(&doc["agents"], DEFAULT_ROOT_ID, &mut out);
         let got: Vec<(&str, &str)> = out.iter().map(|(i, p, _)| (*i, *p)).collect();
         assert_eq!(got, TREE);
-        // disk position is the parent; the top entries: the root (the team's agents), the stock
-        // skin and background it picks the page's look on (#490), and the stock bundles it adds
-        // the team's lines to, each selected by bundle (base#1271), never by id
+        // disk position is the parent; the top entries: the root (the team's agents), the main
+        // canvas, which names the page's lists, and the stock bundles it adds the team's lines to, each selected by bundle (base#1271), never by id
         assert!(out.iter().all(|(_, _, r)| !r.contains_key("parent_id")));
         let parents: Vec<String> = doc["agents"]
             .as_array()
@@ -252,8 +251,7 @@ mod tests {
             parents,
             [
                 "@root",
-                "bundle: skin.tools",
-                "bundle: background.tools",
+                "bundle: canvas.tools",
                 "bundle: web_ws.tools",
                 "bundle: web.tools",
                 "bundle: web_mcp.tools"
@@ -264,30 +262,23 @@ mod tests {
             assert!(
                 keys == ["id", "agents"]
                     || keys == ["bundle", "can"]
-                    || keys == ["bundle", "skin"]
-                    || keys == ["bundle", "background"],
+                    || keys == ["bundle", "sidebar_id"],
                 "a parent entry carries its id and its agents, a bundle entry its bundle and its lines or its bundle's own record field: {keys:?}"
             );
         }
     }
 
-    /// The page's look is the team's own pick (#490), each on the stock agent's own record field.
+    /// The page stands beside the lists: the team's main canvas names the stock sidebar.
     #[test]
-    fn the_blueprint_picks_the_pages_skin_and_background() {
+    fn the_blueprint_gives_the_page_its_lists() {
         let doc = declared(Path::new("/team"));
-        let picked = |bundle: &str, field: &str| {
-            doc["agents"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .find(|e| e["bundle"] == bundle)
-                .map(|e| e[field].clone())
-        };
-        assert_eq!(picked("skin.tools", "skin"), Some(json!("ember")));
-        assert_eq!(
-            picked("background.tools", "background"),
-            Some(json!("halftone"))
-        );
+        let canvas = doc["agents"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|e| e["bundle"] == "canvas.tools")
+            .unwrap();
+        assert_eq!(canvas["sidebar_id"], "sidebar");
     }
 
     #[test]

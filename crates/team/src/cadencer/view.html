@@ -1,4 +1,3 @@
-<span class="chip" id="state" hidden>-</span>
 <div class="pg" id="pg"></div>
 <script>
 {{helpers}}
@@ -6,9 +5,7 @@
 // change of what it reads; the handlers only call its commands. The parts the e2e driver reaches: the
 // two switches and the seconds field.
 var PARTS = ["switch.enabled", "switch.quiet", "field.cadence"];
-var AGENT = "{{agent}}";
 var pg = document.getElementById("pg");
-var stateChip = document.getElementById("state");
 // a field of the view being typed in: the page's focus on an input whose text is not what was drawn
 var vm = new CadencerVM({ agent: ctx.agent, page: ctx.page, typing: function () { var a = document.activeElement; return !!a && a.tagName === "INPUT" && a.value !== a.defaultValue; } });
 
@@ -17,7 +14,7 @@ function toggle(label, note, on, field) {
   b.setAttribute("role", "switch");
   b.setAttribute("aria-checked", on ? "true" : "false");
   var sw = h("span", "sw" + (on ? "" : " off"));
-  put(b, sw, h("b", null, label), h("span", "dim m", note));
+  put(b, sw, h("span", null, label), note ? h("small", "dim", note) : null);
   b.addEventListener("click", function () { vm.toggle(field); });
   return b;
 }
@@ -29,13 +26,10 @@ function secondsInput(label, value, field) {
   return i;
 }
 function numberField(label, input) {
-  return put(h("label", "fld"), h("small", null, label), input, document.createTextNode(" s"));
+  return put(h("label", "fld"), h("small", null, label), input, h("small", null, "s"));
 }
 function render() {
   if (vm.loading.value) return;
-  var chip = vm.chip.value;
-  stateChip.textContent = chip.text;
-  stateChip.className = "chip" + (chip.cls ? " " + chip.cls : "");
   if (!vm.answered.value) {
     pg.textContent = "";
     put(pg, h("div", "err", "The cadencer does not answer."));
@@ -44,21 +38,18 @@ function render() {
   var s = vm.settings.value;
   var keep = document.activeElement && document.activeElement.getAttribute ? document.activeElement.getAttribute("aria-label") : null;
   pg.textContent = "";
-  // the chip sits at the end of the name row (the page's title bar says the path)
-  put(pg, put(h("div", "ttl"), h("h1", null, AGENT), pillOf("tool"), h("span", "gap"), stateChip));
-  stateChip.hidden = false;
 
-  var sec = section("Switch and settings", "status.settings · set");
+  var sec = section("Switch and settings", "", put(h("span"), pillOf(vm.chip.value.text, vm.chip.value.cls)));
   var inn = h("div", "in");
   var row = h("div", "row2");
-  row.style.gap = "18px";
-  var enabled = toggle("Digests on", "enabled", s.enabled, "enabled");
+  row.style.gap = "10px 26px";
+  var enabled = toggle("Digests on", "", s.enabled, "enabled");
   enabled.dataset.part = "switch.enabled";
   var cadence = secondsInput("cadence", s.cadence, "cadence");
   cadence.dataset.part = "field.cadence";
   var quiet = toggle("Quiet", "only changes", s.quiet, "quiet");
   quiet.dataset.part = "switch.quiet";
-  put(row, enabled, numberField("cadence", cadence), quiet);
+  put(row, enabled, numberField("every", cadence), quiet);
   put(inn, row);
   put(pg, put(sec, inn));
 
@@ -66,7 +57,7 @@ function render() {
   vm.kpis.value.forEach(function (k) { put(kp, kpi(k.label, k.value, k.note, k.cls)); });
   put(pg, kp);
 
-  var load = section("Load", "status.load");
+  var load = section("Load");
   var li2 = h("div", "in");
   var parts = vm.load.value;
   put(li2, h("div", "sub", "Workers below the project lead"), bar(parts), legend(parts));
