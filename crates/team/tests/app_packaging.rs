@@ -148,6 +148,49 @@ fn no_signing_identity_is_committed() {
     }
 }
 
+/// The Xcode project is made anew from `app/buildconfig/project.yml` and ignored by git: that file
+/// names no team, no identity and no profile, and it describes the app `tauri.conf.json` packs.
+#[test]
+fn the_xcode_recipe_names_no_team_and_the_same_app() {
+    let recipe = std::fs::read_to_string(app_dir().join("buildconfig/project.yml")).expect("read");
+    for key in [
+        "DEVELOPMENT_TEAM",
+        "DevelopmentTeam",
+        "PROVISIONING_PROFILE",
+        "Developer ID",
+        "Apple Development",
+    ] {
+        assert!(!recipe.contains(key), "signing data in the recipe: {key}");
+    }
+    let has = |line: &str| recipe.lines().any(|l| l.trim() == line);
+    assert!(has("CODE_SIGN_IDENTITY: \"-\""), "no person's identity");
+    let conf = load_conf();
+    let text = |v: &serde_json::Value| v.as_str().expect("a string").to_string();
+    for (key, value) in [
+        ("PRODUCT_BUNDLE_IDENTIFIER", text(&conf["identifier"])),
+        ("PRODUCT_NAME", text(&conf["productName"])),
+        (
+            "deploymentTarget",
+            format!(
+                "{:?}",
+                text(&conf["bundle"]["macOS"]["minimumSystemVersion"])
+            ),
+        ),
+    ] {
+        assert!(has(&format!("{key}: {value}")), "{key} is not {value}");
+    }
+    let ignored = std::fs::read_to_string(app_dir().join("../.gitignore")).expect("read");
+    for line in [
+        "/app/buildconfig/*",
+        "!/app/buildconfig/project.yml",
+        "*.xcodeproj/",
+        "*.xcconfig",
+        "xcuserdata/",
+    ] {
+        assert!(ignored.lines().any(|l| l == line), "not ignored: {line}");
+    }
+}
+
 #[test]
 fn the_window_loads_a_loopback_url() {
     let conf = load_conf();
