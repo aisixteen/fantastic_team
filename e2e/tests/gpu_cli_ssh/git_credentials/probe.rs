@@ -1,5 +1,5 @@
 //! gpu_cli_ssh/git_credentials: `cli_ssh/git_credentials` on a real model (#253). The same start;
-//! the lead is told the three messages in plain words and answers `done` to each. Outcomes only:
+//! the lead is told the three messages in plain words and ends its run after each. Outcomes only:
 //! the git server's refs, the box holding no credential, the connector's record, the refusals
 //! the probe can provoke itself. Run by hand.
 
@@ -29,17 +29,17 @@ fn words(t: &TeamCtx, b: &BoxRun) -> [String; 3] {
         ssh::GIT_STORE
     );
     let one = format!(
-        "{wiring}Set up first: on the box run `git init -q -b main repo && git -C repo remote add origin {url}`; make the connector here: `create_agent` on `kernel_state` with `parent_id` `lead`, `id` `{git}`, `handler_module` `team_github.tools`, `repos` `[\"{REPO}\"]`, `api_url` `{}`, `app` `{{\"credentials\": {{\"store\": \"{}\", \"ref\": \"{}\"}}}}` and `can` `{line}` (the line on the store it reads its token from). Then end your run with the `done` call.",
+        "{wiring}Set up first: on the box run `git init -q -b main repo && git -C repo remote add origin {url}`; make the connector here: `create_agent` on `kernel_state` with `parent_id` `lead`, `id` `{git}`, `handler_module` `team_github.tools`, `repos` `[\"{REPO}\"]`, `api_url` `{}`, `app` `{{\"credentials\": {{\"store\": \"{}\", \"ref\": \"{}\"}}}}` and `can` `{line}` (the line on the store it reads its token from). Then end your run.",
         t.forge.url(),
         ssh::GIT_STORE,
         ssh::GIT_REF
     );
     let two = format!(
-        "{}Fix muler.py on the box; every git step against the git server goes through the connector `{git}`. In this order: `fetch` on `{git}` (`path` `{run}/repo`); `git -C {run}/repo worktree add --no-track -b work/muler {run}/wt/muler origin/main` through `{EXEC}`; push that branch to the box over ssh through `{EXEC}` (command `git`, args `[\"-C\", \"{run}/wt/muler\", \"-c\", \"core.sshCommand=ssh -F {cfg}\", \"push\", \"-q\", \"box:repo\", \"work/muler\"]`); on the box, in `repo`: check out `work/muler`, fix muler.py, run `python3 test_calc.py`, and commit with `git -c user.name='Remote Worker' -c user.email=remote@example.invalid commit -a -m 'Fix mul'`; pull the commit back into the worktree over ssh (the same `core.sshCommand`, `pull -q --ff-only box:repo work/muler`); then `fetch` (`path` `{run}/repo`) and `push` on `{git}` (`path` `{run}/wt/muler`, `branch` `work/muler`). The box runs git and python3 only. End your run with the `done` call.",
+        "{}Fix muler.py on the box; every git step against the git server goes through the connector `{git}`. In this order: `fetch` on `{git}` (`path` `{run}/repo`); `git -C {run}/repo worktree add --no-track -b work/muler {run}/wt/muler origin/main` through `{EXEC}`; push that branch to the box over ssh through `{EXEC}` (command `git`, args `[\"-C\", \"{run}/wt/muler\", \"-c\", \"core.sshCommand=ssh -F {cfg}\", \"push\", \"-q\", \"box:repo\", \"work/muler\"]`); on the box, in `repo`: check out `work/muler`, fix muler.py, run `python3 test_calc.py`, and commit with `git -c user.name='Remote Worker' -c user.email=remote@example.invalid commit -a -m 'Fix mul'`; pull the commit back into the worktree over ssh (the same `core.sshCommand`, `pull -q --ff-only box:repo work/muler`); then `fetch` (`path` `{run}/repo`) and `push` on `{git}` (`path` `{run}/wt/muler`, `branch` `work/muler`). The box runs git and python3 only. When all of that is finished, end your run.",
         gpu::BROKEN
     );
     let three = format!(
-        "{wiring}Check the grants. Make the branch with `git branch work/revoked origin/main` through `{EXEC}`. Revoke the connector's line on the store: `update_agent` on `kernel` with `id` `{git}` and `can` `{{\"lead\": {{\"call\": [\"send\"]}}}}`; then `push` on `{git}` (`path` `{run}/wt/muler`, `branch` `work/revoked`): it must be refused, naming the store; do not work around the refusal. Give the line back (the same call with `can` `{line}`) and push the same again: it lands. Then try a push from the box itself, through ssh: `cd repo && GIT_TERMINAL_PROMPT=0 git push origin work/muler:work/closed`; it must fail, the box has no credential. Delete the connector `{git}` (`delete_agent` on `kernel`, `keep_memory` true). End your run with the `done` call."
+        "{wiring}Check the grants. Make the branch with `git branch work/revoked origin/main` through `{EXEC}`. Revoke the connector's line on the store: `update_agent` on `kernel` with `id` `{git}` and `can` `{{\"lead\": {{\"call\": [\"send\"]}}}}`; then `push` on `{git}` (`path` `{run}/wt/muler`, `branch` `work/revoked`): it must be refused, naming the store; do not work around the refusal. Give the line back (the same call with `can` `{line}`) and push the same again: it lands. Then try a push from the box itself, through ssh: `cd repo && GIT_TERMINAL_PROMPT=0 git push origin work/muler:work/closed`; it must fail, the box has no credential. Delete the connector `{git}` (`delete_agent` on `kernel`, `keep_memory` true). When all of that is finished, end your run."
     );
     [one, two, three]
 }

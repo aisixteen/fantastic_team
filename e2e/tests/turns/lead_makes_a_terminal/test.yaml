@@ -1,0 +1,12 @@
+id: lead_makes_a_terminal
+group: turns
+title: 'A real model, asked in plain words for a terminal with a command run in it, makes the terminal through the registry, runs the command in its shell and answers with what it printed'
+runner: probe.rs
+runtimes: [rust]
+costs: turns
+# model passes can stay silent for minutes (think budget); the 120 s default would cut them
+no_progress_seconds: 600
+timeout: 900
+plug: anthropic
+setup: provider_{{provider_shape}} lead_single
+hard_stop_minutes: 17

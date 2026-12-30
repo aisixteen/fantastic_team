@@ -29,7 +29,7 @@ pub const END: &str =
 pub const DELETE: &str = " Whoever creates an agent deletes it with `delete_agent` on `kernel` (with `keep_memory` true, so its conversation stays for review) when its work is done, and never deletes an agent it did not create.";
 /// The precreated tests: the tree a person made stays as it is.
 pub const KEEP: &str = " The agents that already exist stay: nobody deletes them.";
-pub const KEEP_TREE: &str = " The agents that already exist stay: nobody deletes them. Tell `s1` so too, and that it keeps its own check-ins (its own scheduler) while its workers work.";
+pub const KEEP_TREE: &str = " The agents that already exist stay: nobody deletes them. Tell `s1` so too, and that it makes its own scheduler, for its check-ins while its workers work.";
 pub const TELL: &str = " A created agent may `send` its parent (the agent that created it), and that message starts the parent's next turn.";
 
 /// The task of scenario `name`, in plain words.
@@ -228,6 +228,30 @@ async fn idle(team: &Team) -> bool {
         return false;
     }
     cli::schedules_left(team).await.is_empty()
+}
+
+/// The agents of `bundle` the registry made for the agent whose `rows` these are, each once: the
+/// `[bundles create done]` ends it got. Whether one still runs at the end is its maker's own
+/// choice, so the tree does not say it.
+#[must_use]
+pub fn made_of(rows: &[Value], bundle: &str) -> Vec<String> {
+    const END: &str = "[bundles create done]";
+    let mut out: Vec<String> = Vec::new();
+    for r in rows.iter().filter(|r| r["role"] == "user") {
+        let text = r["content"].as_str().unwrap_or("");
+        for (at, _) in text.match_indices(END) {
+            let end = serde_json::Deserializer::from_str(text[at + END.len()..].trim_start())
+                .into_iter::<Value>()
+                .next();
+            let Some(Ok(end)) = end else { continue };
+            if let (Some(id), Some(b)) = (end["id"].as_str(), end["bundle"].as_str()) {
+                if b == bundle && !out.iter().any(|x| x == id) {
+                    out.push(id.to_string());
+                }
+            }
+        }
+    }
+    out
 }
 
 /// Wait for the lead to end its run: `done`, `timeout`, `capped` or `exited`.

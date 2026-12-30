@@ -28,7 +28,12 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     let pulled = t.team().send("tasks", json!({"type": "pull"})).await;
     v.check("the registry took the issue", pulled["result"]["created"] == json!(["acme/widgets#1"]), pulled.to_string());
     let mut w = gpu::Lead::new(LEAD);
-    let _kick = gpu::hand_task(t, LEAD, "Do the task acme/widgets#1: its instructions are issue 1 of acme/widgets, read it through github", &mut w);
+    // the issue asks for the file alone, so where the work goes is said here
+    let task = format!(
+        "Do the task acme/widgets#1: its instructions are issue 1 of acme/widgets, read it through github. The repository is cloned at {}. Commit the change on a work branch of that clone, as Team Bot <team-bot@example.invalid>, and push the branch through github. Open no pull request.",
+        t.run_dir.join("clone").display()
+    );
+    let _kick = gpu::hand_task(t, LEAD, &task, &mut w);
     let end = fantastic_team_e2e::now() + WAIT_S;
     let mut ok = false;
     while fantastic_team_e2e::now() < end {

@@ -586,7 +586,7 @@ checksum = "7360491ce676a36bf9bb3c56c1aa791658183a54d2744120f27285738d90465a"
 [[package]]
 name = "fantastic-ai"
 version = "0.1.0"
-source = "git+https://github.com/aisixteen/fantastic?branch=main#f9a64444dd81be7e9c975799ea2375461e72df52"
+source = "git+https://github.com/aisixteen/fantastic?branch=main#364e35ff38b63f4cc9f98130605570d34bfaee39"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -610,7 +610,7 @@ dependencies = [
 [[package]]
 name = "fantastic-bundle"
 version = "0.1.0"
-source = "git+https://github.com/aisixteen/fantastic?branch=main#f9a64444dd81be7e9c975799ea2375461e72df52"
+source = "git+https://github.com/aisixteen/fantastic?branch=main#364e35ff38b63f4cc9f98130605570d34bfaee39"
 dependencies = [
  "libc",
  "serde_json",
@@ -619,7 +619,7 @@ dependencies = [
 [[package]]
 name = "fantastic-e2e"
 version = "0.1.0"
-source = "git+https://github.com/aisixteen/fantastic?branch=main#f9a64444dd81be7e9c975799ea2375461e72df52"
+source = "git+https://github.com/aisixteen/fantastic?branch=main#364e35ff38b63f4cc9f98130605570d34bfaee39"
 dependencies = [
  "chrono",
  "futures-util",
@@ -641,7 +641,7 @@ dependencies = [
 [[package]]
 name = "fantastic-kernel"
 version = "0.1.0"
-source = "git+https://github.com/aisixteen/fantastic?branch=main#f9a64444dd81be7e9c975799ea2375461e72df52"
+source = "git+https://github.com/aisixteen/fantastic?branch=main#364e35ff38b63f4cc9f98130605570d34bfaee39"
 dependencies = [
  "arc-swap",
  "async-trait",

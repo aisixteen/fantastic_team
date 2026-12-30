@@ -22,26 +22,6 @@ fn answers(rows: &[Value]) -> Vec<String> {
     rows.iter().filter(|r| r["role"] == "assistant").map(|r| r.to_string().to_lowercase()).collect()
 }
 
-/// The program agents the registry made for the lead, each once: the `[bundles create done]` ends
-/// it got. Whether one still runs at the end is the lead's own choice, so the tree does not say it.
-fn made(rows: &[Value]) -> Vec<String> {
-    const END: &str = "[bundles create done]";
-    let mut out: Vec<String> = Vec::new();
-    for r in rows.iter().filter(|r| r["role"] == "user") {
-        let text = r["content"].as_str().unwrap_or("");
-        for (at, _) in text.match_indices(END) {
-            let end = serde_json::Deserializer::from_str(text[at + END.len()..].trim_start()).into_iter::<Value>().next();
-            let Some(Ok(end)) = end else { continue };
-            if let (Some(id), Some(BUNDLE)) = (end["id"].as_str(), end["bundle"].as_str()) {
-                if !out.iter().any(|x| x == id) {
-                    out.push(id.to_string());
-                }
-            }
-        }
-    }
-    out
-}
-
 async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     cli::boot(t).await?;
     let tok = token();
@@ -73,7 +53,7 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
         .collect();
     let agents = t.team().agents().await;
     let rows = cli::whole_rows(t.team(), LEAD).await;
-    let progs = made(&rows);
+    let progs = gpu::made_of(&rows, BUNDLE);
     v.check("the lead got a program agent (py_agent)", !progs.is_empty(), format!("{progs:?}"));
     let direct: Vec<&(String, String)> = by_lead.iter().filter(|(a, verb)| a == "kernel_state" && verb == "create_agent").collect();
     v.check("the lead never tried a direct `create_agent` on the kernel", direct.is_empty(), format!("{} direct tries", direct.len()));
