@@ -410,8 +410,10 @@ async fn others_changes_told(t: &TeamCtx, v: &mut V) {
     let told: Vec<String> = cli::whole_rows(t.team(), LEAD)
         .await
         .iter()
-        .map(Value::to_string)
-        .filter(|r| r.contains(HEAD))
+        .filter_map(|r| r["content"].as_str())
+        // a notice is a message of the cadencer: a worker's history the lead reads quotes others'
+        .filter(|c| c.starts_with("[from cadencer]") && c.contains(HEAD))
+        .map(str::to_string)
         .collect();
     v.check(
         "the lead was told nothing of the workers it made and deleted itself",

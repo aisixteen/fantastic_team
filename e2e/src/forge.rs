@@ -126,6 +126,8 @@ struct State {
     prs: BTreeMap<u64, Pr>,
     /// comments posted on the issue (`POST .../issues/1/comments`), in order
     comments: Vec<Value>,
+    /// the open issue was closed (`PATCH .../issues/1`, its `state`)
+    closed: bool,
     /// check runs by head branch: (name, status, conclusion); a branch not named is green
     checks: HashMap<String, Vec<(String, String, Option<String>)>>,
     /// issues made with `POST .../issues`, by number (their last state and body)
@@ -704,10 +706,19 @@ fn api(root: &Path, st: &Arc<Mutex<State>>, token: &str, r: &Req) -> (u16, Value
             return a;
         }
     }
-    if first && m == "GET" && p == format!("{base}/issues/{ISSUE_NUMBER}") {
+    if first && (m == "GET" || m == "PATCH") && p == format!("{base}/issues/{ISSUE_NUMBER}") {
+        let mut s = st.lock().expect("forge");
+        if m == "PATCH" {
+            s.closed = match body["state"].as_str() {
+                Some(state) => state == "closed",
+                None => s.closed,
+            };
+        }
+        let state = if s.closed { "closed" } else { "open" };
         return (
             200,
-            json!({"number": ISSUE_NUMBER, "title": ISSUE_TITLE, "state": "open", "body": "Please add a greeting.", "labels": labeled}),
+            json!({"number": ISSUE_NUMBER, "title": ISSUE_TITLE, "state": state, "body": "Please add a greeting.", "labels": labeled,
+                   "html_url": format!("https://forge.invalid/{REPO}/issues/{ISSUE_NUMBER}")}),
         );
     }
     if first && m == "GET" && p == format!("{base}/issues/{ISSUE_NUMBER}/comments") {
@@ -1203,6 +1214,23 @@ mod tests {
             at.len() == 20 && at.ends_with('Z') && at > "2026-01-01T00:00:00Z",
             "{at}"
         );
+    }
+
+    #[test]
+    fn the_open_issue_closes_and_opens_again() {
+        let st = Arc::new(Mutex::new(State::default()));
+        let one = format!("/repos/{REPO}/issues/{ISSUE_NUMBER}");
+        let state = |m: &str, body: &str| {
+            let (code, got) = api(Path::new("/nonexistent"), &st, "tok", &req(m, &one, body));
+            (code, got["state"].clone())
+        };
+        assert_eq!(state("GET", ""), (200, json!("open")));
+        assert_eq!(
+            state("PATCH", r#"{"state":"closed"}"#),
+            (200, json!("closed"))
+        );
+        assert_eq!(state("GET", ""), (200, json!("closed")));
+        assert_eq!(state("PATCH", r#"{"state":"open"}"#), (200, json!("open")));
     }
 
     #[test]
