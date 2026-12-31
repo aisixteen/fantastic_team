@@ -90,7 +90,7 @@ async fn a_private_key_that_cannot_sign_is_refused_without_its_value() {
 }
 
 /// What `read_cred` makes of a store's answer with these fields.
-fn cred_of(fields: Value) -> Result<Cred, CredErr> {
+async fn cred_of(fields: Value) -> Result<Cred, CredErr> {
     let record = json!({"app": {"credentials": {"store": STORE, "ref": REF}}});
     let mut cfg = GithubConnectorBundle::cfg(record.as_object().unwrap());
     cfg.cred = Some(Outcome::new(
@@ -98,18 +98,18 @@ fn cred_of(fields: Value) -> Result<Cred, CredErr> {
         Status::Completed,
         json!({"fields": fields}),
     ));
-    read_cred(&cfg)
+    read_cred(&cfg).await
 }
 
 /// An app id written as a number in the store's file is an app id; 0 is none.
-#[test]
-fn an_app_id_may_be_a_number() {
+#[tokio::test]
+async fn an_app_id_may_be_a_number() {
     let pem = &test_key().0;
-    let Ok(Cred::App(key)) = cred_of(json!({"app_id": 12345, "private_key": pem})) else {
+    let Ok(Cred::App(key)) = cred_of(json!({"app_id": 12345, "private_key": pem})).await else {
         panic!("a number was not taken as an app id");
     };
     assert_eq!(key.app_id, "12345");
-    let Err(CredErr::Bad(r)) = cred_of(json!({"app_id": 0, "private_key": pem})) else {
+    let Err(CredErr::Bad(r)) = cred_of(json!({"app_id": 0, "private_key": pem})).await else {
         panic!("0 was taken as an app id");
     };
     assert!(
@@ -119,6 +119,21 @@ fn an_app_id_may_be_a_number() {
             .contains("has `private_key` but no `app_id`"),
         "{r}"
     );
+}
+
+/// A key file the disk does not hand over holds up its own call alone: the thread the agents
+/// share goes on.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_key_file_the_disk_does_not_hand_over_holds_up_no_other_work() {
+    let dir = tempfile::tempdir().unwrap();
+    let stuck = fantastic_fs::test_support::Stuck::at(dir.path().join("app.pem"));
+    let path = stuck.path().display().to_string();
+    let read = tokio::spawn(cred_of(json!({"app_id": 1, "private_key": path})));
+    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    assert!(!read.is_finished(), "the key was not read from the file");
+    assert!(stuck.free(), "this went on only once the disk answered");
+    assert!(matches!(read.await.unwrap(), Err(CredErr::Bad(_))));
 }
 
 /// Each way GitHub gives no installation token: the verb says which, and its own request is

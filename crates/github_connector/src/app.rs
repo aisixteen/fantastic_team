@@ -86,7 +86,7 @@ fn present(v: Option<&Value>) -> Option<String> {
     }
 }
 
-fn pem_of(raw: &str) -> Option<String> {
+async fn pem_of(raw: &str) -> Option<String> {
     if raw.trim_start().starts_with("-----BEGIN") {
         return Some(raw.to_string());
     }
@@ -94,14 +94,14 @@ fn pem_of(raw: &str) -> Option<String> {
         Some(rest) => format!("{}/{rest}", std::env::var("HOME").ok()?),
         None => raw.to_string(),
     };
-    let text = std::fs::read_to_string(path).ok()?;
+    let text = tokio::fs::read_to_string(path).await.ok()?;
     text.contains("-----BEGIN").then_some(text)
 }
 
 /// The credential this call read from the store (sent as this agent, before the verb ran:
 /// [`Cfg::cred`]). The mode is which fields the ref holds. Errors name the ref and store,
 /// never a value.
-pub(crate) fn read_cred(cfg: &Cfg) -> Result<Cred, CredErr> {
+pub(crate) async fn read_cred(cfg: &Cfg) -> Result<Cred, CredErr> {
     let Some(out) = cfg.cred.as_ref() else {
         return Err(CredErr::LocalOnly);
     };
@@ -137,7 +137,7 @@ pub(crate) fn read_cred(cfg: &Cfg) -> Result<Cred, CredErr> {
     let bad = |what: String| Err(CredErr::Bad(cred_error(cfg, &what)));
     match (token, app_id, key) {
         (Some(t), None, None) => Ok(Cred::Token(t)),
-        (None, Some(app_id), Some(raw)) => match pem_of(&raw) {
+        (None, Some(app_id), Some(raw)) => match pem_of(&raw).await {
             Some(pem) => Ok(Cred::App(AppKey { app_id, pem })),
             None => bad(crate::text("key_not_pem", &[])),
         },
@@ -172,7 +172,7 @@ pub(crate) async fn token_for(
 ) -> Result<String, Value> {
     let _ = id;
     let _ = kernel;
-    let key = match read_cred(cfg).map_err(CredErr::reply)? {
+    let key = match read_cred(cfg).await.map_err(CredErr::reply)? {
         Cred::Token(t) => return Ok(t),
         Cred::App(k) => k,
     };
@@ -213,8 +213,8 @@ pub(crate) async fn token_for(
 }
 
 /// The auth mode for `reflect` and the view. Values are dropped at once.
-pub(crate) fn auth_state(cfg: &Cfg) -> Value {
-    match read_cred(cfg) {
+pub(crate) async fn auth_state(cfg: &Cfg) -> Value {
+    match read_cred(cfg).await {
         Ok(Cred::Token(_)) => json!({"mode": "personal"}),
         Ok(Cred::App(_)) => json!({"mode": "app"}),
         Err(CredErr::LocalOnly) => json!({"mode": "local", "note": local_only()}),
