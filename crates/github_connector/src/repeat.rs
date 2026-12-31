@@ -39,7 +39,7 @@ pub(crate) enum Me {
 
 /// Who the credential acts as: the app id from the store, or the token's login.
 pub(crate) async fn me(cfg: &Cfg, api: &Api, verb: &str, token: &str) -> Result<Me, Value> {
-    match app::read_cred(cfg).map_err(app::CredErr::reply)? {
+    match app::read_cred(cfg).await.map_err(app::CredErr::reply)? {
         Cred::App(k) => Ok(Me::App(k.app_id)),
         Cred::Token(_) => {
             let u = api

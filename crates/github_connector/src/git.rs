@@ -184,7 +184,7 @@ pub(crate) async fn plain(dir: &Path, args: &[&str]) -> Option<String> {
 /// The canonical top level of the worktree containing `dir`.
 pub(crate) async fn toplevel(dir: &Path) -> Option<PathBuf> {
     let t = plain(dir, &["rev-parse", "--show-toplevel"]).await?;
-    canon(Path::new(&t))
+    tokio::fs::canonicalize(t).await.ok().map(simplify)
 }
 
 /// How the name of a private repository's folder begins.
@@ -202,6 +202,19 @@ pub(crate) struct Private {
 impl Private {
     /// A new one for `verb`; `root` is the folder the team works in.
     pub(crate) async fn make(root: &Path, verb: &str) -> Result<Self, Value> {
+        let (root, by) = (root.to_path_buf(), verb.to_string());
+        let own = fantastic_fs::off(move || Self::folder(&root, &by)).await?;
+        match run(&own.path, &["init", "-q", "--bare", "--template="], verb).await {
+            Ok(_) => Ok(own),
+            Err(e) => {
+                own.close().await;
+                Err(e)
+            }
+        }
+    }
+
+    /// The new folder of [`Private::make`]; reads and writes the disk.
+    fn folder(root: &Path, verb: &str) -> Result<Self, Value> {
         let named = std::env::temp_dir();
         let failed =
             |e: &str| json!({"error": text("no_private", &[("verb", verb), ("error", e)])});
@@ -211,17 +224,10 @@ impl Private {
             let named = named.display().to_string();
             return Err(json!({"error": text("temp_inside", &[("verb", verb), ("temp", &named)])}));
         }
-        let own = Self {
+        Ok(Self {
             path: new_folder(&temp).map_err(|e| failed(&e.to_string()))?,
             made: true,
-        };
-        match run(&own.path, &["init", "-q", "--bare", "--template="], verb).await {
-            Ok(_) => Ok(own),
-            Err(e) => {
-                own.close().await;
-                Err(e)
-            }
-        }
+        })
     }
 
     /// Its folder.

@@ -13,6 +13,7 @@ path = "src/lib.rs"
 [dependencies]
 fantastic-kernel.workspace = true
 fantastic-ai.workspace = true
+fantastic-fs.workspace = true
 async-trait.workspace = true
 serde_json.workspace = true
 schemars.workspace = true
@@ -29,6 +30,7 @@ jiff = "0.2"
 
 [dev-dependencies]
 fantastic-kernel = { workspace = true, features = ["test-support"] }
+fantastic-fs = { workspace = true, features = ["test-support"] }
 fantastic-credential-store = { workspace = true, features = ["test-support"] }
 fantastic-ram-store = { workspace = true, features = ["test-support"] }
 tempfile.workspace = true

@@ -69,7 +69,7 @@ fn verb_of(call: &Call) -> &'static str {
 async fn route(call: Call, id: &AgentId, kernel: &Arc<Kernel>, cfg: &Cfg) -> Value {
     match call {
         Call::Reflect(_) => {
-            let auth = app::auth_state(cfg);
+            let auth = app::auth_state(cfg).await;
             json!({
                 "id": id.to_string(),
                 "sentence": MAN,
@@ -251,7 +251,7 @@ fn base_refusal(branch: &str) -> Value {
 }
 
 async fn whoami(cfg: &Cfg) -> Value {
-    let cred = match app::read_cred(cfg) {
+    let cred = match app::read_cred(cfg).await {
         Ok(c) => c,
         Err(e) => return e.reply(),
     };

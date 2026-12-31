@@ -67,7 +67,8 @@ fn bad_remote(told: String) -> Value {
 /// The worktree at `raw` and where its `origin` leads, or the refusal of `verb`.
 async fn target(kernel: &Kernel, cfg: &Cfg, verb: &str, raw: &str) -> Result<Target, Value> {
     let root = kernel.work_dir().map_err(|e| json!({"error": e}))?;
-    let dir = paths::inside_root(&root, raw, verb)?;
+    let (at, named, by) = (root.clone(), raw.to_string(), verb.to_string());
+    let dir = fantastic_fs::off(move || paths::inside_root(&at, &named, &by)).await?;
     if git::toplevel(&dir).await.as_deref() != Some(dir.as_path()) {
         return Err(paths::not_worktree(verb, raw));
     }

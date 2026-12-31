@@ -34,6 +34,7 @@ schemars = { version = "0.8", features = ["preserve_order"] }
 fantastic-ai = { git = "https://github.com/aisixteen/fantastic", branch = "main" }
 fantastic-ai-core = { git = "https://github.com/aisixteen/fantastic", branch = "main" }
 fantastic-core = { git = "https://github.com/aisixteen/fantastic", branch = "main" }
+fantastic-fs = { git = "https://github.com/aisixteen/fantastic", branch = "main" }
 fantastic-credential-store = { git = "https://github.com/aisixteen/fantastic", branch = "main" }
 fantastic-ram-store = { git = "https://github.com/aisixteen/fantastic", branch = "main" }
 async-trait = "0.1"
