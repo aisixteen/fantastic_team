@@ -779,10 +779,14 @@ mod tests {
         )
         .await;
         assert!(r.get("error").is_none(), "tasks -> memory read: {r}");
-        for (who, target, verb) in [(WORKER_EXEC, "memory", "read"), (WS_ID, "memory", "read")] {
-            let r = as_caller(&k, who, target, json!({"type": verb})).await;
-            assert!(r.get("error").is_some(), "{who} -> {target} {verb}: {r}");
-        }
+        let r = as_caller(&k, WORKER_EXEC, "memory", json!({"type": "read"})).await;
+        assert!(r.get("error").is_some(), "worker_exec -> memory read: {r}");
+        // the page reads what a view asks; it writes nothing there, and a store's rows are the caller's own
+        let row = json!({"type": "append", "rows": [{"kind": "task", "content": {}}]});
+        let r = as_caller(&k, WS_ID, "memory", row).await;
+        assert!(r.get("error").is_some(), "the page -> memory append: {r}");
+        let r = as_caller(&k, WS_ID, "memory", json!({"type": "read"})).await;
+        assert_eq!(r["total"], 0, "no row of another agent: {r}");
         // a boot made nothing of its own
         assert!(!k.exists("key_mode_setup"));
         k.stop().await;
@@ -1211,14 +1215,14 @@ mod tests {
             for job in ["scheduler_aaaaaa", "scheduler_bbbbbb"] {
                 assert!(may(verb, job), "{job} {verb}");
             }
-            // `history` is a chat's verb too: the page's call line on the lead's tree names it
+            // it reads every agent, as its view does, and controls those the registry named
             assert_eq!(
                 may(verb, "job_coverage"),
-                verb == "history",
+                ["list", "history"].contains(&verb),
                 "job_coverage {verb}"
             );
         }
-        for verb in ["list", "pause", "resume", "unschedule"] {
+        for verb in ["pause", "resume", "unschedule"] {
             assert!(!may(verb, "cadencer"), "cadencer {verb}");
         }
         // what the view draws its controls from: the verbs the scheduler's reflect shows the page
@@ -1233,7 +1237,7 @@ mod tests {
         let seen = as_caller(&k, WS_ID, "scheduler_aaaaaa", json!({"type": "reflect"})).await;
         assert_eq!(shown(&seen), CONTROLS, "{seen}");
         let seen = as_caller(&k, WS_ID, "job_coverage", json!({"type": "reflect"})).await;
-        assert_eq!(shown(&seen), ["history"], "{seen}");
+        assert_eq!(shown(&seen), ["list", "history"], "{seen}");
         // a job, then the person's three buttons as the page's leg sends them
         let job = json!({"type": "schedule", "target": "scheduler_aaaaaa",
             "payload": {"type": "list"}, "interval_seconds": 3600});

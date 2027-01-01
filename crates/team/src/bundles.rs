@@ -231,6 +231,13 @@ mod tests {
         let quiet = "An agent that is generating is busy; one that runs no pass and adds no row may be waiting for its own long command: ask it or leave it, never stop it for being quiet.";
         for (i, c) in copies.iter().enumerate() {
             assert!(c.contains(rule), "copy {i} lacks the check-in rule");
+            for words in [
+                "ou have one scheduler, SCHEDULER, for everything you time",
+                "use the one you have, for the next task too. Only when there is none, make it",
+                "One check-in covers every task and every agent under you.",
+            ] {
+                assert!(c.contains(words), "copy {i} lacks: {words} (#586)");
+            }
             let schedule = format!("{call}{}}}}}", if i < 2 { pending } else { "" });
             assert!(c.contains(quiet), "copy {i} lacks the quiet agent's rule");
             assert!(
@@ -1044,6 +1051,8 @@ mod tests {
         let doc: serde_json::Value = serde_yaml::from_str(crate::hydrate::BLUEPRINT).unwrap();
         let mut laid = BTreeSet::from([fantastic_kernel::bootstrap::DEFAULT_ROOT_ID.to_string()]);
         ids(&doc, &mut laid);
+        // fantastic's own, beside the team's
+        laid.insert("background".to_string());
         let mut seen = 0;
         for (file, _) in ALL {
             let d = card(file).directive;
