@@ -10,6 +10,8 @@
 base: ai_chat.tools
 sentence: Carries out the task its lead hands it and hands it back with one message.
 record:
+  ui:
+    robot: worker
   post_system_prompt: |+
     # The worker directive
 

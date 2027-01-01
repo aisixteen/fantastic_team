@@ -176,6 +176,7 @@ fn assert_the_declared_lines(site: &Site) {
             "context_fold",
             "unembed",
             "inquiries",
+            "setup",
             "set"
         ])
     );
@@ -217,7 +218,7 @@ async fn the_yaml_lines_hold_and_a_second_boot_keeps_them() {
     kernel.stop().await;
     assert_the_declared_lines(&site);
     let ids = site.ids();
-    for id in ["key_mode_setup", "setup", "probe_setup"] {
+    for id in ["key_mode_setup", "probe_setup"] {
         assert!(!ids.contains(&id.to_string()), "{id} exists: {ids:?}");
     }
     // a second boot keeps every line, and creates nothing either

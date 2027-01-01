@@ -1,6 +1,6 @@
 id: lead_rewind_keeps_the_team
 group: web
-title: 'a click test in the team page: the lead has made a worker; the person presses "back to here" on their message in the lead''s chat and confirms; the chat shows that message and one line for the rows set aside, and the worker is still under the lead'
+title: 'a click test in the team page: the lead has made a worker; the person presses "back to here" on the first message of the lead''s chat and confirms; the chat shows what it showed then and one line for the rows set aside, and the worker is still under the lead'
 runner: probe.rs
 runtimes: [rust]
 costs: free

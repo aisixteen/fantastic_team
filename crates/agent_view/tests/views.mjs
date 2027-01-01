@@ -35,7 +35,10 @@ await import(new URL("tests/import_map.js", CANVAS).href);
 /** Base's view-model test kit: `fakeKernel`, `fakeAgent`, `fakePage`, `fakeClock`, `flush`. */
 export const kit = await import(new URL("tests/testkit.js", CANVAS).href);
 /** The base modules a renderer imports, by the bare name it imports them by. */
-const BASE = { "@fantastic/client/vm.js": await import("@fantastic/client/vm.js"), "@fantastic/client/face.js": await import("@fantastic/client/face.js") };
+const BASE = { "@fantastic/client/vm.js": await import("@fantastic/client/vm.js"), "@fantastic/robot/stand.js": { ...await import("@fantastic/robot/stand.js") } };
+// no canvas to draw on here: a box keeps what stands in it
+assert.equal(typeof BASE["@fantastic/robot/stand.js"].stand, "function");
+BASE["@fantastic/robot/stand.js"].stand = (box, robot) => void (box.stands = copy(robot));
 
 /** A stand-in DOM element that keeps its children, text, attributes and listeners. */
 class TextNode {
@@ -140,6 +143,7 @@ function asScript(source) {
   const body = source
     .replace(/^import \{([^}]*)\} from "([^"]+)";$/gm, (_, list, spec) => {
       assert.ok(Object.hasOwn(BASE, spec), `the harness loads no ${spec}`);
+      for (const name of list.split(",").map((n) => n.trim().split(/\s+/)[0]).filter(Boolean)) assert.ok(name in BASE[spec], `${spec} exports no ${name}`);
       return `const {${list.replace(/\bas\b/g, ":")}} = __base[${JSON.stringify(spec)}];`;
     })
     .replace(/^export (function|class|const|let|var) ([A-Za-z_$][\w$]*)/gm, (_, kind, name) => {
@@ -165,10 +169,10 @@ export async function modelOf(file, fill = {}) {
 
 /**
  * Mount the view `file` as agent `agent`; `reply(target, payload)` answers each call, `fill` fills more
- * placeholders. Returns the harness: `sends` [{target, p}], `watches`, `intervals`, `settle`, `publish`,
+ * placeholders, `faces` is what the page's agents list shows of an agent (`ctx.page.face`). Returns the harness: `sends` [{target, p}], `watches`, `intervals`, `settle`, `publish`,
  * `since`, `document`, the text DOM, and `unmount`, what the page calls when the view goes.
  */
-export function runView(file, agent, reply, fill = {}) {
+export function runView(file, agent, reply, fill = {}, faces = {}) {
   const source = asScript(moduleOf(file, fill));
   const sends = [];
   const watches = new Map();
@@ -202,6 +206,7 @@ export function runView(file, agent, reply, fill = {}) {
     body: new TextNode("body", document),
     agent: agentApi,
     bus: { on: () => () => {}, post() {} },
+    page: { face: (id) => faces[id] ?? null },
   };
   const win = vm.createContext({
     document,

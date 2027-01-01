@@ -12,9 +12,9 @@
 //   commands   read(), filterStatus(state), filterHolder(key), showMore(), select(id)
 //   services   agent (ctx.agent: call, on), clock (now() in ms, setInterval, clearInterval), page
 //              (ctx.page: onReconnect)
-// (`effect` and `faceSvg` are the view's: its script, in the same module, draws with them.)
+// (`effect` and `stand` are the view's: its script, in the same module, draws with them.)
 import { ViewModel, batch, computed, effect, signal } from "@fantastic/client/vm.js";
-import { faceSvg } from "@fantastic/client/face.js";
+import { stand } from "@fantastic/robot/stand.js";
 
 export const STATES = ["waiting", "running", "blocked", "done", "failed", "paused"];
 export const GROUP_ORDER = ["blocked", "failed", "running", "paused", "waiting", "done"];

@@ -6,6 +6,8 @@
 base: ai_chat.tools
 sentence: Reviews a diff against its SPEC section and reports what is missing, wrong or extra.
 record:
+  ui:
+    robot: guard
   post_system_prompt: |
     # The spec-reviewer directive
 

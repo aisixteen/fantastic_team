@@ -4,6 +4,8 @@
 base: ai_chat.tools
 sentence: Keeps the issue bookkeeping in step with the team events.
 record:
+  ui:
+    robot: scout
   post_system_prompt: |
     # The issue-keeper directive
 

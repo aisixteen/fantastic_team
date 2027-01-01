@@ -1,0 +1,10 @@
+id: lead_set_up_in_its_chat
+group: cli
+title: 'a fresh team''s lead has no provider: fantastic''s setup speaks first in its chat, the cadencer sends it nothing meanwhile, the answers put it on a provider that answers, and a worker it starts runs on the same one and may be set up again'
+runner: probe.rs
+runtimes: [rust]
+costs: free
+timeout: 180
+plug: scripted
+setup: cli_base
+hard_stop_minutes: 5

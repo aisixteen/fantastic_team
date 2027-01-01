@@ -57,7 +57,9 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     v.check("the team was killed (SIGKILL, no drain)", code == Some(-9), format!("{code:?}"));
     // a beat may have woken the worker already, before the lead's words reached it: only a wake
     // that comes after the kill counts below
-    let wake = format!("wake: you hold {TASK}, continue");
+    // as a line of the beat's own message: the worker's first request after a restart quotes an
+    // older wake in the list of its rows
+    let wake = format!("\\nwake: you hold {TASK}, continue");
     let earlier = woken(&m, &wake).len();
 
     t.team_mut().start_headless().await?;

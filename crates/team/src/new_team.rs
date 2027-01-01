@@ -263,6 +263,8 @@ mod tests {
         let mut doc: Value =
             serde_yaml::from_str(&crate::hydrate::blueprint_text(dir).unwrap()).unwrap();
         let list = &mut doc["agents"];
+        // a team set up by its records: the lead names the shipped provider
+        entry_mut(list, LEAD).unwrap()["provider_id"] = json!(PROV);
         let reg = entry_mut(list, BUNDLES).unwrap();
         let lead_rules = reg["rules"]["create"]["lead"].clone();
         match real_lead {
@@ -728,13 +730,14 @@ mod tests {
             lead.get("credentials").is_none() && lead.get("model").is_none(),
             "the lead is a chat: {lead:?}"
         );
-        // the compiled blueprint ships the provider unconfigured: the lead names it and holds
-        // its line, and it names no endpoint, key or model
+        // the compiled blueprint's lead names no provider, so its setup backend speaks first; the
+        // shipped one, which names no endpoint, key or model, is for a team set up by its records
         let mut shipped: Value =
             serde_yaml::from_str(&crate::hydrate::blueprint_text(Path::new("/team")).unwrap())
                 .unwrap();
         let shipped_lead = entry_mut(&mut shipped["agents"], LEAD).unwrap().clone();
-        assert_eq!(shipped_lead["provider_id"], PROV, "{shipped_lead}");
+        assert!(shipped_lead.get("provider_id").is_none(), "{shipped_lead}");
+        assert_eq!(shipped_lead["setup_aibackend_id"], "setup");
         assert_eq!(
             shipped_lead["can"][PROV],
             json!({"call": ["complete", "watch", "models"]})
@@ -872,6 +875,24 @@ mod tests {
         assert_eq!(wm["can"]["$parent"], json!({"call": ["send"]}));
         let pl = create_as(&kernel, LEAD, "project_lead").await;
         let pm = meta(&kernel, &pl);
+        // each has the robot of its own bundle, not its asker's; a person may open the setup in
+        // each, which changes its provider and nothing of its work
+        let may = |who: &str, verb: &str, target: &str| {
+            kernel.may_call(&AgentId::from(who), verb, &AgentId::from(target))
+        };
+        for (m, id, robot) in [(&wm, &worker, "worker"), (&pm, &pl, "lead")] {
+            assert_eq!(m["ui"], json!({"robot": robot}), "{id}");
+            assert_eq!(m["setup_aibackend_id"], "setup", "{id}");
+            assert!(may(id, "complete", "setup"), "{id}");
+            assert!(may("canvas_ws", "setup", id), "{id}");
+            let set = |field: &'static str| {
+                let call = json!({"type": "update_agent", "id": id, field: "x"});
+                as_caller(&kernel, "setup", "kernel_state", call)
+            };
+            assert!(set("can").await.get("error").is_some(), "{id}");
+            let model = set("model").await;
+            assert!(model.get("error").is_none(), "{id}: {model}");
+        }
         for tool in [GITHUB, TASKS, BUNDLES] {
             assert!(pm["can"].get(tool).is_some(), "{tool}: {pm:?}");
         }

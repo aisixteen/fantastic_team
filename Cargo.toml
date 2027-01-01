@@ -47,3 +47,10 @@ opt-level = 3
 
 [profile.dev.package.rsa]
 opt-level = 3
+
+# The kernel compiles every agent's lines at boot with Cedar: unoptimised, a boot takes a minute.
+[profile.dev.package.cedar-policy-core]
+opt-level = 3
+
+[profile.dev.package.cedar-policy]
+opt-level = 3

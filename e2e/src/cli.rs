@@ -692,6 +692,16 @@ pub async fn hand_over(
     wait_served(t, wait_s, upto).await
 }
 
+/// Clear the lead's chat: its setup, which spoke at the first start, is over and its words are
+/// gone. A chat with a provider does not begin it again.
+pub async fn clear_the_lead(t: &TeamCtx) -> bool {
+    let r = t
+        .team()
+        .send(&t.lead, json!({"type": "context_clear"}))
+        .await;
+    r["status"] == "completed"
+}
+
 /// The first of the scripted model's request bodies that holds `needle` (with `notices`, the
 /// notices it answered outside its script too), on the plug's events (`timeout` is a failure
 /// guard).

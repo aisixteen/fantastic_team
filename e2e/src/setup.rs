@@ -283,6 +283,7 @@ async fn lead(t: &mut TeamCtx) -> Result<()> {
     let sub = chat(
         json!({"bundles": {"call": ["create", "reflect"]}, "worker_files": {"call": ["read", "write"]},
                           team::ROOT: {"call": ["reflect"]},
+                          "setup": {"call": ["complete", "watch", "models", "capabilities"]},
                           "prompt_file": {"call": ["read", "watch"]}}),
     );
     team::merge_rules(

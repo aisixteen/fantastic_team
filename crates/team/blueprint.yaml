@@ -39,7 +39,7 @@
 #   |   |                      it asks an idle lead (is everything pending completed)
 #   |   +-- github_credentials the connector's GitHub credential (GH_TOKEN, env ref); a chat
 #   |                          the lead makes sits beside it and holds no line on it
-#   +-- provider             the model's provider, shipped unconfigured (the person fills it in)
+#   +-- provider             a provider by hand, shipped unconfigured (the setup makes its own)
 #       +-- provider_store     its settings store
 #
 # The page is fantastic's own canvas page (`web/canvas_page`, `kernels | agents | canvas`), served by the
@@ -57,11 +57,13 @@ agents:
 - id: '@root'
   agents:
   - id: lead
-    # the lead is an AI chat (the `lead` bundle, base `ai_chat.tools`) on the shipped `provider`
-    # (its written line below). Every chat the lead creates takes that provider and the lead's
-    # line on it unless the create names another, on the model the create names.
+    # the lead is an AI chat (the `lead` bundle, base `ai_chat.tools`). It names no provider, so
+    # fantastic's setup backend speaks first, in the lead's own conversation, and puts it on the
+    # provider the person picks; `setup` opens it again (fantastic#1474). Every chat the lead
+    # creates takes the lead's provider and its line on it unless the create names another, on the
+    # model the create names.
     handler_module: lead
-    provider_id: provider
+    setup_aibackend_id: setup
     caching: provider_cache
     context_window: 1000000
     # a rate limit, an overload or a dropped link is retried before the pass fails; every chat
@@ -71,7 +73,9 @@ agents:
     file_bridge_id: files
     can:
       # the verbs a chat calls on its provider: a written line, so the lead hands it to the
-      # chats it creates
+      # chats it creates. On the setup backend, and so on every provider it makes (they sit under
+      # it), and on the shipped template
+      setup: {call: [complete, watch, models, capabilities]}
       provider: {call: [complete, watch, models]}
       # its own tree: `update can` admits an agent the registry started under it (writes its
       # `can` from the lead's own lines); an update line includes every verb there, so the
@@ -141,6 +145,7 @@ agents:
         # create line on the root would be over the lead's cap): its `rules` say which one each asker starts, so the person changes what
         # the team makes there, in one place
         lead: {call: [send, status, fork, subagent], create: {who: ['*'], what: '*'}}
+        setup: {call: [complete, watch, models, capabilities]}
         provider: {call: [complete, watch, models]}
         memory: {call: [append, read, search]}
         prompt_file: {call: [read, watch]}
@@ -151,7 +156,9 @@ agents:
         worker_files: {call: [read, write]}
       # THE RULES. `create`: by the asker's bundle, the bundles it may start. `lines`: by the
       # child's bundle, its `can`; `$provider` and `$store` become the child's provider and memory
-      # store, `$parent` its parent (the kernel's own name). A `bundle:<handler_module>` target is
+      # store, `$parent` its parent (the kernel's own name). `setup` is the setup backend: every
+      # chat may be set up again in its own conversation, and runs on the providers made there.
+      # A `bundle:<handler_module>` target is
       # a team resource by its kind (team #491 U4): the child copies its asker's lines on agents
       # of that bundle (the worker's exec and file bridge, the task registry), narrowed to the
       # verbs written here, and only the lines this registry holds (its `can` above). So a second
@@ -166,6 +173,7 @@ agents:
             # its own tree: it admits an agent it started (writes its `can` from its own lines)
             $self: {update: [can]}
             $provider: {call: [complete, watch, models]}
+            setup: {call: [complete, watch, models, capabilities]}
             $store: {call: [append, read, search]}
             bundles: {call: [create, reflect]}
             # the kernel's verbs (`delete_agent` of an agent it made): a refused reflect reads as no agent
@@ -180,6 +188,7 @@ agents:
             # its own tree: it admits an agent it started (writes its `can` from its own lines)
             $self: {update: [can]}
             $provider: {call: [complete, watch, models]}
+            setup: {call: [complete, watch, models, capabilities]}
             $store: {call: [append, read, search]}
             bundles: {call: [create, reflect]}
             # the kernel's verbs (`delete_agent` of an agent it made): a refused reflect reads as no agent
@@ -192,6 +201,7 @@ agents:
           worker:
             $parent: {call: [send]}
             $provider: {call: [complete, watch, models]}
+            setup: {call: [complete, watch, models, capabilities]}
             $store: {call: [append, read, search]}
             'bundle:exec_bridge.tools': {call: [run, start, status, tail, grep, output, write, resize, interrupt, stop]}
             'bundle:file_bridge.tools': {call: [read, write]}
@@ -199,6 +209,7 @@ agents:
           issue_keeper:
             $parent: {call: [send]}
             $provider: {call: [complete, watch, models]}
+            setup: {call: [complete, watch, models, capabilities]}
             $store: {call: [append, read, search]}
             # the verbs its card names; a lead holds them, so the cap keeps them
             github: {call: [issue_view, comment, issue_state]}
@@ -206,11 +217,13 @@ agents:
           issue_writer:
             $parent: {call: [send]}
             $provider: {call: [complete, watch, models]}
+            setup: {call: [complete, watch, models, capabilities]}
             $store: {call: [append, read, search]}
             prompt_file: {call: [read, watch]}
           spec_reviewer:
             $parent: {call: [send]}
             $provider: {call: [complete, watch, models]}
+            setup: {call: [complete, watch, models, capabilities]}
             $store: {call: [append, read, search]}
             'bundle:file_bridge.tools': {call: [read]}
             prompt_file: {call: [read, watch]}
@@ -286,11 +299,12 @@ agents:
           env:
             token: GH_TOKEN
   - id: provider
-    # the model's provider, a TEMPLATE shipped unconfigured: before the first start the person
-    # edits its record: its bundle (`handler_module`, this one by default; no update changes
-    # it later), `endpoint`, `credentials` (the key's store and ref) and `model` (or `models`;
-    # these also by `update_agent`). Until then a pass is refused naming the missing field.
-    # Its settings live in its own store beneath it.
+    # a provider by hand, a TEMPLATE shipped unconfigured, for a team set up by its records: the
+    # person edits this record before the first start (its bundle, `handler_module`, this one by
+    # default, which no update changes later; `endpoint`; `credentials`, the key's store and ref;
+    # `model` or `models`; all but the bundle also by `update_agent`) and names it in the lead's
+    # `provider_id`. The setup offers it only once it has its address. Its settings live in its own
+    # store beneath it.
     handler_module: anthropic_backend.tools
     memory_store_id: provider_store
     agents:
@@ -301,18 +315,23 @@ agents:
 # fantastic's own: the team picks no skin and no background.
 - bundle: canvas.tools
   sidebar_id: sidebar
+# THE SETUP BACKEND, by its bundle (the stock `setup`): what it changes on a chat it sets up, the
+# lead and every chat below it.
+- bundle: setup_backend.tools
+  can:
+    lead: {update: [provider_id, model, context_window]}
 # THE PAGE'S LEG, by its bundle `web_ws.tools` (the stock `canvas_ws`): every socket of the canvas
 # page runs as it. Its lines on the lead (its tree: every chat it creates, its cadencer, a
 # scheduler a lead makes under itself, and the team's tools) and on the tools by id: `reflect` and `watch` (the kernel's `renderer {id}` needs a
 # line on the agent) and the verbs each view calls on its own agent (#1125): a chat's (`history`,
-# `rows`, `status`, `send`, `stop`, `context_clear`, `context_fold`, `unembed`, `inquiries`) and the cadencer's (`status`, `set`)
+# `rows`, `status`, `send`, `stop`, `context_clear`, `context_fold`, `unembed`, `inquiries`, `setup`) and the cadencer's (`status`, `set`)
 # on the lead's tree, the task registry's `list` and `get`, the connector's `pr_status`.
 # A terminal of the worker's exec and of the stock `exec` is the person's too: the page starts its
 # shell, types into it and draws what it prints (`start`, `write`, `resize`, `output`, `ack`).
 # Its line on the leads' terminals and schedulers is under `after_seed`, at the end.
 - bundle: web_ws.tools
   can:
-    lead: {call: [reflect, watch, history, rows, status, send, stop, context_clear, context_fold, unembed, inquiries, set]}
+    lead: {call: [reflect, watch, history, rows, status, send, stop, context_clear, context_fold, unembed, inquiries, setup, set]}
     tasks: {call: [reflect, watch, list, get]}
     github: {call: [reflect, watch, pr_status]}
     bundles: {call: [reflect, watch]}
@@ -326,7 +345,7 @@ agents:
   can:
     exec: {call: [start, write, resize, output, ack]}
     '@root':
-      call: [reflect, watch, history, rows, status, send, stop, context_clear, context_fold, unembed, inquiries, set, list, get, pr_status]
+      call: [reflect, watch, history, rows, status, send, stop, context_clear, context_fold, unembed, inquiries, setup, set, list, get, pr_status]
       create:
         who: ['*']
         what:

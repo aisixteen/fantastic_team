@@ -63,6 +63,8 @@ Never write a value in a file, a config, or a doc.
 
 ## 4. Models and keys
 
+On the first start the lead's own chat asks which provider, address, key and model to use (fantastic's setup); `/setup` opens it again. By records instead: README, "A hosted model on the OpenAI wire".
+
 Keys go in the credential store, never in a file. This repo does not define provider environment variable names, so none are listed here. The GitHub credential comes from env refs as in step 3.
 
 ## 5. Minimal config and start

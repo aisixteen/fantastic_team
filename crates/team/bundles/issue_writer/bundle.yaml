@@ -4,6 +4,8 @@
 base: ai_chat.tools
 sentence: Turns a request into a well-formed issue draft for a person to file.
 record:
+  ui:
+    robot: scribe
   post_system_prompt: |
     # The issue-writer directive
 

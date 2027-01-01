@@ -85,13 +85,17 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     t.team_mut().stop().await;
     let seeded = t.team().disk_records();
     v.check(
-        "a fresh home comes up on the blueprint's provider, with no model on the lead",
+        "a fresh home comes up with the blueprint's provider, and a lead on no provider and no model",
         seeded
             .get(PROVIDER)
             .is_some_and(|p| p["handler_module"] == "anthropic_backend.tools")
             && seeded
                 .get(LEAD)
-                .is_some_and(|l| l.get("model").is_none_or(Value::is_null)),
+                .is_some_and(|l| {
+                    ["provider_id", "model"]
+                        .iter()
+                        .all(|k| l.get(*k).is_none_or(Value::is_null))
+                }),
         format!(
             "{:?}",
             seeded.get(PROVIDER).map(|p| p["handler_module"].clone())
@@ -101,7 +105,7 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     let readme = std::fs::read_to_string(fantastic_team_e2e::repo().join("README.md"))?;
     let blocks = documented(&readme, &mock)?;
     v.check(
-        "the README documents three records (the provider, its key store, the lead's model)",
+        "the README documents three records (the provider, its key store, the lead's provider and model)",
         blocks.len() == 3,
         format!("{} yaml blocks", blocks.len()),
     );

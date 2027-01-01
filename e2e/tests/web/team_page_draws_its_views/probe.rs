@@ -172,6 +172,24 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
         rows,
         "",
     );
+    // nobody has set the lead up yet: its setup asks, and its row says so, beside its own robot
+    let asks = ui
+        .until(30.0, || async {
+            Ok(
+                ui.agents_list().word_of("lead").await?.as_deref() == Some("asks you")
+                    && ui.agents_list().face_of("lead").await?.as_deref() == Some("robot lead"),
+            )
+        })
+        .await?;
+    v.check(
+        "the lead's row has the lead's robot and says that it asks",
+        asks,
+        format!(
+            "{:?} {:?}",
+            ui.agents_list().word_of("lead").await?,
+            ui.agents_list().face_of("lead").await?
+        ),
+    );
     // the page is in fit, the switch over it
     let fit = ui
         .until(30.0, || async { ui.canvas().is_mode("fit").await })
