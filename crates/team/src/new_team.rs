@@ -889,6 +889,7 @@ mod tests {
         };
         for (m, id, robot) in [(&wm, &worker, "worker"), (&pm, &pl, "lead")] {
             assert_eq!(m["ui"], json!({"robot": robot}), "{id}");
+            assert_eq!(m["repeat_check"], bundles::guard(), "{id}");
             assert_eq!(m["setup_aibackend_id"], "setup", "{id}");
             assert!(may(id, "complete", "setup"), "{id}");
             assert!(may("canvas_ws", "setup", id), "{id}");

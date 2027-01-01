@@ -103,12 +103,17 @@ sentence: Carries out the task its lead hands it and hands it back with one mess
 record:
   ui:
     robot: worker
+  repeat_check:
+    all_models:
+      repeats: 6
   post_system_prompt: |
     # The worker directive
     ...
 ```
 
 `ui.robot` is the colour of the robot its chats show: `lead` (`lead`, `project_lead`), `worker`, `scribe` (`issue_writer`), `guard` (`spec_reviewer`) or `scout` (`issue_keeper`).
+
+`repeat_check` is the loop guard of its chats, whatever their model: an answer that says the same thing 6 times is cut and asked again.
 
 The lead starts every worker and sub-lead with `create {bundle, model}` on the registry (it creates the agent and sends nothing; the lead then gives it its work with a plain `send`), after it reads the bundles it may start (`reflect` on the root with `bundles: all`); it does not use `create_agent` for them. The child runs on its asker's backend (its handler and provider fields) with the `model` the create names (the asker's own when it names none): the asker picks the model from its own job prompt. `backend: {handler_module, …}` in `create` puts the child on another backend. The rules name some agents by id (the `project_lead` bundle holds a line on `github`), so make those agents under exactly those ids, as the blueprint does; the team's resources they name by kind, `bundle:<handler_module>` (#491 U4): the child copies each line its asker holds on an agent of that bundle, narrowed to the verbs the rules write, and only a line the registry holds, so a second team's lead holding a line on its own exec makes workers on that exec. THE REGISTRY IS THE ONE WAY TO START AN AGENT. The team's blueprint sets the root's `position_creates: false`, so no agent creates by position, even under itself: a create needs a create line naming the bundle, and the registry holds the team's one for its bundles (the lead's one create line names only the github connector, a tool). The registry makes each child AS ITSELF, under its asker (or `parent_id`, an agent in the asker's tree), by its `rules`: `rules.create` names the bundles an agent of each bundle may start, and `rules.lines` the lines a child of each bundle gets (`$parent`, `$provider`, `$store` filled from the child, `@root` the root, `bundle:<handler_module>` its asker's lines on agents of that bundle). A card holds no lines. A chat of the asker's kind gets the asker's repeat check and request settings, and the asker's call form when it runs the asker's model; on another model it writes its calls in that model's own form (#519). The registry's `reflect` shows its `rules` and its ledger: how many agents each parent runs, per bundle. The bundles registry's own view shows who runs on each bundle: base's `reflect {tree: "ids", handler_modules: [..]}` on the root, which the registry sends on as itself (its one line, the root's `reflect`); a lead reads who runs below it with the same `reflect` on its own id.
 

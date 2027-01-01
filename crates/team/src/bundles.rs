@@ -31,6 +31,13 @@ pub const ALL: [(&str, &str); 6] = [
     ("project_lead", PROJECT_LEAD),
 ];
 
+/// The loop guard of every team chat (#589), whatever its model: an answer that says the same
+/// thing 6 times is cut and asked again.
+#[cfg(test)]
+pub(crate) fn guard() -> serde_json::Value {
+    serde_json::json!({"all_models": {"repeats": 6}})
+}
+
 /// Register the stock bundles as embedded meta bundles. Their base, `ai_chat.tools`, is
 /// registered first.
 pub fn register(reg: &BundleRegistry) -> Result<(), String> {
@@ -459,6 +466,30 @@ mod tests {
     }
 
     #[test]
+    fn every_bundle_has_the_loop_guard_on() {
+        for (name, text) in ALL {
+            let v: serde_json::Value = serde_yaml::from_str(text).unwrap();
+            let check = v["record"]["repeat_check"].as_object();
+            assert_eq!(v["record"]["repeat_check"], guard(), "{name}");
+            let on = fantastic_ai::repeat_check::config_in(check.unwrap(), "any/model");
+            assert_eq!(on.map(|c| c.repeats), Some(6), "{name}");
+        }
+    }
+
+    #[test]
+    fn every_bundle_says_that_calls_have_no_order() {
+        for (name, _) in ALL {
+            let d = card(name).directive;
+            let (_, system) = d.split_once("## How the system works\n\n").unwrap();
+            let first = system.lines().next().unwrap();
+            assert!(
+                first.contains("the order of your tool calls is NOT guaranteed"),
+                "{name}: {first}"
+            );
+        }
+    }
+
+    #[test]
     fn bundles_name_no_provider_or_model() {
         for (name, text) in ALL {
             let c = parse_card(text, name).unwrap();
@@ -818,7 +849,8 @@ mod tests {
                 granted.contains_key("bundle:task_registry.tools"),
                 "{file}"
             );
-            assert!(brief.len() < 2500, "{file}: the brief stays short");
+            // 2500 and the line on the order of calls (#589)
+            assert!(brief.len() < 2750, "{file}: the brief stays short");
         }
         // the worker's card never names the connector (it has no git or github words)
         assert!(!card("worker.md").directive.contains("`github`"));

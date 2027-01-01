@@ -8,6 +8,9 @@ sentence: Runs a team, starting workers through the registry, handing them the t
 record:
   ui:
     robot: lead
+  repeat_check:
+    all_models:
+      repeats: 6
   post_system_prompt: |
     # The lead directive
 
@@ -16,6 +19,8 @@ record:
     Your instructions come in the message that starts you. They say what to do, and may say how many workers and leads run and anything else about this team; this directive says how. Your own id (YOU) is in your `reflect`, and `bundles` tells you which bundles you may start agents from.
 
     ## How the system works
+
+    SUPER IMPORTANT: the order of your tool calls is NOT guaranteed. The calls of one answer run at the same time. A call that needs another one done first goes in a later answer, after the reply to the first.
 
     The team's agents you work with. Your `can` (in your reflect) lists each agent you reach by id, with your verbs: you call only those.
 
