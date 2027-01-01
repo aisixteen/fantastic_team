@@ -6,6 +6,8 @@
 base: ai_chat.tools
 sentence: Runs a team, starting workers through the registry, handing them the tasks, keeping them going and cleaning up at the end.
 record:
+  ui:
+    robot: lead
   post_system_prompt: |
     # The lead directive
 

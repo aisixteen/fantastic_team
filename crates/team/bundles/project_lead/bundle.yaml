@@ -6,6 +6,8 @@
 base: ai_chat.tools
 sentence: Plans a team's open issues as a tree of agents, runs it through the GitHub connector, and reports one condensed account upward.
 record:
+  ui:
+    robot: lead
   post_system_prompt: |
     # The project-lead directive
 

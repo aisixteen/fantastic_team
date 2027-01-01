@@ -32,6 +32,21 @@ test("a task_changed re-reads the list and draws what the registry now holds", a
   assert.equal(v.document.getElementById("k-tasks-s").textContent, "1 held, 0 waiting, 1 blocked");
 });
 
+test("a holder stands beside its name as the page's agents list shows it: a robot, an icon, nothing", async () => {
+  tasks = ["robot", "tool", "gone"].map((holder, i) => ({ id: `o/r#${i}`, status: "running", holder }));
+  const v = runView(VIEW, ME, reply, {}, { robot: { robot: "worker" }, tool: "<svg/>" });
+  await v.settle();
+  const shown = {};
+  const walk = (n) => {
+    if (n.className === "who") shown[n.childNodes[1].textContent] = n.childNodes[0];
+    (n.childNodes ?? []).forEach(walk);
+  };
+  walk(v.document.getElementById("tbl"));
+  assert.deepEqual(shown.robot.stands, { skin: "worker", still: true });
+  assert.equal(shown.tool.innerHTML, "<svg/>");
+  assert.deepEqual([shown.gone.stands, shown.gone.innerHTML], [undefined, ""]);
+});
+
 test("a call mirrored to the watcher, a refusal or another agent's event reads nothing", async () => {
   const v = runView(VIEW, ME, reply);
   assert.equal(await sendsOnOthers(v, [

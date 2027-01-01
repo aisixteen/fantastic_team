@@ -380,6 +380,10 @@ pub async fn check_ledger(t: &TeamCtx, v: &mut V, pre: &str, lead: &str) {
         .max_by_key(|r| r["id"].as_i64().unwrap_or(0))
         .map(|r| r["attributes"]["totals"].clone())
         .unwrap_or_default();
+    // the chat counts the answers of its setup too, which stand before every request of the lead
+    let setup = crate::ledger::setup_totals(&rows);
+    let less =
+        |now: &Value, was: &Value| json!(now.as_u64().unwrap_or(0) - was.as_u64().unwrap_or(0));
     let nonzero = |m: &Value| -> Value {
         m.as_object()
             .map(|o| {
@@ -392,8 +396,16 @@ pub async fn check_ledger(t: &TeamCtx, v: &mut V, pre: &str, lead: &str) {
     };
     let same = ["requests", "folds", "recalls", "refolds"]
         .iter()
-        .all(|k| tot[*k] == newest[*k])
-        && nonzero(&tot["bytes"]) == nonzero(&newest["bytes"]);
+        .all(|k| tot[*k] == less(&newest[*k], &setup[*k]))
+        && nonzero(&tot["bytes"])
+            == nonzero(&Value::Object(
+                newest["bytes"]
+                    .as_object()
+                    .into_iter()
+                    .flatten()
+                    .map(|(k, n)| (k.clone(), less(n, &setup["bytes"][k])))
+                    .collect(),
+            ));
     v.check(
         format!("{pre}the ledger's steps add up to the lead's running totals"),
         same,

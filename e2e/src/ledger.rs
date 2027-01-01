@@ -82,7 +82,21 @@ pub fn share(total: u64, weights: &BTreeMap<String, u64>) -> BTreeMap<String, u6
     out
 }
 
-/// The requests of a chat, oldest first: one per assistant row that carries `totals`. A
+/// The setup backend of the team's chats (the blueprint's id).
+const SETUP: &str = "setup";
+
+/// The running totals of a chat when its setup gave its last answer; `null` when none did.
+#[must_use]
+pub fn setup_totals(rows: &[Value]) -> Value {
+    rows.iter()
+        .filter(|r| r["attributes"]["provider"] == SETUP)
+        .max_by_key(|r| r["id"].as_i64().unwrap_or(0))
+        .map(|r| r["attributes"]["totals"].clone())
+        .unwrap_or_default()
+}
+
+/// The requests of a chat, oldest first: one per assistant row that carries `totals`, the answers
+/// of its setup left out (fantastic#1474: a script wrote them, no model was asked). A
 /// row whose totals count fewer requests than the one before (a chat that started its
 /// count again) is a step from nothing.
 #[must_use]
@@ -111,6 +125,10 @@ pub fn requests(rows: &[Value]) -> Vec<Request> {
             })
             .filter(|(_, v)| *v > 0)
             .collect();
+        if a["provider"] == SETUP {
+            prev = now.clone();
+            continue;
+        }
         let w = &a["window"];
         let (cache_read, cache_write) = (opt(w, "cache_read"), opt(w, "cache_write"));
         let prompt =
@@ -360,6 +378,11 @@ mod tests {
             "no window, no output either: {l}"
         );
         assert_eq!(l["total"]["unmetered"], 1);
+        // what the chat's setup answered is no request
+        let mut script = bare[0].clone();
+        script["attributes"]["provider"] = json!("setup");
+        assert_eq!(ledger(&[script.clone()])["total"]["requests"], 0);
+        assert_eq!(setup_totals(&[script])["requests"], 1);
         assert!(report_line(&l).contains("no token counts from the provider"));
         assert!(report_line(&ledger(&rows())).contains("folds 1, recalls 2, refolds 1"));
     }

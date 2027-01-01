@@ -1,7 +1,7 @@
 //! web/lead_rewind_keeps_the_team (fantastic#1355): a click test in the team page. The lead has made a
-//! worker through `bundles`; the person presses "back to here" on their message in the lead's chat and
-//! confirms. The page's leg holds `stop` and `context_fold` on the lead: the conversation goes back in
-//! place, so the chat shows that message and one line for the rows set aside, and the lead keeps its
+//! worker through `bundles`; the person presses "back to here" on the chat's first message, which the lead's setup
+//! wrote at the first start, and confirms. The page's leg holds `stop` and `context_fold` on the lead: the conversation goes back in
+//! place, so the chat shows what it showed before the person wrote and one line for the rows set aside, and the lead keeps its
 //! id, its worker and its tools. Every wait is a state of the page (a DOM fact) or a plug event.
 
 use fantastic_e2e::ui::Ui;
@@ -37,6 +37,9 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
         return Ok(());
     }
 
+    let first = chat.sequence().await?;
+    v.check("the chat holds what its setup said", !first.is_empty(), format!("{first:?}"));
+
     // the lead makes its worker; the create's end is in the chat
     chat.say(TASK).await?;
     let played = cli::wait_served(t, 120.0, None).await;
@@ -48,7 +51,7 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     v.check("one worker was made and its end message is in the chat", created.len() == 1 && ended, format!("{created:?}"));
     let before = cli::tree(t.team()).await;
 
-    // back to the person's message: asked first, then confirmed
+    // back to the first message: asked first, then confirmed
     chat.part("rewind")?.click().await?;
     let asked = ui.until(10.0, || async { chat.part("rewind-ask")?.shown().await }).await?;
     v.check("\"back to here\" on the message asks before it goes back", asked, "");
@@ -59,10 +62,10 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     chat.part("rewind-yes")?.click().await?;
     let line = chat.part("aside-line")?;
     let short = ui
-        .until(30.0, || async { Ok(chat.sequence().await? == [("user".to_string(), TASK.to_string())] && line.text().await?.is_some_and(|l| l.ends_with(" set aside · show"))) })
+        .until(30.0, || async { Ok(chat.sequence().await? == first && line.text().await?.is_some_and(|l| l.ends_with(" set aside · show"))) })
         .await?;
     let shown: Vec<String> = chat.sequence().await?.iter().map(|(r, x)| format!("{r}: {}", cut(x, 200))).collect();
-    v.check("the chat shows the person's message and one line for the rows set aside", short, format!("{}\n{:?}", shown.join("\n"), line.text().await?));
+    v.check("the chat shows what it showed before the person wrote and one line for the rows set aside", short, format!("{}\n{:?}", shown.join("\n"), line.text().await?));
 
     // a press on the line shows what was set aside: the create's end among it
     line.click().await?;

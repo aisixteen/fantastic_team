@@ -29,6 +29,8 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     let lead = t.lead.clone();
     let db = t.run_dir.join(".fantastic").join("memory.db");
     let held = |needle: &str| scenarios::stored_holding(&db, &lead, needle);
+    // while its setup asks, the setup would answer in place of a model
+    v.check("the lead's chat is cleared, its setup over", cli::clear_the_lead(t).await, "");
     let model = t.team().agents().await[&lead]["model"].clone();
     v.check("the lead was set up with a model", model.as_str().is_some_and(|m| !m.is_empty()), model.to_string());
     let mut none = Map::new();

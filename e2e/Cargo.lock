@@ -586,7 +586,7 @@ checksum = "7360491ce676a36bf9bb3c56c1aa791658183a54d2744120f27285738d90465a"
 [[package]]
 name = "fantastic-ai"
 version = "0.1.0"
-source = "git+https://github.com/aisixteen/fantastic?branch=main#8da7d1d77622736f89574a9b6cde9048c4aa88d6"
+source = "git+https://github.com/aisixteen/fantastic?branch=main#9eb45d99c2908c741d271945e79b6207054866a2"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -611,7 +611,7 @@ dependencies = [
 [[package]]
 name = "fantastic-bundle"
 version = "0.1.0"
-source = "git+https://github.com/aisixteen/fantastic?branch=main#8da7d1d77622736f89574a9b6cde9048c4aa88d6"
+source = "git+https://github.com/aisixteen/fantastic?branch=main#9eb45d99c2908c741d271945e79b6207054866a2"
 dependencies = [
  "libc",
  "serde_json",
@@ -620,7 +620,7 @@ dependencies = [
 [[package]]
 name = "fantastic-e2e"
 version = "0.1.0"
-source = "git+https://github.com/aisixteen/fantastic?branch=main#8da7d1d77622736f89574a9b6cde9048c4aa88d6"
+source = "git+https://github.com/aisixteen/fantastic?branch=main#9eb45d99c2908c741d271945e79b6207054866a2"
 dependencies = [
  "chrono",
  "futures-util",
@@ -642,7 +642,7 @@ dependencies = [
 [[package]]
 name = "fantastic-fs"
 version = "0.1.0"
-source = "git+https://github.com/aisixteen/fantastic?branch=main#8da7d1d77622736f89574a9b6cde9048c4aa88d6"
+source = "git+https://github.com/aisixteen/fantastic?branch=main#9eb45d99c2908c741d271945e79b6207054866a2"
 dependencies = [
  "fantastic-bundle",
  "fantastic-kernel",
@@ -654,7 +654,7 @@ dependencies = [
 [[package]]
 name = "fantastic-kernel"
 version = "0.1.0"
-source = "git+https://github.com/aisixteen/fantastic?branch=main#8da7d1d77622736f89574a9b6cde9048c4aa88d6"
+source = "git+https://github.com/aisixteen/fantastic?branch=main#9eb45d99c2908c741d271945e79b6207054866a2"
 dependencies = [
  "arc-swap",
  "async-trait",
@@ -668,6 +668,7 @@ dependencies = [
  "schemars 0.8.22",
  "serde",
  "serde_json",
+ "stacker",
  "thiserror 2.0.21",
  "tokio",
  "unsafe-libyaml",

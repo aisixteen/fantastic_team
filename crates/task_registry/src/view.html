@@ -4,7 +4,10 @@
 .split{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;align-items:start}
 .split:has(.col>section:not([hidden])){grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr))}
 .who{display:flex;align-items:center;gap:8px;min-width:0}
-.who svg{flex:none;width:22px;height:22px}
+.who .pic{flex:none;width:22px;height:22px;border-radius:var(--fc-radius-tag)}
+.who .pic>*{display:block;width:100%;height:100%}
+.who .pic .robot{border-radius:inherit;background:var(--fc-color-face-ink)}
+.who .pic:empty,.who .pic:has(>.robot.none){display:none}
 .tasks{--c:minmax(0,1.5fr) minmax(0,1fr) 72px}
 .tasks .time{color:var(--fc-color-text-muted);font-size:.88em;white-space:nowrap}
 .tasks .tr.on .time{color:var(--fc-color-text-primary)}
@@ -76,13 +79,25 @@ function paintFilters() {
   fillSelect($("f-status"), vm.statusChoices, vm.status.value);
   fillSelect($("f-holder"), vm.holderChoices.value, vm.holder.value);
 }
-// who holds a task: the agent's face, as the page draws it everywhere, and its id
-function paintWho(host, holder, nobody) {
+// who holds a task: the agent's picture, as the page's agents list has it (a chat's is its robot, one still picture of
+// it), and its id. The picture follows the list until the line is drawn again (`ends`)
+function paintWho(host, holder, nobody, ends) {
   host.textContent = "";
-  if (!nobody) { var f = h("i"); f.innerHTML = faceSvg(holder.replace(/^subtree /, ""), "", true); f.style.display = "contents"; host.appendChild(f); }
+  if (!nobody && typeof ctx.page.face === "function") {
+    var pic = h("i", "pic"), id = holder.replace(/^subtree /, "");
+    host.appendChild(pic);
+    ends.push(effect(function () {
+      var f = ctx.page.face(id);
+      if (f === undefined) return;
+      if (f !== null && f.robot !== undefined) stand(pic, { skin: f.robot, still: true });
+      else pic.innerHTML = f === null ? "" : f;
+    }));
+  }
   host.appendChild(h("span", "ell" + (nobody ? " dim" : ""), holder));
   return host;
 }
+function endAll(ends) { ends.splice(0).forEach(function (end) { end(); }); }
+var rowPics = [], detailPics = [];
 // the colour of a state's word: what waits or failed, and what is done
 var TONES = { blocked: "warn", failed: "bad", done: "ok" };
 // the time on each running task, by its id: the cell its row holds, written again alone each minute
@@ -93,6 +108,7 @@ function paintTimes() {
 }
 function paintTable() {
   var host = $("tbl"); host.textContent = "";
+  endAll(rowPics);
   var times = vm.times.peek(); timeCells = {};
   var selected = vm.selected.value;
   vm.rows.value.forEach(function (r) {
@@ -104,7 +120,7 @@ function paintTable() {
     } else if (r.kind === "item") {
       var b = h("button", "tr" + (selected === r.id ? " on" : "")); b.type = "button"; b.setAttribute("role", "row"); b.title = r.id;
       var id = h("span", "ell", r.id); id.setAttribute("role", "cell"); id.dataset.part = "task.id";
-      var who = paintWho(h("span", "who"), r.holder, r.nobody); who.setAttribute("role", "cell");
+      var who = paintWho(h("span", "who"), r.holder, r.nobody, rowPics); who.setAttribute("role", "cell");
       put(b, id, who);
       if (times[r.id]) { var time = timeCells[r.id] = h("span", "time", times[r.id]); time.setAttribute("role", "cell"); b.appendChild(time); }
       b.addEventListener("click", function () { vm.select(r.id); });
@@ -122,10 +138,11 @@ function paintTable() {
 function paintDetail() {
   var e = vm.entry.value;
   $("detail").hidden = !e; $("hist").hidden = !e;
+  endAll(detailPics);
   if (!e) return;
   $("d-id").textContent = e.id; var p = $("d-state"); p.textContent = stateOf(e); p.className = "pill word " + (TONES[stateOf(e)] || "");
   $("d-source").textContent = oneLine(e.source) || "-";
-  paintWho($("d-holder"), holderText(e.holder), holderText(e.holder) === "nobody");
+  paintWho($("d-holder"), holderText(e.holder), holderText(e.holder) === "nobody", detailPics);
   var vs = vm.versions.value, vt = $("d-vt"); vt.textContent = ""; $("d-versions").hidden = !vs.length;
   if (vs.length) {
     var th = h("div", "vt th"); ["repo", "branch", "commit"].forEach(function (c) { th.appendChild(h("span", null, c)); }); vt.appendChild(th);
@@ -147,5 +164,5 @@ function paintDetail() {
 $("f-status").addEventListener("change", function () { vm.filterStatus($("f-status").value); });
 $("f-holder").addEventListener("change", function () { vm.filterHolder($("f-holder").value); });
 var offs = [paintKpis, paintLegend, paintFilters, paintTable, paintTimes, paintDetail].map(function (paint) { return effect(paint); });
-return function () { offs.forEach(function (off) { off(); }); vm.dispose(); };
+return function () { offs.forEach(function (off) { off(); }); endAll(rowPics); endAll(detailPics); vm.dispose(); };
 </script>

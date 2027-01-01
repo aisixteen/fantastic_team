@@ -642,10 +642,12 @@ async fn finish(
     .await;
 }
 
-/// The chat fields a child takes from its asker: where its conversation lives and how it
-/// is kept. Never a provider's (model kind, endpoint, key, prices): those are its provider's.
-const CHAT_FIELDS: [&str; 4] = [
+/// The chat fields a child takes from its asker: where its conversation lives, how it is kept,
+/// and the setup backend a person may open in it (it has a provider, so no setup begins by
+/// itself). Never a provider's (model kind, endpoint, key, prices): those are its provider's.
+const CHAT_FIELDS: [&str; 5] = [
     "memory_store_id",
+    "setup_aibackend_id",
     "context_window",
     "context_strategy",
     "caching",
