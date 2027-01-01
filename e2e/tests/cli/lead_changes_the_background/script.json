@@ -1,0 +1,7 @@
+[
+ {"calls": [{"target": "background", "type": "reflect"}]},
+ {"calls": [{"target": "kernel_state", "type": "update_agent", "args": {"id": "background", "background": "isoline-ember"}}]},
+ {"say": "The page has the new background."},
+ {"calls": [{"target": "kernel_state", "type": "update_agent", "args": {"id": "background", "background": "light"}}]},
+ {"say": "The stock background is back."}
+]

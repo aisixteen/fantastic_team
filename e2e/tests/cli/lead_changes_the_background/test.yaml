@@ -1,0 +1,10 @@
+id: lead_changes_the_background
+group: cli
+title: 'the person asks the lead for another background of the page and then for the stock one back: both are set (#587)'
+runner: probe.rs
+runtimes: [rust]
+costs: free
+timeout: 120
+plug: scripted
+setup: cli_base provider_{{provider_shape}} lead_create
+hard_stop_minutes: 6

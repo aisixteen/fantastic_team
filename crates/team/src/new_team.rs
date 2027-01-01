@@ -42,6 +42,9 @@ pub const LEAD_BUNDLES_VERBS: [&str; 2] = ["create", "reflect"];
 /// its `system_prompt_file` is read and followed with through its `file_bridge_id`.
 pub const LEAD_FILES_FIELDS: [&str; 2] = ["root", "allow"];
 
+/// What the lead may change on the stock `background`: the one the page draws (#587).
+pub const LEAD_BACKGROUND_FIELDS: [&str; 1] = ["background"];
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -753,6 +756,10 @@ mod tests {
         assert_eq!(shipped["root"]["position_creates"], json!(false));
         assert_eq!(lead["can"]["bundles"], json!({"call": LEAD_BUNDLES_VERBS}));
         assert_eq!(lead["can"]["files"], json!({"update": LEAD_FILES_FIELDS}));
+        assert_eq!(
+            lead["can"]["background"],
+            json!({"update": LEAD_BACKGROUND_FIELDS})
+        );
         let creates = |m: &Value| {
             m["can"]
                 .as_object()
@@ -1163,6 +1170,73 @@ mod tests {
         assert!(
             no["error"].is_string(),
             "a sub-lead holds no line on it: {no}"
+        );
+        kernel.stop().await;
+    }
+
+    /// #587: the main lead changes the page's background as its card says, and back to the stock one, the first
+    /// of the agent's own list; a name the list lacks is refused, and no agent it starts may do it.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_main_lead_changes_the_background_and_puts_the_stock_one_back() {
+        let (_dir, kernel) = team().await;
+        let card = bundles::parse_card(bundles::LEAD, "lead").unwrap();
+        let (to, call) = bundles::sends(&card.directive)
+            .into_iter()
+            .find(|(_, p)| p["id"] == "background")
+            .expect("the card's call");
+        assert_eq!(to, ROOT_ID);
+        let pick = |name: &str| {
+            let mut p = call.clone();
+            p["background"] = json!(name);
+            p
+        };
+        let told = as_caller(&kernel, LEAD, "background", json!({"type": "reflect"})).await;
+        let names: Vec<&str> = (told["list"].as_array().expect("a list").iter())
+            .filter_map(|b| b["name"].as_str())
+            .collect();
+        let (stock, other) = (names[0], names[1]);
+        assert!(meta(&kernel, "background").get("background").is_none());
+        for name in [other, stock] {
+            let set = as_caller(&kernel, LEAD, ROOT_ID, pick(name)).await;
+            assert_eq!(set["updated"], json!(true), "{set}");
+            assert_eq!(meta(&kernel, "background")["background"], name);
+        }
+        let none = as_caller(&kernel, LEAD, ROOT_ID, pick("no such one")).await;
+        assert!(none["error"].is_string(), "{none}");
+        let sub = create_as(&kernel, LEAD, "lead").await;
+        let no = as_caller(&kernel, &sub, ROOT_ID, pick(other)).await;
+        assert!(no["error"].is_string(), "{no}");
+        assert_eq!(meta(&kernel, "background")["background"], stock);
+        kernel.stop().await;
+    }
+
+    /// #586: the cards' way to the scheduler a lead has: its own tree names it, so the next task makes none.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_lead_finds_the_scheduler_it_has_as_its_card_says() {
+        let _turn = REAL_LEAD.lock().await;
+        // no pass runs: nothing answers at the endpoint
+        let (_dir, kernel, _) = build(Some("http://127.0.0.1:9/v1/messages")).await;
+        let look =
+            json!({"type": "reflect", "tree": "ids", "handler_modules": ["scheduler.tools"]});
+        let none = as_caller(&kernel, LEAD, LEAD, look.clone()).await;
+        assert_eq!(none["tree"], json!([]), "{none}");
+        let sched = create_as(&kernel, LEAD, "scheduler.tools").await;
+        let has = as_caller(&kernel, LEAD, LEAD, look).await;
+        assert_eq!(has["tree"], json!([sched]), "{has}");
+        let it = as_caller(&kernel, LEAD, &sched, json!({"type": "reflect"})).await;
+        assert_eq!(it["parent_id"], LEAD, "{it}");
+        // it holds the check-in and a job beside it
+        for text in ["[check-in agents] look", "[check-in build] look"] {
+            let call = json!({"type": "schedule", "target": LEAD, "interval_seconds": 3600,
+                "payload": {"type": "send", "text": text, "client_id": LEAD}});
+            let r = as_caller(&kernel, LEAD, &sched, call).await;
+            assert!(r["schedule_id"].is_string(), "{r}");
+        }
+        let held = as_caller(&kernel, LEAD, &sched, json!({"type": "list"})).await;
+        assert_eq!(
+            held["schedules"].as_array().map(Vec::len),
+            Some(2),
+            "{held}"
         );
         kernel.stop().await;
     }
