@@ -535,12 +535,6 @@ pub async fn create_leads_end(t: &TeamCtx, v: &mut V, before: &Shape) {
         ok,
         why,
     );
-    let creates = creates_of(t);
-    v.check(
-        "3 creates: 1 sub-lead by the lead, 2 workers by it",
-        creates.len() == 3,
-        format!("{creates:?}"),
-    );
     let after = cli::tree(team).await;
     let orphans: Vec<&String> = after
         .iter()
@@ -573,7 +567,15 @@ pub async fn create_leads_end(t: &TeamCtx, v: &mut V, before: &Shape) {
 /// # Errors
 /// The start failed.
 pub async fn busy_stuck_start(t: &mut TeamCtx, v: &mut V) -> Result<Shape> {
-    let before = registry_lead(t, v, vec![cli::bundles_dir("checkins_busy_stuck")]).await?;
+    registry_lead(t, v, vec![cli::bundles_dir("checkins_busy_stuck")]).await
+}
+
+/// The order of the scripted run (a real model has no script): s1's slow work ends once the lead
+/// has said that it waits.
+///
+/// # Errors
+/// The script has no such turn.
+pub fn busy_stuck_order(t: &TeamCtx) -> Result<()> {
     // s1 goes on to its commit and its report once the lead has said that it waits: a report the
     // lead reads before those words wakes it no more, and its next turn is never asked for
     let (m, go) = (t.model().clone(), t.repo.join(".git/lead_waits"));
@@ -595,7 +597,7 @@ pub async fn busy_stuck_start(t: &mut TeamCtx, v: &mut V) -> Result<Shape> {
             std::fs::write(go, "").expect("the repo takes the file");
         }
     });
-    Ok(before)
+    Ok(())
 }
 
 /// s1's report.

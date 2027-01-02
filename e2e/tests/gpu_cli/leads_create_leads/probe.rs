@@ -10,6 +10,9 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     gpu::no_schedule_left(t, v, "").await;
     gpu::lead_on_default(t, v, "").await;
     gpu::workers_on_model(t, v, "").await;
+    // at least a sub-lead and two workers: a lead may replace one that cannot work; none is left
+    let creates = scenarios::creates_of(t);
+    v.check("at least 3 creates: a sub-lead and 2 workers", creates.len() >= 3, format!("{creates:?}"));
     scenarios::create_leads_end(t, v, &before).await;
     gpu::check_key_not_on_disk(t, v);
     gpu::report(t, Some(&mut w)).await;
