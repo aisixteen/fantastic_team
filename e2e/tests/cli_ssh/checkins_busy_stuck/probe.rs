@@ -15,6 +15,7 @@ async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     }
     let mut b = BoxRun::start(t, "box", true).await?;
     let before = scenarios::busy_stuck_start(t, v).await?;
+    scenarios::busy_stuck_order(t)?;
     b.publish(t)?;
     b.bind(t, &[])?;
     let ok = ssh::hand(t, LEAD, TASK, None, 240.0).await;

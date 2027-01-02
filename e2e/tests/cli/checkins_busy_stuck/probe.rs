@@ -11,6 +11,7 @@ fantastic_team_e2e::probe!("checkins_busy_stuck", body);
 
 async fn body(t: &mut TeamCtx, v: &mut V) -> Result<()> {
     let before = scenarios::busy_stuck_start(t, v).await?;
+    scenarios::busy_stuck_order(t)?;
     t.team().send(LEAD, json!({"type": "send", "client_id": "cli", "text": TASK})).await;
     let ok = cli::wait_served(t, 150.0, None).await;
     let m = t.model().clone();

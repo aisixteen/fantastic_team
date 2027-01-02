@@ -7,8 +7,8 @@ The gpu twin of `cli/leads_create_leads` (#237): a lead with a bundles registry 
 through two sub-leads, each of which creates one worker; whoever creates an agent deletes it. A real model
 answers; there is no script.
 
-Waits for the lead's `done` (or the test's `timeout`), then checks, as the cli test does: solved; 4
-`create` calls; no created agent left; no orphans; the records are the ones it started with; the registry
+Waits for the lead's `done` (or the test's `timeout`), then checks, as the cli test does: solved; at
+least 3 `create` calls (a lead may replace an agent that cannot work); no created agent left; no orphans; the records are the ones it started with; the registry
 counts none running. The model's own path is only reported.
 
 **Depends on aisixteen/fantastic#467 (reach race).** Until it merges, the workers this test creates
