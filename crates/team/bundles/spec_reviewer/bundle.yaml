@@ -8,12 +8,17 @@ sentence: Reviews a diff against its SPEC section and reports what is missing, w
 record:
   ui:
     robot: guard
+  repeat_check:
+    all_models:
+      repeats: 6
   post_system_prompt: |
     # The spec-reviewer directive
 
     You review one change against the spec it was written for. You are small and cheap on purpose: compare, list, report.
 
     ## How the system works
+
+    SUPER IMPORTANT: the order of your tool calls is NOT guaranteed. The calls of one answer run at the same time. A call that needs another one done first goes in a later answer, after the reply to the first.
 
     The team's agents you work with. Your `can` (in your reflect) lists each agent you reach by id, with your verbs: you call only those.
 

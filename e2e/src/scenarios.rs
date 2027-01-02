@@ -573,7 +573,29 @@ pub async fn create_leads_end(t: &TeamCtx, v: &mut V, before: &Shape) {
 /// # Errors
 /// The start failed.
 pub async fn busy_stuck_start(t: &mut TeamCtx, v: &mut V) -> Result<Shape> {
-    registry_lead(t, v, vec![cli::bundles_dir("checkins_busy_stuck")]).await
+    let before = registry_lead(t, v, vec![cli::bundles_dir("checkins_busy_stuck")]).await?;
+    // s1 goes on to its commit and its report once the lead has said that it waits: a report the
+    // lead reads before those words wakes it no more, and its next turn is never asked for
+    let (m, go) = (t.model().clone(), t.repo.join(".git/lead_waits"));
+    let said = m
+        .script()
+        .iter()
+        .filter(|x| x["lane"].is_null())
+        .position(|x| {
+            x["say"]
+                .as_str()
+                .is_some_and(|s| s.starts_with("Neither loops"))
+        })
+        .ok_or("the script has no turn in which the lead waits")?;
+    tokio::spawn(async move {
+        let asked = |m: &scripted::Scripted| {
+            m.request_lanes().iter().filter(|l| *l == "main").count() > said
+        };
+        if m.until(asked, 240.0).await {
+            std::fs::write(go, "").expect("the repo takes the file");
+        }
+    });
+    Ok(before)
 }
 
 /// s1's report.

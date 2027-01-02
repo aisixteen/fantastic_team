@@ -235,7 +235,7 @@
    }
   ],
   "lane": "s1",
-  "delay": 8
+  "delay": 12
  },
  {
   "calls": [
@@ -245,7 +245,8 @@
     "args": {
      "command": "python3",
      "args": [
-      "test_calc.py"
+      "-c",
+      "import pathlib, subprocess, sys, time\nwhile not pathlib.Path('.git/lead_waits').exists():\n    time.sleep(0.05)\nsys.exit(subprocess.call([sys.executable, 'test_calc.py']))"
      ]
     }
    }
